@@ -1,0 +1,67 @@
+import type { DialectKeywordCatalog } from '@host/renderer/sqlKeywords';
+
+// Basic Redis command vocabulary; R5 adds COMMAND DOCS completion and hover in the redis query mode.
+const keywords = [
+  'PING',
+  'INFO',
+  'SELECT',
+  'SCAN',
+  'GET',
+  'SET',
+  'DEL',
+  'UNLINK',
+  'EXISTS',
+  'TYPE',
+  'TTL',
+  'PTTL',
+  'EXPIRE',
+  'PERSIST',
+  'RENAME',
+  'RENAMENX',
+  'HGET',
+  'HSET',
+  'HDEL',
+  'HSCAN',
+  'HGETALL',
+  'LRANGE',
+  'LPUSH',
+  'RPUSH',
+  'LSET',
+  'LREM',
+  'SMEMBERS',
+  'SADD',
+  'SREM',
+  'SSCAN',
+  'ZRANGE',
+  'ZADD',
+  'ZREM',
+  'ZSCAN',
+  'XADD',
+  'XRANGE',
+  'XREVRANGE',
+  'XREAD',
+  'XINFO',
+  'XGROUP',
+  'PUBLISH',
+  'SUBSCRIBE',
+  'PSUBSCRIBE',
+  'MULTI',
+  'EXEC',
+  'DISCARD',
+  'WATCH',
+  'DBSIZE',
+  'CLIENT',
+  'CLUSTER',
+  'CONFIG',
+  'ACL'
+];
+
+const types = ['STRING', 'HASH', 'LIST', 'SET', 'ZSET', 'STREAM', 'REJSON-RL'];
+
+export const redisKeywordCatalog: DialectKeywordCatalog = {
+  dialect: 'redis',
+  keywords,
+  types,
+  phrases: [],
+  functions: []
+};

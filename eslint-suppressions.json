@@ -1,0 +1,445 @@
+{
+  "dashboard/renderer/DashboardEditor.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/DashboardToolbar.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/WidgetCard.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/dashboard.store.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/renderers/ChartRenderer.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/renderers/StatCardRenderer.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/renderers/advancedChartBuilder.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/useGridInteractions.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/utils/dashboard.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-useless-escape": {
+      "count": 2
+    }
+  },
+  "dashboard/renderer/utils/dashboardVariables.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/widget-config-drawer/CustomizeTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/widget-config-drawer/VariablesPopover.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/widget-config-drawer/WidgetConfigDrawer.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/widget-config-drawer/options/StatCardCustomizeOptions.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dashboard/renderer/widget-config-drawer/useWidgetDraft.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-d1/worker/D1Adapter.query.ts": {
+    "no-useless-escape": {
+      "count": 2
+    }
+  },
+  "dialect-d1/worker/D1Adapter.schema.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "dialect-elasticsearch/renderer/completion/dslCompletion.ts": {
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "dialect-mssql/worker/MSSQLAdapter.core.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-mssql/worker/MSSQLAdapter.table.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-mysql/renderer/MySQLFunctionEditor.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-mysql/shared/mysqlDump.ts": {
+    "no-useless-escape": {
+      "count": 6
+    }
+  },
+  "dialect-mysql/shared/mysqlSqlBuilder.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-mysql/worker/MySQLAdapter.core.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "dialect-mysql/worker/MySQLAdapter.table.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-mysql/worker/MySQLAdapter.trigger.ts": {
+    "no-useless-catch": {
+      "count": 1
+    }
+  },
+  "dialect-postgresql/main/backup/pgObjects.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "dialect-postgresql/shared/postgresSqlBuilder.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-postgresql/worker/PostgreSQLAdapter.core.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-postgresql/worker/PostgreSQLAdapter.table.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "dialect-sqlite/shared/family/sqliteDdlParsing.ts": {
+    "no-irregular-whitespace": {
+      "count": 2
+    },
+    "no-useless-escape": {
+      "count": 2
+    }
+  },
+  "dialect-sqlite/worker/SQLiteAdapter.query.ts": {
+    "no-useless-escape": {
+      "count": 2
+    }
+  },
+  "dialect-sqlite/worker/SQLiteAdapter.schema.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "kubernetes/main/ai/kubeAccess.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "kubernetes/main/ai/kubeTools.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "kubernetes/main/client/KubeClient.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "kubernetes/main/client/prometheus.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/main/handlers.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/main/testing/fakeApiServer.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/main/workerHost.ts": {
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "kubernetes/renderer/components/KubeApplicationTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeApplicationsTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeForwardsTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeGrid.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeHelmTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeKubectlTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeListTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeLogsTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeObjectTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeOverviewSections.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeOverviewTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeRbacTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeResourcesTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeShellTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubeTerminalTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/KubectlInstallPanel.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/metrics/KubeMetricsPanel.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/metrics/KubeMetricsSettingsForm.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/components/metrics/MetricsBody.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/metricsHistory.store.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/overview.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-constant-binary-expression": {
+      "count": 2
+    }
+  },
+  "kubernetes/renderer/overview/networkConfig.helpers.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/overview/networkConfig.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/overview/storageAccessCluster.helpers.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/overview/storageAccessCluster.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/overview/workloads.helpers.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/overview/workloads.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 4
+    }
+  },
+  "kubernetes/renderer/relatedLists.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/useKubeList.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/renderer/useKubeMetricsData.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "kubernetes/shared/kubePromql.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "ssh/main/SshHostConnection.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "ssh/main/handlers.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "ssh/renderer/components/SshMonitorTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "ssh/renderer/components/SshTerminalTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "ssh/renderer/components/sftp/FilePane.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "ssh/renderer/components/sftp/SftpTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "ssh/renderer/connection/sshSections.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "universe/renderer/runner.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  }
+}

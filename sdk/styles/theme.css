@@ -1,0 +1,149 @@
+@theme {
+  --spacing: var(--spacing);
+
+  /* ── TIER 2: Backgrounds ──────────────────────────────────── */
+  --color-bg-app: var(--color-bg-app);
+  --color-bg-surface: var(--color-bg-surface);
+  --color-bg-surface-low: var(--color-bg-surface-low);
+  --color-bg-surface-high: var(--color-bg-surface-high);
+  --color-bg-hover: var(--color-bg-hover);
+  --color-bg-active: var(--color-bg-active);
+
+  /* backwards-compat */
+  --color-bg-base: var(--color-bg-base);
+  --color-bg-panel: var(--color-bg-panel);
+  --color-bg-elevated: var(--color-bg-elevated);
+  --color-bg-overlay: var(--color-bg-overlay);
+
+  /* ── TIER 2: Borders ──────────────────────────────────────── */
+  --color-border: var(--color-border);
+  --color-border-subtle: var(--color-border-subtle);
+  --color-border-muted: var(--color-border-muted);
+  --color-border-focus: var(--color-border-focus);
+
+  /* ── TIER 2: Text ─────────────────────────────────────────── */
+  --color-text-normal: var(--color-text-normal);
+  --color-text-primary: var(--color-text-primary);
+  --color-text-secondary: var(--color-text-secondary);
+  --color-text-muted: var(--color-text-muted);
+  --color-text-disabled: var(--color-text-disabled);
+  --color-text-placeholder: var(--color-text-placeholder);
+  --color-text-link: var(--color-text-link);
+
+  /* ── TIER 2: Accent ───────────────────────────────────────── */
+  --color-accent: var(--color-accent);
+  --color-accent-hover: var(--color-accent-hover);
+  --color-accent-active: var(--color-accent-active);
+  --color-accent-muted: var(--color-accent-muted);
+  --color-accent-subtle: var(--color-accent-subtle);
+  --color-accent-border: var(--color-accent-border);
+  --color-chrome-accent: var(--color-chrome-accent);
+  --color-chrome-accent-hover: var(--color-chrome-accent-hover);
+  --color-chrome-accent-subtle: var(--color-chrome-accent-subtle);
+  --color-chrome-accent-border: var(--color-chrome-accent-border);
+
+  /* ── TIER 2: Success ──────────────────────────────────────── */
+  --color-success: var(--color-success);
+  --color-success-hover: var(--color-success-hover);
+  --color-success-active: var(--color-success-active);
+  --color-success-subtle: var(--color-success-subtle);
+  --color-success-muted: var(--color-success-muted);
+  --color-success-border: var(--color-success-border);
+
+  /* ── TIER 2: Warning ──────────────────────────────────────── */
+  --color-warning: var(--color-warning);
+  --color-warning-hover: var(--color-warning-hover);
+  --color-warning-active: var(--color-warning-active);
+  --color-warning-subtle: var(--color-warning-subtle);
+  --color-warning-muted: var(--color-warning-muted);
+  --color-warning-border: var(--color-warning-border);
+
+  /* ── TIER 2: Error / Danger ───────────────────────────────── */
+  --color-error: var(--color-error);
+  --color-error-hover: var(--color-error-hover);
+  --color-error-active: var(--color-error-active);
+  --color-error-subtle: var(--color-error-subtle);
+  --color-error-muted: var(--color-error-muted);
+  --color-error-border: var(--color-error-border);
+
+  /* ── TIER 2: AI ───────────────────────────────────────────── */
+  --color-ai: var(--color-ai);
+  --color-ai-hover: var(--color-ai-hover);
+  --color-ai-active: var(--color-ai-active);
+  --color-ai-subtle: var(--color-ai-subtle);
+  --color-ai-muted: var(--color-ai-muted);
+  --color-ai-border: var(--color-ai-border);
+
+  /* ── TIER 3: Log sources ───────────────────────────────────── */
+  --color-log-1: var(--color-log-1);
+  --color-log-2: var(--color-log-2);
+  --color-log-3: var(--color-log-3);
+  --color-log-4: var(--color-log-4);
+  --color-log-5: var(--color-log-5);
+
+  /* ── TIER 2: Contrast text ────────────────────────────────── */
+  --color-text-on-accent: var(--color-text-on-accent);
+  --color-text-on-chrome-accent: var(--color-text-on-chrome-accent);
+  --color-text-on-success: var(--color-text-on-success);
+  --color-text-on-warning: var(--color-text-on-warning);
+  --color-text-on-danger: var(--color-text-on-danger);
+  --color-text-on-ai: var(--color-text-on-ai);
+
+  /* ── TIER 3: SQL Syntax ───────────────────────────────────── */
+  --color-sql-default: var(--color-sql-default);
+  --color-sql-keyword: var(--color-sql-keyword);
+  --color-sql-function: var(--color-sql-function);
+  --color-sql-string: var(--color-sql-string);
+  --color-sql-number: var(--color-sql-number);
+  --color-sql-comment: var(--color-sql-comment);
+  --color-sql-operator: var(--color-sql-operator);
+
+  /* ── TIER 3: Data Grid ────────────────────────────────────── */
+  --color-datagrid-header-bg: var(--color-datagrid-header-bg);
+  --color-datagrid-header-text: var(--color-datagrid-header-text);
+  --color-datagrid-border: var(--color-datagrid-border);
+  --color-datagrid-row-even: var(--color-datagrid-row-even);
+  --color-datagrid-row-odd: var(--color-datagrid-row-odd);
+  --color-datagrid-row-hover: var(--color-datagrid-row-hover);
+  --color-datagrid-cell-selected: var(--color-datagrid-cell-selected);
+  --color-datagrid-cell-modified: var(--color-datagrid-cell-modified);
+  --color-datagrid-cell-null: var(--color-datagrid-cell-null);
+  --color-datagrid-cell-error: var(--color-datagrid-cell-error);
+
+  /* ── TIER 3: Status ───────────────────────────────────────── */
+  --color-status-success: var(--color-status-success);
+  --color-status-error: var(--color-status-error);
+  --color-status-running: var(--color-status-running);
+  --color-status-warning: var(--color-status-warning);
+
+  /* ── Fonts ────────────────────────────────────────────────── */
+  --font-sans: var(--font-ui), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* ── Font Sizes ───────────────────────────────────────────── */
+  --text-xs: var(--text-xs);
+  --text-sm: var(--text-sm);
+  --text-base: var(--text-base);
+  --text-md: var(--text-md);
+  --text-lg: var(--text-lg);
+  --text-xl: var(--text-xl);
+  --text-2xl: var(--text-2xl);
+
+  /* ── Border Radii ─────────────────────────────────────────── */
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-full: var(--radius-full);
+
+  /* ── Layout ───────────────────────────────────────────────── */
+  --spacing-sidebar: var(--sidebar-width);
+  --spacing-tabbar: var(--tab-bar-height);
+  --spacing-statusbar: var(--status-bar-height);
+  --spacing-toolbar: var(--toolbar-height);
+
+  /* ── Transitions ──────────────────────────────────────────── */
+  --transition-duration-fast: 100ms;
+  --transition-duration-normal: 180ms;
+  --transition-duration-slow: 280ms;
+}

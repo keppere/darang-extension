@@ -1,0 +1,76 @@
+# What KubeClient.cluster.integration.test.ts expects a real cluster (k3s) to hold:
+#
+#   kubectl apply -f electron/kube/testing/cluster-fixtures.yaml
+#
+# The namespace must exist for a few seconds before its workloads are accepted (the default ServiceAccount is created
+# lazily), so apply it twice if the first run complains. The drain test (KUBE_TEST_DRAIN=1) evicts `ticker` for good:
+# delete and apply it again before another run.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: darang-uat
+---
+# A bare pod that prints `tick N` every second. The tests read its log from the container named `main`.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ticker
+  namespace: darang-uat
+spec:
+  containers:
+    - name: main
+      image: busybox:1.36
+      command: ['sh', '-c', 'i=0; while true; do i=$((i+1)); echo "tick $i"; sleep 1; done']
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: darang-uat
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      containers:
+        - name: main
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+---
+# 8080 reaches the pods' port named `http`, which is how the tunnel test checks a named target port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: darang-uat
+spec:
+  selector: { app: web }
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# The tests reveal key `password` and expect the value `hunter2`, and check it never appears in the YAML they read.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: creds
+  namespace: darang-uat
+type: Opaque
+stringData:
+  password: hunter2
+---
+# Used to test that object names containing colons can be applied and deleted.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: uat:viewer
+rules:
+  - apiGroups: ['']
+    resources: ['pods']
+    verbs: ['get', 'list']

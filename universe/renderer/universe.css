@@ -1,0 +1,16 @@
+/* The Universe tab: a body under the pointer can be clicked, aiming wants a crosshair, and a drag that turns the camera
+   keeps the grab cursor over whatever is beneath it. The pane's own controls set their cursors, so these win over them
+   while they apply. */
+.universe-pick,
+.universe-pick * {
+  cursor: pointer !important;
+}
+.universe-aim,
+.universe-aim * {
+  cursor: crosshair !important;
+}
+.universe-drag,
+.universe-drag * {
+  cursor: grabbing !important;
+  user-select: none;
+}

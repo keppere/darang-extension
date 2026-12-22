@@ -1,0 +1,2053 @@
+{
+  "server": "redis",
+  "version": "8.12.2",
+  "commandInfo": [
+    [
+      "get",
+      2,
+      ["readonly", "fast"],
+      1,
+      1,
+      1,
+      ["@read", "@string", "@fast"],
+      [],
+      [
+        [
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "set",
+      -3,
+      ["write", "denyoom"],
+      1,
+      1,
+      1,
+      ["@write", "@string", "@slow"],
+      [],
+      [
+        [
+          "notes",
+          "RW and ACCESS due to the optional `GET` argument",
+          "flags",
+          ["RW", "access", "update", "variable_flags"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "info",
+      -1,
+      ["loading", "stale"],
+      0,
+      0,
+      0,
+      ["@slow", "@dangerous"],
+      ["nondeterministic_output", "request_policy:all_shards", "response_policy:special"],
+      [],
+      []
+    ],
+    [
+      "ping",
+      -1,
+      ["fast"],
+      0,
+      0,
+      0,
+      ["@fast", "@connection"],
+      ["request_policy:all_shards", "response_policy:all_succeeded"],
+      [],
+      []
+    ],
+    ["echo", 2, ["loading", "stale", "fast"], 0, 0, 0, ["@fast", "@connection"], [], [], []],
+    [
+      "time",
+      1,
+      ["loading", "stale", "fast"],
+      0,
+      0,
+      0,
+      ["@fast"],
+      ["nondeterministic_output"],
+      [],
+      []
+    ],
+    [
+      "role",
+      1,
+      ["noscript", "loading", "stale", "fast"],
+      0,
+      0,
+      0,
+      ["@admin", "@fast", "@dangerous"],
+      [],
+      [],
+      []
+    ],
+    [
+      "eval",
+      -3,
+      ["noscript", "stale", "skip_monitor", "no_mandatory_keys", "movablekeys", "script_runner"],
+      0,
+      0,
+      0,
+      ["@slow", "@scripting"],
+      [],
+      [
+        [
+          "notes",
+          "We cannot tell how the keys will be used so we assume the worst, RW and UPDATE",
+          "flags",
+          ["RW", "access", "update"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 2]],
+          "find_keys",
+          ["type", "keynum", "spec", ["keynumidx", 0, "firstkey", 1, "keystep", 1]]
+        ]
+      ],
+      []
+    ],
+    [
+      "eval_ro",
+      -3,
+      [
+        "readonly",
+        "noscript",
+        "stale",
+        "skip_monitor",
+        "no_mandatory_keys",
+        "movablekeys",
+        "script_runner"
+      ],
+      0,
+      0,
+      0,
+      ["@slow", "@scripting"],
+      [],
+      [
+        [
+          "notes",
+          "We cannot tell how the keys will be used so we assume the worst, RO and ACCESS",
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 2]],
+          "find_keys",
+          ["type", "keynum", "spec", ["keynumidx", 0, "firstkey", 1, "keystep", 1]]
+        ]
+      ],
+      []
+    ],
+    [
+      "evalsha",
+      -3,
+      ["noscript", "stale", "skip_monitor", "no_mandatory_keys", "movablekeys", "script_runner"],
+      0,
+      0,
+      0,
+      ["@slow", "@scripting"],
+      [],
+      [
+        [
+          "flags",
+          ["RW", "access", "update"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 2]],
+          "find_keys",
+          ["type", "keynum", "spec", ["keynumidx", 0, "firstkey", 1, "keystep", 1]]
+        ]
+      ],
+      []
+    ],
+    [
+      "fcall",
+      -3,
+      ["noscript", "stale", "skip_monitor", "no_mandatory_keys", "movablekeys", "script_runner"],
+      0,
+      0,
+      0,
+      ["@slow", "@scripting"],
+      [],
+      [
+        [
+          "notes",
+          "We cannot tell how the keys will be used so we assume the worst, RW and UPDATE",
+          "flags",
+          ["RW", "access", "update"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 2]],
+          "find_keys",
+          ["type", "keynum", "spec", ["keynumidx", 0, "firstkey", 1, "keystep", 1]]
+        ]
+      ],
+      []
+    ],
+    [
+      "fcall_ro",
+      -3,
+      [
+        "readonly",
+        "noscript",
+        "stale",
+        "skip_monitor",
+        "no_mandatory_keys",
+        "movablekeys",
+        "script_runner"
+      ],
+      0,
+      0,
+      0,
+      ["@slow", "@scripting"],
+      [],
+      [
+        [
+          "notes",
+          "We cannot tell how the keys will be used so we assume the worst, RO and ACCESS",
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 2]],
+          "find_keys",
+          ["type", "keynum", "spec", ["keynumidx", 0, "firstkey", 1, "keystep", 1]]
+        ]
+      ],
+      []
+    ],
+    [
+      "flushdb",
+      -1,
+      ["write"],
+      0,
+      0,
+      0,
+      ["@keyspace", "@write", "@slow", "@dangerous"],
+      ["request_policy:all_shards", "response_policy:all_succeeded"],
+      [],
+      []
+    ],
+    [
+      "flushall",
+      -1,
+      ["write"],
+      0,
+      0,
+      0,
+      ["@keyspace", "@write", "@slow", "@dangerous"],
+      ["request_policy:all_shards", "response_policy:all_succeeded"],
+      [],
+      []
+    ],
+    [
+      "keys",
+      2,
+      ["readonly"],
+      0,
+      0,
+      0,
+      ["@keyspace", "@read", "@slow", "@dangerous"],
+      ["request_policy:all_shards", "nondeterministic_output_order"],
+      [],
+      []
+    ],
+    [
+      "scan",
+      -2,
+      ["readonly"],
+      0,
+      0,
+      0,
+      ["@keyspace", "@read", "@slow"],
+      ["nondeterministic_output", "request_policy:special", "response_policy:special"],
+      [],
+      []
+    ],
+    [
+      "config",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "config|get",
+          -3,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "config|resetstat",
+          2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        ["config|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "config|rewrite",
+          2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "config|set",
+          -4,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ]
+      ]
+    ],
+    [
+      "client",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "client|list",
+          -2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous", "@connection"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "client|caching",
+          3,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|unpause",
+          2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|tracking",
+          -3,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|getname",
+          2,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|unblock",
+          -3,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|trackinginfo",
+          2,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|pause",
+          -3,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|reply",
+          3,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|info",
+          2,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "client|no-evict",
+          3,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|id",
+          2,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|setname",
+          3,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "client|no-touch",
+          3,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          [],
+          [],
+          []
+        ],
+        ["client|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow", "@connection"], [], [], []],
+        [
+          "client|kill",
+          -3,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|getredir",
+          2,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          [],
+          [],
+          []
+        ],
+        [
+          "client|setinfo",
+          4,
+          ["noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@connection"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ]
+      ]
+    ],
+    [
+      "acl",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "acl|dryrun",
+          -4,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "acl|save",
+          2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "acl|list",
+          2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "acl|deluser",
+          -3,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "acl|setuser",
+          -3,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "acl|users",
+          2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        ["acl|cat", -2, ["noscript", "loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "acl|load",
+          2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        ["acl|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "acl|getuser",
+          3,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "acl|log",
+          -2,
+          ["admin", "noscript", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        ["acl|whoami", 2, ["noscript", "loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        ["acl|genpass", -2, ["noscript", "loading", "stale"], 0, 0, 0, ["@slow"], [], [], []]
+      ]
+    ],
+    [
+      "script",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "script|load",
+          3,
+          ["noscript", "stale"],
+          0,
+          0,
+          0,
+          ["@slow", "@scripting"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        ["script|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow", "@scripting"], [], [], []],
+        [
+          "script|kill",
+          2,
+          ["noscript", "allow_busy"],
+          0,
+          0,
+          0,
+          ["@slow", "@scripting"],
+          ["request_policy:all_shards", "response_policy:one_succeeded"],
+          [],
+          []
+        ],
+        [
+          "script|flush",
+          -2,
+          ["noscript"],
+          0,
+          0,
+          0,
+          ["@slow", "@scripting"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        ["script|debug", 3, ["noscript"], 0, 0, 0, ["@slow", "@scripting"], [], [], []],
+        [
+          "script|exists",
+          -3,
+          ["noscript"],
+          0,
+          0,
+          0,
+          ["@slow", "@scripting"],
+          ["request_policy:all_shards", "response_policy:agg_logical_and"],
+          [],
+          []
+        ]
+      ]
+    ],
+    [
+      "function",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "function|list",
+          -2,
+          ["noscript"],
+          0,
+          0,
+          0,
+          ["@slow", "@scripting"],
+          ["nondeterministic_output_order"],
+          [],
+          []
+        ],
+        [
+          "function|restore",
+          -3,
+          ["write", "denyoom", "noscript"],
+          0,
+          0,
+          0,
+          ["@write", "@slow", "@scripting"],
+          ["request_policy:all_shards", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "function|flush",
+          -2,
+          ["write", "noscript"],
+          0,
+          0,
+          0,
+          ["@write", "@slow", "@scripting"],
+          ["request_policy:all_shards", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "function|delete",
+          3,
+          ["write", "noscript"],
+          0,
+          0,
+          0,
+          ["@write", "@slow", "@scripting"],
+          ["request_policy:all_shards", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "function|load",
+          -3,
+          ["write", "denyoom", "noscript"],
+          0,
+          0,
+          0,
+          ["@write", "@slow", "@scripting"],
+          ["request_policy:all_shards", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        ["function|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow", "@scripting"], [], [], []],
+        ["function|dump", 2, ["noscript"], 0, 0, 0, ["@slow", "@scripting"], [], [], []],
+        [
+          "function|kill",
+          2,
+          ["noscript", "allow_busy"],
+          0,
+          0,
+          0,
+          ["@slow", "@scripting"],
+          ["request_policy:all_shards", "response_policy:one_succeeded"],
+          [],
+          []
+        ],
+        [
+          "function|stats",
+          2,
+          ["noscript", "allow_busy"],
+          0,
+          0,
+          0,
+          ["@slow", "@scripting"],
+          ["nondeterministic_output", "request_policy:all_shards", "response_policy:special"],
+          [],
+          []
+        ]
+      ]
+    ],
+    [
+      "cluster",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        ["cluster|myid", 2, ["loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "cluster|shards",
+          2,
+          ["loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|nodes",
+          2,
+          ["loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|forget",
+          3,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|setslot",
+          -4,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|delslots",
+          -3,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|count-failure-reports",
+          3,
+          ["admin", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|getkeysinslot",
+          4,
+          ["stale"],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        ["cluster|countkeysinslot", 3, ["stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "cluster|set-config-epoch",
+          3,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|addslotsrange",
+          -4,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|replicas",
+          3,
+          ["admin", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|delslotsrange",
+          -4,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|info",
+          2,
+          ["loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|slots",
+          2,
+          ["loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|reset",
+          -2,
+          ["admin", "noscript", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|flushslots",
+          2,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|syncslots",
+          -3,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|bumpepoch",
+          2,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|saveconfig",
+          2,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|replicate",
+          3,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|myshardid",
+          2,
+          ["loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|meet",
+          -4,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        ["cluster|keyslot", 3, ["loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "cluster|slot-stats",
+          -4,
+          ["loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output", "request_policy:all_shards"],
+          [],
+          []
+        ],
+        ["cluster|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "cluster|slaves",
+          3,
+          ["admin", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|links",
+          2,
+          ["loading", "stale"],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "cluster|addslots",
+          -3,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|failover",
+          -2,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "cluster|migration",
+          -4,
+          ["admin", "stale", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ]
+      ]
+    ],
+    [
+      "object",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "object|encoding",
+          3,
+          ["readonly"],
+          2,
+          2,
+          1,
+          ["@keyspace", "@read", "@slow"],
+          ["nondeterministic_output"],
+          [
+            [
+              "flags",
+              ["RO"],
+              "begin_search",
+              ["type", "index", "spec", ["index", 2]],
+              "find_keys",
+              ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+            ]
+          ],
+          []
+        ],
+        ["object|help", 2, ["loading", "stale"], 0, 0, 0, ["@keyspace", "@slow"], [], [], []],
+        [
+          "object|refcount",
+          3,
+          ["readonly"],
+          2,
+          2,
+          1,
+          ["@keyspace", "@read", "@slow"],
+          ["nondeterministic_output"],
+          [
+            [
+              "flags",
+              ["RO"],
+              "begin_search",
+              ["type", "index", "spec", ["index", 2]],
+              "find_keys",
+              ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+            ]
+          ],
+          []
+        ],
+        [
+          "object|freq",
+          3,
+          ["readonly"],
+          2,
+          2,
+          1,
+          ["@keyspace", "@read", "@slow"],
+          ["nondeterministic_output"],
+          [
+            [
+              "flags",
+              ["RO"],
+              "begin_search",
+              ["type", "index", "spec", ["index", 2]],
+              "find_keys",
+              ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+            ]
+          ],
+          []
+        ],
+        [
+          "object|idletime",
+          3,
+          ["readonly"],
+          2,
+          2,
+          1,
+          ["@keyspace", "@read", "@slow"],
+          ["nondeterministic_output"],
+          [
+            [
+              "flags",
+              ["RO"],
+              "begin_search",
+              ["type", "index", "spec", ["index", 2]],
+              "find_keys",
+              ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+            ]
+          ],
+          []
+        ]
+      ]
+    ],
+    [
+      "xinfo",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        ["xinfo|help", 2, ["loading", "stale"], 0, 0, 0, ["@stream", "@slow"], [], [], []],
+        [
+          "xinfo|stream",
+          -3,
+          ["readonly"],
+          2,
+          2,
+          1,
+          ["@read", "@stream", "@slow"],
+          [],
+          [
+            [
+              "flags",
+              ["RO", "access"],
+              "begin_search",
+              ["type", "index", "spec", ["index", 2]],
+              "find_keys",
+              ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+            ]
+          ],
+          []
+        ],
+        [
+          "xinfo|groups",
+          3,
+          ["readonly"],
+          2,
+          2,
+          1,
+          ["@read", "@stream", "@slow"],
+          [],
+          [
+            [
+              "flags",
+              ["RO", "access"],
+              "begin_search",
+              ["type", "index", "spec", ["index", 2]],
+              "find_keys",
+              ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+            ]
+          ],
+          []
+        ],
+        [
+          "xinfo|consumers",
+          4,
+          ["readonly"],
+          2,
+          2,
+          1,
+          ["@read", "@stream", "@slow"],
+          ["nondeterministic_output"],
+          [
+            [
+              "flags",
+              ["RO", "access"],
+              "begin_search",
+              ["type", "index", "spec", ["index", 2]],
+              "find_keys",
+              ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+            ]
+          ],
+          []
+        ]
+      ]
+    ],
+    [
+      "memory",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "memory|doctor",
+          2,
+          [],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output", "request_policy:all_shards", "response_policy:special"],
+          [],
+          []
+        ],
+        ["memory|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "memory|malloc-stats",
+          2,
+          [],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output", "request_policy:all_shards", "response_policy:special"],
+          [],
+          []
+        ],
+        [
+          "memory|purge",
+          2,
+          [],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["request_policy:all_shards", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "memory|stats",
+          2,
+          [],
+          0,
+          0,
+          0,
+          ["@slow"],
+          ["nondeterministic_output", "request_policy:all_shards", "response_policy:special"],
+          [],
+          []
+        ],
+        [
+          "memory|usage",
+          -3,
+          ["readonly"],
+          2,
+          2,
+          1,
+          ["@read", "@slow"],
+          [],
+          [
+            [
+              "flags",
+              ["RO"],
+              "begin_search",
+              ["type", "index", "spec", ["index", 2]],
+              "find_keys",
+              ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+            ]
+          ],
+          []
+        ]
+      ]
+    ],
+    [
+      "slowlog",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "slowlog|reset",
+          2,
+          ["admin", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "response_policy:all_succeeded"],
+          [],
+          []
+        ],
+        [
+          "slowlog|len",
+          2,
+          ["admin", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "response_policy:agg_sum", "nondeterministic_output"],
+          [],
+          []
+        ],
+        [
+          "slowlog|get",
+          -2,
+          ["admin", "loading", "stale"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["request_policy:all_nodes", "nondeterministic_output"],
+          [],
+          []
+        ],
+        ["slowlog|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow"], [], [], []]
+      ]
+    ],
+    [
+      "hgetall",
+      2,
+      ["readonly"],
+      1,
+      1,
+      1,
+      ["@read", "@hash", "@slow"],
+      ["nondeterministic_output_order"],
+      [
+        [
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "hset",
+      -4,
+      ["write", "denyoom", "fast"],
+      1,
+      1,
+      1,
+      ["@write", "@hash", "@fast"],
+      [],
+      [
+        [
+          "flags",
+          ["RW", "update"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "smembers",
+      2,
+      ["readonly"],
+      1,
+      1,
+      1,
+      ["@read", "@set", "@slow"],
+      ["nondeterministic_output_order"],
+      [
+        [
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "lrange",
+      4,
+      ["readonly"],
+      1,
+      1,
+      1,
+      ["@read", "@list", "@slow"],
+      [],
+      [
+        [
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "zrange",
+      -4,
+      ["readonly"],
+      1,
+      1,
+      1,
+      ["@read", "@sortedset", "@slow"],
+      [],
+      [
+        [
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "sort",
+      -2,
+      ["write", "denyoom", "movablekeys"],
+      1,
+      1,
+      1,
+      ["@write", "@set", "@sortedset", "@list", "@slow", "@dangerous"],
+      [],
+      [
+        [
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ],
+        [
+          "notes",
+          "For the optional BY/GET keyword. It is marked 'unknown' because the key names derive from the content of the key we sort",
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "unknown", "spec", []],
+          "find_keys",
+          ["type", "unknown", "spec", []]
+        ],
+        [
+          "notes",
+          "For the optional STORE keyword. It is marked 'unknown' because the keyword can appear anywhere in the argument array",
+          "flags",
+          ["OW", "update"],
+          "begin_search",
+          ["type", "unknown", "spec", []],
+          "find_keys",
+          ["type", "unknown", "spec", []]
+        ]
+      ],
+      []
+    ],
+    [
+      "sort_ro",
+      -2,
+      ["readonly", "movablekeys"],
+      1,
+      1,
+      1,
+      ["@read", "@set", "@sortedset", "@list", "@slow", "@dangerous"],
+      [],
+      [
+        [
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ],
+        [
+          "notes",
+          "For the optional BY/GET keyword. It is marked 'unknown' because the key names derive from the content of the key we sort",
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "unknown", "spec", []],
+          "find_keys",
+          ["type", "unknown", "spec", []]
+        ]
+      ],
+      []
+    ],
+    [
+      "shutdown",
+      -1,
+      ["admin", "noscript", "loading", "stale", "no_multi", "allow_busy"],
+      0,
+      0,
+      0,
+      ["@admin", "@slow", "@dangerous"],
+      [],
+      [],
+      []
+    ],
+    [
+      "debug",
+      -2,
+      ["admin", "noscript", "loading", "stale"],
+      0,
+      0,
+      0,
+      ["@admin", "@slow", "@dangerous"],
+      [],
+      [],
+      []
+    ],
+    [
+      "replicaof",
+      3,
+      ["admin", "noscript", "stale", "no_async_loading"],
+      0,
+      0,
+      0,
+      ["@admin", "@slow", "@dangerous"],
+      [],
+      [],
+      []
+    ],
+    [
+      "failover",
+      -1,
+      ["admin", "noscript", "stale"],
+      0,
+      0,
+      0,
+      ["@admin", "@slow", "@dangerous"],
+      [],
+      [],
+      []
+    ],
+    [
+      "module",
+      -2,
+      [],
+      0,
+      0,
+      0,
+      ["@slow"],
+      [],
+      [],
+      [
+        [
+          "module|load",
+          -3,
+          ["admin", "noscript", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "module|unload",
+          3,
+          ["admin", "noscript", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ],
+        [
+          "module|list",
+          2,
+          ["admin", "noscript"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          ["nondeterministic_output_order"],
+          [],
+          []
+        ],
+        ["module|help", 2, ["loading", "stale"], 0, 0, 0, ["@slow"], [], [], []],
+        [
+          "module|loadex",
+          -3,
+          ["admin", "noscript", "no_async_loading"],
+          0,
+          0,
+          0,
+          ["@admin", "@slow", "@dangerous"],
+          [],
+          [],
+          []
+        ]
+      ]
+    ],
+    [
+      "blpop",
+      -3,
+      ["write", "blocking"],
+      1,
+      -2,
+      1,
+      ["@write", "@list", "@slow", "@blocking"],
+      [],
+      [
+        [
+          "flags",
+          ["RW", "access", "delete"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", -2, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "subscribe",
+      -2,
+      ["denyoom", "pubsub", "noscript", "loading", "stale"],
+      0,
+      0,
+      0,
+      ["@pubsub", "@slow"],
+      [],
+      [],
+      []
+    ],
+    [
+      "monitor",
+      1,
+      ["admin", "noscript", "loading", "stale"],
+      0,
+      0,
+      0,
+      ["@admin", "@slow", "@dangerous"],
+      [],
+      [],
+      []
+    ],
+    [
+      "hello",
+      -1,
+      ["noscript", "loading", "stale", "fast", "no_auth", "allow_busy"],
+      0,
+      0,
+      0,
+      ["@fast", "@connection"],
+      [],
+      [],
+      []
+    ],
+    ["select", 2, ["loading", "stale", "fast"], 0, 0, 0, ["@fast", "@connection"], [], [], []],
+    [
+      "multi",
+      1,
+      ["noscript", "loading", "stale", "fast", "allow_busy"],
+      0,
+      0,
+      0,
+      ["@fast", "@transaction"],
+      [],
+      [],
+      []
+    ],
+    [
+      "exec",
+      1,
+      ["noscript", "loading", "stale", "skip_slowlog"],
+      0,
+      0,
+      0,
+      ["@slow", "@transaction"],
+      [],
+      [],
+      []
+    ],
+    [
+      "dbsize",
+      1,
+      ["readonly", "fast"],
+      0,
+      0,
+      0,
+      ["@keyspace", "@read", "@fast"],
+      ["request_policy:all_shards", "response_policy:agg_sum"],
+      [],
+      []
+    ],
+    [
+      "del",
+      -2,
+      ["write"],
+      1,
+      -1,
+      1,
+      ["@keyspace", "@write", "@slow"],
+      ["request_policy:multi_shard", "response_policy:agg_sum"],
+      [
+        [
+          "flags",
+          ["RM", "delete"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", -1, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "unlink",
+      -2,
+      ["write", "fast"],
+      1,
+      -1,
+      1,
+      ["@keyspace", "@write", "@fast"],
+      ["request_policy:multi_shard", "response_policy:agg_sum"],
+      [
+        [
+          "flags",
+          ["RM", "delete"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", -1, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "expire",
+      -3,
+      ["write", "fast"],
+      1,
+      1,
+      1,
+      ["@keyspace", "@write", "@fast"],
+      [],
+      [
+        [
+          "flags",
+          ["RW", "update"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "ttl",
+      2,
+      ["readonly", "fast"],
+      1,
+      1,
+      1,
+      ["@keyspace", "@read", "@fast"],
+      ["nondeterministic_output"],
+      [
+        [
+          "flags",
+          ["RO", "access"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "type",
+      2,
+      ["readonly", "fast"],
+      1,
+      1,
+      1,
+      ["@keyspace", "@read", "@fast"],
+      [],
+      [
+        [
+          "flags",
+          ["RO"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "publish",
+      3,
+      ["pubsub", "loading", "stale", "fast"],
+      0,
+      0,
+      0,
+      ["@pubsub", "@fast"],
+      [],
+      [],
+      []
+    ],
+    [
+      "xack",
+      -4,
+      ["write", "fast"],
+      1,
+      1,
+      1,
+      ["@write", "@stream", "@fast"],
+      [],
+      [
+        [
+          "flags",
+          ["RW", "update"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "xtrim",
+      -4,
+      ["write"],
+      1,
+      1,
+      1,
+      ["@write", "@stream", "@slow"],
+      ["nondeterministic_output"],
+      [
+        [
+          "flags",
+          ["RW", "delete"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ],
+    [
+      "xclaim",
+      -6,
+      ["write", "fast"],
+      1,
+      1,
+      1,
+      ["@write", "@stream", "@fast"],
+      ["nondeterministic_output"],
+      [
+        [
+          "flags",
+          ["RW", "update"],
+          "begin_search",
+          ["type", "index", "spec", ["index", 1]],
+          "find_keys",
+          ["type", "range", "spec", ["lastkey", 0, "keystep", 1, "limit", 0]]
+        ]
+      ],
+      []
+    ]
+  ]
+}

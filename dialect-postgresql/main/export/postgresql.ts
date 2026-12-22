@@ -1,0 +1,210 @@
+import {
+  commonExportStrategy as commonStrategy,
+  quoteDouble,
+  type ExportDialectStrategy,
+  type ExportView
+} from '@host/main/dialects';
+import { buildCreateTypeDDL, buildDropTypeDDL, getPostgresCustomTypes } from './postgresqlTypes';
+import { postgresSequenceDdl } from './postgresqlSequences';
+import {
+  buildIdentityResetSQL,
+  buildPostgresTableDdl,
+  buildPostgresToMysqlTableDdl,
+  getMaterializedViewDDL,
+  getMaterializedViewIndexDefs
+} from './postgresqlDdl';
+import {
+  buildPostgresRefreshMaterializedView,
+  sortPostgresViewsByDependency
+} from './postgresqlExportSql';
+
+const qualified = (schema: string, name: string) => `${quoteDouble(schema)}.${quoteDouble(name)}`;
+
+export const postgresqlStrategy: ExportDialectStrategy = {
+  ...commonStrategy,
+  stepIsolation: 'savepoint',
+
+  async selectedViewKinds(adapter, database, schemas) {
+    const kindMap = new Map<string, ExportView['kind']>();
+    for (const s of schemas) {
+      try {
+        const objs = await adapter.getTables(database, s);
+        for (const o of objs) {
+          if (o.type === 'view' || o.type === 'materialized_view') {
+            kindMap.set(`${s}.${o.name}`, o.type);
+          }
+        }
+      } catch {
+        // Ignore: best-effort introspection
+      }
+    }
+    return kindMap;
+  },
+
+  async partitionEdges(adapter, database) {
+    const res = await adapter.query<{
+      child_schema: string;
+      child_name: string;
+      parent_schema: string;
+      parent_name: string;
+    }>(
+      `
+                SELECT
+                  cn.nspname AS child_schema,
+                  c.relname AS child_name,
+                  pn.nspname AS parent_schema,
+                  p.relname AS parent_name
+                FROM pg_inherits inh
+                JOIN pg_class c ON c.oid = inh.inhrelid
+                JOIN pg_namespace cn ON cn.oid = c.relnamespace
+                JOIN pg_class p ON p.oid = inh.inhparent
+                JOIN pg_namespace pn ON pn.oid = p.relnamespace
+              `,
+      [],
+      database
+    );
+    return res.rows.map(row => ({
+      child: { schema: row.child_schema, name: row.child_name },
+      parent: { schema: row.parent_schema, name: row.parent_name }
+    }));
+  },
+
+  async partitionedTables(adapter, database) {
+    const res = await adapter.query<{
+      parent_schema: string;
+      parent_name: string;
+      child_schema: string | null;
+      child_name: string | null;
+    }>(
+      `
+            SELECT
+              pn.nspname AS parent_schema,
+              p.relname AS parent_name,
+              cn.nspname AS child_schema,
+              c.relname AS child_name
+            FROM pg_class p
+            JOIN pg_namespace pn ON pn.oid = p.relnamespace
+            LEFT JOIN pg_inherits inh ON inh.inhparent = p.oid
+            LEFT JOIN pg_class c ON c.oid = inh.inhrelid
+            LEFT JOIN pg_namespace cn ON cn.oid = c.relnamespace
+            WHERE p.relkind = 'p'
+          `,
+      [],
+      database
+    );
+    return res.rows.map(row => ({
+      parent: { schema: row.parent_schema, name: row.parent_name },
+      child:
+        row.child_schema !== null && row.child_name !== null
+          ? { schema: row.child_schema, name: row.child_name }
+          : null
+    }));
+  },
+
+  databaseDdl(database, { drop, create }) {
+    const qDb = quoteDouble(database);
+    let text = '';
+    if (drop) text += `DROP DATABASE IF EXISTS ${qDb};\n`;
+    if (create) text += `CREATE DATABASE ${qDb};\n` + `\\c ${qDb}` + '\n\n';
+    return text;
+  },
+
+  async dropTriggerSql(source, database, trigger) {
+    try {
+      const trgDef = await source.getTrigger(database, trigger.name, trigger.schema);
+      return `DROP TRIGGER IF EXISTS ${quoteDouble(trigger.name)} ON ${qualified(trigger.schema, trgDef.table)} CASCADE;`;
+    } catch {
+      // Ignore: best-effort introspection
+      return undefined;
+    }
+  },
+  dropViewSql: view =>
+    `${view.kind === 'materialized_view' ? 'DROP MATERIALIZED VIEW' : 'DROP VIEW'} IF EXISTS ${qualified(view.schema, view.name)} CASCADE;`,
+  liveDropViewSql: (view, quote) =>
+    `${view.kind === 'materialized_view' ? 'DROP MATERIALIZED VIEW' : 'DROP VIEW'} IF EXISTS ${quote(view.schema)}.${quote(view.name)} CASCADE`,
+  dropTableSql: (quote, table) =>
+    `DROP TABLE IF EXISTS ${quoteDouble(table.schema)}.${quote(table.name)} CASCADE;`,
+  dropForeignKeySql: (table, fk) =>
+    `ALTER TABLE ${qualified(table.schema, table.name)} DROP CONSTRAINT IF EXISTS ${quoteDouble(fk.name)};`,
+
+  async extensionsSql(adapter, database) {
+    const res = await adapter.query(
+      `SELECT e.extname AS name, n.nspname AS schema
+         FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+        WHERE e.extname <> 'plpgsql' ORDER BY e.extname`,
+      [],
+      database
+    );
+    return res.rows.flatMap(row => {
+      const name = String(row.name);
+      const schema = String(row.schema);
+      return [
+        ...(schema === 'public' ? [] : [`CREATE SCHEMA IF NOT EXISTS ${quoteDouble(schema)};`]),
+        `CREATE EXTENSION IF NOT EXISTS ${quoteDouble(name)} WITH SCHEMA ${quoteDouble(schema)};`
+      ];
+    });
+  },
+  async customTypes(adapter, database) {
+    return (await getPostgresCustomTypes(adapter, database)).map(type => ({
+      schema: type.schema,
+      name: type.name,
+      createSql: buildCreateTypeDDL(type),
+      dropSql: buildDropTypeDDL(type)
+    }));
+  },
+  materializedViewDdl: (adapter, database, view) =>
+    getMaterializedViewDDL(adapter, database, view.name, view.schema),
+  refreshMaterializedViewSql: view => buildPostgresRefreshMaterializedView(view.schema, view.name),
+  materializedViewIndexSql: (adapter, database, view) =>
+    getMaterializedViewIndexDefs(adapter, database, view.schema, view.name),
+  sequenceDdl: postgresSequenceDdl,
+  deferredForeignKeys: true,
+  identityResetSql: (source, database, table) =>
+    buildIdentityResetSQL(source, database, table.schema, table.name),
+  tableDdl: {
+    postgresql: buildPostgresTableDdl,
+    mysql: buildPostgresToMysqlTableDdl
+  },
+
+  async sortViews(source, database, views) {
+    if (views.length <= 1) return views;
+    try {
+      const sql = `
+      SELECT DISTINCT
+        n1.nspname AS "referencingSchema",
+        c1.relname AS "referencingName",
+        n2.nspname AS "referencedSchema",
+        c2.relname AS "referencedName"
+      FROM pg_depend d
+      JOIN pg_rewrite r ON r.oid = d.objid
+      JOIN pg_class c1 ON c1.oid = r.ev_class
+      JOIN pg_namespace n1 ON n1.oid = c1.relnamespace
+      JOIN pg_class c2 ON c2.oid = d.refobjid
+      JOIN pg_namespace n2 ON n2.oid = c2.relnamespace
+      WHERE d.classid = 'pg_rewrite'::regclass
+        AND d.refclassid = 'pg_class'::regclass
+        AND c1.oid <> c2.oid
+        AND c1.relkind IN ('v', 'm')
+        AND c2.relkind IN ('v', 'm');
+    `;
+      const res = await source.query<{
+        referencingSchema: string;
+        referencingName: string;
+        referencedSchema: string;
+        referencedName: string;
+      }>(sql, [], database);
+      return sortPostgresViewsByDependency(views, res.rows);
+    } catch {
+      return views;
+    }
+  },
+
+  async viewDdl(source, database, view) {
+    const viewDef = await source.getView(database, view.name, view.schema);
+    return `CREATE OR REPLACE VIEW ${qualified(view.schema, viewDef.name)} AS ${viewDef.body};`;
+  },
+  async triggerDdl(source, database, trigger) {
+    const trgDef = await source.getTrigger(database, trigger.name, trigger.schema);
+    return `CREATE TRIGGER ${quoteDouble(trgDef.name)} ${trgDef.timing} ${trgDef.event} ON ${qualified(trigger.schema, trgDef.table)} FOR EACH ROW ${trgDef.body};`;
+  }
+};

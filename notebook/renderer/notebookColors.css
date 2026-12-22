@@ -1,0 +1,321 @@
+/* ──────────────────────────────────────────────────────────────────────────
+   Notebook Colour Styles — Token-Only
+   All colours resolve strictly through Tier 2 / Tier 3 tokens from tokens.css.
+   ────────────────────────────────────────────────────────────────────────── */
+
+/* ── Block text colours (declared before inline text colours so inline wins) ─ */
+
+.notebook-tiptap .ProseMirror [data-note-block-color='gray'] {
+  color: var(--color-note-fg-gray);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color='brown'] {
+  color: var(--color-note-fg-brown);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color='orange'] {
+  color: var(--color-note-fg-orange);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color='yellow'] {
+  color: var(--color-note-fg-yellow);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color='green'] {
+  color: var(--color-note-fg-green);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color='blue'] {
+  color: var(--color-note-fg-blue);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color='purple'] {
+  color: var(--color-note-fg-purple);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color='pink'] {
+  color: var(--color-note-fg-pink);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color='red'] {
+  color: var(--color-note-fg-red);
+}
+
+.notebook-tiptap .ProseMirror blockquote[data-note-block-color] {
+  border-left-color: currentColor;
+}
+
+.notebook-tiptap
+  .ProseMirror
+  ul[data-type='taskList'][data-note-block-color]
+  > li[data-checked='true']
+  > div
+  > p {
+  color: inherit;
+  opacity: 0.68;
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-color] h1,
+.notebook-tiptap .ProseMirror [data-note-block-color] h2,
+.notebook-tiptap .ProseMirror [data-note-block-color] h3,
+.notebook-tiptap .ProseMirror [data-note-block-color] h4,
+.notebook-tiptap .ProseMirror [data-note-block-color] h5,
+.notebook-tiptap .ProseMirror [data-note-block-color] h6,
+.notebook-tiptap .ProseMirror [data-note-block-color] strong,
+.notebook-tiptap .ProseMirror [data-note-block-color] s,
+.notebook-tiptap .ProseMirror [data-note-block-color] em {
+  color: inherit;
+}
+
+/* ── Inline text colours ─────────────────────────────────────────────────── */
+
+.notebook-tiptap .ProseMirror [data-note-color='gray'] {
+  color: var(--color-note-fg-gray);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color='brown'] {
+  color: var(--color-note-fg-brown);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color='orange'] {
+  color: var(--color-note-fg-orange);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color='yellow'] {
+  color: var(--color-note-fg-yellow);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color='green'] {
+  color: var(--color-note-fg-green);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color='blue'] {
+  color: var(--color-note-fg-blue);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color='purple'] {
+  color: var(--color-note-fg-purple);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color='pink'] {
+  color: var(--color-note-fg-pink);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color='red'] {
+  color: var(--color-note-fg-red);
+}
+
+/* Darken links inside coloured backgrounds so they stay >= 4.5:1 in both themes. */
+.notebook-tiptap .ProseMirror [data-note-block-bg] a,
+.notebook-tiptap .ProseMirror [data-note-bg] a {
+  color: var(--color-note-fg-blue);
+}
+
+.notebook-tiptap .ProseMirror [data-note-color] strong,
+.notebook-tiptap .ProseMirror [data-note-color] s,
+.notebook-tiptap .ProseMirror [data-note-color] em,
+.notebook-tiptap .ProseMirror [data-note-color] a {
+  color: inherit;
+}
+
+/* ── Inline text highlight (`<mark data-note-bg="id">`) ──────────────────── */
+
+.notebook-tiptap .ProseMirror mark[data-note-bg] {
+  color: inherit;
+  border-radius: var(--radius-sm);
+  padding: 0.05em 0.18em;
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='gray'] {
+  background-color: var(--color-note-bg-gray);
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='brown'] {
+  background-color: var(--color-note-bg-brown);
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='orange'] {
+  background-color: var(--color-note-bg-orange);
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='yellow'] {
+  background-color: var(--color-note-bg-yellow);
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='green'] {
+  background-color: var(--color-note-bg-green);
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='blue'] {
+  background-color: var(--color-note-bg-blue);
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='purple'] {
+  background-color: var(--color-note-bg-purple);
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='pink'] {
+  background-color: var(--color-note-bg-pink);
+}
+
+.notebook-tiptap .ProseMirror mark[data-note-bg='red'] {
+  background-color: var(--color-note-bg-red);
+}
+
+/* ── Block backgrounds (`[data-note-block-bg="id"]`) ─────────────────────── */
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='gray'] {
+  background: var(--color-note-bg-gray);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='brown'] {
+  background: var(--color-note-bg-brown);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='orange'] {
+  background: var(--color-note-bg-orange);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='yellow'] {
+  background: var(--color-note-bg-yellow);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='green'] {
+  background: var(--color-note-bg-green);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='blue'] {
+  background: var(--color-note-bg-blue);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='purple'] {
+  background: var(--color-note-bg-purple);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='pink'] {
+  background: var(--color-note-bg-pink);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg='red'] {
+  background: var(--color-note-bg-red);
+}
+
+.notebook-tiptap .ProseMirror p[data-note-block-bg],
+.notebook-tiptap .ProseMirror h1[data-note-block-bg],
+.notebook-tiptap .ProseMirror h2[data-note-block-bg],
+.notebook-tiptap .ProseMirror h3[data-note-block-bg],
+.notebook-tiptap .ProseMirror h4[data-note-block-bg],
+.notebook-tiptap .ProseMirror h5[data-note-block-bg],
+.notebook-tiptap .ProseMirror h6[data-note-block-bg] {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.notebook-tiptap .ProseMirror ul[data-note-block-bg],
+.notebook-tiptap .ProseMirror ol[data-note-block-bg] {
+  padding: 0.35em 0.65em 0.35em 1.85em;
+  border-radius: var(--radius-sm);
+}
+
+.notebook-tiptap .ProseMirror ul[data-type='taskList'][data-note-block-bg] {
+  padding: 0.35em 0.65em;
+}
+
+.notebook-tiptap .ProseMirror td > p[data-note-block-bg],
+.notebook-tiptap .ProseMirror th > p[data-note-block-bg] {
+  padding: 0.15em 0.35em;
+}
+
+.notebook-tiptap .ProseMirror [data-type='page-block'][data-note-block-bg],
+.notebook-tiptap .ProseMirror [data-type='page-link'][data-note-block-bg] {
+  border-radius: var(--radius-sm);
+}
+
+/* ── Hover & selection states on coloured blocks ─────────────────────────── */
+
+.notebook-tiptap .ProseMirror [data-type='page-block'][data-note-block-bg]:hover,
+.notebook-tiptap .ProseMirror [data-type='page-link'][data-note-block-bg]:hover {
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.notebook-tiptap .ProseMirror [data-note-block-bg].ProseMirror-selectednoderange,
+.notebook-tiptap .ProseMirror [data-note-block-bg].ProseMirror-selectednode {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+
+.notebook-tiptap
+  .ProseMirror
+  [data-note-block-color].ProseMirror-selectednode:not([data-note-block-bg]),
+.notebook-tiptap
+  .ProseMirror
+  [data-note-block-color].ProseMirror-selectednoderange:not([data-note-block-bg]) {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+/* ── Picker swatch tokens ────────────────────────────────────────────────── */
+
+.notebook-color-swatch-text {
+  color: var(--color-text-primary);
+}
+
+.notebook-color-swatch-text[data-note-swatch='gray'] {
+  color: var(--color-note-fg-gray);
+}
+.notebook-color-swatch-text[data-note-swatch='brown'] {
+  color: var(--color-note-fg-brown);
+}
+.notebook-color-swatch-text[data-note-swatch='orange'] {
+  color: var(--color-note-fg-orange);
+}
+.notebook-color-swatch-text[data-note-swatch='yellow'] {
+  color: var(--color-note-fg-yellow);
+}
+.notebook-color-swatch-text[data-note-swatch='green'] {
+  color: var(--color-note-fg-green);
+}
+.notebook-color-swatch-text[data-note-swatch='blue'] {
+  color: var(--color-note-fg-blue);
+}
+.notebook-color-swatch-text[data-note-swatch='purple'] {
+  color: var(--color-note-fg-purple);
+}
+.notebook-color-swatch-text[data-note-swatch='pink'] {
+  color: var(--color-note-fg-pink);
+}
+.notebook-color-swatch-text[data-note-swatch='red'] {
+  color: var(--color-note-fg-red);
+}
+
+.notebook-color-swatch-bg {
+  background: transparent;
+  color: var(--color-text-primary);
+}
+
+.notebook-color-swatch-bg[data-note-swatch='gray'] {
+  background: var(--color-note-bg-gray);
+}
+.notebook-color-swatch-bg[data-note-swatch='brown'] {
+  background: var(--color-note-bg-brown);
+}
+.notebook-color-swatch-bg[data-note-swatch='orange'] {
+  background: var(--color-note-bg-orange);
+}
+.notebook-color-swatch-bg[data-note-swatch='yellow'] {
+  background: var(--color-note-bg-yellow);
+}
+.notebook-color-swatch-bg[data-note-swatch='green'] {
+  background: var(--color-note-bg-green);
+}
+.notebook-color-swatch-bg[data-note-swatch='blue'] {
+  background: var(--color-note-bg-blue);
+}
+.notebook-color-swatch-bg[data-note-swatch='purple'] {
+  background: var(--color-note-bg-purple);
+}
+.notebook-color-swatch-bg[data-note-swatch='pink'] {
+  background: var(--color-note-bg-pink);
+}
+.notebook-color-swatch-bg[data-note-swatch='red'] {
+  background: var(--color-note-bg-red);
+}

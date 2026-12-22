@@ -1,0 +1,37 @@
+{
+  "tagline": "A 3D gravity simulation to play with",
+  "about": "An interactive gravity simulation in a tab of its own. Start from the solar system or a random drift of bodies, throw in new ones, and change the speed, trails and camera while the physics runs.",
+  "features": [
+    "Start from the solar system, a star crashing into it, or a random drift",
+    "Throw new bodies into the scene",
+    "Control speed, trails and names",
+    "Move the camera freely"
+  ],
+  "tags": ["simulation", "physics", "fun"],
+  "screenshots": [
+    {
+      "file": "solar.webp",
+      "caption": "The solar system, in your editor",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "crash.webp",
+      "caption": "Then send in a star",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "drift.webp",
+      "caption": "Throw in your own",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "controls.webp",
+      "caption": "You set the rules",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

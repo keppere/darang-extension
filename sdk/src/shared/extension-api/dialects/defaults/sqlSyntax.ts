@@ -1,0 +1,42 @@
+import { quoteDoubleQuoted, type SqlSyntaxCapabilities } from '../sqlSyntax';
+
+export const defaultSqlSyntaxCapabilities: SqlSyntaxCapabilities = {
+  extraLineCommentPrefixes: [],
+  blockCommentsNest: false,
+  supportsDollarQuoting: false,
+  supportsEscapeStrings: false,
+  extraIdentifierQuotePairs: [],
+  parameterStyle: 'positional',
+  supportsSqlFileExecution: false,
+  batchSeparator: null,
+  cursorStatementScanner: 'generic',
+  parameterForms: ['question', 'colon-named'],
+  arraySubscripts: false,
+  supportsDelimiterDirective: false,
+  compoundBlockKeywords: null,
+  compoundStatementStarter: null,
+  formatterLanguage: 'sql',
+  stripCliMetaCommands: sql => sql,
+  preprocessLine: line => line,
+  parseConnectMetaCommand: () => null,
+  supportsUseDatabase: false,
+  schemaIsDatabaseSynonym: false,
+  unguardDatabaseDdl: statement => statement,
+  alwaysAppendsDelimiter: false,
+  rowLimitStyle: 'limit-offset',
+  supportsRowValueComparison: false,
+  addForeignKeySyntax: 'unsupported',
+  executableComments: false,
+  bitIsInteger: false,
+  variableSigil: null,
+  completionTriggerCharacters: [],
+  valueEscape: {
+    backslashEscapes: false,
+    binaryLiteral: hex => `X'${hex}'`,
+    booleanLiteral: value => (value ? 'TRUE' : 'FALSE'),
+    unicodeStringPrefix: ''
+  },
+  timeGroupExpr: column => column,
+  quoteIdentifier: quoteDoubleQuoted,
+  buildExplainStatement: () => null
+};

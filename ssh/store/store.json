@@ -1,0 +1,39 @@
+{
+  "tagline": "Terminals, files and tunnels on your servers",
+  "about": "Add SSH hosts to your workspace. Open a terminal, browse and transfer files over SFTP, watch a host's load in a system monitor, and reach databases behind it through an SSH tunnel. Hosts can be imported from your SSH config and reached through jump hosts.",
+  "features": [
+    "Terminal tabs that reattach after a reload",
+    "SFTP file browser next to your local files",
+    "System monitor for each host",
+    "SSH tunnels for your database connections",
+    "Import hosts from your SSH config, with jump hosts",
+    "Known-hosts checks you can review in Settings"
+  ],
+  "tags": ["ssh", "terminal", "sftp", "remote-access", "tunnel"],
+  "screenshots": [
+    {
+      "file": "terminal.webp",
+      "caption": "A terminal on every server",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "sftp.webp",
+      "caption": "Files on both sides",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "monitor.webp",
+      "caption": "See how the host is doing",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "tunnel.webp",
+      "caption": "Tunnel to your databases",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

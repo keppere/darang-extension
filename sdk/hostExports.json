@@ -1,0 +1,492 @@
+{
+  "renderer": {
+    "@host/renderer/cloudDocuments": [
+      "closeHostTab",
+      "createCloudDocumentInStore",
+      "createCloudDocumentRecord",
+      "deleteHostCloudDocument",
+      "focusHostTab",
+      "getActiveHostTabId",
+      "getCloudSyncState",
+      "getHostCloudDocuments",
+      "getHostDocumentTab",
+      "getHostTabs",
+      "isCloudDocumentBeingDeleted",
+      "isHostExtensionTabOpen",
+      "isHostSwitchingWorkspace",
+      "isHostSyncOrAuthBusy",
+      "listHostExtensionTabs",
+      "loadCloudDocuments",
+      "openHostCloudDocumentTab",
+      "openHostExtensionTab",
+      "pushDocumentConflictNotice",
+      "registerDocumentFlusher",
+      "renameHostTab",
+      "setHostTabCloudDocumentId",
+      "setHostTabFilePath",
+      "setHostTabSaved",
+      "switchHostTabCloudDocument",
+      "updateCloudDocumentRecord",
+      "updateHostExtensionTabPayload",
+      "updateHostTabConnectionAndDatabase",
+      "upsertCloudDocument",
+      "useActiveHostTabId",
+      "useAuthLoading",
+      "useCloudDocumentById",
+      "useCloudDocuments",
+      "useCloudDocumentsAndFolders",
+      "useCloudHasLoaded",
+      "useCloudSyncStatus",
+      "useHostTab",
+      "useHostTabByDocId",
+      "useHostTabs",
+      "useHostTabsSummary",
+      "useScopedCloudDocuments"
+    ],
+    "@host/renderer/connectionDialog": [
+      "DatabasesSection",
+      "FieldWithButton",
+      "FileField",
+      "NETWORK_DATABASE_SECTIONS",
+      "Note",
+      "OptionalNumberInput",
+      "Row",
+      "SectionHeading",
+      "browseForFile",
+      "createNetworkSections",
+      "databasesSummary",
+      "parseConnectionString",
+      "validPort"
+    ],
+    "@host/renderer/databaseFiles": [
+      "attachDatabaseFile",
+      "backupDatabaseFile",
+      "detachDatabaseFile",
+      "importTabularFile"
+    ],
+    "@host/renderer/define": [
+      "defineRendererExtension"
+    ],
+    "@host/renderer/dialects": [
+      "GENERIC_INSERT_SCRIPT",
+      "getConnectionCapabilities",
+      "getSqlSyntaxCapabilities",
+      "offersQueryModeChoice"
+    ],
+    "@host/renderer/dialogs": [
+      "hostDialogs"
+    ],
+    "@host/renderer/explorerMenus": [
+      "NO_ACTIONS",
+      "callWithPlaceholders",
+      "databaseQualified",
+      "noUserEnums"
+    ],
+    "@host/renderer/files": [
+      "openExternalUrl",
+      "openLocalFileWithDialog",
+      "readLocalFile",
+      "showOpenFileDialog",
+      "showSaveFileDialog",
+      "writeLocalFile"
+    ],
+    "@host/renderer/grid": [
+      "AbcGrid",
+      "heightFor"
+    ],
+    "@host/renderer/gridColumns": [
+      "savedColumnWidths",
+      "setHiddenColumns",
+      "suggestColumnWidths",
+      "useHiddenColumns"
+    ],
+    "@host/renderer/gridDisplay": [
+      "useGridZonePreference"
+    ],
+    "@host/renderer/gridValues": [
+      "isIntegerField",
+      "resolveBitValue"
+    ],
+    "@host/renderer/homeResources": [
+      "ResourceCard",
+      "workspaceMenuItems"
+    ],
+    "@host/renderer/homeSearch": [
+      "environmentWords",
+      "includesQuery"
+    ],
+    "@host/renderer/icons": [
+      "BackupIcon",
+      "BinaryIcon",
+      "CalendarIcon",
+      "ChatBotIcon",
+      "CheckConstraintIcon",
+      "CheckIcon",
+      "ChevronDownIcon",
+      "ChevronRightIcon",
+      "ChevronUpIcon",
+      "ClipboardIcon",
+      "CloseIcon",
+      "CloudDocsIcon",
+      "CollapseAllIcon",
+      "ColumnSettingsIcon",
+      "ColumnsIcon",
+      "CompositeTypeIcon",
+      "CopyIcon",
+      "DatabaseIcon",
+      "DialectIcon",
+      "DisconnectIcon",
+      "DocumentKindIcon",
+      "DomainIcon",
+      "EditBadgeIcon",
+      "EditIcon",
+      "EnumTypeIcon",
+      "ErdIcon",
+      "EventIcon",
+      "ExclusionIcon",
+      "ExplorerIcon",
+      "ExportIcon",
+      "ExtensionsIcon",
+      "FileIcon",
+      "FileTextIcon",
+      "FolderIcon",
+      "ForeignKeyIcon",
+      "FormatIcon",
+      "FunctionIcon",
+      "GitHubIcon",
+      "GripIcon",
+      "HamburgerMenuIcon",
+      "HistoryIcon",
+      "HomeIcon",
+      "IdentityIcon",
+      "IndexIcon",
+      "InsightsIcon",
+      "LeftSidebarIcon",
+      "LockIcon",
+      "LogsQueriesIcon",
+      "MaterializedViewIcon",
+      "MonitorIcon",
+      "NotNullIcon",
+      "OpenIcon",
+      "PartitionIcon",
+      "PlusIcon",
+      "PrimaryKeyIcon",
+      "ProcedureIcon",
+      "QueryIcon",
+      "RefreshIcon",
+      "RolesIcon",
+      "RotateCwIcon",
+      "SchemaIcon",
+      "SearchChevronDownIcon",
+      "SearchCloseIcon",
+      "SearchIcon",
+      "SequenceIcon",
+      "SetReturningFunctionIcon",
+      "SftpIcon",
+      "SigmaIcon",
+      "SqlCodeIcon",
+      "TableIcon",
+      "TerminalIcon",
+      "TestConnectionIcon",
+      "ToggleLeftIcon",
+      "TrashIcon",
+      "TriggerIcon",
+      "TypeIcon",
+      "UndoIcon",
+      "UniqueIcon",
+      "ViewIcon",
+      "WarningIcon",
+      "WholeWordIcon",
+      "ZapIcon",
+      "StrokeIcon"
+    ],
+    "@host/renderer/ipc": [
+      "extensionInvoke",
+      "extensionIpcAvailable",
+      "onExtensionEvent",
+      "onExtensionPort"
+    ],
+    "@host/renderer/launcherApps": [
+      "LauncherRowView",
+      "ScopeChip",
+      "browseItemInLauncher",
+      "keepOpen",
+      "useActivationFocus",
+      "useLauncherList"
+    ],
+    "@host/renderer/localFiles": [
+      "localFiles"
+    ],
+    "@host/renderer/log": [
+      "log"
+    ],
+    "@host/renderer/objectEditors": [
+      "ObjectTitle",
+      "SQLCodeView",
+      "TabWorkspace",
+      "maskNonCode",
+      "saveRoutine",
+      "setTabDirty",
+      "useEditorSave",
+      "useMonacoViewState",
+      "useObjectEditorTab"
+    ],
+    "@host/renderer/platform": [
+      "formatBytesKB",
+      "getShortcut",
+      "isDomTextInputFocused",
+      "isMac"
+    ],
+    "@host/renderer/query": [
+      "cancelWidgetQuery",
+      "connectHostConnection",
+      "connectionsTunnelledThrough",
+      "createMountRegistry",
+      "executeReadOnlyQuery",
+      "executeWidgetQuery",
+      "generateExportData",
+      "getHostActiveConnection",
+      "getHostConnection",
+      "getHostConnections",
+      "isHostConnectionConnected",
+      "listHostDatabases",
+      "loadHostDatabaseSchema",
+      "useConnectionsTunnelledThrough",
+      "useHostConnectionStatuses",
+      "useHostConnections",
+      "useHostScopedConnectionsKeeping"
+    ],
+    "@host/renderer/recentConnections": [
+      "forgetConnection",
+      "pushRecentConnectionId",
+      "readRecentConnectionIds"
+    ],
+    "@host/renderer/settings": [
+      "SETTINGS_DEFAULTS",
+      "matchesShortcut",
+      "useSettingsStore"
+    ],
+    "@host/renderer/sqlCompletion": [
+      "buildColumnDoc",
+      "getCachedEnumTypes",
+      "loadEnumTypes",
+      "noEnumValues",
+      "noopPrewarm",
+      "parseEnumValues"
+    ],
+    "@host/renderer/sqlKeywords": [
+      "ANSI_AGGREGATES",
+      "ANSI_SCALAR",
+      "ANSI_WINDOW",
+      "buildFunctionSnippet",
+      "fn",
+      "formatFunctionSignature"
+    ],
+    "@host/renderer/tabs": [
+      "closeTabs",
+      "dropTabs",
+      "focusTab",
+      "listTabs",
+      "openTab",
+      "readTabPayload",
+      "renameTab",
+      "updateTabPayload"
+    ],
+    "@host/renderer/telemetry": [
+      "UnsupportedTelemetryProvider"
+    ],
+    "@host/renderer/terminal": [
+      "TerminalFindBar",
+      "attachCursorClick",
+      "pasteNeedsConfirm",
+      "pastePreview",
+      "pastedLines",
+      "sanitizePaste",
+      "sanitizeTerminalTitle",
+      "terminalFontFamily",
+      "terminalKeyAction",
+      "terminalTabTitle",
+      "terminalTheme"
+    ],
+    "@host/renderer/themeColors": [
+      "CHART_COLOR_PALETTES",
+      "resolveChartColorPalette",
+      "resolveCssColor",
+      "resolveCssColorHex",
+      "resolveThemeColors"
+    ],
+    "@host/renderer/time": [
+      "formatInstant",
+      "hasOffset",
+      "instantSortKey",
+      "resolveZone",
+      "timeAgo",
+      "zoneOffsetLabel"
+    ],
+    "@host/renderer/ui": [
+      "ErrorBoundary",
+      "InsightsChart",
+      "ResultDrawer",
+      "StatusFacts",
+      "StatusVersionBadge",
+      "TabDrawer",
+      "TreeHeader",
+      "Badge",
+      "Button",
+      "Checkbox",
+      "ColorPicker",
+      "Combobox",
+      "ContextMenu",
+      "DevPlayground",
+      "Dialog",
+      "Input",
+      "Label",
+      "LogoLoader",
+      "MultiSelectCombobox",
+      "RunButton",
+      "SearchBox",
+      "SegmentedControl",
+      "Select",
+      "Tab",
+      "Tabs",
+      "Toggle",
+      "Toolbar",
+      "Tooltip",
+      "VirtualTree"
+    ],
+    "@host/renderer/uiState": [
+      "addHostWorkspaceTool",
+      "alertHostDialog",
+      "confirmHostDialog",
+      "editSavedConnection",
+      "hostDialogs",
+      "newConnectionOfKind",
+      "openHostSettings",
+      "promptHostDialog",
+      "showAppWindow",
+      "useIsModalOpen",
+      "useThemeBase",
+      "useThemeMode",
+      "writeHostClipboardText"
+    ],
+    "@host/renderer/workspaceScope": [
+      "activeWorkspaceProjects",
+      "isInSelectedWorkspace",
+      "useInSelectedWorkspace"
+    ]
+  },
+  "main": {
+    "@host/main/aiTools": [
+      "assessShellCommand",
+      "auditedRead",
+      "blockedByPolicy",
+      "clampOr",
+      "connectionProperty",
+      "inOrder",
+      "isSensitivePath",
+      "kindOffered",
+      "obj",
+      "oneLine",
+      "plural",
+      "posInt",
+      "redactSecrets",
+      "shape",
+      "sourceLine",
+      "str",
+      "toolError",
+      "truncateUtf8",
+      "withSource"
+    ],
+    "@host/main/backup": [
+      "checkStep",
+      "fitWarnings",
+      "isFatal",
+      "isLockTimeout",
+      "namespaceKey",
+      "readRangeHash",
+      "refKey",
+      "refLabel",
+      "releaseBefore",
+      "sameHash",
+      "tableIdOf",
+      "warnStep"
+    ],
+    "@host/main/dbTunnels": [
+      "getConnectionCapabilities"
+    ],
+    "@host/main/define": [
+      "defineMainExtension"
+    ],
+    "@host/main/dialects": [
+      "CREATE_PROCEDURE_RE",
+      "calculateInsertChunkSize",
+      "chunkRowsByByteBudget",
+      "commonExportStrategy",
+      "connectionServerVersion",
+      "defaultRunFileDbOps",
+      "estimateRowBytes",
+      "fkKey",
+      "formatSqlValue",
+      "quoteBacktick",
+      "quoteBracket",
+      "quoteDouble",
+      "selectAllExportRows",
+      "sequenceKey",
+      "stripGo",
+      "topoSortTables"
+    ],
+    "@host/main/ipcEvents": [
+      "broadcast",
+      "postToWindow",
+      "sendToWindow"
+    ],
+    "@host/main/keyPath": [
+      "keyFileWarning",
+      "readKeyFile",
+      "resolveKeyPath",
+      "toStoredKeyPath"
+    ],
+    "@host/main/localDatabase": [
+      "getLocalDb"
+    ],
+    "@host/main/log": [
+      "log"
+    ],
+    "@host/main/privateEndpoint": [
+      "privateEndpoint"
+    ],
+    "@host/main/sealedConnections": [
+      "SealedConnectionStore",
+      "requestSync",
+      "requireUserId",
+      "secretKeyService",
+      "waitForRotation"
+    ],
+    "@host/main/terminal": [
+      "createPtyHost"
+    ]
+  },
+  "worker": {
+    "@host/main/keyPath": [
+      "keyFileWarning",
+      "readKeyFile",
+      "resolveKeyPath",
+      "toStoredKeyPath"
+    ],
+    "@host/main/log": [
+      "log"
+    ],
+    "@host/main/privateEndpoint": [
+      "privateEndpoint"
+    ],
+    "@host/worker/define": [
+      "defineWorkerExtension"
+    ],
+    "@host/worker/dialect": [
+      "connectTimeoutMs"
+    ],
+    "@host/worker/log": [
+      "log"
+    ]
+  }
+}

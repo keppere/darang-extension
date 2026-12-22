@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@host/renderer/*": [
+        "types/host/renderer/*"
+      ],
+      "@host/main/*": [
+        "types/host/main/*"
+      ],
+      "@host/worker/*": [
+        "types/host/worker/*"
+      ],
+      "@host/shared/*": [
+        "src/shared/extension-api/*"
+      ],
+      "@shared/*": [
+        "src/shared/*"
+      ],
+      "@core/*": [
+        "src/core/*"
+      ]
+    }
+  }
+}

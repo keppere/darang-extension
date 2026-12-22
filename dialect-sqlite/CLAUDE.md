@@ -1,0 +1,16 @@
+# extensions/dialect-sqlite/ — SQLite dialect pack
+
+## Layout
+
+- `manifest.ts` — `id: 'dialect-sqlite'`, `kind: 'dialect'`, `nativeDependencies: ['better-sqlite3']`. Loads as a signed package: `better-sqlite3` is staged in the package's `native/` folder, and stays a production dependency only for the app's own `darang.db`.
+- `shared/` — `sqliteCore` (`DialectCore`: caps, `sqlValue`, `previewBuilders`, `typeKeywords`, `isPrimaryIndex`, `settingsPage`, `connectionInput`), `caps/*.ts`, `sqliteConfig.ts` (`SqliteOptions`, `sqliteOptions`, `sqliteExtensions`, `sqliteAllowExtensions` merged onto `ConnectionConfig`, `ExtensionFileOptionsKeys`, `ExtensionFormatterLanguages`), `sqliteConnectionString.ts`. `shared/family/` holds the SQLite-family helpers and capability bases D1 also uses (see Rules).
+- `main/index.ts` — `sqliteMain` (`DialectMain`: `exportDialect`, `exportSelect`, `runFileDbOps`, `aiProfile`).
+- `worker/` — `createAdapter()` (`DialectWorker`) and `SQLiteAdapter` (composed from `.core`, `.query`, `.schema`, `.table`, `.dml`, `.trigger`, `.view`, `.bigint.test`). The file-maintenance calls (`backup`, `attachDatabase`, `detachDatabase`) are optional `DatabaseAdapter` methods reached through the host's `database-file:*` channels.
+- `renderer/` — `sqliteUi` (`DialectUi` in `index.ts`: table menu, `sqliteDatabaseMenuItems` in `sqliteDatabaseMenu.tsx`, `noUserEnums`), `sqliteConnectionUi` (`DialectConnectionUi` in `connection.ts` + `sections.tsx`), `sqliteIcon` (`icon.tsx`), `createSqliteTelemetry()` (`telemetry.ts`), `sqliteEditorUi` (`DialectEditorUi` in `editor.ts`: `keywords.ts`, `completion.ts`), `sqliteResultsUi` (`DialectResultsUi` in `results.ts`). `renderer/family/` holds the SQLite-family renderer helpers (`keywords.ts`, `planView.tsx`, `telemetry.ts`), and `sqliteDatabaseMenu.tsx` calls the file/database IPC wrappers in `src/extension-host/databaseFiles.ts` and `files.ts` dynamically so `dialectsUi.ts` loads in Node without `window`.
+
+## Rules
+
+- **Shared SQLite family:** `shared/family/` (`sqliteDdlParsing.ts`, `sqliteBind.ts`, `sqliteSqlBuilder.ts`, `exportDdl.ts`, `typeKeywords.ts`, `isPrimaryIndex.ts`, `caps/*`) and `renderer/family/` are the only folders another extension may import (`scripts/extensions/sharedSources.mjs`; lint and the package build both read it). D1 bundles its own copy at build time, so it never needs this package installed, and Elasticsearch's keyword catalog reuses `renderer/family/keywords.ts`. Keep these folders free of imports from the rest of this pack. A SQLite fix to introspection parsing or table rebuilds usually affects D1 too (`extensions/dialect-d1/`).
+- **Integer values above 2^53:** JS `number` cannot represent integers outside `[-(2^53 - 1), 2^53 - 1]` without precision loss. Read with `statement.safeIntegers(true)` and normalize `bigint` values inside the safe range to `number`, and outside it to decimal digit strings.
+- **No extensions in connection-defaults settings:** `sqliteAllowExtensions` executes native code and never belongs in Settings default presets.
+- **Standalone app storage is separate:** `electron/utils/LocalDatabase.ts`, `electron/repositories/*`, and `electron/services/MasterKeyService.ts` also use `better-sqlite3` for the app's own `darang.db` storage and stay completely separate from this user-connection dialect pack.

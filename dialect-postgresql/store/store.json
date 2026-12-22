@@ -1,0 +1,38 @@
+{
+  "tagline": "Browse, query and edit PostgreSQL databases",
+  "about": "Connect Darang to PostgreSQL servers, directly or through an SSH or Kubernetes tunnel. Browse schemas, tables, views, materialized views, sequences, enums and functions, run SQL with completion, edit rows in the results grid, and copy a whole database to another server.",
+  "features": [
+    "Schema browser with tables, views, materialized views, sequences, enums and functions",
+    "SQL editor with completion and query plans",
+    "Edit rows in the results grid",
+    "Back up a database to another server",
+    "TLS connections and tunnels through SSH hosts or Kubernetes clusters"
+  ],
+  "tags": ["database", "sql", "postgresql", "server"],
+  "screenshots": [
+    {
+      "file": "query.webp",
+      "caption": "Write SQL, see results at once",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "erd.webp",
+      "caption": "See how your tables connect",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "backup.webp",
+      "caption": "Mirror a database to another server",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "tunnel.webp",
+      "caption": "Tunnel in over SSH or Kubernetes",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

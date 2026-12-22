@@ -1,0 +1,35 @@
+import { unusedCallOp, unusedCloseStream, unusedOpenStream } from '@host/main/testing/dialectOps';
+import { describe, expect, it, vi } from 'vitest';
+import type { MainContext } from '@host/main/lifecycle';
+import { createLogger } from '@shared/utils/logger';
+
+describe('universeMain', () => {
+  it('registers universeShared via ctx.shared.register on activate', async () => {
+    vi.resetModules();
+    const { registerSharedContribution, installedSharedContributions } =
+      await import('@host/shared/sharedContributions');
+    const { universeShared } = await import('../shared');
+    const { universeMain } = await import('./index');
+
+    const noop = () => ({ dispose: () => undefined });
+    const ctx: MainContext = {
+      ipc: { handle: vi.fn(), trustedHandle: vi.fn() },
+      log: createLogger('test', { write: () => undefined }, 'error'),
+      sessions: { onCloseAll: () => ({ dispose: () => undefined }) },
+      tunnels: { register: () => ({ dispose: () => undefined }) },
+      dialects: {
+        register: noop,
+        callOp: unusedCallOp,
+        openStream: unusedOpenStream,
+        closeStream: unusedCloseStream
+      },
+      kinds: { register: noop },
+      shared: { register: registerSharedContribution },
+      workers: { fork: vi.fn() },
+      ai: { registerAccess: noop, registerTools: noop }
+    };
+
+    await universeMain.activate(ctx);
+    expect(installedSharedContributions()).toContain(universeShared);
+  });
+});

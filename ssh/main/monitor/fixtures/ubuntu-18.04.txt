@@ -1,0 +1,400 @@
+@@INFO
+1833
+Linux 7.0.0-44-generic x86_64
+Ubuntu 18.04.6 LTS
+12
+4096
+100
+@@S
+31145.53 328350.93
+4.20 3.57 2.81 16/4241 1841
+@@CPU
+cpu  3369287 361 703010 32835094 47421 0 17266 0 0 0
+@@MEM
+MemTotal:       31722052 kB
+MemFree:         3771840 kB
+MemAvailable:   16428904 kB
+Buffers:          778928 kB
+Cached:         12001824 kB
+SwapCached:            0 kB
+Active:         13065408 kB
+Inactive:       12535612 kB
+Active(anon):    9932980 kB
+Inactive(anon):  3404484 kB
+Active(file):    3132428 kB
+Inactive(file):  9131128 kB
+Unevictable:          96 kB
+Mlocked:              96 kB
+SwapTotal:       8388604 kB
+SwapFree:        8388604 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:             14328 kB
+Writeback:            40 kB
+AnonPages:      12817664 kB
+Mapped:          2820528 kB
+Shmem:            517464 kB
+KReclaimable:     857740 kB
+Slab:            1350832 kB
+SReclaimable:     857740 kB
+SUnreclaim:       493092 kB
+KernelStack:       67860 kB
+PageTables:       202132 kB
+SecPageTables:      5376 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:    24249628 kB
+Committed_AS:   48876140 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:      123336 kB
+VmallocChunk:          0 kB
+Percpu:            35328 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:    135168 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:     38912 kB
+FilePmdMapped:      4096 kB
+CmaTotal:              0 kB
+CmaFree:               0 kB
+Unaccepted:            0 kB
+Balloon:               0 kB
+GPUActive:         48028 kB
+GPUReclaim:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      317144 kB
+DirectMap2M:    19517440 kB
+DirectMap1G:    13631488 kB
+@@NET
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:  244240     641    0    0    0     0          0         0   244240     641    0    0    0     0       0          0
+  eth0: 6011468   27858    0    0    0     0          0         0 110789421   22185    0    0    0     0       0          0
+@@DF
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+overlay          243937628 125136804 106336648      55% /
+tmpfs                65536         0     65536       0% /dev
+shm                  65536         0     65536       0% /dev/shm
+/dev/nvme0n1p2   243937628 125136804 106336648      55% /etc/hosts
+tmpfs             15861024         0  15861024       0% /proc/acpi
+tmpfs             15861024         0  15861024       0% /proc/asound
+tmpfs             15861024         0  15861024       0% /proc/scsi
+tmpfs             15861024         0  15861024       0% /sys/devices/virtual/powercap
+tmpfs             15861024         0  15861024       0% /sys/firmware
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu0/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu1/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu2/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu3/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu4/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu5/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu6/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu7/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu8/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu9/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu10/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu11/thermal_throttle
+@@PS
+1 0 3 4 1328 sshd
+1202 0 3 0 1583 perl
+1223 1202 0 0 0 perl
+1239 1202 0 0 0 perl
+1315 1202 0 0 0 perl
+1365 1202 0 0 0 perl
+1378 1202 0 0 0 perl
+1379 1202 0 0 0 perl
+1380 1202 0 0 0 perl
+1381 1202 0 0 0 perl
+1431 1202 0 0 0 perl
+1444 1202 0 0 0 perl
+1445 1202 0 0 0 perl
+1446 1202 0 0 0 perl
+1515 1202 0 0 0 perl
+1528 1202 0 0 0 perl
+1529 1202 0 0 0 perl
+1530 1202 0 0 0 perl
+1808 1 1 0 1600 sshd
+1819 1808 0 0 973 sshd
+1820 1819 151 0 669 bash
+1821 1 1 0 1607 sshd
+1832 1821 0 0 991 sshd
+1833 1832 0 0 403 sh
+1847 1833 0 0 637 find
+1848 1833 0 0 451 awk
+@@PSX
+      1 root     /usr/sbin/sshd -D -e
+   1202 root     perl -MIO::Socket -e    my $server = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 13307, Listen => 10, Reuse => 1) or die "Cannot bind: $!";   while (my $client = $server->accept()) {     my $pid = fork();     if (defined $pid && $pid == 0) {       my $remote = IO::S
+   1223 root     [perl] <defunct>
+   1239 root     [perl] <defunct>
+   1315 root     [perl] <defunct>
+   1365 root     [perl] <defunct>
+   1378 root     [perl] <defunct>
+   1379 root     [perl] <defunct>
+   1380 root     [perl] <defunct>
+   1381 root     [perl] <defunct>
+   1431 root     [perl] <defunct>
+   1444 root     [perl] <defunct>
+   1445 root     [perl] <defunct>
+   1446 root     [perl] <defunct>
+   1515 root     [perl] <defunct>
+   1528 root     [perl] <defunct>
+   1529 root     [perl] <defunct>
+   1530 root     [perl] <defunct>
+   1808 root     sshd: ada [priv]
+   1819 ada      sshd: ada@notty
+   1820 ada      bash -c while :; do :; done
+   1821 root     sshd: ada [priv]
+   1832 ada      sshd: ada@notty
+   1833 ada      sh -s
+   1850 ada      ps -eo pid=,user=,args=
+   1851 ada      cut -c1-300
+@@E
+@@S
+31146.55 328352.75
+5.39 3.83 2.89 17/4192 1853
+@@CPU
+cpu  3370068 361 703171 32835275 47484 0 17273 0 0 0
+@@MEM
+MemTotal:       31722052 kB
+MemFree:         3630124 kB
+MemAvailable:   16290312 kB
+Buffers:          780352 kB
+Cached:         12002952 kB
+SwapCached:            0 kB
+Active:         13070532 kB
+Inactive:       12537872 kB
+Active(anon):    9938092 kB
+Inactive(anon):  3404484 kB
+Active(file):    3132440 kB
+Inactive(file):  9133388 kB
+Unevictable:          96 kB
+Mlocked:              96 kB
+SwapTotal:       8388604 kB
+SwapFree:        8388604 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              1316 kB
+Writeback:            36 kB
+AnonPages:      12822568 kB
+Mapped:          2815592 kB
+Shmem:            517924 kB
+KReclaimable:     858592 kB
+Slab:            1351716 kB
+SReclaimable:     858592 kB
+SUnreclaim:       493124 kB
+KernelStack:       67092 kB
+PageTables:       202172 kB
+SecPageTables:      5376 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:    24249628 kB
+Committed_AS:   48424736 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:      123384 kB
+VmallocChunk:          0 kB
+Percpu:            35328 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:    135168 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:     38912 kB
+FilePmdMapped:      4096 kB
+CmaTotal:              0 kB
+CmaFree:               0 kB
+Unaccepted:            0 kB
+Balloon:               0 kB
+GPUActive:         48172 kB
+GPUReclaim:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      317144 kB
+DirectMap2M:    19517440 kB
+DirectMap1G:    13631488 kB
+@@NET
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:  244240     641    0    0    0     0          0         0   244240     641    0    0    0     0       0          0
+  eth0: 6012326   27871    0    0    0     0          0         0 110796965   22201    0    0    0     0       0          0
+@@DF
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+overlay          243937628 125138392 106335060      55% /
+tmpfs                65536         0     65536       0% /dev
+shm                  65536         0     65536       0% /dev/shm
+/dev/nvme0n1p2   243937628 125138392 106335060      55% /etc/hosts
+tmpfs             15861024         0  15861024       0% /proc/acpi
+tmpfs             15861024         0  15861024       0% /proc/asound
+tmpfs             15861024         0  15861024       0% /proc/scsi
+tmpfs             15861024         0  15861024       0% /sys/devices/virtual/powercap
+tmpfs             15861024         0  15861024       0% /sys/firmware
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu0/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu1/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu2/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu3/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu4/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu5/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu6/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu7/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu8/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu9/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu10/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu11/thermal_throttle
+@@PS
+1 0 3 4 1328 sshd
+1202 0 3 0 1583 perl
+1223 1202 0 0 0 perl
+1239 1202 0 0 0 perl
+1315 1202 0 0 0 perl
+1365 1202 0 0 0 perl
+1378 1202 0 0 0 perl
+1379 1202 0 0 0 perl
+1380 1202 0 0 0 perl
+1381 1202 0 0 0 perl
+1431 1202 0 0 0 perl
+1444 1202 0 0 0 perl
+1445 1202 0 0 0 perl
+1446 1202 0 0 0 perl
+1515 1202 0 0 0 perl
+1528 1202 0 0 0 perl
+1529 1202 0 0 0 perl
+1530 1202 0 0 0 perl
+1808 1 1 0 1600 sshd
+1819 1808 0 0 973 sshd
+1820 1819 252 0 669 bash
+1821 1 1 0 1607 sshd
+1832 1821 0 0 991 sshd
+1833 1832 0 0 403 sh
+1859 1833 0 0 635 find
+1860 1833 0 0 443 awk
+@@E
+@@S
+31147.56 328354.61
+5.39 3.83 2.89 19/4286 1863
+@@CPU
+cpu  3370873 361 703319 32835461 47540 0 17277 0 0 0
+@@MEM
+MemTotal:       31722052 kB
+MemFree:         3866428 kB
+MemAvailable:   16505928 kB
+Buffers:          781732 kB
+Cached:         11980732 kB
+SwapCached:            0 kB
+Active:         12817788 kB
+Inactive:       12516904 kB
+Active(anon):    9685360 kB
+Inactive(anon):  3404484 kB
+Active(file):    3132428 kB
+Inactive(file):  9112420 kB
+Unevictable:          96 kB
+Mlocked:              96 kB
+SwapTotal:       8388604 kB
+SwapFree:        8388604 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              1320 kB
+Writeback:           196 kB
+AnonPages:      12569124 kB
+Mapped:          2818116 kB
+Shmem:            518436 kB
+KReclaimable:     858884 kB
+Slab:            1353260 kB
+SReclaimable:     858884 kB
+SUnreclaim:       494376 kB
+KernelStack:       68836 kB
+PageTables:       193932 kB
+SecPageTables:      5376 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:    24249628 kB
+Committed_AS:   49205872 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:      124136 kB
+VmallocChunk:          0 kB
+Percpu:            35328 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:    135168 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:     38912 kB
+FilePmdMapped:      4096 kB
+CmaTotal:              0 kB
+CmaFree:               0 kB
+Unaccepted:            0 kB
+Balloon:               0 kB
+GPUActive:         48220 kB
+GPUReclaim:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      317144 kB
+DirectMap2M:    19517440 kB
+DirectMap1G:    13631488 kB
+@@NET
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:  244240     641    0    0    0     0          0         0   244240     641    0    0    0     0       0          0
+  eth0: 6013184   27884    0    0    0     0          0         0 110803027   22214    0    0    0     0       0          0
+@@DF
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+overlay          243937628 125113720 106359732      55% /
+tmpfs                65536         0     65536       0% /dev
+shm                  65536         0     65536       0% /dev/shm
+/dev/nvme0n1p2   243937628 125113720 106359732      55% /etc/hosts
+tmpfs             15861024         0  15861024       0% /proc/acpi
+tmpfs             15861024         0  15861024       0% /proc/asound
+tmpfs             15861024         0  15861024       0% /proc/scsi
+tmpfs             15861024         0  15861024       0% /sys/devices/virtual/powercap
+tmpfs             15861024         0  15861024       0% /sys/firmware
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu0/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu1/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu2/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu3/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu4/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu5/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu6/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu7/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu8/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu9/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu10/thermal_throttle
+tmpfs             15861024         0  15861024       0% /sys/devices/system/cpu/cpu11/thermal_throttle
+@@PS
+1 0 3 4 1328 sshd
+1202 0 3 0 1583 perl
+1223 1202 0 0 0 perl
+1239 1202 0 0 0 perl
+1315 1202 0 0 0 perl
+1365 1202 0 0 0 perl
+1378 1202 0 0 0 perl
+1379 1202 0 0 0 perl
+1380 1202 0 0 0 perl
+1381 1202 0 0 0 perl
+1431 1202 0 0 0 perl
+1444 1202 0 0 0 perl
+1445 1202 0 0 0 perl
+1446 1202 0 0 0 perl
+1515 1202 0 0 0 perl
+1528 1202 0 0 0 perl
+1529 1202 0 0 0 perl
+1530 1202 0 0 0 perl
+1808 1 1 0 1600 sshd
+1819 1808 0 0 973 sshd
+1820 1819 353 0 669 bash
+1821 1 1 0 1607 sshd
+1832 1821 0 0 991 sshd
+1833 1832 0 0 403 sh
+1869 1833 0 0 616 find
+1870 1833 0 0 419 awk
+@@E

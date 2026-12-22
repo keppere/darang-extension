@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { types } from 'pg';
+import { pgTemporalKind, pgUserQueryTypes } from './pgValues';
+
+describe('pgUserQueryTypes', () => {
+  it('delivers timestamp and date as the exact server text', () => {
+    const ts = pgUserQueryTypes.getTypeParser(1114, 'text');
+    const d = pgUserQueryTypes.getTypeParser(1082, 'text');
+    expect(ts('2026-03-08 02:30:00.123456')).toBe('2026-03-08 02:30:00.123456');
+    expect(d('2026-10-17')).toBe('2026-10-17');
+    expect(ts('infinity')).toBe('infinity');
+    expect(d('0044-03-15 BC')).toBe('0044-03-15 BC');
+  });
+
+  it('delivers interval, and interval[], as the server text, not a PostgresInterval object', () => {
+    const iv = pgUserQueryTypes.getTypeParser(1186, 'text');
+    expect(iv('1 year 2 mons 3 days 04:05:06')).toBe('1 year 2 mons 3 days 04:05:06');
+    expect(iv('-00:00:01.5')).toBe('-00:00:01.5');
+    // The driver default builds an object, which the grid printed as "[object Object]".
+    expect(typeof types.getTypeParser(1186, 'text')('1 day')).toBe('object');
+    const arr = pgUserQueryTypes.getTypeParser(1187, 'text');
+    expect(arr('{"1 day","02:00:00"}')).toEqual(['1 day', '02:00:00']);
+  });
+
+  it('keeps the driver default for timestamptz and every other type', () => {
+    const tstz = pgUserQueryTypes.getTypeParser(1184, 'text');
+    expect(tstz).toBe(types.getTypeParser(1184, 'text'));
+    expect((tstz('2026-10-17 09:00:00+07') as Date).toISOString()).toBe('2026-10-17T02:00:00.000Z');
+    expect(pgUserQueryTypes.getTypeParser(23, 'text')('42')).toBe(42);
+  });
+});
+
+describe('pgTemporalKind', () => {
+  it('classifies the date/time OIDs', () => {
+    expect(pgTemporalKind(1184)).toBe('instant');
+    expect(pgTemporalKind(1114)).toBe('wallclock');
+    expect(pgTemporalKind(1082)).toBe('date');
+    expect(pgTemporalKind(1083)).toBe('time');
+    expect(pgTemporalKind(1266)).toBe('time');
+    expect(pgTemporalKind(23)).toBeUndefined();
+    expect(pgTemporalKind(undefined)).toBeUndefined();
+  });
+});

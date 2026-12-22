@@ -1,0 +1,38 @@
+{
+  "tagline": "Diagrams and sketches on a canvas",
+  "about": "Draw on a whiteboard: shapes, lines and arrows, text and free-hand pen strokes, with rotate, resize and an eraser. A board saves as you work, as a document with your workspace.",
+  "features": [
+    "Shapes, lines, arrows and text",
+    "Free-hand pen that can turn a sketch into a shape",
+    "Select, rotate, resize and erase",
+    "Pan around a large canvas",
+    "Saves as you work"
+  ],
+  "tags": ["diagrams", "drawing", "sketching", "document"],
+  "screenshots": [
+    {
+      "file": "board.webp",
+      "caption": "Sketch the flow",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "sketch.webp",
+      "caption": "Rough in, neat out",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "select.webp",
+      "caption": "Style it your way",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "canvas.webp",
+      "caption": "Room to think",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

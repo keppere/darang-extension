@@ -1,0 +1,97 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`kubePromql queries for each target > generates expected queries for namespace target 1`] = `
+{
+  "cpu.limits": [
+    "sum(kube_pod_container_resource_limits{namespace="monitoring",resource="cpu"})",
+  ],
+  "cpu.requests": [
+    "sum(kube_pod_container_resource_requests{namespace="monitoring",resource="cpu"})",
+  ],
+  "cpu.usage": [
+    "node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate{namespace="monitoring"}",
+    "sum(node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate{namespace="monitoring"})",
+    "sum(rate(container_cpu_usage_seconds_total{namespace="monitoring",container!="",container!="POD"}[5m]))",
+  ],
+  "filesystem.limit": [
+    "sum(container_fs_limit_bytes{namespace="monitoring",container!="",container!="POD"})",
+  ],
+  "filesystem.usage": [
+    "sum(container_fs_usage_bytes{namespace="monitoring",container!="",container!="POD"})",
+  ],
+  "memory.limits": [
+    "sum(kube_pod_container_resource_limits{namespace="monitoring",resource="memory"})",
+  ],
+  "memory.requests": [
+    "sum(kube_pod_container_resource_requests{namespace="monitoring",resource="memory"})",
+  ],
+  "memory.usage": [
+    "node_namespace_pod_container:container_memory_working_set_bytes{namespace="monitoring"}",
+    "sum(node_namespace_pod_container:container_memory_working_set_bytes{namespace="monitoring"})",
+    "sum(container_memory_working_set_bytes{namespace="monitoring",container!="",container!="POD"})",
+  ],
+  "network.rx": [
+    "sum(rate(container_network_receive_bytes_total{namespace="monitoring"}[5m]))",
+    "sum(rate(container_network_receive_bytes_total{namespace="monitoring"}[2m]))",
+  ],
+  "network.tx": [
+    "sum(rate(container_network_transmit_bytes_total{namespace="monitoring"}[5m]))",
+    "sum(rate(container_network_transmit_bytes_total{namespace="monitoring"}[2m]))",
+  ],
+}
+`;
+
+exports[`kubePromql queries for each target > generates expected queries for pods target with cAdvisor double-counting prevention 1`] = `
+{
+  "cpu.limits": [
+    "sum(kube_pod_container_resource_limits{namespace="shop",pod=~"web-1|web-2",resource="cpu"})",
+    "sum(kube_pod_container_resource_limits{namespace="shop",pod_name=~"web-1|web-2",resource="cpu"})",
+  ],
+  "cpu.requests": [
+    "sum(kube_pod_container_resource_requests{namespace="shop",pod=~"web-1|web-2",resource="cpu"})",
+    "sum(kube_pod_container_resource_requests{namespace="shop",pod_name=~"web-1|web-2",resource="cpu"})",
+  ],
+  "cpu.usage": [
+    "node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate{namespace="shop",pod=~"web-1|web-2"}",
+    "sum(node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate{namespace="shop",pod=~"web-1|web-2"})",
+    "sum(rate(container_cpu_usage_seconds_total{namespace="shop",pod=~"web-1|web-2",container!="",container!="POD",image!=""}[5m]))",
+    "sum(rate(container_cpu_usage_seconds_total{namespace="shop",pod_name=~"web-1|web-2",container!="",container!="POD",image!=""}[5m]))",
+  ],
+  "filesystem.limit": [
+    "sum(container_fs_limit_bytes{namespace="shop",pod=~"web-1|web-2",container!="",container!="POD",image!=""})",
+    "sum(container_fs_limit_bytes{namespace="shop",pod_name=~"web-1|web-2",container!="",container!="POD",image!=""})",
+    "sum(container_fs_limit_bytes{namespace="shop",pod=~"web-1|web-2"})",
+  ],
+  "filesystem.usage": [
+    "sum(container_fs_usage_bytes{namespace="shop",pod=~"web-1|web-2",container!="",container!="POD",image!=""})",
+    "sum(container_fs_usage_bytes{namespace="shop",pod_name=~"web-1|web-2",container!="",container!="POD",image!=""})",
+    "sum(container_fs_usage_bytes{namespace="shop",pod=~"web-1|web-2"})",
+  ],
+  "memory.limits": [
+    "sum(kube_pod_container_resource_limits{namespace="shop",pod=~"web-1|web-2",resource="memory"})",
+    "sum(kube_pod_container_resource_limits{namespace="shop",pod_name=~"web-1|web-2",resource="memory"})",
+  ],
+  "memory.requests": [
+    "sum(kube_pod_container_resource_requests{namespace="shop",pod=~"web-1|web-2",resource="memory"})",
+    "sum(kube_pod_container_resource_requests{namespace="shop",pod_name=~"web-1|web-2",resource="memory"})",
+  ],
+  "memory.usage": [
+    "node_namespace_pod_container:container_memory_working_set_bytes{namespace="shop",pod=~"web-1|web-2"}",
+    "sum(node_namespace_pod_container:container_memory_working_set_bytes{namespace="shop",pod=~"web-1|web-2"})",
+    "sum(container_memory_working_set_bytes{namespace="shop",pod=~"web-1|web-2",container!="",container!="POD",image!=""})",
+    "sum(container_memory_working_set_bytes{namespace="shop",pod_name=~"web-1|web-2",container!="",container!="POD",image!=""})",
+  ],
+  "network.rx": [
+    "sum(rate(container_network_receive_bytes_total{namespace="shop",pod=~"web-1|web-2"}[5m]))",
+    "sum(rate(container_network_receive_bytes_total{namespace="shop",pod_name=~"web-1|web-2"}[5m]))",
+    "sum(rate(container_network_receive_bytes_total{namespace="shop",pod=~"web-1|web-2"}[2m]))",
+    "sum(rate(container_network_receive_bytes_total{namespace="shop",pod_name=~"web-1|web-2"}[2m]))",
+  ],
+  "network.tx": [
+    "sum(rate(container_network_transmit_bytes_total{namespace="shop",pod=~"web-1|web-2"}[5m]))",
+    "sum(rate(container_network_transmit_bytes_total{namespace="shop",pod_name=~"web-1|web-2"}[5m]))",
+    "sum(rate(container_network_transmit_bytes_total{namespace="shop",pod=~"web-1|web-2"}[2m]))",
+    "sum(rate(container_network_transmit_bytes_total{namespace="shop",pod_name=~"web-1|web-2"}[2m]))",
+  ],
+}
+`;
