@@ -4,7 +4,7 @@ import type { Disposable } from './registry';
 
 /**
  * Everything one extension registered in one process. The host adds each `ctx.*` registration's disposable here, so
- * dropping the extension is one `dispose()` (docs/B4_UNDOABLE_REGISTRATIONS_PLAN.md §3.1).
+ * dropping the extension is one `dispose()`.
  */
 export interface ExtensionScope {
   /** Track `disposable`; the returned one disposes it and stops tracking it. Added after `dispose()` it is disposed at once. */

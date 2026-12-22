@@ -1,4 +1,4 @@
-// Where the extension tooling finds the extensions and the host contract (docs/EXTENSION_REPO_SPLIT_PLAN.md X7).
+// Where the extension tooling finds the extensions and the host contract.
 //
 // The same scripts run in two places:
 // - the host checkout, as scripts/extensions/ in keppere/darang: extensions in extensions/, the contract in

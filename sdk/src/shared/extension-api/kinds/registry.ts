@@ -4,7 +4,7 @@ import type { RemoteKindWords } from '../remoteKinds';
 import type { ShellCommandClassifier } from '../shellRisk';
 
 // The connection kinds this process knows: each installed kind package registers its core when it activates (main and
-// renderer). Nothing here names a kind (docs/RUNTIME_EXTENSIONS_PLAN.md K5, decision 14).
+// renderer). Nothing here names a kind.
 const cores = createRegistry<KindCore>('connection kinds');
 
 /**

@@ -1,4 +1,4 @@
-// Builds extensions into signed `.dxt` packages (docs/RUNTIME_EXTENSIONS_PLAN.md §3.1, §3.8).
+// Builds extensions into signed `.dxt` packages.
 //   node scripts/extensions/build.mjs [<id> ...] [--out <dir>] [--release] [--platform <os>-<arch>]
 // With no ids it builds the extensions the host can already load as packages. `--platform` builds a native package for
 // another platform (macOS packages x64 and arm64 on one runner); only prebuilt bindings can be staged that way. Packages are signed with the release key
@@ -145,7 +145,7 @@ async function bundleNode({ entry, outDir, outName = 'index', processName, nativ
 /**
  * Tailwind utilities the extension's own files use, built against the host theme so they resolve to its tokens. A
  * utility the host's sheet already defines is left out: declared again in a sheet loaded after the host's, it would
- * win over the host utilities that Tailwind orders after it (`flex-col` over `flex-row`), docs/RUNTIME_EXTENSIONS_PLAN.md
+ * win over the host utilities that Tailwind orders after it (`flex-col` over `flex-row`), the host's design notes
  * §9 P2 notes.
  */
 async function tailwindCss(extDir, hostDefined) {
@@ -319,7 +319,7 @@ async function buildExtension(id, out, key, hostDefined) {
 /**
  * Extracts a package as the app ships it, `<out>/bundled/<id>/<version>/` (copied to `resources/extensions` by
  * electron-builder only for the built-in ones, from `<out>/builtin/`; an unpackaged app reads `out-ext/bundled`). It is the package's own bytes, so the app verifies it
- * like an installed one (docs/RUNTIME_EXTENSIONS_PLAN.md §3.2).
+ * like an installed one.
  */
 function bundle(packageFile, idDir, version) {
   rmSync(idDir, { recursive: true, force: true });

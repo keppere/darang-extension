@@ -1,4 +1,4 @@
-// Turns a staged extension folder into a signed `.dxt` package (docs/RUNTIME_EXTENSIONS_PLAN.md §3.1, K2).
+// Turns a staged extension folder into a signed `.dxt` package.
 // Used by `scripts/extensions/build.mjs`; the verifier on the other side is `electron/extension-host/packages/packageVerifier.ts`.
 import {
   createHash,

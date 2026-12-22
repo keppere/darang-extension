@@ -1,4 +1,4 @@
-// Extension source folders other extensions may import (docs/RUNTIME_EXTENSIONS_PLAN.md §7, decision 13). The import is
+// Extension source folders other extensions may import. The import is
 // resolved at build time: the importing package bundles its own copy, so it never needs the owner installed. `halves`
 // names the importing halves allowed: a renderer folder may reach only renderer code.
 export const SHARED_EXTENSION_SOURCES = [

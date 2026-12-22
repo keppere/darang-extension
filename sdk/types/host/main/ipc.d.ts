@@ -21,8 +21,8 @@ interface ExtensionIpc {
 }
 /**
  * The IPC registration functions for one extension. A channel outside the manifest's `ipc.prefixes` throws at
- * registration (docs/EXTENSIONS_PLAN.md D6), so an extension can never answer a core channel or another extension's.
- * Every handler runs in the crash guard (docs/ARCHITECTURE_PLAN.md B2): a bug it throws turns the extension off for the
+ * registration, so an extension can never answer a core channel or another extension's.
+ * Every handler runs in the crash guard: a bug it throws turns the extension off for the
  * session, and its handlers refuse from then on.
  */
 declare function createExtensionIpc(manifest: ExtensionManifest): ExtensionIpc;

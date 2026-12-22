@@ -9,7 +9,7 @@ import type {
   ManifestSettingsPage
 } from './extension';
 
-// What crosses process boundaries about loaded extension packages (docs/RUNTIME_EXTENSIONS_PLAN.md §3.3–3.5).
+// What crosses process boundaries about loaded extension packages.
 
 /** The privileged scheme the renderer loads package files from: `darang-ext://<id>/<version>/<path>`. */
 export const EXTENSION_SCHEME = 'darang-ext';
@@ -152,7 +152,7 @@ export function decodeUtilityEntryArgument(argv: readonly string[]): PackageModu
 
 /**
  * A saved row of a non-database kind whose extension is not installed (a remote host whose extension is missing): listed so it stays
- * visible as a placeholder (docs/RUNTIME_EXTENSIONS_PLAN.md §3.6). Its sealed payload never leaves main.
+ * visible as a placeholder. Its sealed payload never leaves main.
  */
 export interface MissingKindItem {
   id: string;
@@ -249,7 +249,7 @@ export interface ExtensionInstallResult {
   applied: 'live' | 'restart';
 }
 
-/** Where an extension threw (docs/ARCHITECTURE_PLAN.md §3.4, B2). */
+/** Where an extension threw. */
 export type ExtensionCrashSite = 'activate' | 'handler' | 'renderer';
 
 /** An extension turned off for this session because it threw (`extensions:crashed`). */

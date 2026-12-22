@@ -1,11 +1,11 @@
-// Publishes built extension packages (docs/RUNTIME_EXTENSIONS_PLAN.md §3.7, §3.8), for .github/workflows/publish-extensions.yml.
+// Publishes built extension packages, for .github/workflows/publish-extensions.yml.
 //   node scripts/extensions/publishRelease.mjs plan <ext/<id>/v<version>>        → GitHub outputs: id, version, matrix
 //   node scripts/extensions/publishRelease.mjs release <file.dxt> ... [--dry-run]
 //   node scripts/extensions/publishRelease.mjs store <id> [--dry-run]
 //   node scripts/extensions/publishRelease.mjs media <id> [--dry-run]
 // `release` uploads each package as an asset of the `<id>-v<version>` release in keppere/darang-releases (with `gh`), then
 // registers it in the darang-server catalog (`POST /extensions`, CI admin token) with its store page data
-// (`extensions/<id>/store/store.json`, docs/EXTENSION_STORE_PLAN.md §3.3). `store` sends only the store text and screenshots
+// (`extensions/<id>/store/store.json`). `store` sends only the store text and screenshots
 // of an extension already in the catalog (`PUT /extensions/<id>/store`), so they change without a new version. Both first
 // put the screenshots (`extensions/<id>/store/*.webp`) at `media/<id>/` on darang-releases' default branch, which the
 // catalog's screenshot URLs point to; `media` does only that.

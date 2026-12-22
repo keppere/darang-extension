@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────
-// An extension's store page data in the catalog (docs/EXTENSION_STORE_PLAN.md §3.3): the text written in
+// An extension's store page data in the catalog: the text written in
 // `extensions/<id>/store/store.json`, its screenshots, and what the package runs (derived from its signed manifest at
 // publish). The app shows all of it as plain text. Each field is checked on its own, so one malformed field is dropped
 // and the rest of the store page (and the catalog entry) stays. darang-server applies the same limits at publish.

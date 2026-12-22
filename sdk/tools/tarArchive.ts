@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-// A `.dxt` package is a gzip-compressed POSIX ustar archive (docs/RUNTIME_EXTENSIONS_PLAN.md §9, P0 change 7). This
+// A `.dxt` package is a gzip-compressed POSIX ustar archive (the host's design notes change 7). This
 // module reads and writes only what our packer produces: regular files and folders, names up to 255 bytes. It imports
 // nothing but `node:zlib`, so `scripts/extensions/build.mjs` can load it with Node's type stripping.
 

@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
 // sync.types.ts: what the renderer is told about syncing a workspace with an account
-// (docs/OPTIONAL_SIGN_IN_PLAN.md §2.2 and §2.3)
+//
 // ──────────────────────────────────────────────
 
 /** Why a signed-in account cannot sync yet. */

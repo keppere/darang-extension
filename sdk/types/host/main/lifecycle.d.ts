@@ -19,7 +19,7 @@ interface ExtensionWorkers {
 }
 
 /**
- * What a connection-kind package gives the main process through `ctx.kinds.register` (docs/RUNTIME_EXTENSIONS_PLAN.md K5,
+ * What a connection-kind package gives the main process through `ctx.kinds.register` (the host's design notes,
  * decision 14). Its core is all main reads about the kind before a session exists; its sessions, tunnels and the
  * assistant's access and tools are registered through `ctx.ipc`, `ctx.tunnels` and `ctx.ai`, which load their modules lazily.
  */
@@ -41,7 +41,7 @@ interface MainContext {
     /** Starts the extension's utility processes (the manifest's `workers`). */
     workers: ExtensionWorkers;
     /**
-     * A dialect package registers its dialect (docs/RUNTIME_EXTENSIONS_PLAN.md K5), calls its dialect ops, and opens
+     * A dialect package registers its dialect, calls its dialect ops, and opens
      * MessagePort streams on open connections of the dialects it registered.
      */
     dialects: {
@@ -50,7 +50,7 @@ interface MainContext {
         openStream: OpenDialectStream;
         closeStream: CloseDialectStream;
     };
-    /** A connection-kind package registers its kind, first thing in `activate` (docs/RUNTIME_EXTENSIONS_PLAN.md K5). */
+    /** A connection-kind package registers its kind, first thing in `activate`. */
     kinds: {
         register(pack: KindMainPack): Disposable;
     };
@@ -72,7 +72,7 @@ interface ActivationCrashCounter {
 /**
  * Activate main-process extensions sequentially in registration order, appending each one that activated to
  * `activated` (the list quit deactivates, so an extension that never started is never stopped). One that throws is
- * turned off for the session (docs/ARCHITECTURE_PLAN.md B2: logged, and the renderer shows a notice) and left out; the
+ * turned off for the session (logged, and the renderer shows a notice) and left out; the
  * others still activate. `counter` counts the activations that never returned, across starts.
  */
 declare function activateMainExtensions(list: readonly MainExtension<MainContext>[], activated: MainExtension<MainContext>[], contextFor: (ext: MainExtension<MainContext>) => MainContextParts, counter?: ActivationCrashCounter): Promise<void>;

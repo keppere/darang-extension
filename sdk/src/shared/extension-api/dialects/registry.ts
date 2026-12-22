@@ -4,7 +4,7 @@ import { createRegistry, type Disposable } from '../registry';
 import type { DialectCore, DialectCoreCaps } from './core';
 
 // The dialects this process knows: each installed dialect package registers its core when it activates (main and
-// renderer) or when its adapter loads (DB worker). Nothing here names a dialect (docs/RUNTIME_EXTENSIONS_PLAN.md K5).
+// renderer) or when its adapter loads (DB worker). Nothing here names a dialect.
 const cores = createRegistry<DialectCore>('dialects');
 
 /**

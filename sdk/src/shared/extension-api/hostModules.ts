@@ -9,7 +9,7 @@ export interface HostModuleEntry {
   readonly id: string;
   readonly kind: HostModuleKind;
   /**
-   * No extension in this repo imports it any more (docs/ARCHITECTURE_PLAN.md B1 moved them onto `@host/*`), but packages built
+   * No extension in this repo imports it any more (the host's design notes moved them onto `@host/*`), but packages built
    * against an older host of this major still do, so it stays served until the next major (`hostModules.test.ts` keeps new code
    * off it).
    */
@@ -17,7 +17,7 @@ export interface HostModuleEntry {
 }
 
 /**
- * Runtime module bridge filled by the host before any extension package loads (`docs/RUNTIME_EXTENSIONS_PLAN.md` K4).
+ * Runtime module bridge filled by the host before any extension package loads.
  * `sync` entries are resolved synchronously via `get`; heavy libraries are `async` and must use `load`.
  */
 export interface HostModuleTable {
@@ -25,7 +25,7 @@ export interface HostModuleTable {
   load(id: string): Promise<unknown>;
 }
 
-// Single global declaration for the entire program (`docs/RUNTIME_EXTENSIONS_PLAN.md` §9 item 3).
+// Single global declaration for the entire program.
 declare global {
   var __darangHost: HostModuleTable | undefined;
 }

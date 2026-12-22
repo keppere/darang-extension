@@ -1,6 +1,6 @@
 import { isRecord } from '@shared/utils/guards';
 
-/** The IPC prefixes and port events of the extensions a window may reach (docs/ARCHITECTURE_PLAN.md B4e). */
+/** The IPC prefixes and port events of the extensions a window may reach. */
 export interface ExtensionIpcListsValue {
   readonly prefixes: readonly string[];
   readonly portEvents: readonly string[];

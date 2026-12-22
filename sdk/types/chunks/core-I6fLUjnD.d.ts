@@ -68,7 +68,7 @@ declare module '@host/renderer/tabKinds' {
         'schema-browser': NoPayload;
         /** The saved backups and the form for a new one. */
         backup: NoPayload;
-        /** Darang's own extensions: installed, updates, the catalog (docs/RUNTIME_EXTENSIONS_PLAN.md §3.5). */
+        /** Darang's own extensions: installed, updates, the catalog. */
         'extensions-app': NoPayload;
     }
 }

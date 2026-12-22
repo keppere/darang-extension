@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────
-// Extension activation events (docs/ARCHITECTURE_PLAN.md §3.4, B3).
+// Extension activation events.
 // ──────────────────────────────────────────────
 
 export const ACTIVATION_EVENT_PREFIXES = [

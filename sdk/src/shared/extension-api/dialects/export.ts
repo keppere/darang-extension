@@ -88,7 +88,7 @@ export interface ExportCapabilities {
   supportsSchemaExport: boolean;
   /**
    * Whether the Backup app can mirror a database of this dialect to another connection
-   * (`electron/services/backup/`, docs/DB_BACKUP_PLAN.md, docs/POSTGRES_BACKUP_PLAN.md). It needs a snapshot read
+   * (`electron/services/backup/`). It needs a snapshot read
    * session, a private write session and a `BackupDialect` that can list, define, hash and write every object kind, so
    * today that applies to dialects with a full backup implementation (where supported).
    */

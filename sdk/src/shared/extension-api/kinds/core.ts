@@ -6,7 +6,7 @@ import type { ShellCommandClassifier } from '../shellRisk';
 export type RemoteKindId = string;
 
 /**
- * The process-neutral half of a connection-kind package (docs/RUNTIME_EXTENSIONS_PLAN.md K5, decision 14): what main, the
+ * The process-neutral half of a connection-kind package: what main, the
  * renderer and `shared/` read about the kind. Registered through `ctx.kinds.register` before anything else in `activate`.
  */
 export interface KindCore {

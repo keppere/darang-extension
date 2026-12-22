@@ -1,5 +1,5 @@
 /**
- * A table an extension keeps in the local database (`darang.db`), docs/EXTENSIONS_PLAN.md §3.8. Declared statically
+ * A table an extension keeps in the local database (`darang.db`). Declared statically
  * on the `MainExtension`, so `LocalDatabase` creates it when it opens, before any handler or purge can run.
  */
 export interface LocalTableDef {

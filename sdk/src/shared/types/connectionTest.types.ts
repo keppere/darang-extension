@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
 // The connection dialog's staged test result: which step of getting connected
-// passed, failed or never ran. See docs/CONNECTION_DIALOG_PLAN.md.
+// passed, failed or never ran.
 // ──────────────────────────────────────────────
 
 export type TestStepId =

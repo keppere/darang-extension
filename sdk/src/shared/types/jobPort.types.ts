@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────
-// A4 (docs/ARCHITECTURE_PLAN.md §3.3): live progress and warnings of a long job stream straight
+// A4: live progress and warnings of a long job stream straight
 // from the pooled job worker to the window over a MessagePort (same handoff pattern as A2 result ports).
 // Authoritative completion arrives from main on `job:settled` after main-side finalization or crash cleanup.
 // ──────────────────────────────────────────────

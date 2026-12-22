@@ -10,7 +10,7 @@ import type {
 import type { LocalTableDef } from './localTables';
 
 /**
- * The host API an extension package is built against (docs/RUNTIME_EXTENSIONS_PLAN.md K3). Bump the minor for an
+ * The host API an extension package is built against. Bump the minor for an
  * addition to `@host/*`, a shared module table or a contribution point, the major for a change that breaks a built
  * package. `scripts/extensions/hostApiCheck.mjs` fails CI when the public declarations change without a bump.
  */
@@ -48,7 +48,7 @@ export interface PackageManifest {
   engines: { darang: string };
   platform: PackagePlatform;
   kind?: 'dialect';
-  /** When this package activates; omitted means `['startup']` (docs/ARCHITECTURE_PLAN.md §3.4, B3). */
+  /** When this package activates; omitted means `['startup']`. */
   activation?: readonly ActivationEvent[];
   processes: readonly PackageProcess[];
   ipc?: ExtensionIpcManifest;

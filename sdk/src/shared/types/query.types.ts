@@ -51,7 +51,7 @@ export interface FieldInfo {
   /** A generated, computed or rowversion column (or a GENERATED ALWAYS identity). The server fills it, so an INSERT must leave it out. */
   isGenerated?: boolean;
   /**
-   * What a date/time column means, so the grid can decide how to display it (docs/GRID_DATETIME_PLAN.md):
+   * What a date/time column means, so the grid can decide how to display it:
    * `instant` is a point in time (timestamptz, TIMESTAMP, datetimeoffset) and follows the display zone;
    * `wallclock` has no zone (timestamp, DATETIME, datetime2) and is shown as stored; `date` / `time` never convert.
    * Absent for non-temporal columns and for dialects that do not set it (the renderer falls back to the type name).

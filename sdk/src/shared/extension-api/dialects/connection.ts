@@ -28,7 +28,7 @@ export interface ConnectionCapabilities {
    *  connection counts). False for file engines — the StatusBar skips
    *  the poll entirely rather than logging a "not implemented" error on every connect. */
   supportsServerStats: boolean;
-  /** Whether the connection can go through a saved remote host (docs/SSH_CLIENT_PLAN.md, Phase 3C).
+  /** Whether the connection can go through a saved remote host.
    *  Only for a plain TCP wire protocol: an HTTP API behind a proxy routes on the Host header, which a
    *  local tunnel would change. */
   supportsSshTunnel: boolean;

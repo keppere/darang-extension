@@ -32,7 +32,7 @@ interface RangeHash {
 declare function readRangeHash(row: Record<string, unknown> | undefined): RangeHash;
 declare function sameHash(a: RangeHash, b: RangeHash): boolean;
 
-/** Database object kinds across all supported backup dialects (docs/POSTGRES_BACKUP_PLAN.md 3.2). */
+/** Database object kinds across all supported backup dialects. */
 type ObjectKind = 'table' | 'view' | 'procedure' | 'function' | 'trigger' | 'event' | 'schema' | 'extension' | 'type' | 'sequence' | 'matview' | 'index' | 'constraint' | 'foreign_key' | 'policy' | 'comment';
 interface ObjectRef {
     kind: ObjectKind;

@@ -49,13 +49,13 @@ export interface ExtensionManifest {
   readonly label: string;
   /** One or two sentences for the Extensions list and detail page; the catalog carries it too (≤ 500 characters). */
   readonly description?: string;
-  /** The extension's own version (semver), written into its package (docs/RUNTIME_EXTENSIONS_PLAN.md K1). */
+  /** The extension's own version (semver), written into its package. */
   readonly version: string;
   readonly kind?: 'dialect';
-  /** When this extension activates; omitted means `['startup']` (docs/ARCHITECTURE_PLAN.md §3.4, B3). */
+  /** When this extension activates; omitted means `['startup']`. */
   readonly activation?: readonly ActivationEvent[];
   readonly nativeDependencies?: readonly string[];
-  /** IPC this extension owns (docs/EXTENSIONS_PLAN.md D6). Checked against core and other extensions by `ipc.ts`. */
+  /** IPC this extension owns. Checked against core and other extensions by `ipc.ts`. */
   readonly ipc?: ExtensionIpcManifest;
   /**
    * Utility-process entries, output name → file under the extension folder (`{ 'my-worker': 'main/my.worker.ts' }`).

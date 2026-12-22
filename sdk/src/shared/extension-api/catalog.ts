@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────
-// The extension catalog darang-server serves (docs/RUNTIME_EXTENSIONS_PLAN.md §3.7): its shape and the checks a reply
+// The extension catalog darang-server serves: its shape and the checks a reply
 // must pass. The server is not trusted with code (the package signature is), but its reply still decides what the app
 // offers and names, so anything malformed is dropped rather than shown.
 // ──────────────────────────────────────────────

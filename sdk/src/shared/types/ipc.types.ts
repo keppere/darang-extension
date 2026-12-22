@@ -156,7 +156,7 @@ export interface IpcChannels {
   };
   'connection:get-stats': { req: { connectionId: string; database?: string }; res: DbServerStats };
 
-  /** The extension packages loaded at this start (docs/RUNTIME_EXTENSIONS_PLAN.md §3.5): fixed until a restart. */
+  /** The extension packages loaded at this start: fixed until a restart. */
   'extensions:list': { req: void; res: ExtensionPackageInfo[] };
   'extensions:uninstall-plan': { req: { id: string }; res: ExtensionUninstallPlan };
   /** What this machine recorded each extension owns, installed or not: the names placeholders show. */
@@ -1136,7 +1136,7 @@ export interface IpcChannels {
     res: NativeExportResult;
   };
 
-  // Database backup (mirror, docs/DB_BACKUP_PLAN.md)
+  // Database backup (mirror)
   'backup:job-list': { req: void; res: BackupJobView[] };
   'backup:job-save': { req: BackupJobInput; res: BackupJobView };
   'backup:job-delete': { req: { id: string }; res: void };

@@ -5,7 +5,7 @@ import { DialectUi, DialectEditorUi, DialectResultsUi, DialectConnectionUi, Dial
 import { DatabaseChildDef } from '@host/renderer/navigatorRoots';
 import { DialectProvider } from '@host/renderer/telemetry';
 
-/** Everything a dialect package gives the renderer (docs/RUNTIME_EXTENSIONS_PLAN.md K5). */
+/** Everything a dialect package gives the renderer. */
 interface DialectRendererPack {
     readonly core: DialectCore;
     readonly ui: DialectUi;

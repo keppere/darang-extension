@@ -257,7 +257,7 @@ function hostExternals({ process: processName, extensionId, repoRoot = DEFAULT_R
     const outputMeta = Object.values(result.metafile.outputs)[0];
     const exports = new Set(outputMeta?.exports ?? []);
     // The probe keeps every aliased import external, so esbuild cannot list what `export * from '@renderer/…'` brings in
-    // (the `@host/*` front door, docs/ARCHITECTURE_PLAN.md B1): read those modules' names the same way.
+    // (the `@host/*` front door): read those modules' names the same way.
     for (const specifier of starReExportSpecifiers(entryPath)) {
       const targetPath = resolveHostSource(specifier, repoRoot);
       if (!targetPath) continue;

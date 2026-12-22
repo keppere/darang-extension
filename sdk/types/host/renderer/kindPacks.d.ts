@@ -12,7 +12,7 @@ import { SidebarSectionDef } from '@host/renderer/sidebarSections';
 import { TunnelSourceDef } from '@host/renderer/tunnelSources';
 
 /**
- * Everything a connection-kind package gives the renderer (docs/RUNTIME_EXTENSIONS_PLAN.md K5, decision 14), registered
+ * Everything a connection-kind package gives the renderer, registered
  * through `ctx.kinds.register` first thing in `activate`. One complete object, so the compiler lists every gap.
  */
 interface KindRendererPack {

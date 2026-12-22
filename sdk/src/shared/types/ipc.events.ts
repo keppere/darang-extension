@@ -96,9 +96,9 @@ export interface IpcEvents {
   'backup:run-finished': BackupRunSummary;
   'backup:due': BackupDueEvent;
 
-  /** An extension install from the catalog or a file moved on (docs/RUNTIME_EXTENSIONS_PLAN.md §3.4). */
+  /** An extension install from the catalog or a file moved on. */
   'extensions:progress': ExtensionProgress;
-  /** An extension threw and is turned off until the app restarts (docs/ARCHITECTURE_PLAN.md B2). */
+  /** An extension threw and is turned off until the app restarts. */
   'extensions:crashed': ExtensionCrash;
   /** Main asks the window to bring an extension's renderer half in or out; the window answers `extensions:live-done`. */
   'extensions:live': ExtensionLiveRequest;

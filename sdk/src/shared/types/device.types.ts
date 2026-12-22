@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────
-// device.types.ts: the devices an account is signed in on (docs/OPTIONAL_SIGN_IN_PLAN.md §2.4)
+// device.types.ts: the devices an account is signed in on
 // ──────────────────────────────────────────────
 
 export interface DeviceInfo {

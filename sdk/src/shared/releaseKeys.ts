@@ -1,6 +1,5 @@
 // ──────────────────────────────────────────────
-// The public halves of the keys that sign release packages (docs/RUNTIME_EXTENSIONS_PLAN.md K2, §4;
-// docs/EXTENSION_REPO_SPLIT_PLAN.md X14). The app trusts exactly these (`electron/extension-host/packages/trustedKeys.ts`),
+// The public halves of the keys that sign release packages. The app trusts exactly these (`electron/extension-host/packages/trustedKeys.ts`),
 // and a release build refuses to sign with a key that isn't one of them (`scripts/extensions/packageWriter.mjs`), so a
 // wrong signing secret fails the build instead of publishing packages no app accepts. `npm run sdk:export` ships this
 // file, so darang-extension's tooling checks against the same list.

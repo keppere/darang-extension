@@ -159,11 +159,11 @@ interface RendererContext {
     resultVisualizer?: {
         register(component: LazyResultVisualizerComponent): Disposable;
     };
-    /** A dialect package registers its dialect (docs/RUNTIME_EXTENSIONS_PLAN.md K5). */
+    /** A dialect package registers its dialect. */
     dialects: {
         register(pack: DialectRendererPack): Disposable;
     };
-    /** A connection-kind package registers its kind, first thing in `activate` (docs/RUNTIME_EXTENSIONS_PLAN.md K5). */
+    /** A connection-kind package registers its kind, first thing in `activate`. */
     kinds: {
         register(pack: KindRendererPack): Disposable;
     };
@@ -184,7 +184,7 @@ declare function rendererScopeOf(id: string): ExtensionScope | undefined;
 declare function activateOneRendererExtension(ext: RendererExtension<RendererContext>, report: RendererActivationReport): boolean;
 /**
  * Activate renderer extensions synchronously in registration order. One that throws is logged and left out, and the
- * others still activate (docs/ARCHITECTURE_PLAN.md B2); the report tells main which, for its notice and boot-crash
+ * others still activate; the report tells main which, for its notice and boot-crash
  * counts. Ids in `skip` (their main half crashed this session) are not activated at all.
  */
 declare function activateRendererExtensions(list: readonly RendererExtension<RendererContext>[], skip?: ReadonlySet<string>): RendererActivationReport;

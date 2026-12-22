@@ -3,7 +3,7 @@
 // ──────────────────────────────────────────────
 
 /**
- * A dialect's id (`DialectCore.id`). Dialects are installed at runtime (docs/RUNTIME_EXTENSIONS_PLAN.md K5), so the
+ * A dialect's id (`DialectCore.id`). Dialects are installed at runtime, so the
  * set is not known at build time: look a dialect up with `dialectCore(id)` and handle "not installed".
  */
 export type DialectId = string;
@@ -129,7 +129,7 @@ export interface SslConfig {
 /**
  * Reach the database through a saved remote host (and its jump hosts). The tunnel
  * is non-interactive: the host key must already be trusted and credentials
- * saved. See docs/SSH_CLIENT_PLAN.md, Phase 3C.
+ * saved.
  */
 export interface SshTunnelConfig {
   hostId: string;
@@ -137,7 +137,7 @@ export interface SshTunnelConfig {
 
 /**
  * Reach the database through a port-forward to a Service or pod of a saved cluster
- * (docs/KUBERNETES_PLAN.md, phase 5). `host` is still the database's name as the cluster knows it (it is what
+ * `host` is still the database's name as the cluster knows it (it is what
  * TLS verifies); the port is the Service's (or the pod's) port, as written here.
  */
 export interface KubeTunnelConfig {

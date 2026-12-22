@@ -1,4 +1,4 @@
-// The DB worker's half of a database tunnel (docs/EXTENSIONS_PLAN.md §3.7): a provider whose tunnel the worker opens
+// The DB worker's half of a database tunnel: a provider whose tunnel the worker opens
 // itself lists its opener module in its manifest's `dbTunnelOpeners`, which the worker imports from the package.
 
 /** A tunnel the DB worker opened for one connection. */
