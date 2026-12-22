@@ -35,6 +35,8 @@ env:
   EXT_TAG: ${{ github.event.inputs.tag || github.ref_name }}
   # A tag push publishes; a manual run is a dry run unless asked otherwise.
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run != 'false' }}
+  # A dry run builds the commit it was started on, so it needs no tag; a publish builds the tag.
+  CHECKOUT_REF: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run != 'false' && github.sha || github.event.inputs.tag || github.ref_name }}
 
 jobs:
   plan:
@@ -47,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ env.EXT_TAG }}
+          ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -70,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ env.EXT_TAG }}
+          ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -123,7 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ env.EXT_TAG }}
+          ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
