@@ -22,7 +22,8 @@ Tests named `*.host.test.ts(x)` and `*.integration.test.ts` need the app or live
 
 ## Contributing
 
-This repo is public so its builds run in the open. Pull requests are not accepted; see [CONTRIBUTING.md](CONTRIBUTING.md).
+This repo is open source so its builds run in the open, but it does not accept outside contributions: pull requests
+from forks are closed automatically. See [CONTRIBUTING.md](CONTRIBUTING.md).
 Security issues go through [SECURITY.md](SECURITY.md).
 
 ## License

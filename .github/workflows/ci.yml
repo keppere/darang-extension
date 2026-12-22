@@ -18,6 +18,8 @@ concurrency:
 jobs:
   check:
     name: Type check, lint and test
+    # Pull requests from forks are not accepted (close-fork-prs.yml), so they get no CI run.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -34,6 +36,7 @@ jobs:
 
   build:
     name: Build (${{ matrix.platform }})
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
