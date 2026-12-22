@@ -68,6 +68,7 @@
     "marked": "17.0.6",
     "monaco-editor": "^0.55.1",
     "mysql2": "^3.10.0",
+    "node-gyp": "^12.4.0",
     "perfect-freehand": "1.2.3",
     "pg": "^8.21.0",
     "redis": "^5.12.5",
