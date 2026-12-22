@@ -27,5 +27,12 @@ export const RELEASE_KEYS: readonly ReleaseKey[] = [
     signedIn: 'keppere/darang',
     publicKeyPem:
       '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA/zMDPNmp/kzx5T0u31xJ/Cwzou8PWK7f+lpC2oStBgg=\n-----END PUBLIC KEY-----\n'
+  },
+  {
+    keyId: 'darang-extension-2026-12',
+    publisher: 'darang',
+    signedIn: 'keppere/darang-extension',
+    publicKeyPem:
+      '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAn/BPn74wmi+CYY7m3rxAZsIWkSqyEYCO4aYV83NGVY0=\n-----END PUBLIC KEY-----\n'
   }
 ];
