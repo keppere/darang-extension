@@ -17,10 +17,11 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { importTs } from './importTs.mjs';
-import { contractDir, tarArchiveFile } from './layout.mjs';
+import { contractDir, releaseKeysFile, tarArchiveFile } from './layout.mjs';
 
 const { writePackageArchive } = await importTs(tarArchiveFile);
 const { packageManifestProblems } = await importTs(join(contractDir, 'packageManifest.ts'));
+const { RELEASE_KEYS } = await importTs(releaseKeysFile);
 
 /** A native library: hashed at install and checked by size and time when it loads (plan §9, P0 change 1). */
 const NATIVE_FILE = /\.(node|dylib|dll|so(\.\d+)*)$/;
@@ -55,10 +56,11 @@ function assertEd25519PrivateKey(privateKey) {
 
 /**
  * The key packages are signed with. A release build (`--release` or `CI=true`) requires `DARANG_EXT_SIGNING_KEY_FILE`
- * (Ed25519 private key, PEM) and `DARANG_EXT_SIGNING_KEY_ID` (never `darang-test`). Otherwise a test key is made once
- * under `<keyDir>` and reused, signing as publisher `darang-test`.
+ * (Ed25519 private key, PEM) and `DARANG_EXT_SIGNING_KEY_ID` (never `darang-test`), and the pair must be one of the
+ * app's release keys (`releaseKeys`, `shared/releaseKeys.ts`). Otherwise a test key is made once under
+ * `<keyDir>` and reused, signing as publisher `darang-test`.
  */
-export function loadSigningKey(keyDir, { release = false } = {}) {
+export function loadSigningKey(keyDir, { release = false, releaseKeys = RELEASE_KEYS } = {}) {
   const keyFile = process.env.DARANG_EXT_SIGNING_KEY_FILE;
   if (keyFile) {
     const keyId = process.env.DARANG_EXT_SIGNING_KEY_ID;
@@ -69,6 +71,7 @@ export function loadSigningKey(keyDir, { release = false } = {}) {
     }
     const privateKey = createPrivateKey(readFileSync(keyFile));
     assertEd25519PrivateKey(privateKey);
+    assertTrustedReleaseKey(keyId, privateKey, releaseKeys);
     return {
       keyId,
       publisher: PUBLISHER,
@@ -102,6 +105,24 @@ export function loadSigningKey(keyDir, { release = false } = {}) {
     publicKeyPem,
     isTest: true
   };
+}
+
+/**
+ * A release key must be one the app trusts, under the same id: a package signed with any other key is refused at install,
+ * so signing with it would only publish broken releases.
+ */
+function assertTrustedReleaseKey(keyId, privateKey, releaseKeys) {
+  const trusted = releaseKeys.find(key => key.keyId === keyId);
+  if (!trusted) {
+    throw new Error(
+      `DARANG_EXT_SIGNING_KEY_ID "${keyId}" is not a release key the app trusts (shared/releaseKeys.ts).`
+    );
+  }
+  if (!createPublicKey(trusted.publicKeyPem).equals(createPublicKey(privateKey))) {
+    throw new Error(
+      `The signing key is not the "${keyId}" release key: its public half differs from shared/releaseKeys.ts.`
+    );
+  }
 }
 
 function publicPem(privateKey) {

@@ -223,6 +223,7 @@
     "shared/extension-api/shellRisk.ts",
     "shared/extension-api/sql.ts",
     "shared/extension-api/sqlTokenizer.ts",
+    "shared/releaseKeys.ts",
     "shared/types/ai.types.ts",
     "shared/types/auth.types.ts",
     "shared/types/backup.types.ts",

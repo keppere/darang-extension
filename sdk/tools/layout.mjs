@@ -27,6 +27,11 @@ export const contractDir = IN_SDK
   ? join(sdkRoot, 'src/shared/extension-api')
   : join(repoRoot, 'shared/extension-api');
 
+/** The release keys the app trusts (`shared/releaseKeys.ts`): a release build signs only with one of them. */
+export const releaseKeysFile = IN_SDK
+  ? join(sdkRoot, 'src/shared/releaseKeys.ts')
+  : join(repoRoot, 'shared/releaseKeys.ts');
+
 /** The package archive format (reading and writing `.dxt`). */
 export const tarArchiveFile = IN_SDK
   ? join(toolsDir, 'tarArchive.ts')
