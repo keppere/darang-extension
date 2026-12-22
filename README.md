@@ -29,3 +29,5 @@ Security issues go through [SECURITY.md](SECURITY.md).
 ## License
 
 [MIT](LICENSE)
+
+<!-- Test pull request for CI; closed without merging. -->
