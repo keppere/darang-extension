@@ -42,11 +42,37 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux builds every package; the other runners build the extensions with native modules.
+          # Linux builds every package; Windows builds the extensions with native modules (macOS: build-macos).
           - { os: ubuntu-latest, platform: linux-x64, ids: '' }
+          - { os: windows-latest, platform: win32-x64, ids: 'dialect-duckdb dialect-sqlite' }
+    env:
+      DARANG_TEST_KEYS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - name: Build with the test key
+        shell: bash
+        run: node sdk/tools/build.mjs ${{ matrix.ids }} --out out-ext
+
+  build-macos:
+    name: Build (${{ matrix.platform }})
+    # macOS minutes cost ten times Linux ones on a private repo, so these run only once the repo is public (plan X18).
+    if: >-
+      !github.event.repository.private &&
+      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { os: macos-15-intel, platform: darwin-x64, ids: 'dialect-duckdb dialect-sqlite' }
           - { os: macos-latest, platform: darwin-arm64, ids: 'dialect-duckdb dialect-sqlite' }
-          - { os: windows-latest, platform: win32-x64, ids: 'dialect-duckdb dialect-sqlite' }
     env:
       DARANG_TEST_KEYS: '1'
     steps:
