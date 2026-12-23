@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import type { DashboardDocument, DashboardWidget } from '@shared/types/query.types';
-import { migrateDashboardDocument, CURRENT_DASHBOARD_VERSION } from './dashboardMigration';
+import {
+  migrateDashboardDocument,
+  withExplicitSources,
+  CURRENT_DASHBOARD_VERSION
+} from './dashboardMigration';
 
 function widget(id: string, extra: Partial<DashboardWidget> = {}): DashboardWidget {
   return { id, title: id, type: 'table', sql: 'SELECT 1', x: 0, y: 0, w: 4, h: 3, ...extra };
@@ -70,5 +74,78 @@ describe('migrateDashboardDocument', () => {
     );
     expect('timeRange' in out.widgets[0]).toBe(false);
     expect('refreshInterval' in out.widgets[0]).toBe(false);
+  });
+});
+
+describe('withExplicitSources', () => {
+  const inheriting = (widgets: DashboardWidget[], defaults = {}): DashboardDocument => {
+    const base = doc(2, widgets);
+    return {
+      ...base,
+      metadata: {
+        ...base.metadata,
+        defaultConnectionId: 'c-default',
+        defaultDatabase: 'db-default',
+        ...defaults
+      }
+    };
+  };
+
+  it('names what each widget already ran on', () => {
+    const out = withExplicitSources(
+      inheriting([
+        widget('none'),
+        widget('blank', { connectionId: '', database: '' }),
+        widget('own database', { database: 'other' }),
+        widget('own connection', { connectionId: 'c-own' }),
+        widget('own both', { connectionId: 'c-own', database: 'other' })
+      ])
+    );
+    expect(out.widgets.map(w => [w.connectionId, w.database])).toEqual([
+      ['c-default', 'db-default'],
+      ['c-default', 'db-default'],
+      ['c-default', 'other'],
+      ['c-own', 'db-default'],
+      ['c-own', 'other']
+    ]);
+  });
+
+  it('names the source of a query variable, and leaves the other variables alone', () => {
+    const custom = { name: 'env', type: 'custom' as const, options: ['a'], value: 'a' };
+    const query = { name: 'region', type: 'query' as const, options: [], value: '' };
+    const out = withExplicitSources({ ...inheriting([]), variables: [custom, query] });
+    expect(out.variables?.[0]).toEqual(custom);
+    expect(out.variables?.[1]).toMatchObject({
+      connectionId: 'c-default',
+      database: 'db-default'
+    });
+  });
+
+  it('leaves a widget without a connection when the dashboard has no default', () => {
+    const none = { defaultConnectionId: undefined, defaultDatabase: undefined };
+    const out = withExplicitSources(inheriting([widget('a')], none));
+    expect(out.widgets[0].connectionId).toBeUndefined();
+  });
+
+  it('keeps an empty database empty once the sources are named: it means the connection’s own', () => {
+    const named = withExplicitSources(inheriting([]));
+    const out = withExplicitSources({
+      ...named,
+      widgets: [widget('a', { connectionId: 'c-own', database: '' })]
+    });
+    expect(out.widgets[0].database).toBe('');
+  });
+
+  it('still fills in a widget that an older version added to a dashboard with named sources', () => {
+    const named = withExplicitSources(inheriting([]));
+    const out = withExplicitSources({ ...named, widgets: [widget('added by 1.6')] });
+    expect(out.widgets[0]).toMatchObject({ connectionId: 'c-default', database: 'db-default' });
+  });
+
+  it('does not change its input', () => {
+    const input = inheriting([widget('a')]);
+    const before = JSON.stringify(input);
+    withExplicitSources(input);
+    expect(JSON.stringify(input)).toBe(before);
   });
 });

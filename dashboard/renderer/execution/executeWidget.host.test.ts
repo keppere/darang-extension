@@ -116,7 +116,7 @@ describe('executeWidget.runWidget', () => {
     expect(env.setErrorCalls).toEqual([
       {
         widgetId: 'w1',
-        message: 'No connection selected. Configure a connection for this widget.'
+        message: 'Choose a connection for this widget.'
       }
     ]);
   });
@@ -132,7 +132,7 @@ describe('executeWidget.runWidget', () => {
     expect(env.setErrorCalls).toEqual([
       {
         widgetId: 'w1',
-        message: 'The connection for this widget was not found.'
+        message: 'The connection for this widget was not found. Choose a connection for it.'
       }
     ]);
   });

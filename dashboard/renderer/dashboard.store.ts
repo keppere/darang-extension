@@ -7,9 +7,13 @@ import type {
   DashboardVariable,
   GlobalTimeRange
 } from '@shared/types/query.types';
-import { toPersistedDashboard } from '@ext/dashboard/shared/dashboardSerialization';
+import {
+  serializeDashboard,
+  toPersistedDashboard
+} from '@ext/dashboard/shared/dashboardSerialization';
 import {
   migrateDashboardDocument,
+  withExplicitSources,
   CURRENT_DASHBOARD_VERSION
 } from '@ext/dashboard/renderer/utils/dashboardMigration';
 import { normalizeLayout } from '@ext/dashboard/renderer/layout/gridLayout';
@@ -19,6 +23,13 @@ interface DashboardStore {
   dashboards: Record<string, DashboardDocument>;
   /** Hash of the document at the last save, used for dirty detection */
   savedHashes: Record<string, string>;
+  /**
+   * The exact text each dashboard was last loaded from or saved as. A save sends it along, so one made from a version
+   * another device has replaced is merged instead of written over it.
+   */
+  savedTexts: Record<string, string>;
+  /** Why the last save of a tab failed; cleared by the next one that works. */
+  saveErrors: Record<string, string>;
   /** Load errors per tab ID when opening or reading a dashboard fails */
   loadErrors: Record<string, string>;
   /** Per-tab undo/redo history stacks of sanitized document snapshots */
@@ -32,13 +43,16 @@ interface DashboardStore {
 
   // ── Document lifecycle ──────────────────────────────────────
   createDashboard: (tabId: string, defaultConnectionId?: string, defaultDatabase?: string) => void;
-  loadDashboard: (tabId: string, doc: DashboardDocument) => void;
+  /** `savedText` is the stored text `doc` was read from. */
+  loadDashboard: (tabId: string, doc: DashboardDocument, savedText?: string) => void;
   removeDashboard: (tabId: string) => void;
   setLoadError: (tabId: string, message: string) => void;
   clearLoadError: (tabId: string) => void;
   setDashboardTitle: (tabId: string, title: string) => void;
-  setDefaultConnection: (tabId: string, connectionId: string, database?: string) => void;
-  markSaved: (tabId: string) => void;
+  setSaveError: (tabId: string, message: string) => void;
+  clearSaveError: (tabId: string) => void;
+  /** `savedDoc` is the snapshot that was written, when the dashboard may have changed since. */
+  markSaved: (tabId: string, savedDoc?: DashboardDocument) => void;
   isDirty: (tabId: string) => boolean;
   getDocument: (tabId: string) => DashboardDocument | undefined;
 
@@ -53,7 +67,11 @@ interface DashboardStore {
   updateDashboardVariableValue: (tabId: string, name: string, value: string | string[]) => void;
 
   // ── Widget CRUD & Updates ────────────────────────────────────
-  addWidget: (tabId: string, type: DashboardWidgetType) => void;
+  addWidget: (
+    tabId: string,
+    type: DashboardWidgetType,
+    source?: Pick<DashboardWidget, 'connectionId' | 'database'>
+  ) => void;
   /**
    * Like `addWidget`, but seeded from an already-known source (e.g. a query
    * result being visualized) rather than starting blank. Returns the new
@@ -84,8 +102,10 @@ interface DashboardStore {
 
 export const MAX_HISTORY_STEPS = 30;
 
-function hashDoc(doc: DashboardDocument): string {
-  return JSON.stringify(toPersistedDashboard(doc));
+function withoutKey(record: Record<string, string>, key: string): Record<string, string> {
+  if (!(key in record)) return record;
+  const { [key]: _removed, ...rest } = record;
+  return rest;
 }
 
 /** The persisted content without its edit timestamp, to tell a real change from a re-stamp. */
@@ -116,14 +136,9 @@ export function isWidgetDataInvalidated(
   if (targetWidget.sql !== currentWidget.sql) return true;
   if ((targetWidget.queryMode ?? 'sql') !== (currentWidget.queryMode ?? 'sql')) return true;
 
-  // 2. Connection / Database (widget-level override or fallback to default)
-  const targetConn = targetWidget.connectionId || targetDoc.metadata?.defaultConnectionId;
-  const currentConn = currentWidget.connectionId || currentDoc.metadata?.defaultConnectionId;
-  if (targetConn !== currentConn) return true;
-
-  const targetDb = targetWidget.database || targetDoc.metadata?.defaultDatabase;
-  const currentDb = currentWidget.database || currentDoc.metadata?.defaultDatabase;
-  if (targetDb !== currentDb) return true;
+  // 2. Connection / Database
+  if ((targetWidget.connectionId || '') !== (currentWidget.connectionId || '')) return true;
+  if ((targetWidget.database || '') !== (currentWidget.database || '')) return true;
 
   // 3. Max rows
   if (targetWidget.maxRows !== currentWidget.maxRows) return true;
@@ -316,9 +331,29 @@ function stepHistory(
   return invalidatedWidgetIds;
 }
 
+/** The state of a tab that has just opened `doc`: nothing to save, nothing to undo. */
+function openedDocument(
+  state: DashboardStore,
+  tabId: string,
+  doc: DashboardDocument,
+  savedText?: string
+): Partial<DashboardStore> {
+  const text = serializeDashboard(doc);
+  return {
+    dashboards: { ...state.dashboards, [tabId]: doc },
+    savedHashes: { ...state.savedHashes, [tabId]: text },
+    savedTexts: { ...state.savedTexts, [tabId]: savedText ?? text },
+    saveErrors: withoutKey(state.saveErrors, tabId),
+    loadErrors: withoutKey(state.loadErrors, tabId),
+    history: { ...(state.history || {}), [tabId]: { past: [], future: [] } }
+  };
+}
+
 export const useDashboardStore = create<DashboardStore>((set, get) => ({
   dashboards: {},
   savedHashes: {},
+  savedTexts: {},
+  saveErrors: {},
   loadErrors: {},
   history: {},
 
@@ -336,6 +371,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
         title: 'Untitled Dashboard',
         defaultConnectionId,
         defaultDatabase,
+        sourcesExplicit: true,
         createdAt: now,
         updatedAt: now
       },
@@ -344,22 +380,13 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
       variables: [],
       widgets: []
     };
-    set(s => {
-      const loadErrors = { ...s.loadErrors };
-      delete loadErrors[tabId];
-      return {
-        dashboards: { ...s.dashboards, [tabId]: doc },
-        savedHashes: { ...s.savedHashes, [tabId]: hashDoc(doc) },
-        loadErrors,
-        history: { ...(s.history || {}), [tabId]: { past: [], future: [] } }
-      };
-    });
+    set(s => openedDocument(s, tabId, doc));
   },
 
-  loadDashboard: (tabId, doc) => {
+  loadDashboard: (tabId, doc, savedText) => {
     const persisted = toPersistedDashboard(migrateDashboardDocument(doc));
     const now = new Date().toISOString();
-    const normalizedDoc: DashboardDocument = {
+    const normalizedDoc = withExplicitSources({
       ...persisted,
       // A hand-edited or older file may carry no metadata; callers read `metadata.title` directly.
       metadata: {
@@ -372,31 +399,24 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
       refreshInterval: persisted?.refreshInterval || 'off',
       variables: persisted?.variables || [],
       widgets: normalizeLayout(persisted.widgets)
-    };
-    const hash = hashDoc(normalizedDoc);
-    set(s => {
-      const loadErrors = { ...s.loadErrors };
-      delete loadErrors[tabId];
-      return {
-        dashboards: { ...s.dashboards, [tabId]: normalizedDoc },
-        savedHashes: { ...s.savedHashes, [tabId]: hash },
-        loadErrors,
-        history: { ...(s.history || {}), [tabId]: { past: [], future: [] } }
-      };
     });
+    set(s => openedDocument(s, tabId, normalizedDoc, savedText));
   },
 
   removeDashboard: tabId => {
     set(s => {
       const dashboards = { ...s.dashboards };
-      const savedHashes = { ...s.savedHashes };
-      const loadErrors = { ...s.loadErrors };
       const history = { ...(s.history || {}) };
       delete dashboards[tabId];
-      delete savedHashes[tabId];
-      delete loadErrors[tabId];
       delete history[tabId];
-      return { dashboards, savedHashes, loadErrors, history };
+      return {
+        dashboards,
+        savedHashes: withoutKey(s.savedHashes, tabId),
+        savedTexts: withoutKey(s.savedTexts, tabId),
+        saveErrors: withoutKey(s.saveErrors, tabId),
+        loadErrors: withoutKey(s.loadErrors, tabId),
+        history
+      };
     });
   },
 
@@ -407,11 +427,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   },
 
   clearLoadError: tabId => {
-    set(s => {
-      const loadErrors = { ...s.loadErrors };
-      delete loadErrors[tabId];
-      return { loadErrors };
-    });
+    set(s => ({ loadErrors: withoutKey(s.loadErrors, tabId) }));
   },
 
   setDashboardTitle: (tabId, title) => {
@@ -423,31 +439,31 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
     );
   },
 
-  setDefaultConnection: (tabId, connectionId, database) => {
-    set(s =>
-      commitDocUpdate(s, tabId, doc => ({
-        ...doc,
-        metadata: {
-          ...doc.metadata,
-          defaultConnectionId: connectionId,
-          defaultDatabase: database,
-          updatedAt: new Date().toISOString()
-        }
-      }))
-    );
+  setSaveError: (tabId, message) => {
+    if (!get().dashboards[tabId]) return;
+    set(s => ({ saveErrors: { ...s.saveErrors, [tabId]: message } }));
   },
 
-  markSaved: tabId => {
+  clearSaveError: tabId => {
+    set(s => ({ saveErrors: withoutKey(s.saveErrors, tabId) }));
+  },
+
+  markSaved: (tabId, savedDoc) => {
     const doc = get().dashboards[tabId];
     if (!doc) return;
-    set(s => ({ savedHashes: { ...s.savedHashes, [tabId]: hashDoc(doc) } }));
+    const text = serializeDashboard(savedDoc ?? doc);
+    set(s => ({
+      savedHashes: { ...s.savedHashes, [tabId]: text },
+      savedTexts: { ...s.savedTexts, [tabId]: text },
+      saveErrors: withoutKey(s.saveErrors, tabId)
+    }));
   },
 
   isDirty: tabId => {
     const { dashboards, savedHashes } = get();
     const doc = dashboards[tabId];
     if (!doc) return false;
-    return hashDoc(doc) !== (savedHashes[tabId] ?? '');
+    return serializeDashboard(doc) !== (savedHashes[tabId] ?? '');
   },
 
   getDocument: tabId => get().dashboards[tabId],
@@ -518,7 +534,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
     }));
   },
 
-  addWidget: (tabId, type) => {
+  addWidget: (tabId, type, source) => {
     set(s =>
       commitDocUpdate(s, tabId, doc => {
         const w = 6;
@@ -529,6 +545,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
           title: `New ${type.charAt(0).toUpperCase() + type.slice(1)} Chart`,
           type,
           sql: '',
+          ...source,
           x,
           y,
           w,

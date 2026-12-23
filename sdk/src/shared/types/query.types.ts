@@ -937,6 +937,7 @@ export interface DashboardVariable {
   type?: 'query' | 'custom' | 'textbox';
   querySql?: string;
   connectionId?: string;
+  database?: string;
   options: string[];
   value: string | string[]; // Can be single string or array if multi-select
   multi?: boolean;
@@ -971,8 +972,14 @@ export interface DashboardDocument {
   version: 1 | 2;
   metadata: {
     title: string;
+    /** Where a new widget starts. A widget or variable never queries it on its own: each names its own connection. */
     defaultConnectionId?: string;
     defaultDatabase?: string;
+    /**
+     * Every widget and query variable names its own connection and database. Missing on dashboards saved when an empty
+     * one meant the default above; loading fills those in.
+     */
+    sourcesExplicit?: boolean;
     /** Time zone of the time macros and calendar ranges: 'local' (default), 'UTC' or an IANA id. */
     timezone?: string;
     createdAt: string;

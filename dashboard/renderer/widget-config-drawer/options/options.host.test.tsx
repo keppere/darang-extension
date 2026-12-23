@@ -277,7 +277,13 @@ describe('WidgetConfigDrawer (getCurrentConfig and dirty state)', () => {
     const onSave = vi.fn();
     const onClose = vi.fn();
     render(
-      <WidgetConfigDrawer widget={baseWidget} theme="dark" onSave={onSave} onClose={onClose} />
+      <WidgetConfigDrawer
+        widget={baseWidget}
+        theme="dark"
+        startingSource={{}}
+        onSave={onSave}
+        onClose={onClose}
+      />
     );
 
     // Click Close button in drawer header
@@ -295,6 +301,7 @@ describe('WidgetConfigDrawer (getCurrentConfig and dirty state)', () => {
       <WidgetConfigDrawer
         widget={baseWidget}
         theme="dark"
+        startingSource={{}}
         onSave={onSave}
         onClose={onClose}
         dashboardTimeRange="24h"
@@ -323,7 +330,13 @@ describe('WidgetConfigDrawer (getCurrentConfig and dirty state)', () => {
     const onSave = vi.fn();
     const onClose = vi.fn();
     render(
-      <WidgetConfigDrawer widget={baseWidget} theme="dark" onSave={onSave} onClose={onClose} />
+      <WidgetConfigDrawer
+        widget={baseWidget}
+        theme="dark"
+        startingSource={{}}
+        onSave={onSave}
+        onClose={onClose}
+      />
     );
 
     const timeRangeLabel = screen.getByText('Time Range');
@@ -355,6 +368,7 @@ describe('WidgetConfigDrawer (getCurrentConfig and dirty state)', () => {
         widget={baseWidget}
         dialect="postgresql"
         theme="dark"
+        startingSource={{}}
         onSave={onSave}
         onClose={onClose}
       />
@@ -371,6 +385,7 @@ describe('WidgetConfigDrawer (getCurrentConfig and dirty state)', () => {
         widget={baseWidget}
         dialect="elasticsearch"
         theme="dark"
+        startingSource={{}}
         onSave={onSave}
         onClose={onClose}
       />
@@ -413,6 +428,7 @@ describe('WidgetConfigDrawer (getCurrentConfig and dirty state)', () => {
         widget={{ ...baseWidget, queryMode: 'esql', title: 'Renamed before save' }}
         dialect="postgresql"
         theme="dark"
+        startingSource={{}}
         onSave={onSave}
         onClose={vi.fn()}
       />

@@ -39,8 +39,6 @@ export interface DashboardToolbarProps {
   onResetOverrides?: () => void;
   variables?: DashboardVariable[];
   onVariableChange?: (name: string, value: string | string[]) => void;
-  defaultConnectionId?: string;
-  defaultDatabase?: string;
   lastUpdatedAt?: number; // epoch ms of the newest widget result
 
   canUndo?: boolean;
@@ -71,8 +69,6 @@ export function DashboardToolbar({
   onResetOverrides,
   variables,
   onVariableChange,
-  defaultConnectionId,
-  defaultDatabase,
   lastUpdatedAt,
   canUndo = false,
   canRedo = false,
@@ -467,8 +463,6 @@ export function DashboardToolbar({
           <VariableValueControls
             variables={variables}
             onChangeValue={onVariableChange ?? (() => {})}
-            defaultConnectionId={defaultConnectionId}
-            defaultDatabase={defaultDatabase}
           />
         </div>
       )}

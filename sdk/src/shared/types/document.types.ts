@@ -42,6 +42,8 @@ export interface CloudDocument {
   database?: string;
   createdAt: string;
   updatedAt: string;
+  /** Goes up on every write; only a server that keeps the update log merge sync uses sends it. */
+  revision?: number;
 }
 
 export interface FolderItem {

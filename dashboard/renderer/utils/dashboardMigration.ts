@@ -1,4 +1,4 @@
-import type { DashboardDocument } from '@shared/types/query.types';
+import type { DashboardDocument, DashboardVariable } from '@shared/types/query.types';
 
 /** The version `createDashboard` writes and `migrateDashboardDocument` upgrades to. */
 export const CURRENT_DASHBOARD_VERSION = 2;
@@ -28,4 +28,31 @@ export function migrateDashboardDocument(doc: DashboardDocument): DashboardDocum
   });
 
   return { ...doc, version: CURRENT_DASHBOARD_VERSION, widgets };
+}
+
+/**
+ * Name the connection and database of every widget and query variable that used to inherit them from the dashboard's
+ * default. Each keeps running on exactly what it ran on: an empty connection meant the default connection, and an empty
+ * database the default database, also on a widget with a connection of its own. On a dashboard that already names its
+ * sources an empty database means the connection's own default and stays empty. Pure; never mutates the input.
+ */
+export function withExplicitSources(doc: DashboardDocument): DashboardDocument {
+  const { defaultConnectionId, defaultDatabase, sourcesExplicit } = doc.metadata;
+  const fill = <T extends { connectionId?: string; database?: string }>(source: T): T => {
+    if (source.connectionId && (source.database || sourcesExplicit)) return source;
+    return {
+      ...source,
+      connectionId: source.connectionId || defaultConnectionId,
+      database: source.database || defaultDatabase
+    };
+  };
+  const fillVariable = (variable: DashboardVariable): DashboardVariable =>
+    variable.type === 'query' ? fill(variable) : variable;
+
+  return {
+    ...doc,
+    metadata: { ...doc.metadata, sourcesExplicit: true },
+    variables: doc.variables?.map(fillVariable),
+    widgets: doc.widgets.map(fill)
+  };
 }

@@ -4,34 +4,30 @@ import { Sliders, Plus, ArrowLeft, Trash2 } from 'lucide-react';
 import type { DashboardVariable } from '@shared/types/query.types';
 import { Combobox, Input, Checkbox, Button } from '@host/renderer/ui';
 import { VariableValueControls } from './VariableValueControls';
+import { DatasourceOption } from './options';
+import type { DataSource } from '../widgetSource';
 import { useHostScopedConnectionsKeeping } from '@host/renderer/query';
 
 interface Props {
   variables: DashboardVariable[];
   onSave: (variables: DashboardVariable[]) => void;
-  defaultConnectionId?: string;
-  defaultDatabase?: string;
+  /** Where a variable starts when it becomes a query. */
+  startingSource: DataSource;
 }
 
 // Single entry point for dashboard template variables: pick the active value
 // for each one, or add/edit/delete their definitions — all from one popover
 // anchored to the SQL editor's header, instead of a separate dashboard-level
 // dialog. Variables stay dashboard-scoped (shared across every widget).
-export function VariablesPopover({
-  variables,
-  onSave,
-  defaultConnectionId,
-  defaultDatabase
-}: Props) {
-  const configs = useHostScopedConnectionsKeeping(
-    defaultConnectionId,
-    ...variables.map(v => v.connectionId)
-  );
+export function VariablesPopover({ variables, onSave, startingSource }: Props) {
+  const configs = useHostScopedConnectionsKeeping(...variables.map(v => v.connectionId));
   const [isOpen, setIsOpen] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [coords, setCoords] = useState({ top: 0, left: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  // A dropdown's list is a portal in `body`, so only React's bubbling tells that a press on it belongs to this popover.
+  const pressedInside = useRef(false);
 
   // Position below the trigger, flipping up / clamping to the viewport so it's
   // never clipped — same approach as the ColorPicker popover.
@@ -68,8 +64,9 @@ export function VariablesPopover({
   useEffect(() => {
     if (!isOpen) return;
     const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (triggerRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      const isInside = pressedInside.current;
+      pressedInside.current = false;
+      if (isInside || triggerRef.current?.contains(e.target as Node)) return;
       setIsOpen(false);
       setEditingIndex(null);
     };
@@ -137,7 +134,10 @@ export function VariablesPopover({
         createPortal(
           <div
             ref={popRef}
-            className="bg-bg-surface-high border-border fixed z-10000 w-[300px] rounded-lg border p-3 shadow-xl"
+            onMouseDown={() => {
+              pressedInside.current = true;
+            }}
+            className="bg-bg-surface-high border-border fixed z-1000 w-[300px] rounded-lg border p-3 shadow-xl"
             style={{ top: coords.top, left: coords.left }}
           >
             {editingVar && editingIndex !== null ? (
@@ -188,25 +188,22 @@ export function VariablesPopover({
                     ]}
                     value={editingVar.type || 'custom'}
                     onChange={val =>
-                      updateVar(editingIndex, { type: val as 'query' | 'custom' | 'textbox' })
+                      updateVar(editingIndex, {
+                        type: val as 'query' | 'custom' | 'textbox',
+                        ...(val === 'query' && !editingVar.connectionId ? startingSource : {})
+                      })
                     }
                   />
                 </div>
 
                 {editingVar.type === 'query' && (
-                  <div className="flex flex-col gap-1">
-                    <label className="text-text-muted text-[10px] font-semibold uppercase">
-                      Query connection
-                    </label>
-                    <Combobox
-                      options={[
-                        { value: '', label: '(Inherit dashboard default)' },
-                        ...configs.map(c => ({ value: c.id, label: c.name }))
-                      ]}
-                      value={editingVar.connectionId || ''}
-                      onChange={val => updateVar(editingIndex, { connectionId: val })}
-                    />
-                  </div>
+                  <DatasourceOption
+                    key={editingIndex}
+                    connectionId={editingVar.connectionId || ''}
+                    database={editingVar.database || ''}
+                    onChange={source => updateVar(editingIndex, source)}
+                    configs={configs}
+                  />
                 )}
 
                 {editingVar.type === 'custom' && (
@@ -306,8 +303,6 @@ export function VariablesPopover({
                   <VariableValueControls
                     variables={variables}
                     onChangeValue={handleChangeValue}
-                    defaultConnectionId={defaultConnectionId}
-                    defaultDatabase={defaultDatabase}
                     onEdit={setEditingIndex}
                     onDelete={handleDelete}
                   />

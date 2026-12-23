@@ -9,6 +9,7 @@ import {
 import { readLocalFile } from '@host/renderer/files';
 import { validateDashboardJson } from '@ext/dashboard/shared/dashboardSerialization';
 import { useDashboardStore } from '@ext/dashboard/renderer/dashboard.store';
+import { startDashboardAutosave } from '@ext/dashboard/renderer/dashboardAutosave';
 import { dashboardTabDocId, dashboardTabFilePath } from '@ext/dashboard/renderer/dashboardTabRef';
 import { errorMessage } from '@shared/utils/errors';
 import { log as rootLog } from '@host/renderer/log';
@@ -16,7 +17,7 @@ import { log as rootLog } from '@host/renderer/log';
 const log = rootLog.child('dashboard-init');
 
 /**
- * Loads the document behind every dashboard tab into the dashboard store.
+ * Loads the document behind every dashboard tab into the dashboard store, and saves the edits made there.
  *
  * A tab bound to a file or a cloud document that fails to load gets a load error (with Retry in the
  * editor) and **never** an empty document: an empty dashboard would be saved over the real one.
@@ -30,6 +31,8 @@ export function useDashboardInitializer(authInitialized: boolean) {
 
   /** Tabs with a file read in flight. Survives effect re-runs so StrictMode reads each file once. */
   const inFlightRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => startDashboardAutosave(), []);
 
   // Re-load/initialize dashboard documents reactively when dashboard tabs are added or restored
   useEffect(() => {
@@ -52,7 +55,7 @@ export function useDashboardInitializer(authInitialized: boolean) {
       const validation = validateDashboardJson(raw, source);
       if (!canApply(tabId)) return;
       if (validation.ok) {
-        useDashboardStore.getState().loadDashboard(tabId, validation.doc);
+        useDashboardStore.getState().loadDashboard(tabId, validation.doc, raw);
       } else {
         useDashboardStore.getState().setLoadError(tabId, validation.error);
       }

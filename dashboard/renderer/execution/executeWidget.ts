@@ -24,8 +24,6 @@ export interface WidgetRunDeps {
 }
 
 export interface WidgetRunContext {
-  defaultConnectionId?: string;
-  defaultDatabase?: string;
   variables?: DashboardWidget['variables'];
   timeRange?: string;
   timezone?: string;
@@ -49,20 +47,19 @@ export async function runWidget(
       return { status: 'skipped', reason: 'empty_sql' };
     }
 
-    // 2. No connection id: "No connection selected. Configure a connection for this widget." (as today).
-    const connId = widget.connectionId || ctx?.defaultConnectionId;
-    const db = widget.database || ctx?.defaultDatabase;
+    // 2. No connection of its own: never run it on another one.
+    const connId = widget.connectionId;
     if (!connId) {
-      const msg = 'No connection selected. Configure a connection for this widget.';
+      const msg = 'Choose a connection for this widget.';
       deps.setError(widget.id, msg);
       return { status: 'error', error: new Error(msg) };
     }
 
-    // 3. Connection config missing from the store: error "The connection for this widget was not found."
+    // 3. Connection config missing from the store (deleted, or not on this device).
     //    Never fall back to 'mysql' (that fallback is the old bug).
     const config = deps.getConnectionConfig(connId);
     if (!config) {
-      const msg = 'The connection for this widget was not found.';
+      const msg = 'The connection for this widget was not found. Choose a connection for it.';
       deps.setError(widget.id, msg);
       return { status: 'error', error: new Error(msg) };
     }
@@ -141,7 +138,7 @@ export async function runWidget(
         .executeWidget({
           connectionId: connId,
           sql: expanded,
-          database: db,
+          database: widget.database || undefined,
           runId,
           maxRows,
           ...(effectiveMode ? { mode: effectiveMode } : {})

@@ -20,8 +20,6 @@ const VARIABLE_OPTIONS_MAX_ROWS = 1_000;
 interface Props {
   variables: DashboardVariable[];
   onChangeValue: (name: string, value: string | string[]) => void;
-  defaultConnectionId?: string;
-  defaultDatabase?: string;
   /** When provided, each row gets an edit (pencil) icon that calls this with the variable's index. */
   onEdit?: (index: number) => void;
   /** When provided, each row gets a delete (trash) icon that calls this with the variable's index. */
@@ -31,14 +29,7 @@ interface Props {
 // Lets the user pick the active value for each dashboard variable — the same
 // controls the old dashboard-level variables bar rendered, now available from
 // inside the widget editor since every widget shares the same variable set.
-export function VariableValueControls({
-  variables,
-  onChangeValue,
-  defaultConnectionId,
-  defaultDatabase,
-  onEdit,
-  onDelete
-}: Props) {
+export function VariableValueControls({ variables, onChangeValue, onEdit, onDelete }: Props) {
   const [queryOptions, setQueryOptions] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
@@ -49,7 +40,7 @@ export function VariableValueControls({
 
       for (const v of variables) {
         if (v.type === 'query' && v.querySql?.trim()) {
-          const connId = v.connectionId || defaultConnectionId;
+          const connId = v.connectionId;
           if (!connId) continue;
 
           try {
@@ -71,7 +62,7 @@ export function VariableValueControls({
             const res = await executeWidgetQuery({
               connectionId: connId,
               sql: expandedSql,
-              database: defaultDatabase,
+              database: v.database || undefined,
               runId: crypto.randomUUID(),
               maxRows: VARIABLE_OPTIONS_MAX_ROWS
             });
@@ -93,7 +84,7 @@ export function VariableValueControls({
     };
 
     fetchQueryVariables();
-  }, [variables, defaultConnectionId, defaultDatabase]);
+  }, [variables]);
 
   if (variables.length === 0) return null;
 

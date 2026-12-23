@@ -9,6 +9,7 @@ import { SetupTab } from './SetupTab';
 import { CustomizeTab } from './CustomizeTab';
 import { VariablesPopover } from './VariablesPopover';
 import { TIME_RANGE_OPTIONS, REFRESH_INTERVAL_OPTIONS } from '../dashboardOptions';
+import type { DataSource } from '../widgetSource';
 import { useWidgetDraft } from './useWidgetDraft';
 import { useHostScopedConnectionsKeeping } from '@host/renderer/query';
 
@@ -20,14 +21,14 @@ const SqlEditor = lazy(() =>
 interface Props {
   widget: DashboardWidget;
   theme: 'dark' | 'light';
-  defaultConnectionId?: string;
-  defaultDatabase?: string;
   dialect?: DialectId;
   onSave: (config: Partial<DashboardWidget>) => void;
   onClose: () => void;
   /** Dashboard-level template variables (shared across every widget on this dashboard) */
   dashboardVariables?: DashboardVariable[];
   onSaveDashboardVariables?: (variables: DashboardVariable[]) => void;
+  /** Where a variable starts when it becomes a query. */
+  startingSource: DataSource;
   dashboardTimeRange?: string;
   dashboardRefreshInterval?: string;
   dashboardTimezone?: string;
@@ -57,8 +58,7 @@ export function WidgetConfigDrawer(props: Props) {
   const {
     widget,
     theme,
-    defaultConnectionId,
-    defaultDatabase,
+    startingSource,
     dashboardVariables = [],
     onSaveDashboardVariables,
     dashboardTimeRange,
@@ -90,8 +90,7 @@ export function WidgetConfigDrawer(props: Props) {
               <VariablesPopover
                 variables={dashboardVariables}
                 onSave={onSaveDashboardVariables ?? (() => {})}
-                defaultConnectionId={defaultConnectionId}
-                defaultDatabase={defaultDatabase}
+                startingSource={startingSource}
               />
               <RunButton
                 connectionId={draft.connectionId}
@@ -224,12 +223,9 @@ export function WidgetConfigDrawer(props: Props) {
                 setType={draft.setType}
                 output={draft.previewOutput || widget.output}
                 connectionId={draft.connectionId}
-                setConnectionId={draft.setConnectionId}
                 database={draft.database}
-                setDatabase={draft.setDatabase}
+                setSource={draft.setSource}
                 configs={offeredConfigs}
-                databases={draft.databases}
-                loadingDbs={draft.loadingDbs}
                 xAxisColumn={draft.xAxisColumn}
                 setXAxisColumn={draft.setXAxisColumn}
                 yAxisColumns={draft.yAxisColumns}

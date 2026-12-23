@@ -34,7 +34,18 @@ const { RENDERER_EXTENSIONS } = await import('@ext/registry/rendererPackaged');
 activateRendererExtensions(RENDERER_EXTENSIONS);
 
 const widget = (id: string, sql: string): DashboardWidget =>
-  ({ id, title: id, type: 'table', sql, x: 0, y: 0, w: 4, h: 3 }) as DashboardWidget;
+  ({
+    id,
+    title: id,
+    type: 'table',
+    sql,
+    connectionId: 'c1',
+    database: 'shop',
+    x: 0,
+    y: 0,
+    w: 4,
+    h: 3
+  }) as DashboardWidget;
 
 const widgetOf = (id: string) =>
   useDashboardStore.getState().dashboards.d1.widgets.find(w => w.id === id)!;

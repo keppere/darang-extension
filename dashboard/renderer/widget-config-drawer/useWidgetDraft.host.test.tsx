@@ -55,7 +55,6 @@ describe('useWidgetDraft — live editor SQL & isDirty regression', () => {
     const { result } = renderHook(() =>
       useWidgetDraft({
         widget: baseWidget,
-        defaultConnectionId: 'c-1',
         onSave: vi.fn(),
         onClose: vi.fn()
       })
@@ -82,9 +81,7 @@ describe('useWidgetDraft — live editor SQL & isDirty regression', () => {
   it('saves on close what the editor holds even before its debounced change reached the draft', () => {
     const onSave = vi.fn();
     const onClose = vi.fn();
-    const { result } = renderHook(() =>
-      useWidgetDraft({ widget: baseWidget, defaultConnectionId: 'c-1', onSave, onClose })
-    );
+    const { result } = renderHook(() => useWidgetDraft({ widget: baseWidget, onSave, onClose }));
 
     result.current.editorRef.current = {
       getValue: () => 'DELETE FROM typed_just_before_close'
@@ -108,7 +105,6 @@ describe('useWidgetDraft — live editor SQL & isDirty regression', () => {
     const { result } = renderHook(() =>
       useWidgetDraft({
         widget: baseWidget,
-        defaultConnectionId: 'c-1',
         onSave,
         onClose
       })
@@ -133,5 +129,57 @@ describe('useWidgetDraft — live editor SQL & isDirty regression', () => {
       })
     );
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('running a preview and closing applies nothing: a result is not an edit', async () => {
+    const onSave = vi.fn();
+    const widget: DashboardWidget = {
+      ...baseWidget,
+      xAxisColumn: 'id',
+      labelColumn: 'id',
+      valueColumn: 'id',
+      yAxisColumns: ['id']
+    };
+    vi.mocked(queryApi.executeWidget).mockResolvedValue({
+      rows: [{ id: 1 }],
+      fields: [{ name: 'id', type: 'integer', nullable: false }],
+      executionTimeMs: 10,
+      truncated: false,
+      totalRows: 1
+    });
+    const { result } = renderHook(() => useWidgetDraft({ widget, onSave, onClose: vi.fn() }));
+
+    await act(async () => {
+      await result.current.handleRunQuery();
+    });
+    expect(result.current.previewOutput?.rows).toHaveLength(1);
+    act(() => result.current.handleRequestClose());
+
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('a widget without a connection asks for one and runs nothing', async () => {
+    const { result } = renderHook(() =>
+      useWidgetDraft({
+        widget: { ...baseWidget, connectionId: undefined },
+        onSave: vi.fn(),
+        onClose: vi.fn()
+      })
+    );
+    await act(async () => {
+      await result.current.handleRunQuery();
+    });
+    expect(result.current.runError).toBe('Choose a connection for this widget.');
+    expect(queryApi.executeWidget).not.toHaveBeenCalled();
+  });
+
+  it('follows a connection the assistant changes while the drawer is open', () => {
+    const { result, rerender } = renderHook(
+      ({ widget }) => useWidgetDraft({ widget, onSave: vi.fn(), onClose: vi.fn() }),
+      { initialProps: { widget: baseWidget } }
+    );
+    rerender({ widget: { ...baseWidget, connectionId: 'c-2', database: 'sales' } });
+    expect(result.current.connectionId).toBe('c-2');
+    expect(result.current.database).toBe('sales');
   });
 });

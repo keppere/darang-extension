@@ -50,10 +50,13 @@ interface CreateCloudDocumentInput {
 }
 interface UpdateCloudDocumentInput {
     readonly id: string;
-    readonly name: string;
+    /** Left out, the document keeps its name, so a save of the content cannot undo a rename. */
+    readonly name?: string;
     readonly content: string;
     readonly connectionId?: string;
     readonly database?: string;
+    /** The text the editor last loaded or saved: when the stored text differs, the save is merged into it. */
+    readonly baseContent?: string;
 }
 interface CloudSyncState {
     readonly documents: readonly CloudDocument[];
