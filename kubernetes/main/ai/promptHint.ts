@@ -1,0 +1,3 @@
+/** What the assistant is told about the Kubernetes tools while one of them is offered. */
+export const KUBE_PROMPT_HINT =
+  'Kubernetes: use kube_get (summary first) to find the exact names, then yaml, describe or kube_logs for detail; kube_metrics for usage. Before ANY change run one kube_get (or kubectl get) of the object so you act on what is really there, then (if you have kube_write) use it with dryRun true to preview an apply, create or helm-rollback, and only then ask to run it for real. Say which cluster and namespace every result and every change is about. Secret values are never shown to you; do not ask for them.';

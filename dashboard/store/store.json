@@ -1,0 +1,39 @@
+{
+  "tagline": "Charts and numbers from your queries",
+  "about": "Build dashboards from your own queries: bar, line, pie and gauge charts, number cards and tables, laid out on a grid. Widgets run read-only queries, can share variables, and a dashboard is saved as a document with your workspace.",
+  "features": [
+    "Bar, line, pie and gauge charts, number cards and tables",
+    "Drag and resize widgets on a grid",
+    "Variables shared by the widgets of a dashboard",
+    "Widgets only run read-only queries",
+    "Open any widget full screen",
+    "Saved as a document with your workspace"
+  ],
+  "tags": ["charts", "visualization", "reporting", "document"],
+  "screenshots": [
+    {
+      "file": "dashboard.webp",
+      "caption": "Your numbers on one screen",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "visualize.webp",
+      "caption": "Any result, a chart",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "widget.webp",
+      "caption": "Widgets that do more",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "fullscreen.webp",
+      "caption": "One chart, full screen",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

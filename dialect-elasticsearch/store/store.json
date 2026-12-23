@@ -1,0 +1,38 @@
+{
+  "tagline": "Browse indices and query Elasticsearch",
+  "about": "Connect Darang to Elasticsearch clusters. Browse indices and their mappings, and run queries in ES|QL, SQL or the Query DSL, with the results in the same grid as every database.",
+  "features": [
+    "Browse indices and their field mappings",
+    "Run ES|QL, SQL and Query DSL queries",
+    "Completion for the Query DSL",
+    "Results in the same grid as every database",
+    "TLS connections and tunnels through SSH hosts or Kubernetes clusters"
+  ],
+  "tags": ["database", "search", "elasticsearch", "server"],
+  "screenshots": [
+    {
+      "file": "esql.webp",
+      "caption": "Query your indices with ES|QL",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "sql.webp",
+      "caption": "Or just write SQL",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "dsl.webp",
+      "caption": "The full Query DSL",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "mapping.webp",
+      "caption": "Know your fields",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "tagline": "Browse, query and edit Cloudflare D1 databases",
+  "about": "Connect Darang to Cloudflare D1 databases with your account id and an API token. Browse their tables, run SQL with completion and edit rows in the results grid. Queries go to Cloudflare's API from your machine.",
+  "features": [
+    "Connect with a Cloudflare account id and API token",
+    "Browse tables and views",
+    "SQL editor with completion",
+    "Edit rows in the results grid"
+  ],
+  "tags": ["database", "sql", "cloudflare", "cloud"],
+  "screenshots": []
+}

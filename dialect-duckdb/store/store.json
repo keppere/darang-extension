@@ -1,0 +1,38 @@
+{
+  "tagline": "Open DuckDB database files and query data files with SQL",
+  "about": "Open DuckDB database files on your machine. Browse their tables and views, run analytical SQL with completion, read Parquet and CSV files with DuckDB's own functions, and edit rows in the results grid. Everything runs locally.",
+  "features": [
+    "Open DuckDB database files on your machine",
+    "Query Parquet and CSV files with DuckDB functions",
+    "Schema browser with tables, views, sequences and enums",
+    "SQL editor with completion and query plans",
+    "Edit rows in the results grid"
+  ],
+  "tags": ["database", "sql", "duckdb", "analytics", "file"],
+  "screenshots": [
+    {
+      "file": "query.webp",
+      "caption": "Analytics on your laptop",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "csv.webp",
+      "caption": "Query CSV and Parquet files",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "schema.webp",
+      "caption": "Tables and views at a glance",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "explain.webp",
+      "caption": "See the physical plan",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+import type { FieldInfo } from '@shared/types/query.types';
+import type { InsertScriptStrategy } from '@host/renderer/dialects';
+import { isIntegerField, resolveBitValue } from '@host/renderer/gridValues';
+
+const CANONICAL_INTEGER = /^-?(?:0|[1-9]\d*)$/;
+
+/** SQL Server computed and rowversion columns: the server fills them, so they are never inserted. */
+function isMssqlGeneratedField(f: FieldInfo): boolean {
+  return f.isGenerated === true || /^(?:ROWVERSION|TIMESTAMP)$/i.test((f.type ?? '').trim());
+}
+
+/**
+ * A T-SQL literal for an INSERT script: `N'…'` for text (a plain `'…'` is read in the database's code page
+ * and turns characters outside it into `?`), bare `0x…` for binary, 1/0 for bit.
+ */
+function mssqlInsertLiteral(val: unknown, typeStr: string | undefined, text: () => string): string {
+  val = resolveBitValue(val, typeStr);
+  if (val === null || val === undefined) return 'NULL';
+  if (typeof val === 'boolean') return val ? '1' : '0';
+  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : 'NULL';
+  const type = (typeStr ?? '').toUpperCase();
+  if (
+    typeof val === 'string' &&
+    /^BINARY|^VARBINARY|^IMAGE|^GEOGRAPHY|^GEOMETRY|^HIERARCHYID/.test(type) &&
+    /^0x[0-9a-f]*$/i.test(val)
+  ) {
+    return val.length > 2 ? val : '0x';
+  }
+  if (isIntegerField(typeStr, 'mssql') && typeof val === 'string' && CANONICAL_INTEGER.test(val)) {
+    return val;
+  }
+  return `N'${text().replace(/'/g, "''")}'`;
+}
+
+// SQL Server refuses an explicit value for a computed or rowversion column. A column the driver cannot
+// deliver exactly (a decimal wider than ~15 digits is handed over as a JavaScript number) may carry
+// rounded values.
+export const mssqlInsertScript: InsertScriptStrategy = {
+  omitsField: isMssqlGeneratedField,
+  literal: mssqlInsertLiteral,
+  lossyFields: fields => fields.filter(f => f.isLossy && !/DATETIME2|TIME/i.test(f.type))
+};

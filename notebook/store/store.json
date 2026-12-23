@@ -1,0 +1,38 @@
+{
+  "tagline": "Markdown notes with pages",
+  "about": "Write notes next to your databases. A notebook has nested pages, headings, lists, tables, colours and emoji, a slash menu for blocks and Markdown you can paste in. It saves as you type, as a document with your workspace.",
+  "features": [
+    "Nested pages and links between them",
+    "Slash menu for headings, lists, tables and more",
+    "Paste Markdown and keep its formatting",
+    "Text colours and emoji",
+    "Saves as you type"
+  ],
+  "tags": ["notes", "markdown", "writing", "document"],
+  "screenshots": [
+    {
+      "file": "page.webp",
+      "caption": "Notes next to your queries",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "slash.webp",
+      "caption": "Type / for anything",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "pages.webp",
+      "caption": "Pages inside pages",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "markdown.webp",
+      "caption": "Paste Markdown, keep it",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

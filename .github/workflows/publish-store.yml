@@ -1,0 +1,48 @@
+name: Publish extension store page
+
+# Sends one extension's store page (<id>/store/store.json) to the darang-server catalog without a new version, after
+# putting its screenshots at media/<id>/ in keppere/darang-releases. The extension must already be published. A run is a
+# dry run unless `dry_run` is unticked. Runs in the `release` environment: DARANG_RELEASES_TOKEN, EXTENSIONS_ADMIN_TOKEN,
+# variable DARANG_SERVER_URL.
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: 'Extension id (its folder name)'
+        required: true
+      dry_run:
+        description: 'Print what would be sent, without sending it'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  store:
+    name: Store page of ${{ github.event.inputs.id }}
+    environment: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - name: Send the store page
+        env:
+          EXT_ID: ${{ github.event.inputs.id }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+          GH_TOKEN: ${{ secrets.DARANG_RELEASES_TOKEN }}
+          EXTENSIONS_ADMIN_TOKEN: ${{ secrets.EXTENSIONS_ADMIN_TOKEN }}
+          DARANG_SERVER_URL: ${{ vars.DARANG_SERVER_URL }}
+        run: |
+          if [ "$DRY_RUN" = "false" ]; then
+            node sdk/tools/publishRelease.mjs store "$EXT_ID"
+          else
+            node sdk/tools/publishRelease.mjs store "$EXT_ID" --dry-run
+          fi

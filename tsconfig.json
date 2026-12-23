@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "lib": ["ES2022", "ES2024.Promise", "DOM", "DOM.Iterable"],
+    "moduleResolution": "bundler",
+    "strict": true,
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@host/renderer/*": ["sdk/types/host/renderer/*"],
+      "@host/main/*": ["sdk/types/host/main/*"],
+      "@host/worker/*": ["sdk/types/host/worker/*"],
+      "@host/shared/*": ["sdk/src/shared/extension-api/*"],
+      "@shared/*": ["sdk/src/shared/*"],
+      "@core/*": ["sdk/src/core/*"],
+      "@ext/*": ["./*"]
+    }
+  },
+  "exclude": [
+    "node_modules",
+    "out-ext",
+    "sdk/tools",
+    "**/*.host.test.ts",
+    "**/*.host.test.tsx",
+    "**/*.integration.test.ts"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "tagline": "Work with your Kubernetes clusters",
+  "about": "Open the clusters in your kubeconfig. Browse resources and their YAML, read and merge pod logs, open a terminal in a pod, run kubectl, look at Helm releases and access rules, forward ports, and tunnel to databases that run inside the cluster. Changes to a resource are reviewed before they are applied.",
+  "features": [
+    "Cluster overview and resource lists for every kind",
+    "Pod logs, alone or merged across pods",
+    "A terminal in a pod and a kubectl tab",
+    "Edit YAML with a review before it is applied",
+    "Helm releases, access rules and port forwards",
+    "Tunnels to databases inside the cluster",
+    "Metrics from Prometheus when the cluster has it"
+  ],
+  "tags": ["kubernetes", "containers", "cloud", "terminal", "tunnel"],
+  "screenshots": [
+    {
+      "file": "overview.webp",
+      "caption": "Your cluster at a glance",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "pods.webp",
+      "caption": "Every pod, with its numbers",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "logs.webp",
+      "caption": "Follow the logs",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "yaml.webp",
+      "caption": "Edit YAML, safely",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

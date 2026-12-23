@@ -1,0 +1,38 @@
+{
+  "tagline": "Open SQLite database files",
+  "about": "Open SQLite database files on your machine. Browse their tables, views, indexes and triggers, run SQL with completion and edit rows in the results grid. It ships with Darang.",
+  "features": [
+    "Open any SQLite file on your machine",
+    "Schema browser with tables, views, indexes and triggers",
+    "SQL editor with completion and query plans",
+    "Edit rows in the results grid",
+    "Ships with Darang"
+  ],
+  "tags": ["database", "sql", "sqlite", "file"],
+  "screenshots": [
+    {
+      "file": "query.webp",
+      "caption": "Query the file, not a server",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "schema.webp",
+      "caption": "Every table, view and trigger",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "edit.webp",
+      "caption": "Change data in place",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "view.webp",
+      "caption": "Built in. Nothing to install.",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

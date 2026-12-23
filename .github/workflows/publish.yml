@@ -1,0 +1,150 @@
+name: Publish extension
+
+# Builds, signs and publishes one extension version:
+#   git tag ext/<id>/v<version> && git push origin ext/<id>/v<version>
+# The packages become assets of the `<id>-v<version>` release in keppere/darang-releases, and the darang-server catalog
+# lists them. A manual run is a dry run unless `dry_run` is unticked.
+#
+# Every job that reads a secret runs in the `release` environment, which needs the maintainer's approval and holds the
+# secrets: DARANG_EXT_SIGNING_KEY (Ed25519 PKCS#8 PEM) and DARANG_EXT_SIGNING_KEY_ID (this repo's key, trusted by the
+# app); DARANG_RELEASES_TOKEN (contents: write on keppere/darang-releases); EXTENSIONS_ADMIN_TOKEN (catalog publish);
+# MAC_CERTS, MAC_CERTS_PASSWORD (Developer ID certificate for native macOS modules). Variable: DARANG_SERVER_URL.
+
+on:
+  push:
+    tags:
+      - 'ext/*/v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Extension tag to publish (ext/<id>/v<version>)'
+        required: true
+      dry_run:
+        description: 'Build and print what would be published, without uploading or registering'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-extension-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  EXT_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  # A tag push publishes; a manual run is a dry run unless asked otherwise.
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run != 'false' }}
+  # A dry run builds the commit it was started on, so it needs no tag; a publish builds the tag.
+  CHECKOUT_REF: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run != 'false' && github.sha || github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.plan.outputs.id }}
+      version: ${{ steps.plan.outputs.version }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - id: plan
+        # Fails unless the tag names the version in <id>/manifest.ts.
+        run: node sdk/tools/publishRelease.mjs plan "$EXT_TAG" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ needs.plan.outputs.id }} (${{ matrix.platform }})
+    needs: plan
+    environment: release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+
+      - name: Import the Developer ID certificate (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/ext.keychain"
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+          echo "$MAC_CERTS" | base64 --decode > "$RUNNER_TEMP/certs.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/certs.p12" -P "$MAC_CERTS_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          rm "$RUNNER_TEMP/certs.p12"
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep 'Developer ID Application' | head -1 | awk '{print $2}')
+          echo "DARANG_CODESIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build and sign the package
+        shell: bash
+        env:
+          DARANG_EXT_SIGNING_KEY: ${{ secrets.DARANG_EXT_SIGNING_KEY }}
+          DARANG_EXT_SIGNING_KEY_ID: ${{ secrets.DARANG_EXT_SIGNING_KEY_ID }}
+          EXT_ID: ${{ needs.plan.outputs.id }}
+        run: |
+          export DARANG_EXT_SIGNING_KEY_FILE="$RUNNER_TEMP/ext-signing.pem"
+          printf '%s' "$DARANG_EXT_SIGNING_KEY" > "$DARANG_EXT_SIGNING_KEY_FILE"
+          node sdk/tools/build.mjs "$EXT_ID" --out out-ext-release --release
+          rm "$DARANG_EXT_SIGNING_KEY_FILE"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dxt-${{ matrix.platform }}
+          path: out-ext-release/${{ needs.plan.outputs.id }}-${{ needs.plan.outputs.version }}-*.dxt
+          if-no-files-found: error
+
+  publish:
+    name: Publish ${{ needs.plan.outputs.id }} ${{ needs.plan.outputs.version }}
+    needs: [plan, build]
+    environment: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: dxt-*
+          path: packages
+          merge-multiple: true
+      - name: Upload to keppere/darang-releases and register in the catalog
+        env:
+          GH_TOKEN: ${{ secrets.DARANG_RELEASES_TOKEN }}
+          EXTENSIONS_ADMIN_TOKEN: ${{ secrets.EXTENSIONS_ADMIN_TOKEN }}
+          DARANG_SERVER_URL: ${{ vars.DARANG_SERVER_URL }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            node sdk/tools/publishRelease.mjs release packages/*.dxt --dry-run
+          else
+            node sdk/tools/publishRelease.mjs release packages/*.dxt
+          fi

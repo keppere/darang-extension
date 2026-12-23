@@ -1,0 +1,7 @@
+# Default rules, plus the placeholder values the tests use to check that secrets are masked.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test placeholders"
+regexes = ['''abcdef123456''', '''abcdef0123456789''', '''secret-val-123''', '''c2VjcmV0LXBhc3N3b3Jk''']

@@ -1,0 +1,3 @@
+/** What the assistant is told about the SSH tools while one of them is offered. */
+export const SSH_PROMPT_HINT =
+  'SSH hosts: ssh_list, ssh_stat and ssh_monitor show names, sizes and resource use; ssh_read reads a text file and ssh_exec runs one command (when you have them). Look before you change: list or read first, prefer read tools, and explain what a command does before you ask to run it. Never run long-running or interactive commands (top, tail -f, watch, editors, anything waiting for input) or anything you cannot say the effect of. The user approves every command that changes something and can decline.';

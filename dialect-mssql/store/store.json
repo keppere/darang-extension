@@ -1,0 +1,38 @@
+{
+  "tagline": "Browse, query and edit Microsoft SQL Server databases",
+  "about": "Connect Darang to Microsoft SQL Server and Azure SQL. Sign in with a SQL login, Windows (NTLM) or Microsoft Entra ID, browse schemas, tables, views and routines, run T-SQL with completion and edit rows in the results grid.",
+  "features": [
+    "SQL logins, Windows (NTLM) and Microsoft Entra ID sign-in",
+    "Encrypted connections, with an option to trust a self-signed certificate",
+    "Schema browser with tables, views and routines",
+    "T-SQL editor with completion and query plans",
+    "Edit rows in the results grid"
+  ],
+  "tags": ["database", "sql", "sql-server", "azure", "server"],
+  "screenshots": [
+    {
+      "file": "query.webp",
+      "caption": "T-SQL with completion",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "explain.webp",
+      "caption": "Read the execution plan",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "schema.webp",
+      "caption": "Schemas, views and procedures",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "edit.webp",
+      "caption": "Edit rows in the grid",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}
