@@ -21,12 +21,9 @@ interface SetupTabProps {
   setType: (t: DashboardWidgetType) => void;
   output?: DashboardWidgetOutput | null;
   connectionId: string;
-  setConnectionId: (c: string) => void;
   database: string;
-  setDatabase: (db: string) => void;
+  setSource: (source: { connectionId: string; database: string }) => void;
   configs: readonly HostConnectionSummary[];
-  databases: string[];
-  loadingDbs: boolean;
   xAxisColumn: string;
   setXAxisColumn: (col: string) => void;
   yAxisColumns: string[];
@@ -61,12 +58,9 @@ export function SetupTab({
   setType,
   output,
   connectionId,
-  setConnectionId,
   database,
-  setDatabase,
+  setSource,
   configs,
-  databases,
-  loadingDbs,
   xAxisColumn,
   setXAxisColumn,
   yAxisColumns,
@@ -109,12 +103,9 @@ export function SetupTab({
       {/* 1. Datasource Connection & Database */}
       <DatasourceOption
         connectionId={connectionId}
-        setConnectionId={setConnectionId}
         database={database}
-        setDatabase={setDatabase}
+        onChange={setSource}
         configs={configs}
-        databases={databases}
-        loadingDbs={loadingDbs}
       />
       {lexicalOnly && (
         <p className="text-text-muted -mt-2 text-xs" data-testid="widget-readonly-note">

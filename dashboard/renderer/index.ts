@@ -64,11 +64,6 @@ function registerDashboardTabKind(ctx: RendererContext): void {
       }),
     pinned: true,
     persisted: true,
-    // A dashboard saves only on Save, so closing it would drop the edits without a word (UAT H-1).
-    unsavedEdits: {
-      count: tabId => (useDashboardStore.getState().isDirty(tabId) ? 1 : 0),
-      describe: () => 'unsaved changes to the dashboard'
-    },
     migrateV1(raw) {
       if (raw.isDashboardTab !== true) return undefined;
       const docId =
@@ -104,24 +99,22 @@ function registerDashboardDocumentKind(ctx: RendererContext): void {
         height: props?.height ?? 13,
         strokeWidth: 2
       }),
-    autosaves: false,
-    supportsManualSave: true,
+    autosaves: true,
+    supportsManualSave: false,
     initialCreateMode: 'edit',
     readForAi: true,
-    isDirty: tabId => useDashboardStore.getState().isDirty(tabId),
-    subscribeDirty: listener => useDashboardStore.subscribe(listener),
+    saveFailed: tabId => Boolean(useDashboardStore.getState().saveErrors[tabId]),
+    subscribeSaveFailed: listener =>
+      useDashboardStore.subscribe((state, prev) => {
+        if (state.saveErrors !== prev.saveErrors) listener();
+      }),
     async save(tabId) {
-      const { saveDashboardTab } = await import('@ext/dashboard/renderer/dashboardPersistence');
-      await saveDashboardTab(tabId, false);
+      const { flushDashboardAutosave } = await import('@ext/dashboard/renderer/dashboardAutosave');
+      await flushDashboardAutosave(tabId);
     },
     async saveAs(tabId) {
-      const { saveDashboardTab } = await import('@ext/dashboard/renderer/dashboardPersistence');
-      await saveDashboardTab(tabId, true);
-    },
-    async discardFromSaved(tabId, savedContent, source, context) {
-      const { discardDashboardFromSaved } =
-        await import('@ext/dashboard/renderer/dashboardPersistence');
-      await discardDashboardFromSaved(tabId, savedContent, source, context);
+      const { saveDashboardAs } = await import('@ext/dashboard/renderer/dashboardAutosave');
+      await saveDashboardAs(tabId);
     },
     onOpenedFromCloud(tabId, _title, content) {
       if (content === null || content === undefined) {
@@ -132,7 +125,7 @@ function registerDashboardDocumentKind(ctx: RendererContext): void {
       }
       const validation = validateDashboardJson(content || '{"widgets":[]}', 'cloud');
       if (validation.ok) {
-        useDashboardStore.getState().loadDashboard(tabId, validation.doc);
+        useDashboardStore.getState().loadDashboard(tabId, validation.doc, content);
       } else {
         ctx.log.error('Failed to open cloud dashboard', validation.error, { tabId });
         useDashboardStore.getState().setLoadError(tabId, validation.error);
@@ -201,7 +194,7 @@ function registerDashboardDocumentKind(ctx: RendererContext): void {
         .filter(w => w.sql?.trim() && (widgetId === undefined || w.id === widgetId))
         .map(w => ({
           sql: w.sql ?? '',
-          connectionId: w.connectionId || doc.metadata?.defaultConnectionId,
+          connectionId: w.connectionId || undefined,
           mode: w.queryMode === 'esql' ? ('esql' as const) : ('sql' as const)
         }));
     },

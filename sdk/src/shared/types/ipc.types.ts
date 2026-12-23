@@ -1073,9 +1073,21 @@ export interface IpcChannels {
     res: CloudDocument;
   };
   'doc:update': {
-    req: { id: string; name?: string; content?: string; connectionId?: string; database?: string };
+    req: {
+      id: string;
+      name?: string;
+      content?: string;
+      connectionId?: string;
+      database?: string;
+      /** The text a tab last loaded or saved, from one that keeps its own text across restarts. */
+      baseContent?: string;
+    };
     res: CloudDocument;
   };
+  /** Every document open in a tab that never reloads: sync leaves its saved text alone until the tab closes. */
+  'doc:set-held': { req: { ids: string[] }; res: void };
+  /** `updatedAt` of the documents the window now holds, so a save from a version sync has replaced is merged, not lost. */
+  'doc:set-versions': { req: { versions: Record<string, string> }; res: void };
   'doc:delete': { req: { id: string }; res: { success: boolean } };
 
   // Sync with an account (optional: a workspace works signed out)

@@ -1,5 +1,11 @@
-import type { AIDashboardWidget, DashboardAction } from '@ext/dashboard/shared/ai';
+import type {
+  AIDashboardWidget,
+  AIDashboardWidgetInput,
+  DashboardAction
+} from '@ext/dashboard/shared/ai';
 import { useDashboardStore } from '@ext/dashboard/renderer/dashboard.store';
+import { startingSource } from '@ext/dashboard/renderer/widgetSource';
+import { dashboardTabDocId } from '@ext/dashboard/renderer/dashboardTabRef';
 import type { DashboardWidget } from '@shared/types/query.types';
 import type {
   AiActionHandler,
@@ -13,6 +19,10 @@ function buildWidgetConfig(
   existing?: DashboardWidget
 ): Partial<DashboardWidget> {
   const config: Partial<DashboardWidget> = { ...spec };
+  if (spec.connectionId && spec.connectionId !== existing?.connectionId) {
+    // The database of the connection it replaces does not belong to the new one.
+    config.database = spec.database;
+  }
   if (spec.options) {
     config.options = { ...(existing?.options || {}), ...spec.options };
   }
@@ -31,7 +41,7 @@ function buildWidgetConfig(
 
 /**
  * Keep a `connectionId` only when it names a saved connection (and its `database` with it);
- * otherwise drop both, so the widget uses the dashboard's own connection.
+ * otherwise drop both, so a new widget gets the dashboard's starting source and an updated one keeps its own.
  */
 export function withKnownConnection<T extends { connectionId?: string; database?: string }>(
   spec: T
@@ -40,6 +50,15 @@ export function withKnownConnection<T extends { connectionId?: string; database?
   if (spec.connectionId && getHostConnection(spec.connectionId)) return spec;
   const { connectionId: _connectionId, database: _database, ...rest } = spec;
   return rest as T;
+}
+
+/** A widget the assistant adds, with the connection and database it will run on. */
+function withSource(spec: AIDashboardWidgetInput, tabId: string): AIDashboardWidgetInput {
+  const known = withKnownConnection(spec);
+  const start = startingSource(useDashboardStore.getState().dashboards[tabId]);
+  if (!known.connectionId) return { ...known, ...start };
+  if (known.database || known.connectionId !== start.connectionId) return known;
+  return { ...known, database: start.database };
 }
 
 function findWidgetTitle(widgetId: string): string | undefined {
@@ -55,8 +74,13 @@ export async function runDashboardAiAction(
   action: DashboardAction,
   ctx: ExtensionAiRunContext
 ): Promise<ExtensionAiOutcome> {
-  const { closeHostTab, getHostTabs, openHostExtensionTab } =
-    await import('@host/renderer/cloudDocuments');
+  const {
+    closeHostTab,
+    deleteHostCloudDocument,
+    getHostDocumentTab,
+    getHostTabs,
+    openHostExtensionTab
+  } = await import('@host/renderer/cloudDocuments');
   const dashboardStore = useDashboardStore.getState();
 
   const resolveDashboardTabId = (candidate: string | undefined): string | undefined => {
@@ -78,7 +102,7 @@ export async function runDashboardAiAction(
       );
       dashboardStore.createDashboard(tabId, ctx.connId, ctx.db);
       const widgetIds = (action.widgets || []).map(widget =>
-        dashboardStore.addWidgetFromSource(tabId, withKnownConnection(widget))
+        dashboardStore.addWidgetFromSource(tabId, withSource(widget, tabId))
       );
       return { tabId, widgetIds };
     }
@@ -97,7 +121,7 @@ export async function runDashboardAiAction(
       }
 
       const widgetIds = (action.widgets || []).map(widget =>
-        dashboardStore.addWidgetFromSource(targetTabId!, withKnownConnection(widget))
+        dashboardStore.addWidgetFromSource(targetTabId!, withSource(widget, targetTabId!))
       );
       return { tabId: targetTabId!, widgetIds };
     }
@@ -135,6 +159,15 @@ export async function runDashboardAiAction(
     case 'delete_dashboard': {
       const tabId = resolveDashboardTabId(action.tabId);
       if (!tabId) throw new Error('No dashboard tab is open to delete.');
+      const { waitForDashboardWrites } = await import('@ext/dashboard/renderer/dashboardAutosave');
+      // A new dashboard may just be getting its document, which would outlive the tab.
+      await waitForDashboardWrites(tabId);
+      const docId = dashboardTabDocId(getHostDocumentTab(tabId));
+      if (docId) {
+        await deleteHostCloudDocument(docId);
+        return;
+      }
+      dashboardStore.removeDashboard(tabId);
       closeHostTab(tabId);
       return;
     }

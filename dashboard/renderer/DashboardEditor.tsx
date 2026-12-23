@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import type { DashboardWidget } from '@shared/types/query.types';
 import { useDashboardStore } from '@ext/dashboard/renderer/dashboard.store';
+import { DashboardSaveError } from '@ext/dashboard/renderer/DashboardSaveError';
 import {
   loadCloudDocuments,
   updateHostExtensionTabPayload,
@@ -17,6 +18,7 @@ import {
 import { WidgetConfigDrawer } from './widget-config-drawer';
 import { DashboardToolbar } from './DashboardToolbar';
 import { WidgetCard } from './WidgetCard';
+import { startingSource } from './widgetSource';
 import { WidgetFullscreen } from './WidgetFullscreen';
 import { useGridInteractions } from './useGridInteractions';
 import { Button } from '@host/renderer/ui';
@@ -298,7 +300,9 @@ export function DashboardEditor({ tabId }: Props) {
         isRunning={isAnyRunning}
         onRunAll={handleRunAllWidgets}
         onToggleEditMode={() => setDashboardMode(isEditMode ? 'view' : 'edit')}
-        onAddWidget={() => useDashboardStore.getState().addWidget(tabId, 'auto')}
+        onAddWidget={() =>
+          useDashboardStore.getState().addWidget(tabId, 'auto', startingSource(doc))
+        }
         canUndo={canUndo}
         canRedo={canRedo}
         onUndo={handleUndo}
@@ -313,10 +317,10 @@ export function DashboardEditor({ tabId }: Props) {
         onResetOverrides={handleResetOverrides}
         variables={doc.variables}
         onVariableChange={handleVariableChange}
-        defaultConnectionId={doc.metadata?.defaultConnectionId}
-        defaultDatabase={doc.metadata?.defaultDatabase}
         lastUpdatedAt={lastUpdatedAt(widgets)}
       />
+
+      <DashboardSaveError tabId={tabId} />
 
       {/* ── Scrollable Grid Canvas ───────────────────────────────── */}
       <div ref={scrollContainerRef} className="flex-1 overflow-auto p-4">
@@ -401,13 +405,8 @@ export function DashboardEditor({ tabId }: Props) {
           key={configWidget.id}
           widget={configWidget}
           theme={computedTheme}
-          defaultConnectionId={doc?.metadata?.defaultConnectionId}
-          defaultDatabase={doc?.metadata?.defaultDatabase}
-          dialect={
-            configs.find(
-              c => c.id === (configWidget.connectionId || doc?.metadata?.defaultConnectionId)
-            )?.dialect || 'mysql'
-          }
+          dialect={configs.find(c => c.id === configWidget.connectionId)?.dialect || 'mysql'}
+          startingSource={startingSource(doc)}
           onSave={config => {
             useDashboardStore.getState().updateWidgetConfig(tabId, configWidget.id, config);
           }}

@@ -100,6 +100,42 @@ describe('dashboard store persistence & dirty state', () => {
     expect(useDashboardStore.getState().getDocument(tabId)?.widgets[0].error).toBe('Network error');
   });
 
+  it('opening a dashboard whose widgets inherited their connection names it without an edit', () => {
+    const store = useDashboardStore.getState();
+    const text = JSON.stringify(sampleDocWithRunState);
+    store.loadDashboard(tabId, sampleDocWithRunState, text);
+
+    expect(store.getDocument(tabId)?.widgets[0]).toMatchObject({
+      connectionId: 'conn-1',
+      database: 'db-1'
+    });
+    expect(store.isDirty(tabId)).toBe(false);
+    expect(store.canUndo(tabId)).toBe(false);
+    expect(useDashboardStore.getState().savedTexts[tabId]).toBe(text);
+  });
+
+  it('a save of an earlier snapshot leaves the edits made since dirty', () => {
+    const store = useDashboardStore.getState();
+    store.loadDashboard(tabId, sampleDocWithRunState);
+    store.updateWidgetConfig(tabId, widgetId, { title: 'Written' });
+    const written = store.getDocument(tabId);
+    store.updateWidgetConfig(tabId, widgetId, { title: 'Newer' });
+
+    store.markSaved(tabId, written);
+    expect(store.isDirty(tabId)).toBe(true);
+    expect(useDashboardStore.getState().savedTexts[tabId]).toBe(serializeDashboard(written!));
+  });
+
+  it('a new widget keeps the source it was given', () => {
+    const store = useDashboardStore.getState();
+    store.createDashboard(tabId, 'conn-1', 'main');
+    store.addWidget(tabId, 'line', { connectionId: 'conn-2', database: 'sales' });
+    expect(store.getDocument(tabId)?.widgets[0]).toMatchObject({
+      connectionId: 'conn-2',
+      database: 'sales'
+    });
+  });
+
   it('updateWidgetConfig makes the document dirty', () => {
     const store = useDashboardStore.getState();
     store.loadDashboard(tabId, sampleDocWithRunState);
@@ -464,9 +500,9 @@ describe('dashboard store persistence & dirty state', () => {
       expect(store.undo(tabId)).toEqual([widgetId]);
       expect(store.getDocument(tabId)?.widgets[0].output).toBeUndefined();
 
-      // 2. Default connection
+      // 2. Connection
       store.setWidgetOutput(tabId, widgetId, output);
-      store.setDefaultConnection(tabId, 'conn-2', 'db-2');
+      store.updateWidgetConfig(tabId, widgetId, { connectionId: 'conn-2', database: 'db-2' });
       expect(store.undo(tabId)).toEqual([widgetId]);
       expect(store.getDocument(tabId)?.widgets[0].output).toBeUndefined();
 

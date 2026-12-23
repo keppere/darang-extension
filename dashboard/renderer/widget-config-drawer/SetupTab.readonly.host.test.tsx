@@ -29,12 +29,9 @@ function renderTab(connectionId: string) {
       type="stat"
       setType={() => {}}
       connectionId={connectionId}
-      setConnectionId={() => {}}
       database="db"
-      setDatabase={() => {}}
+      setSource={() => {}}
       configs={[config('pg', 'postgresql'), config('ms', 'mssql'), config('d1', 'd1')]}
-      databases={[]}
-      loadingDbs={false}
       xAxisColumn=""
       setXAxisColumn={() => {}}
       yAxisColumns={[]}

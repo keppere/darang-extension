@@ -29,7 +29,7 @@ function DirtyProbe({ tab }: { tab: EditorTab }) {
   return createElement('span', { 'data-testid': 'dirty' }, dirty ? 'dirty' : 'clean');
 }
 
-describe('dashboardRenderer registration & manual save', () => {
+describe('dashboardRenderer registration & autosave', () => {
   afterEach(cleanup);
 
   it('registers persisted, pinned dashboard tab kind with v1 migration', () => {
@@ -64,32 +64,26 @@ describe('dashboardRenderer registration & manual save', () => {
     expect(notDash.extension).not.toMatchObject({ kind: 'dashboard' });
   });
 
-  it('tracks manual-save dirty state reactively via isDirty/subscribeDirty rather than saveFailed', () => {
+  it('autosaves: an edit shows nothing, a failed save shows until one works', () => {
     const docUi = getDocumentKindUi('dashboard');
-    expect(docUi?.supportsManualSave).toBe(true);
-    expect(docUi?.autosaves).toBe(false);
-    expect(docUi?.saveFailed).toBeUndefined();
+    expect(docUi?.autosaves).toBe(true);
+    expect(docUi?.supportsManualSave).toBe(false);
 
-    useDashboardStore.setState({ dashboards: {}, savedHashes: {}, loadErrors: {} });
-    useDashboardStore.getState().createDashboard('dash-dirty');
-
+    useDashboardStore.getState().createDashboard('dash-1');
     const tab = {
-      id: 'dash-dirty',
+      id: 'dash-1',
       title: 'Metrics',
       extension: { kind: 'dashboard', payload: {} }
     } as EditorTab;
-
     render(createElement(DirtyProbe, { tab }));
+
+    act(() => useDashboardStore.getState().setDashboardTitle('dash-1', 'Updated Metrics'));
     expect(screen.getByTestId('dirty').textContent).toBe('clean');
 
-    act(() => {
-      useDashboardStore.getState().setDashboardTitle('dash-dirty', 'Updated Metrics');
-    });
+    act(() => useDashboardStore.getState().setSaveError('dash-1', 'disk full'));
     expect(screen.getByTestId('dirty').textContent).toBe('dirty');
 
-    act(() => {
-      useDashboardStore.getState().markSaved('dash-dirty');
-    });
+    act(() => useDashboardStore.getState().markSaved('dash-1'));
     expect(screen.getByTestId('dirty').textContent).toBe('clean');
   });
 });

@@ -38,6 +38,11 @@ export function serializeDashboard(doc: DashboardDocument, opts?: { pretty?: boo
   return JSON.stringify(toPersistedDashboard(doc), null, opts?.pretty ? 2 : undefined);
 }
 
+/** Whether two dashboards save the same: they may differ in results, errors and running state. */
+export function hasSamePersistedContent(a: DashboardDocument, b: DashboardDocument): boolean {
+  return serializeDashboard(a) === serializeDashboard(b);
+}
+
 /**
  * Validate raw JSON string before loading a dashboard document.
  * Must be a non-null object, and widgets (if present) must be an array.

@@ -70,8 +70,6 @@ export function runDashboardWidget(
   };
 
   const ctx: WidgetRunContext = {
-    defaultConnectionId: latestDoc?.metadata?.defaultConnectionId,
-    defaultDatabase: latestDoc?.metadata?.defaultDatabase,
     variables: latestDoc?.variables,
     timeRange: effectiveTimeRange({}, latestDoc),
     timezone: latestDoc?.metadata?.timezone

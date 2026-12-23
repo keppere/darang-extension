@@ -14,8 +14,6 @@ import {
   cancelWidgetQuery,
   connectHostConnection,
   executeWidgetQuery,
-  listHostDatabases,
-  loadHostDatabaseSchema,
   useHostConnections,
   useHostConnectionStatuses
 } from '@host/renderer/query';
@@ -29,9 +27,6 @@ import {
   detectWidgetType
 } from '@ext/dashboard/renderer/utils/dashboard';
 import { errorMessage } from '@shared/utils/errors';
-import { log as rootLog } from '@host/renderer/log';
-
-const log = rootLog.child('widget-draft');
 
 /** Rows the drawer's preview keeps; the dashboard run itself uses the widget's own cap. */
 const PREVIEW_MAX_ROWS = 5_000;
@@ -40,12 +35,14 @@ const PREVIEW_MAX_ROWS = 5_000;
 const MIN_SANDBOX_EDITOR_PX = 80;
 const MIN_SANDBOX_PREVIEW_PX = 80;
 
-const NO_DATABASES: string[] = [];
+/** What closing the drawer applies. A preview's result or error is not an edit, so running one saves nothing. */
+function editedContent(config: Partial<DashboardWidget>): string {
+  const { output: _output, error: _error, ...edited } = config;
+  return JSON.stringify(edited);
+}
 
 export interface UseWidgetDraftParams {
   widget: DashboardWidget;
-  defaultConnectionId?: string;
-  defaultDatabase?: string;
   dialect?: DialectId;
   onSave: (config: Partial<DashboardWidget>) => void;
   onClose: () => void;
@@ -56,8 +53,6 @@ export interface UseWidgetDraftParams {
 
 export function useWidgetDraft({
   widget,
-  defaultConnectionId,
-  defaultDatabase,
   dialect = 'mysql',
   onSave,
   onClose,
@@ -97,12 +92,13 @@ export function useWidgetDraft({
   const [sql, setSql] = useState(widget.sql);
   const [queryMode, setQueryMode] = useState<'sql' | 'esql'>(widget.queryMode || 'sql');
 
-  const [connectionId, setConnectionId] = useState(
-    widget.connectionId || defaultConnectionId || ''
-  );
-  const [database, setDatabase] = useState(widget.database || defaultDatabase || '');
+  const [source, setSource] = useState({
+    connectionId: widget.connectionId || '',
+    database: widget.database || ''
+  });
+  const { connectionId, database } = source;
   const offersQueryModes = offersQueryModeChoice(
-    configs.find(c => c.id === (connectionId || defaultConnectionId))?.dialect || dialect
+    configs.find(c => c.id === connectionId)?.dialect || dialect
   );
   // ES|QL is a language of an Elasticsearch connection. Pointed at another engine the widget is plain
   // SQL again, whatever the draft remembers, and nothing of it is saved.
@@ -177,6 +173,9 @@ export function useWidgetDraft({
     if (prev.title !== widget.title) setTitle(widget.title);
     if (prev.type !== widget.type) setType(widget.type);
     if (prev.sql !== widget.sql) setSql(widget.sql);
+    if (prev.connectionId !== widget.connectionId || prev.database !== widget.database) {
+      setSource({ connectionId: widget.connectionId || '', database: widget.database || '' });
+    }
     if (prev.xAxisColumn !== widget.xAxisColumn) setXAxisColumn(widget.xAxisColumn || '');
     if (prev.yAxisColumns !== widget.yAxisColumns) setYAxisColumns(widget.yAxisColumns || []);
     if (prev.labelColumn !== widget.labelColumn) setLabelColumn(widget.labelColumn || '');
@@ -246,36 +245,6 @@ export function useWidgetDraft({
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   }, []);
-
-  // Connection & DB resolution
-  const [loadedDatabases, setDatabases] = useState<string[]>([]);
-  const databases = connectionId ? loadedDatabases : NO_DATABASES;
-  const [loadingDbs, setLoadingDbs] = useState(false);
-
-  useEffect(() => {
-    if (!connectionId) return;
-
-    const loadDbs = async () => {
-      setLoadingDbs(true);
-      try {
-        if (connectionStatuses[connectionId] !== 'connected') {
-          await connectHostConnection(connectionId);
-        }
-        const dbList = await listHostDatabases(connectionId);
-        setDatabases(dbList);
-
-        if (database && dbList.includes(database)) {
-          loadHostDatabaseSchema(connectionId, database);
-        }
-      } catch (err) {
-        log.error('Failed to fetch databases', err);
-      } finally {
-        setLoadingDbs(false);
-      }
-    };
-
-    loadDbs();
-  }, [connectionId, database, connectionStatuses]);
 
   // Build complete normalized config object from the draft state
   const buildConfig = useCallback((): Partial<DashboardWidget> => {
@@ -361,22 +330,22 @@ export function useWidgetDraft({
   );
 
   // Snapshot initial configuration string on component mount
-  const [initialConfigString] = useState(() => JSON.stringify(buildConfig()));
+  const [initialConfigString] = useState(() => editedContent(buildConfig()));
 
   // Compute dirty status by comparing current config with initial snapshot
   const isDirty = useMemo(() => {
-    return JSON.stringify(buildConfig()) !== initialConfigString;
+    return editedContent(buildConfig()) !== initialConfigString;
   }, [buildConfig, initialConfigString]);
 
   // Judged on the editor's value, not `isDirty`: text typed just before closing may not have reached `sql` yet (the editor
   // reports changes debounced), and it must still be saved.
   const handleRequestClose = useCallback(() => {
     const current = getCurrentConfig();
-    if (JSON.stringify({ ...buildConfig(), sql: current.sql }) !== initialConfigString) {
+    if (editedContent(current) !== initialConfigString) {
       onSave(current);
     }
     onClose();
-  }, [buildConfig, getCurrentConfig, initialConfigString, onSave, onClose]);
+  }, [getCurrentConfig, initialConfigString, onSave, onClose]);
 
   // The preview is bounded like a dashboard run: replaced by a newer one, cancelled when the drawer
   // closes, and stopped at the time limit, on the server too.
@@ -393,9 +362,8 @@ export function useWidgetDraft({
   const handleRunQuery = useCallback(async () => {
     const currentSql = editorRef.current?.getValue() ?? sql;
 
-    const connId = connectionId || defaultConnectionId;
-    if (!connId) {
-      setRunError('No database connection selected.');
+    if (!connectionId) {
+      setRunError('Choose a connection for this widget.');
       return;
     }
     if (!currentSql.trim()) {
@@ -407,8 +375,8 @@ export function useWidgetDraft({
     setRunError(null);
 
     try {
-      if (connectionStatuses[connId] !== 'connected') {
-        await connectHostConnection(connId);
+      if (connectionStatuses[connectionId] !== 'connected') {
+        await connectHostConnection(connectionId);
       }
 
       const { from, to } = resolveTimeRange(
@@ -420,7 +388,7 @@ export function useWidgetDraft({
       // last-saved connectionId, so it goes stale the moment the user picks a different
       // connection here without having saved yet (macros would then expand for the
       // wrong dialect and the server rejects the resulting SQL).
-      const effectiveDialect = configs.find(c => c.id === connId)?.dialect || dialect;
+      const effectiveDialect = configs.find(c => c.id === connectionId)?.dialect || dialect;
       const effectiveMode = offersQueryModeChoice(effectiveDialect)
         ? (queryMode ?? 'sql')
         : undefined;
@@ -445,7 +413,7 @@ export function useWidgetDraft({
       }
 
       const runId = crypto.randomUUID();
-      previewRun.start(connId, runId, seconds => {
+      previewRun.start(connectionId, runId, seconds => {
         setRunError(`Timed out after ${seconds} s. The query was cancelled on the server.`);
         // The cancelled call may take a while to settle (or never): do not leave the spinner on.
         setIsRunning(false);
@@ -454,7 +422,7 @@ export function useWidgetDraft({
       let stale = false;
       try {
         res = await executeWidgetQuery({
-          connectionId: connId,
+          connectionId,
           sql: expandedSql,
           database: database || undefined,
           runId,
@@ -524,7 +492,6 @@ export function useWidgetDraft({
   }, [
     editorRef,
     connectionId,
-    defaultConnectionId,
     sql,
     database,
     connectionStatuses,
@@ -605,9 +572,8 @@ export function useWidgetDraft({
     setQueryMode,
     offersQueryModes,
     connectionId,
-    setConnectionId,
     database,
-    setDatabase,
+    setSource,
     timeRange,
     setTimeRange,
     refreshInterval,
@@ -653,8 +619,6 @@ export function useWidgetDraft({
     sandboxPaneRef,
     editorPanePct,
     handleSandboxResizeMouseDown,
-    databases,
-    loadingDbs,
     isDirty,
     handleRequestClose,
     handleRunQuery,
