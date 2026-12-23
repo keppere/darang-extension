@@ -1,6 +1,6 @@
 import type { KubeLinkTarget, KubeObject } from '../columns/types';
 
-/** One line of an overview: a label and its value, as benPocket's detail page prints it. */
+/** One line of an overview: a label and its value, as the Overview tab prints it. */
 export interface OverviewRow {
   label: string;
   value: string;
@@ -73,7 +73,7 @@ export interface OverviewTableEdit {
   newItem?: Record<string, unknown>;
 }
 
-/** A block of the Overview tab. The first section of a kind is its properties; later ones follow benPocket's detail page top to bottom. */
+/** A block of the Overview tab. The first section of a kind is its properties; later ones follow in page order. */
 export interface OverviewSection {
   /** Absent for the properties block, which has no heading. */
   title?: string;
@@ -124,10 +124,10 @@ export interface OverviewContext {
   zone?: string;
 }
 
-/** The overview of one kind in benPocket's order. `group` is the API group (`''` for core), `kind` the Kind (`Pod`). */
+/** The overview of one kind, in page order. `group` is the API group (`''` for core), `kind` the Kind (`Pod`). */
 export interface KindOverview {
   group: string;
   kind: string;
-  /** Pure: reads the object it is given. Sections that benPocket draws from other objects (events, related pods) are not here. */
+  /** Pure: reads the object it is given. Sections drawn from other objects (events, related pods) are not here. */
   summarize: (object: KubeObject, ctx: OverviewContext) => OverviewSection[];
 }

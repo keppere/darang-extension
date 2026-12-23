@@ -94,7 +94,7 @@ export function KubeResourcesTab({ tab, isActive }: { tab: KubeTab; isActive: bo
     if (resources) useKubeTreeStore.getState().rescope(clusterId, resources, scope);
   }, [clusterId, resources, scope]);
 
-  // The first visit opens Workloads, as benPocket's sidebar does; after that the tree is where the user left it.
+  // The first visit opens Workloads; after that the tree is where the user left it.
   useEffect(() => {
     if (clusterId && !useKubeTreeStore.getState().byCluster[clusterId]) {
       useKubeTreeStore.getState().expand(clusterId, groupRowKey('workloads'));

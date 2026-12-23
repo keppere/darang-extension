@@ -20,7 +20,7 @@ describe('WORKLOAD_COLUMNS registration', () => {
 describe('Pod columns', () => {
   const spec = WORKLOAD_COLUMNS.find(c => c.group === '' && c.resource === 'pods')!;
 
-  it("has benPocket's headers in benPocket's order, except Status, which sits next to Name", () => {
+  it('has the exact headers in order, with Status next to Name', () => {
     const headers = spec.columns.map(c => c.header);
     expect(headers).toEqual([
       'Name',
@@ -35,7 +35,7 @@ describe('Pod columns', () => {
       'QoS',
       'Age'
     ]);
-    // Removing the deliberate move gives benPocket's order exactly.
+    // Status is the only column out of the usual order.
     const withoutStatus = headers.filter(h => h !== 'Status');
     expect(withoutStatus).toEqual([
       'Name',
@@ -271,7 +271,7 @@ describe('Pod columns', () => {
 describe('Deployment columns', () => {
   const spec = WORKLOAD_COLUMNS.find(c => c.group === 'apps' && c.resource === 'deployments')!;
 
-  it('has exact headers in the exact order as benPocket', () => {
+  it('has the exact headers in order', () => {
     const headers = spec.columns.map(c => c.header);
     expect(headers).toEqual(['Name', 'Namespace', 'Pods', 'Replicas', 'Age', 'Status']);
   });
@@ -337,7 +337,7 @@ describe('Deployment columns', () => {
 describe('StatefulSet columns', () => {
   const spec = WORKLOAD_COLUMNS.find(c => c.group === 'apps' && c.resource === 'statefulsets')!;
 
-  it('has exact headers in the exact order as benPocket', () => {
+  it('has the exact headers in order', () => {
     const headers = spec.columns.map(c => c.header);
     expect(headers).toEqual(['Name', 'Namespace', 'Pods', 'Replicas', 'Age']);
   });
@@ -385,7 +385,7 @@ describe('StatefulSet columns', () => {
 describe('DaemonSet columns', () => {
   const spec = WORKLOAD_COLUMNS.find(c => c.group === 'apps' && c.resource === 'daemonsets')!;
 
-  it('has exact headers in the exact order as benPocket', () => {
+  it('has the exact headers in order', () => {
     const headers = spec.columns.map(c => c.header);
     expect(headers).toEqual([
       'Name',
@@ -467,7 +467,7 @@ describe('DaemonSet columns', () => {
 describe('ReplicaSet columns', () => {
   const spec = WORKLOAD_COLUMNS.find(c => c.group === 'apps' && c.resource === 'replicasets')!;
 
-  it('has exact headers in the exact order as benPocket', () => {
+  it('has the exact headers in order', () => {
     const headers = spec.columns.map(c => c.header);
     expect(headers).toEqual(['Name', 'Namespace', 'Desired', 'Current', 'Ready', 'Age']);
   });
@@ -519,7 +519,7 @@ describe('ReplicaSet columns', () => {
 describe('Job columns', () => {
   const spec = WORKLOAD_COLUMNS.find(c => c.group === 'batch' && c.resource === 'jobs')!;
 
-  it('has exact headers in the exact order as benPocket', () => {
+  it('has the exact headers in order', () => {
     const headers = spec.columns.map(c => c.header);
     expect(headers).toEqual(['Name', 'Namespace', 'Completions', 'Age', 'Conditions']);
   });
@@ -592,7 +592,7 @@ describe('Job columns', () => {
 describe('CronJob columns', () => {
   const spec = WORKLOAD_COLUMNS.find(c => c.group === 'batch' && c.resource === 'cronjobs')!;
 
-  it('has exact headers in the exact order as benPocket', () => {
+  it('has the exact headers in order', () => {
     const headers = spec.columns.map(c => c.header);
     expect(headers).toEqual([
       'Name',

@@ -79,7 +79,7 @@ declare module '@shared/types/ipc.types' {
         namespace?: string;
         limit?: number;
         continue?: string;
-        /** Ask the server for each row's whole object (`includeObject=Object`): the columns of a kind benPocket has a table for are built from it. */
+        /** Ask the server for each row's whole object (`includeObject=Object`): the columns of a kind with a column spec are built from it. */
         withObjects?: boolean;
         /** Filter rows by labels (`app=web`, `env in (prod,stage)`). */
         labelSelector?: string;

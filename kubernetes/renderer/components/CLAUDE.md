@@ -8,8 +8,8 @@ objects (`KubeObjectTab`).
 - **Icons for kinds and lists:** a kind has its own icon, a list uses `ListTree`.
 - **Read-only grid for lists.** `KubeListTab` renders resource tables via `AbcGrid` with empty pending
   mutations (`pendingEdits={NO_PENDING}`, `pendingDeletes={NO_PENDING}`, `pendingInserts={NO_PENDING}`) and
-  `editabilityContext={null}`. A kind benPocket has a table for (`columnsFor` in `extensions/kubernetes/renderer/columns/`) is built from each
-  row's whole object, with benPocket's headers in benPocket's order (one deliberate exception: on Pods, Status sits right after Name so it is in view
+  `editabilityContext={null}`. A kind with a column spec (`columnsFor` in `extensions/kubernetes/renderer/columns/`) is built from each
+  row's whole object, with the spec's headers in the spec's order (on Pods, Status sits right after Name so it is in view
   in a window of any width; do not move it back); any other kind (custom resources) uses the server's
   Table columns. **Every column is shown at the start**; the column menu still lets a person hide one. Local sort,
   text filter and column toggle stay.
@@ -20,7 +20,7 @@ objects (`KubeObjectTab`).
   an ordinary row marked changed, and a removed one stays in place, struck through, until Restore or Apply.
 - **`KubeGrid` for object-page tables.** Detail tables (overview spec tables, Conditions, Events, related Pods and Endpoints) render via `KubeGrid` (wrapping an embedded `AbcGrid`). Link clicks route through `openKubeLink`, status cells use `kubeStatusTone`, local sort runs via `displayOrder`, and empty lists render `emptyText` in a padded block.
 - **Cluster overview sections.** `KubeOverviewTab` renders cluster health from pure `summarizeCluster` (gauges, summary cards, history, top consumers, nodes, attention and warnings) using small components in `overview/`. Refresh keeps existing state until the new read lands.
-- **The Resources tree follows benPocket's sidebar** (`buildKubeRows`, `extensions/kubernetes/shared/kubeResources.ts`): Cluster Overview, Applications, Nodes, the folders Workloads, Config, Network (with Port Forwarding), Storage, then Namespaces, Events, Helm, Access Control, Custom Resources (the CRDs first) and Other (what the API serves that benPocket does not list). A kind's place and order are `PLACEMENT`; its name in the tree is `kubeTreeLabel` (`Daemon Sets`, `Config Maps`). Workloads is open on a cluster's first visit, so an e2e spec opens a folder with `openKubeGroup` (`e2e/helpers/kubeTree.ts`), never a bare click that would close it. The Applications row opens onto the applications (`loadApplications` in `kubeTree.store.ts` reads the three workload kinds and groups them; a click opens the row, Enter or a double click opens the Applications tab, and an application row opens its page). A kind still opens onto its objects, with the detail pane beside the tree, which benPocket does not have.
+- **The Resources tree has a fixed layout** (`buildKubeRows`, `extensions/kubernetes/shared/kubeResources.ts`): Cluster Overview, Applications, Nodes, the folders Workloads, Config, Network (with Port Forwarding), Storage, then Namespaces, Events, Helm, Access Control, Custom Resources (the CRDs first) and Other (what the API serves that has no place of its own). A kind's place and order are `PLACEMENT`; its name in the tree is `kubeTreeLabel` (`Daemon Sets`, `Config Maps`). Workloads is open on a cluster's first visit, so an e2e spec opens a folder with `openKubeGroup` (`e2e/helpers/kubeTree.ts`), never a bare click that would close it. The Applications row opens onto the applications (`loadApplications` in `kubeTree.store.ts` reads the three workload kinds and groups them; a click opens the row, Enter or a double click opens the Applications tab, and an application row opens its page). A kind still opens onto its objects, with the detail pane beside the tree.
 
 - **The status bar has a cluster mode** (`KubeStatusBar`, every kind's `statusBar`): one version badge
   (`StatusVersionBadge`, shared with the database and SSH bars) and nothing else. A dot in the state's colour marks a cluster that is not
@@ -77,12 +77,11 @@ objects (`KubeObjectTab`).
   wrapper has to be a flex column or it collapses to 5 px while the hook still returns the text (UAT U-19).
 - **Applications list and page** (`KubeApplicationsTab`, `KubeApplicationTab`): workloads are grouped into applications by `app.kubernetes.io/*` labels and the Helm annotation. The list shows `Instance · Application · Namespace · Managed By · Version · Workloads · Ready · Age · Status`, with `Instance` linking to the application page. An application page shows its properties, Workloads table, and related namespaced resources matching its `labelSelector` (Pods, Services, Ingresses, ConfigMaps, Secrets with names/types only, ServiceAccounts; empty lists omitted).
 
-## benPocket parity and live pages
+## Columns, overviews and live pages
 
 - **Columns and overviews are data, per kind** (`extensions/kubernetes/renderer/columns/<group>.ts`, `extensions/kubernetes/renderer/overview/<group>.ts`, contracts in the
-  `types.ts` beside them): the reference is benPocket's Kubernetes workspace (its per-kind tables, detail pages and
-  transformers). A new kind is an entry in the group file plus a test that asserts the header list and order, never a branch in the grid
-  or the tab. An empty text cell prints `—` and a missing CPU or memory reading `N/A`, as benPocket does.
+  `types.ts` beside them). A new kind is an entry in the group file plus a test that asserts the header list and order, never a branch in the grid
+  or the tab. An empty text cell prints `—` and a missing CPU or memory reading `N/A`.
 - **An object page watches its own object** (`useKubeObjectWatch`): the Overview, YAML and Events views read the hook's object. The watch has
   **no `resourceVersion`**: an object's own version can be older than what the cluster keeps (k3s compacts quickly) and a watch started
   from it ends with 410 at once; without one the server replays the object, then follows it. A draft in the YAML editor is never overwritten

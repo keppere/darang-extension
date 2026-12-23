@@ -299,7 +299,7 @@ export function buildKubeRows(
     return open ? [row, ...inside] : [row];
   };
 
-  // benPocket's sidebar: the cluster's pages, Nodes, the folders of kinds, with Namespaces and Events, then Helm
+  // The cluster's pages, Nodes, the folders of kinds, with Namespaces and Events, then Helm
   // and access control between them, as it lays them out.
   rows.push(
     ...pageRow('overview', 0),
@@ -361,7 +361,7 @@ export const TREE_LABELS: Record<string, string> = {
   'apiextensions.k8s.io/customresourcedefinitions': 'Custom Resource Definitions'
 };
 
-/** What a kind is called in the tree: benPocket's names for the kinds it lists, `kubeKindTitle` for the rest. */
+/** What a kind is called in the tree: its own name for the kinds with a place, `kubeKindTitle` for the rest. */
 export function kubeTreeLabel(info: KubeResourceInfo): string {
   return TREE_LABELS[kindKey(info)] ?? kubeKindTitle(info);
 }

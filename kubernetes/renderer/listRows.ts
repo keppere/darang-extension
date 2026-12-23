@@ -134,7 +134,7 @@ const selfLink = (ref: KubeObjectRef | undefined): KubeLinkTarget | undefined =>
 const namespaceLink = (namespace: unknown): KubeLinkTarget | undefined =>
   typeof namespace === 'string' && namespace ? { kind: 'Namespace', name: namespace } : undefined;
 
-/** What benPocket prints for an empty text cell, and for a CPU or memory reading that has not arrived. */
+/** What a list prints for an empty text cell, and for a CPU or memory reading that has not arrived. */
 const EMPTY_CELL = '—';
 const EMPTY_METRIC = 'N/A';
 
@@ -212,7 +212,7 @@ export function toGrid(
           result[header] = typeof val === 'string' ? val : (val ?? EMPTY_CELL);
         } else {
           const val = spec.value(obj, context);
-          // benPocket prints a dash where a text cell has nothing to say; a number column stays empty.
+          // A text cell with nothing to say prints a dash; a number column stays empty.
           result[header] = val ?? (spec.type === 'number' ? null : EMPTY_CELL);
         }
         const target =

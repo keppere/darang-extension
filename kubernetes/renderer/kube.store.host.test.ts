@@ -78,7 +78,7 @@ describe('kube.store', () => {
       serverVersion: 'v1.30'
     });
     await vi.waitFor(() => expect(useKubeStore.getState().resources.k1).toHaveLength(2));
-    // Pods come before deployments: the tree's order (benPocket's), not discovery's.
+    // Pods come before deployments: the tree's order, not discovery's.
     expect(useKubeStore.getState().resources.k1.map(r => r.resource)).toEqual([
       'pods',
       'deployments'

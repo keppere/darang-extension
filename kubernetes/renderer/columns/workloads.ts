@@ -21,8 +21,8 @@ export const WORKLOAD_COLUMNS: KubeKindColumns[] = [
             ? (obj.metadata as { name: string }).name
             : ''
       },
-      // Not benPocket's place (after QoS): a Pods list is opened to see what is wrong, so Status sits next to Name, where a window of any
-      // width shows it. Every other column keeps benPocket's order.
+      // Next to Name rather than after QoS: a Pods list is opened to see what is wrong, and a window of any
+      // width shows it here.
       { header: 'Status', type: 'status', value: obj => computePodStatus(obj) },
       {
         header: 'Namespace',

@@ -1778,7 +1778,7 @@ describe('NETWORK_CONFIG_OVERVIEWS', () => {
         const sections = ov.summarize(sample, mockCtx);
         const maxRowUnset = sections[0].rows.find(r => r.label === 'Max Unavailable');
         expect(maxRowUnset?.edit?.unset).toBe(true);
-        // benPocket prints N/A for a budget field that is not set; the row keeps that text.
+        // A budget field that is not set prints N/A.
         expect(maxRowUnset?.value).toBe('N/A');
 
         const withMax: KubeObject = {

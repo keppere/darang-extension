@@ -19,7 +19,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('Service', () => {
     const spec = getKindColumns('', 'services');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual([
         'Name',
         'Namespace',
@@ -80,7 +80,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('Endpoints', () => {
     const spec = getKindColumns('', 'endpoints');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Namespace', 'Endpoints', 'Age']);
     });
 
@@ -118,7 +118,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('EndpointSlice', () => {
     const spec = getKindColumns('discovery.k8s.io', 'endpointslices');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual([
         'Name',
         'Namespace',
@@ -162,7 +162,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('Ingress', () => {
     const spec = getKindColumns('networking.k8s.io', 'ingresses');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual([
         'Name',
         'Namespace',
@@ -237,7 +237,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('IngressClass', () => {
     const spec = getKindColumns('networking.k8s.io', 'ingressclasses');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual([
         'Name',
         'Namespace',
@@ -287,7 +287,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('NetworkPolicy', () => {
     const spec = getKindColumns('networking.k8s.io', 'networkpolicies');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Namespace', 'Policy Types', 'Age']);
     });
 
@@ -317,7 +317,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('ConfigMap', () => {
     const spec = getKindColumns('', 'configmaps');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Namespace', 'Keys', 'Age']);
     });
 
@@ -353,7 +353,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('Secret', () => {
     const spec = getKindColumns('', 'secrets');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual([
         'Name',
         'Namespace',
@@ -400,7 +400,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('ResourceQuota', () => {
     const spec = getKindColumns('', 'resourcequotas');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Namespace', 'Age']);
     });
 
@@ -427,7 +427,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('LimitRange', () => {
     const spec = getKindColumns('', 'limitranges');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Namespace', 'Age']);
     });
 
@@ -454,7 +454,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('HorizontalPodAutoscaler', () => {
     const spec = getKindColumns('autoscaling', 'horizontalpodautoscalers');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual([
         'Name',
         'Namespace',
@@ -509,7 +509,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('PodDisruptionBudget', () => {
     const spec = getKindColumns('policy', 'poddisruptionbudgets');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual([
         'Name',
         'Namespace',
@@ -551,7 +551,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('PriorityClass', () => {
     const spec = getKindColumns('scheduling.k8s.io', 'priorityclasses');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Value', 'Global Default', 'Age']);
     });
 
@@ -579,7 +579,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('RuntimeClass', () => {
     const spec = getKindColumns('node.k8s.io', 'runtimeclasses');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Handler', 'Age']);
     });
 
@@ -606,7 +606,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('Lease', () => {
     const spec = getKindColumns('coordination.k8s.io', 'leases');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Namespace', 'Holder', 'Age']);
     });
 
@@ -636,7 +636,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('MutatingWebhookConfiguration', () => {
     const spec = getKindColumns('admissionregistration.k8s.io', 'mutatingwebhookconfigurations');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Webhooks', 'Age']);
     });
 
@@ -663,7 +663,7 @@ describe('NETWORK_CONFIG_COLUMNS', () => {
   describe('ValidatingWebhookConfiguration', () => {
     const spec = getKindColumns('admissionregistration.k8s.io', 'validatingwebhookconfigurations');
 
-    it('matches exact benPocket headers and order', () => {
+    it('has the exact headers in order', () => {
       expect(spec.columns.map(c => c.header)).toEqual(['Name', 'Webhooks', 'Age']);
     });
 

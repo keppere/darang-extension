@@ -193,7 +193,7 @@ describe('toGrid with specs: empty cells', () => {
     { header: 'CPU', type: 'cpu', value: () => null }
   ];
 
-  it('prints a dash for an empty text cell and N/A for a metric that has not arrived, as benPocket does', () => {
+  it('prints a dash for an empty text cell and N/A for a metric that has not arrived', () => {
     const l: ListData = {
       ...fromTable(table([['p1', '1d']])),
       objects: [{ metadata: { name: 'p1' } }]

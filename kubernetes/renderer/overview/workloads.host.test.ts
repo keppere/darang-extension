@@ -1199,7 +1199,7 @@ describe('Job overview', () => {
 describe('CronJob overview', () => {
   const spec = WORKLOAD_OVERVIEWS.find(o => o.group === 'batch' && o.kind === 'CronJob')!;
 
-  it('summarizes a cronjob with properties in benPocket order and active jobs table', () => {
+  it('summarizes a cronjob with properties in page order and active jobs table', () => {
     const cronJob: KubeObject = {
       metadata: {
         name: 'weekly-report',

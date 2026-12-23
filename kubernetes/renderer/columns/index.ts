@@ -20,7 +20,7 @@ const ALL: KubeKindColumns[] = [
 const key = (group: string, resource: string) => `${group}/${resource}`;
 const BY_KIND = new Map(ALL.map(entry => [key(entry.group, entry.resource), entry.columns]));
 
-/** benPocket's columns for a kind, or undefined: a custom resource or a kind benPocket has no table for keeps the server's own columns. */
+/** The columns of a kind's list, or undefined: a custom resource or a kind without a spec keeps the server's own columns. */
 export function columnsFor(group: string, resource: string): KubeColumnSpec[] | undefined {
   return BY_KIND.get(key(group, resource));
 }

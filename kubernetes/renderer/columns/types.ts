@@ -21,11 +21,11 @@ export interface ColumnContext {
 }
 
 /**
- * One column of a kind's list, in the order benPocket's table for that kind prints it.
+ * One column of a kind's list, in the order the list shows it.
  * Every column is shown; none is hidden by default.
  */
 export interface KubeColumnSpec {
-  /** The header text exactly as benPocket prints it. */
+  /** The header text as the list shows it. */
   header: string;
   /**
    * How the cell is drawn and sorted.

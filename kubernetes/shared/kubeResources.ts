@@ -40,7 +40,7 @@ export const KUBE_GROUP_LABELS: Record<KubeResourceGroupId, string> = {
 
 /**
  * `group/resource` (`''` group written as `core`) → where it sits. Order within a group follows this list, which is
- * benPocket's sidebar: the kinds it names first, in its order, then the ones only the API serves.
+ * The Resources tree: the kinds with a place first, in this order, then the ones only the API serves.
  */
 const PLACEMENT: Array<[string, KubeResourceGroupId]> = [
   ['core/nodes', 'top'],

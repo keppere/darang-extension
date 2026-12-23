@@ -108,7 +108,7 @@ describe('buildKubeRows', () => {
     expect(titles(rows)).toEqual(['Applications', 'shop']);
   });
 
-  it("lays the tree out as benPocket's sidebar does: the pages, Nodes, the folders, then Helm", () => {
+  it('lays the tree out as the pages, Nodes, the folders, then Helm', () => {
     const { rows, nodes } = buildKubeRows(ALL, closed, '', false);
     expect(titles(rows)).toEqual([
       'Cluster Overview',
@@ -134,7 +134,7 @@ describe('buildKubeRows', () => {
     });
   });
 
-  it('opens a folder to its kinds, in benPocket order and with its names', () => {
+  it('opens a folder to its kinds, in tree order and with its names', () => {
     const { rows } = buildKubeRows(
       ALL,
       { ...closed, expanded: new Set(['g:workloads', 'g:network', 'g:custom']) },

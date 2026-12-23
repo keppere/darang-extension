@@ -14,7 +14,7 @@ const ALL: KindOverview[] = [
 
 const BY_KIND = new Map(ALL.map(entry => [`${entry.group}/${entry.kind}`, entry]));
 
-/** benPocket's overview for a kind, or undefined: the generic summary stays for kinds benPocket has no page for. */
+/** The overview of a kind, or undefined: the generic summary stays for kinds without a spec. */
 export function overviewFor(group: string, kind: string): KindOverview | undefined {
   return BY_KIND.get(`${group}/${kind}`);
 }

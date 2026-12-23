@@ -73,10 +73,10 @@ sidebar, with tabs for resources, overview, kind lists and individual objects.
 - **Changes that need a typed name** (`setSecretKey`, `deleteSecretKey`, `rollbackRelease`) go through `typeName`; the
   name travels as `confirmName` and main checks it again.
 
-## benPocket parity
+## Columns and overviews per kind
 
 - **`columnsFor(group, resource)` and `overviewFor(group, kind)`** (`extensions/kubernetes/renderer/columns/`, `extensions/kubernetes/renderer/overview/`) are the registries of
-  benPocket's list columns and overview values, one entry per kind, pure functions of the object. `toGrid` takes the specs and the
+  each kind's list columns and overview values, one entry per kind, pure functions of the object. `toGrid` takes the specs and the
   list's objects; a kind without a spec, or a list that came back without objects, falls back to the server's columns (all of them).
   Both folders have a `types.ts` that is the contract: change it with a plan, not from a group file.
 - **`extensions/kubernetes/renderer/overview.ts` (the cluster summary) and `extensions/kubernetes/renderer/overview/` (per-kind specs) share a name**: import the registry as

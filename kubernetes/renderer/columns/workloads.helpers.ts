@@ -2,7 +2,6 @@ import type { KubeObject } from './types';
 
 /**
  * Computes a human-readable age string from an ISO timestamp and current time in milliseconds.
- * Matches benPocket's `formatAge.ts` exactly.
  */
 export function formatAge(timestamp: string | undefined | null, now: number): string {
   if (!timestamp) return '-';
@@ -35,7 +34,7 @@ export function formatAge(timestamp: string | undefined | null, now: number): st
 }
 
 /**
- * Computes the pod status text following Kubernetes / kubectl / benPocket status rules:
+ * Computes the pod status text following Kubernetes / kubectl status rules:
  * - Terminating (if deletionTimestamp is present)
  * - Init:n/m, Init:CrashLoopBackOff, Init:Error, etc.
  * - Container waiting reason (CrashLoopBackOff, ImagePullBackOff, ErrImagePull, ContainerCreating, etc.)
@@ -199,7 +198,7 @@ export function formatSelector(selector: unknown): string {
 }
 
 /**
- * Formats a volume's source as benPocket's PodVolumesSection does.
+ * Formats a volume's source for the pod's Volumes section.
  */
 export function formatVolumeSource(v: Record<string, unknown>): string {
   if (v.configMap && typeof v.configMap === 'object') {
