@@ -1,0 +1,51 @@
+name: Revoke extension version
+
+# Withdraws one released version from the darang-server catalog (RELEASING.md, "A bad version"). Apps stop offering
+# and running it within a minute, and the catalog falls back to the newest version not withdrawn. The release files
+# stay; the fix is a new version. A run is a dry run unless `dry_run` is unticked. Runs in the `store` environment,
+# which holds no signing key: EXTENSIONS_ADMIN_TOKEN and the variable DARANG_SERVER_URL.
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: 'Extension id (its folder name)'
+        required: true
+      version:
+        description: 'Version to withdraw (1.2.3)'
+        required: true
+      dry_run:
+        description: 'Print what would be sent, without sending it'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  revoke:
+    name: Revoke ${{ github.event.inputs.id }} ${{ github.event.inputs.version }}
+    environment: store
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - name: Withdraw the version
+        env:
+          EXT_ID: ${{ github.event.inputs.id }}
+          EXT_VERSION: ${{ github.event.inputs.version }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+          EXTENSIONS_ADMIN_TOKEN: ${{ secrets.EXTENSIONS_ADMIN_TOKEN }}
+          DARANG_SERVER_URL: ${{ vars.DARANG_SERVER_URL }}
+        run: |
+          if [ "$DRY_RUN" = "false" ]; then
+            node sdk/tools/publishRelease.mjs revoke "$EXT_ID" "$EXT_VERSION"
+          else
+            node sdk/tools/publishRelease.mjs revoke "$EXT_ID" "$EXT_VERSION" --dry-run
+          fi

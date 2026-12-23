@@ -80,7 +80,7 @@ objects (`KubeObjectTab`).
 ## benPocket parity and live pages
 
 - **Columns and overviews are data, per kind** (`extensions/kubernetes/renderer/columns/<group>.ts`, `extensions/kubernetes/renderer/overview/<group>.ts`, contracts in the
-  `types.ts` beside them): the reference is `../benpocket/src/renderer/tools/kuberneter/` (`<Kind>Table.tsx`, `<Kind>Detail.tsx`, the
+  `types.ts` beside them): the reference is benPocket's Kubernetes workspace (its per-kind tables, detail pages and
   transformers). A new kind is an entry in the group file plus a test that asserts the header list and order, never a branch in the grid
   or the tab. An empty text cell prints `—` and a missing CPU or memory reading `N/A`, as benPocket does.
 - **An object page watches its own object** (`useKubeObjectWatch`): the Overview, YAML and Events views read the hook's object. The watch has

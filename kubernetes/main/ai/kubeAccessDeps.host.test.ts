@@ -142,7 +142,7 @@ describe('releasing', () => {
     expect(h.closeSession).toHaveBeenCalledWith('c1');
   });
 
-  it('two turns opening the same cluster at once share one lease (agy review B)', async () => {
+  it('two turns opening the same cluster at once share one lease', async () => {
     // The first open is still in flight (ensureOpen waits) when the second turn asks for the same cluster.
     let finishFirst!: () => void;
     h.ensureOpen.mockImplementationOnce(

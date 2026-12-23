@@ -62,7 +62,7 @@ describe('H4 and L1: kubectl', () => {
   });
 });
 
-describe('agy review A: kubectl rollout', () => {
+describe('kubectl rollout', () => {
   it('rollout undo is destructive with a flag before it', () => {
     expect(assessKubectl(['rollout', '-n', 'production', 'undo', 'deployment/web']).risk).toBe(
       'destructive'

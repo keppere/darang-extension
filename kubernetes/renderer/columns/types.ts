@@ -21,7 +21,7 @@ export interface ColumnContext {
 }
 
 /**
- * One column of a kind's list, in the order benPocket prints it (`../benpocket/src/renderer/tools/kuberneter/components/workspace/<kind>/<Kind>Table.tsx`).
+ * One column of a kind's list, in the order benPocket's table for that kind prints it.
  * Every column is shown; none is hidden by default.
  */
 export interface KubeColumnSpec {

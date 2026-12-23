@@ -214,14 +214,23 @@ async function bundleWorkerEntries(extDir, stageDir, entries, folder, nativeRoot
 /**
  * On macOS release builds, signs every native file with the Developer ID before the package is hashed and signed: the
  * app's Hardened Runtime refuses to load an unsigned library (plan §3.1). `DARANG_CODESIGN_IDENTITY` is set by
- * darang-extension's publish.yml after it imports the certificate.
+ * darang-extension's publish.yml after it imports the certificate; a release build with native files and no identity
+ * fails rather than ship them unsigned.
  */
 function codesignNativeFiles(stageDir) {
-  const identity = process.env.DARANG_CODESIGN_IDENTITY;
-  if (process.platform !== 'darwin' || !identity) return;
+  if (process.platform !== 'darwin') return;
   const natives = readdirSync(join(stageDir, 'native'), { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile() && /\.(node|dylib)$/.test(entry.name))
     .map(entry => join(entry.parentPath, entry.name));
+  const identity = process.env.DARANG_CODESIGN_IDENTITY;
+  if (!identity) {
+    if (release && natives.length > 0) {
+      throw new Error(
+        'DARANG_CODESIGN_IDENTITY is not set: a macOS release build would ship unsigned native files.'
+      );
+    }
+    return;
+  }
   for (const file of natives) {
     execFileSync(
       'codesign',

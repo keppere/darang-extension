@@ -1,15 +1,19 @@
 // Publishes built extension packages, for darang-extension's .github/workflows/publish.yml.
 //   node scripts/extensions/publishRelease.mjs plan <ext/<id>/v<version>>        → GitHub outputs: id, version, matrix
-//   node scripts/extensions/publishRelease.mjs release <file.dxt> ... [--dry-run]
+//   node scripts/extensions/publishRelease.mjs release <file.dxt> ... [--dry-run [--allow-test-key]]
 //   node scripts/extensions/publishRelease.mjs store <id> [--dry-run]
 //   node scripts/extensions/publishRelease.mjs media <id> [--dry-run]
+//   node scripts/extensions/publishRelease.mjs revoke <id> <version> [--dry-run]
 // `release` uploads each package as an asset of the `<id>-v<version>` release in keppere/darang-releases (with `gh`), then
 // registers it in the darang-server catalog (`POST /extensions`, CI admin token) with its store page data
 // (`extensions/<id>/store/store.json`). `store` sends only the store text and screenshots
 // of an extension already in the catalog (`PUT /extensions/<id>/store`), so they change without a new version. Both first
 // put the screenshots (`extensions/<id>/store/*.webp`) at `media/<id>/` on darang-releases' default branch, which the
-// catalog's screenshot URLs point to; `media` does only that.
-// `--dry-run` prints what would be sent and sends nothing.
+// catalog's screenshot URLs point to; `media` does only that. `revoke` withdraws one released version
+// (`POST /extensions/<id>/<version>/revoke`): the catalog stops offering it and running apps stop it within a minute.
+// `--dry-run` prints what would be sent and sends nothing; with `--allow-test-key` it accepts test-key packages, so a dry run
+// needs no release key. A version is published once: `release` refuses a file whose name is already on the release with
+// other contents, and skips one with the same contents, so a re-run after a partial failure finishes the job.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -267,15 +271,18 @@ function defaultGhJson(args) {
   }
 }
 
-/** The catalog registration for one package file, read from its own signed manifest. Refuses a test-key package. */
-export async function packageRecord(file) {
+/**
+ * The catalog registration for one package file, read from its own signed manifest. Refuses a test-key package unless
+ * `allowTestKey` (dry runs only).
+ */
+export async function packageRecord(file, { allowTestKey = false } = {}) {
   const { readPackageArchive } = await importTs(layout.tarArchiveFile);
   const bytes = readFileSync(file);
   const entries = readPackageArchive(bytes);
   const manifestEntry = entries.find(entry => entry.path === 'manifest.json');
   if (!manifestEntry) throw new Error(`${file} has no manifest.json.`);
   const manifest = JSON.parse(manifestEntry.data.toString('utf8'));
-  if (manifest.keyId === TEST_KEY_ID || manifest.publisher === TEST_PUBLISHER) {
+  if (!allowTestKey && (manifest.keyId === TEST_KEY_ID || manifest.publisher === TEST_PUBLISHER)) {
     throw new Error(
       `${file} is signed with the test key; only release-key packages are published.`
     );
@@ -302,13 +309,16 @@ export async function packageRecord(file) {
   };
 }
 
-/** The `gh` calls that put the packages of one version on its release, creating the release when it is missing. */
-export function uploadCommands(records) {
+/**
+ * The `gh` calls that put the packages of one version on its release: creates the release unless `releaseExists`, then
+ * uploads the `pending` ones (all by default). Nothing is overwritten: `pendingUploads` has already refused a changed file.
+ */
+export function uploadCommands(records, { releaseExists = false, pending = records } = {}) {
   const { id, version } = records[0].body;
   const tag = releaseTag(id, version);
-  return [
-    { args: ['release', 'view', tag, '--repo', RELEASES_REPO], mayFail: true, onFail: 'create' },
-    {
+  const commands = [];
+  if (!releaseExists) {
+    commands.push({
       args: [
         'release',
         'create',
@@ -319,34 +329,58 @@ export function uploadCommands(records) {
         `${records[0].body.label} ${version}`,
         '--notes',
         `${id} ${version}`
-      ],
-      only: 'create'
-    },
-    {
+      ]
+    });
+  }
+  if (pending.length > 0) {
+    commands.push({
       args: [
         'release',
         'upload',
         tag,
-        ...records.map(record => record.file),
+        ...pending.map(record => record.file),
         '--repo',
-        RELEASES_REPO,
-        '--clobber'
+        RELEASES_REPO
       ]
+    });
+  }
+  return commands;
+}
+
+/**
+ * Compares the packages with the assets already on their release. Returns whether the release exists and the records
+ * still to upload; a file already there with the same SHA-256 is skipped, and one with other contents is refused, so a
+ * released version is never replaced. `ghJson` returns undefined for a missing release.
+ */
+export async function pendingUploads(records, ghJson) {
+  const { id, version } = records[0].body;
+  const existing = await ghJson([
+    'api',
+    `repos/${RELEASES_REPO}/releases/tags/${releaseTag(id, version)}`
+  ]);
+  if (existing === undefined) return { releaseExists: false, pending: records, uploaded: [] };
+  const assets = new Map((existing.assets ?? []).map(asset => [asset.name, asset]));
+  const pending = [];
+  const uploaded = [];
+  for (const record of records) {
+    const asset = assets.get(record.fileName);
+    if (asset === undefined) pending.push(record);
+    else if (asset.digest === `sha256:${record.body.sha256}`) uploaded.push(record);
+    else if (!asset.digest) {
+      throw new Error(
+        `${record.fileName} is already on the release and GitHub reports no digest to compare.`
+      );
+    } else {
+      throw new Error(
+        `${record.fileName} is already released with other contents; bump the version in ${id}/manifest.ts.`
+      );
     }
-  ];
+  }
+  return { releaseExists: true, pending, uploaded };
 }
 
 function runGh(commands, exec) {
-  let missing = false;
-  for (const command of commands) {
-    if (command.only === 'create' && !missing) continue;
-    try {
-      exec('gh', command.args);
-    } catch (err) {
-      if (!command.mayFail) throw err;
-      missing = command.onFail === 'create';
-    }
-  }
+  for (const command of commands) exec('gh', command.args);
 }
 
 async function register(record, { serverUrl, adminToken, fetchImpl }) {
@@ -370,6 +404,7 @@ export async function release(
   files,
   {
     dryRun,
+    allowTestKey = false,
     serverUrl,
     adminToken,
     exec,
@@ -380,8 +415,9 @@ export async function release(
   }
 ) {
   if (files.length === 0) throw new Error('No packages to publish.');
+  if (allowTestKey && !dryRun) throw new Error('Test-key packages are accepted in a dry run only.');
   const records = [];
-  for (const file of files) records.push(await packageRecord(file));
+  for (const file of files) records.push(await packageRecord(file, { allowTestKey }));
   const { id, version } = records[0].body;
   if (records.some(record => record.body.id !== id || record.body.version !== version)) {
     throw new Error('All packages of one release must be the same extension and version.');
@@ -391,7 +427,9 @@ export async function release(
     const store = await storeOf(id, source, await accessOf(records[0].manifest));
     for (const record of records) record.body.store = store;
   }
-  const commands = uploadCommands(records);
+  const { releaseExists, pending, uploaded } = await pendingUploads(records, ghJson);
+  for (const record of uploaded) write(`${record.fileName}: already on the release`);
+  const commands = uploadCommands(records, { releaseExists, pending });
   if (dryRun) {
     for (const command of commands) write(`[dry run] gh ${command.args.join(' ')}`);
     if (source !== undefined) await uploadMedia(id, { dryRun, ghJson, write, readStore });
@@ -446,6 +484,34 @@ export async function publishStore(
   return store;
 }
 
+/**
+ * Withdraws one released version from the catalog: apps stop offering and running it, and the catalog falls back to the
+ * newest version not withdrawn. The release files stay, so a revoked version is fixed with a new one, never replaced.
+ */
+export async function revokeVersion(
+  id,
+  version,
+  { dryRun, serverUrl, adminToken, fetchImpl, write }
+) {
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw new Error(`"${id}" is not an extension id.`);
+  if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)) {
+    throw new Error(`"${version}" is not a version.`);
+  }
+  const url = `${serverUrl}/extensions/${id}/${version}/revoke`;
+  if (dryRun) {
+    write(`[dry run] POST ${url}`);
+    return;
+  }
+  if (!adminToken) throw new Error('EXTENSIONS_ADMIN_TOKEN is not set.');
+  const res = await fetchImpl(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${adminToken}` }
+  });
+  if (!res.ok)
+    throw new Error(`Revoking ${id} ${version} failed: ${res.status} ${await res.text()}`);
+  write(`${id} ${version}: revoked`);
+}
+
 function serverOptions(rest) {
   return {
     dryRun: rest.includes('--dry-run'),
@@ -469,12 +535,18 @@ async function main(argv) {
   }
   if (command === 'release') {
     await release(
-      rest.filter(arg => arg !== '--dry-run'),
+      rest.filter(arg => arg !== '--dry-run' && arg !== '--allow-test-key'),
       {
         ...serverOptions(rest),
+        allowTestKey: rest.includes('--allow-test-key'),
         exec: (bin, args) => execFileSync(bin, args, { stdio: 'inherit' })
       }
     );
+    return;
+  }
+  if (command === 'revoke') {
+    const [id = '', version = ''] = rest.filter(arg => arg !== '--dry-run');
+    await revokeVersion(id, version, serverOptions(rest));
     return;
   }
   if (command === 'store' || command === 'media') {
@@ -485,7 +557,7 @@ async function main(argv) {
     return;
   }
   throw new Error(
-    'Usage: publishRelease.mjs plan <tag> | release <file.dxt> ... [--dry-run] | store|media <id> [--dry-run]'
+    'Usage: publishRelease.mjs plan <tag> | release <file.dxt> ... [--dry-run [--allow-test-key]] | store|media <id> [--dry-run] | revoke <id> <version> [--dry-run]'
   );
 }
 

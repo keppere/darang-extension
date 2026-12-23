@@ -55,7 +55,7 @@ export async function openSavedCluster(clusterId: string): Promise<Opened> {
   }
 
   // Take the lease BEFORE the await: two turns opening the same cluster at once share one lease, so the first
-  // to finish cannot close the session under the second (agy review B).
+  // to finish cannot close the session under the second.
   const lease = leases.get(clusterId) ?? { count: 0, openedHere: !kubeSessions.has(clusterId) };
   leases.set(clusterId, lease);
   lease.count++;

@@ -22,7 +22,7 @@ registerAiTools('kubernetes', kubeTools);
  * (`createAuthorizer` over in-memory settings): summary, a Secret that never leaves with its values, logs, a server-side
  * dry run, and a real change that asks first.
  *
- *   KUBE_TEST_KUBECONFIG=/tmp/claude-1000/kc-ai5a.yaml npx vitest run extensions/kubernetes/main/ai/kubeTools.integration.test.ts
+ *   KUBE_TEST_KUBECONFIG=/path/to/kubeconfig.yaml npx vitest run extensions/kubernetes/main/ai/kubeTools.integration.test.ts
  *
  * The cluster needs the fixtures of `kubeAccess.integration.test.ts` (namespace darang-uat: pod ticker, deployment web,
  * Secret creds). Skipped without `KUBE_TEST_KUBECONFIG`; not run in CI (no cluster there).

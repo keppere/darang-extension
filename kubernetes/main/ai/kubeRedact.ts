@@ -36,7 +36,7 @@ function maskPair(name: unknown, value: string, counter: Counter): string {
 
 /**
  * An `env` or ConfigMap value of any scalar type. YAML reads an unquoted `PIN: 123456` or `ENABLED_KEY: true`
- * as a number or a boolean, which must not slip past the name check (agy review B).
+ * as a number or a boolean, which must not slip past the name check.
  */
 function maskScalarPair(name: unknown, value: unknown, counter: Counter): unknown {
   if (typeof value === 'string') return maskPair(name, value, counter);

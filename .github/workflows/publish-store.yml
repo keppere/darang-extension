@@ -2,8 +2,8 @@ name: Publish extension store page
 
 # Sends one extension's store page (<id>/store/store.json) to the darang-server catalog without a new version, after
 # putting its screenshots at media/<id>/ in keppere/darang-releases. The extension must already be published. A run is a
-# dry run unless `dry_run` is unticked. Runs in the `release` environment: DARANG_RELEASES_TOKEN, EXTENSIONS_ADMIN_TOKEN,
-# variable DARANG_SERVER_URL.
+# dry run unless `dry_run` is unticked. Runs in the `store` environment, which holds no signing key, only
+# DARANG_RELEASES_TOKEN, EXTENSIONS_ADMIN_TOKEN and the variable DARANG_SERVER_URL.
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ permissions:
 jobs:
   store:
     name: Store page of ${{ github.event.inputs.id }}
-    environment: release
+    environment: store
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

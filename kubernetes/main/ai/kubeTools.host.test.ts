@@ -355,7 +355,7 @@ describe('kube_write goes through the gate', () => {
     expect(w.asked[0].operation).toContain('scale deployment.apps prod/api');
   });
 
-  it('never changes a Secret: not by manifest, patch, scale or delete (agy review C)', async () => {
+  it('never changes a Secret: not by manifest, patch, scale or delete', async () => {
     const secretManifest =
       'apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\nstringData:\n  k: v\n';
     const bothKinds = `kind: ConfigMap\nmetadata:\n  name: a\n---\n${secretManifest}`;

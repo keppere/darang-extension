@@ -924,7 +924,7 @@ describe('exec', () => {
 
 // ── kubectl ──
 
-describe('what the card and the output say (agy review B and C)', () => {
+describe('what the card and the output say', () => {
   it('reads a manifest of any indentation, flow style and several documents (C3)', async () => {
     const { access } = await open();
     const yaml = [

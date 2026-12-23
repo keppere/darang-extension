@@ -4,7 +4,7 @@ This repo is Darang's extensions, checked out in the Darang app repo as its `ext
 the app (`npm run sdk:export -- --to extensions/sdk`): never edit it here. A change lands here first (on `main`), then the
 app repo moves its submodule pointer; the app's CI fails while `sdk/` differs from the app's export or the pointer is not
 on `main`. Release: tag `ext/<id>/v<version>` here (`.github/workflows/publish.yml`), after the app release that trusts
-this repo's signing key.
+this repo's signing key. `RELEASING.md` has the steps, and what to do about a bad version or a leaked key.
 
 ## Folder layout
 
