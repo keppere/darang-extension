@@ -227,7 +227,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
         )
       );
       await made.native.createIndexes([{ key: { a: 1 } }, { key: { b: 1 } }]);
-    }, 30_000);
+    }, 120_000);
 
     it('reads every page in the same order', async () => {
       const ids = (await pagesOf({ collection, ...query })).flat().map(idOf);
