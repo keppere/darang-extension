@@ -34,11 +34,13 @@ export interface ParsedConnectionInfo {
   filePath?: string;
   connectTimeoutSec?: number;
   mssqlOptions?: MssqlOptions;
+  /** Why a URI of this dialect cannot be read, to show the user. Nothing else is filled in then. */
+  problem?: string;
 }
 
 /** Pure connection-input parsing, description and draft-normalization rules contributed by a dialect pack. */
 export interface DialectConnectionInput {
-  /** Parses a pasted URI whose scheme this dialect owns; returns null otherwise. */
+  /** Parses a pasted URI whose scheme this dialect owns; returns null otherwise, and `problem` for one it cannot read. */
   readonly parseUri?: (raw: string) => ParsedConnectionInfo | null;
   /** Parses a bare path by its extension. Asked only after every dialect's `parseUri`, because a scheme wins over an extension. */
   readonly parsePath?: (raw: string) => ParsedConnectionInfo | null;
@@ -67,6 +69,9 @@ export interface DialectConnectionInput {
   /** Returns the dialect's own option fields to save for a network draft (the form saves only the fields it knows
    *  otherwise). Every key it returns is owned by the form, so returning `undefined` clears a saved value. */
   readonly sanitizeNetworkOptions?: (draft: Partial<ConnectionConfig>) => Partial<ConnectionConfig>;
+  /** What the dialect finds wrong with a network draft: messages by field of the Connection section (`host`, `port`,
+   *  `user`, or a field of the dialect's own). They block saving and testing. */
+  readonly validateNetwork?: (draft: Partial<ConnectionConfig>) => Record<string, string>;
   /** Merges dialect-specific prefill fields (a pasted URI's) onto the draft they are pasted into. */
   readonly mergePrefill?: (
     carried: Record<string, unknown>,

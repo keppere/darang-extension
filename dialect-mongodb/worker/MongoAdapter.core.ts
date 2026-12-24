@@ -2,7 +2,12 @@
 // MongoAdapterCore — one MongoClient per connection: connect, sign in, what the server is, close.
 // ──────────────────────────────────────────────
 
-import { MongoClient, type MongoClientOptions } from 'mongodb';
+import {
+  MongoClient,
+  type Document,
+  type ListDatabasesResult,
+  type MongoClientOptions
+} from 'mongodb';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
@@ -12,8 +17,10 @@ import {
   mongoServers,
   normalizeMongoError
 } from '@ext/dialect-mongodb/shared';
-import { buildMongoClientSettings } from './mongoClientOptions';
+import { buildMongoClientSettings, mongoStopSettings } from './mongoClientOptions';
 import { answers, watchForUnreachableSeeds } from './mongoReachability';
+import { MongoServerKiller, trackMongoServers } from './mongoRunKiller';
+import { MongoRuns, type MongoRun, type MongoRunSettings } from './mongoRuns';
 
 const log = rootLog.child('mongodb-adapter');
 
@@ -25,12 +32,30 @@ interface HelloReply {
   secondary?: boolean;
 }
 
+/**
+ * A read command that goes where the connection reads. The driver sends `db.command()` and `listDatabases()` to the
+ * primary otherwise, so a replica set without one could not even be opened.
+ */
+function adminCommand(client: MongoClient, command: Document): Promise<Document> {
+  return client.db('admin').command(command, { readPreference: client.readPreference });
+}
+
+/** `authorizedDatabases` lets a user without the `listDatabases` privilege see the ones they can use. */
+export function listDatabases(client: MongoClient): Promise<ListDatabasesResult> {
+  return client.db('admin').admin().listDatabases({
+    nameOnly: true,
+    authorizedDatabases: true,
+    readPreference: client.readPreference
+  });
+}
+
 export type MongoClientFactory = (uri: string, options: MongoClientOptions) => MongoClient;
 
 export class MongoAdapterCore {
   readonly dialect = 'mongodb' as const;
 
   private client: MongoClient | null = null;
+  private runs: MongoRuns | null = null;
   private config: ConnectionConfig | null = null;
   /** Bumped by every connect and disconnect: a connect that finds it changed belongs to a closed session. */
   private session = 0;
@@ -70,20 +95,42 @@ export class MongoAdapterCore {
     }
   }
 
+  /** Runs an operation that Stop can end on the server. `work` spreads `run.options()` into every driver call. */
+  async runStoppable<T>(
+    work: (client: MongoClient, run: MongoRun) => Promise<T>,
+    settings?: MongoRunSettings
+  ): Promise<T> {
+    const { runs } = this;
+    return this.run(client => {
+      if (!runs) throw mongoError('MONGO_NOT_CONNECTED', 'Not connected to a MongoDB server.');
+      return runs.run(run => work(client, run), settings);
+    });
+  }
+
   async connect(config: ConnectionConfig, password: string): Promise<void> {
     await this.disconnect();
     const session = this.session;
-    const { uri, options } = buildMongoClientSettings(config, password);
+    const settings = buildMongoClientSettings(config, password);
     let client: MongoClient | undefined;
     try {
-      client = this.createClient(uri, options);
+      client = this.createClient(settings.uri, settings.options);
+      const servers = trackMongoServers(client);
       await this.open(client);
-      const hello = (await client.db('admin').command({ hello: 1 })) as HelloReply;
-      const { version } = await client.db('admin').command({ buildInfo: 1 });
+      const hello = (await adminCommand(client, { hello: 1 })) as HelloReply;
+      const { version } = await adminCommand(client, { buildInfo: 1 });
       if (session !== this.session) {
         throw mongoError('MONGO_NOT_CONNECTED', 'The connection was closed while connecting.');
       }
+      const { options } = client;
       this.client = client;
+      this.runs = new MongoRuns(
+        client,
+        new MongoServerKiller(
+          servers,
+          address => mongoStopSettings(settings, address, options, !!config.tunnelSocketPath),
+          stop => this.createClient(stop.uri, stop.options)
+        )
+      );
       this.config = config;
       this.version = typeof version === 'string' ? version : null;
       this.isDirectSecondary = client.options.directConnection && hello.secondary === true;
@@ -106,7 +153,7 @@ export class MongoAdapterCore {
   /** A server with sign-in on lets anyone connect and refuses the first command. Say so now, not in the tree. */
   private async assertOpenWithoutLogin(client: MongoClient): Promise<void> {
     try {
-      await client.db('admin').admin().listDatabases({ nameOnly: true, authorizedDatabases: true });
+      await listDatabases(client);
     } catch (err) {
       const failure = normalizeMongoError(err);
       if ((failure as { code?: unknown }).code !== 'Unauthorized') throw failure;
@@ -128,16 +175,19 @@ export class MongoAdapterCore {
 
   async disconnect(): Promise<void> {
     this.session++;
-    const { client } = this;
+    const { client, runs } = this;
     this.client = null;
+    this.runs = null;
     this.config = null;
     this.version = null;
     this.isDirectSecondary = false;
+    // A write goes on without its client, so it is stopped first.
+    if (runs) await runs.close();
     if (client) await this.close(client);
   }
 
   async ping(): Promise<boolean> {
-    await this.run(client => client.db('admin').command({ ping: 1 }));
+    await this.run(client => adminCommand(client, { ping: 1 }));
     return true;
   }
 

@@ -8,12 +8,15 @@ export type MongoErrorCode =
   | 'ECONFIRM'
   | 'MONGO_AUTH_UNSUPPORTED'
   | 'MONGO_CERTIFICATE'
+  | 'MONGO_HOST'
   | 'MONGO_LOGIN_REQUIRED'
   | 'MONGO_LOOKUP'
   | 'MONGO_NOT_AVAILABLE'
   | 'MONGO_NOT_CONNECTED'
   | 'MONGO_READ_ONLY'
   | 'MONGO_SYNTAX'
+  | 'MONGO_STOPPED'
+  | 'MONGO_STOP_UNCONFIRMED'
   | 'MONGO_TLS_REQUIRED'
   | 'MONGO_TUNNEL'
   | 'MONGO_UNREACHABLE'
@@ -77,6 +80,7 @@ export function normalizeMongoError(err: unknown): Error {
 const STEP_OF_CODE: Readonly<Record<string, TestStepId>> = {
   MONGO_TUNNEL: 'tunnel',
   MONGO_LOOKUP: 'resolve',
+  MONGO_HOST: 'connect',
   MONGO_UNREACHABLE: 'connect',
   MONGO_CERTIFICATE: 'tls',
   MONGO_TLS_REQUIRED: 'tls',

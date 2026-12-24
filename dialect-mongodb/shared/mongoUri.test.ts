@@ -17,14 +17,16 @@ describe('parseMongoUri', () => {
     });
   });
 
-  it('starts without TLS and on the default port', () => {
+  it('says nothing about TLS when the URI does not, and takes the default port', () => {
     expect(parseMongoUri('mongodb://localhost')).toEqual({
       dialect: 'mongodb',
       host: 'localhost',
       port: 27017,
-      ssl: false,
-      sslMode: 'disable',
       mongoOptions: {}
+    });
+    expect(parseMongoUri('mongodb://localhost/?ssl=false')).toMatchObject({
+      ssl: false,
+      sslMode: 'disable'
     });
   });
 
@@ -67,14 +69,36 @@ describe('parseMongoUri', () => {
   });
 
   it.each([
-    'postgresql://h/db',
-    'mongodb://',
-    'mongodb://a:99999',
-    'mongodb+srv://a,b/',
-    'mongodb://%2Ftmp%2Fmongodb-27017.sock'
-  ])('refuses %s', uri => {
+    'mongodb://user:12/34@host/db',
+    'mongodb://user:12?34@host/db',
+    'mongodb://user:12#34@host/db',
+    'mongodb://user:p@ss/word@host/db',
+    'mongodb+srv://user:a/b@host.example.net/db'
+  ])('asks for a percent-encoded password in %s', uri => {
+    expect(parseMongoUri(uri)).toEqual({
+      dialect: 'mongodb',
+      problem: expect.stringContaining('%2F') as string
+    });
+  });
+
+  it('takes an @ in an option value', () => {
+    expect(parseMongoUri('mongodb://h/?appName=a@b')?.mongoOptions?.uriOptions).toBe(
+      'appName=a%40b'
+    );
+  });
+
+  it.each(['postgresql://h/db', 'mongodb://'])('leaves %s alone', uri => {
     expect(parseMongoUri(uri)).toBeNull();
   });
+
+  it.each(['mongodb://a:99999', 'mongodb+srv://a,b/', 'mongodb://%2Ftmp%2Fmongodb-27017.sock'])(
+    'refuses %s',
+    uri => {
+      const { host, problem } = parseMongoUri(uri) ?? {};
+      expect(host).toBeUndefined();
+      expect(problem).toBeTruthy();
+    }
+  );
 });
 
 describe('formatMongoUri', () => {

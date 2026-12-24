@@ -1,6 +1,8 @@
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import type { NetworkAddressing } from '@host/shared/dialects/connection';
 import { cleanObject } from '@shared/utils/cleanObject';
+import { errorMessage } from '@shared/utils/errors';
+import { mongoError } from './mongoErrors';
 import { readMongoOptions, writeMongoOptions } from './mongoUriOptions';
 
 export const DEFAULT_MONGO_PORT = 27017;
@@ -94,14 +96,19 @@ export interface MongoNode {
   readonly port: number;
 }
 
-const NODE = /^(?:\[([0-9a-f:.]+)\]|([^\s:,/\\%@[\]]+))(?::(\d{1,5}))?$/i;
+// Hosts are written into the driver's connection string as they are, so nothing that means something in a URI may pass:
+// `h/?proxyHost=…` would set a connection option past the allowlist.
+const HOST_NAME = /^[a-z0-9._-]+$/i;
+/** Two colons at least, so that `host:port` is not taken for one. */
+const IPV6 = /^(?=(?:[^:]*:){2})[0-9a-f:.]+$/i;
+const NODE = /^(?:\[([0-9a-f:.]+)\]|([a-z0-9._-]+))(?::(\d{1,5}))?$/i;
 
 /** `host`, `host:port` or `[ipv6]:port`. Throws on anything else, a socket path included. */
 export function parseMongoNode(text: string): MongoNode {
   const match = NODE.exec(text.trim());
   const port = match?.[3] ? Number(match[3]) : DEFAULT_MONGO_PORT;
   if (!match || port < 1 || port > 65535) {
-    throw new Error(`"${text.trim()}" is not a server. Write it as host:port.`);
+    throw mongoError('MONGO_HOST', `"${text.trim()}" is not a server. Write it as host:port.`);
   }
   return { host: match[1] ?? match[2], port };
 }
@@ -123,14 +130,47 @@ export function mongoHost(config: Partial<Pick<ConnectionConfig, 'host'>>): stri
   return config.host?.trim().replace(/^\[(.*)\]$/, '$1') || '127.0.0.1';
 }
 
+function isHost(host: string): boolean {
+  return HOST_NAME.test(host) || IPV6.test(host);
+}
+
+/** `mongoHost`, or an error when Host holds more than a name or an address. */
+export function checkedMongoHost(config: Partial<Pick<ConnectionConfig, 'host'>>): string {
+  const host = mongoHost(config);
+  if (!isHost(host)) {
+    throw mongoError(
+      'MONGO_HOST',
+      'Host is a name or an address only. Port, more servers and options have their own fields.'
+    );
+  }
+  return host;
+}
+
 /** Host and Port, then the other servers of the `several` mode, each once. */
 export function mongoSeeds(
   config: Partial<Pick<ConnectionConfig, 'host' | 'port' | 'mongoOptions'>>
 ): MongoNode[] {
-  const first = { host: mongoHost(config), port: config.port || DEFAULT_MONGO_PORT };
+  const first = { host: checkedMongoHost(config), port: config.port || DEFAULT_MONGO_PORT };
   if (mongoServers(config) !== 'several') return [first];
   const all = [first, ...parseMongoNodeList(config.mongoOptions?.seeds)];
   return [...new Map(all.map(node => [formatMongoNode(node), node])).values()];
+}
+
+function problemOf(check: () => unknown): string | undefined {
+  try {
+    check();
+    return undefined;
+  } catch (err) {
+    return errorMessage(err);
+  }
+}
+
+/** What is wrong with the servers a draft names, by form field. An empty Host is the host form's own error. */
+export function validateMongoNetwork(draft: Partial<ConnectionConfig>): Record<string, string> {
+  const seeds = mongoServers(draft) === 'several' ? draft.mongoOptions?.seeds : undefined;
+  const host = problemOf(() => checkedMongoHost(draft));
+  const seedsProblem = problemOf(() => parseMongoNodeList(seeds));
+  return { ...(host && { host }), ...(seedsProblem && { seeds: seedsProblem }) };
 }
 
 /** The `mongoOptions` to save for a draft: only what its mode uses, trimmed, with refused connection options left out. */

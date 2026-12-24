@@ -5,6 +5,7 @@
 import type { ColumnInfo, TableInfo } from '@shared/types/query.types';
 import type { MongoAdapter } from './MongoAdapter';
 import { sampleFields } from './mongoFieldSample';
+import { listDatabases } from './MongoAdapter.core';
 
 export interface MongoAdapterSchemaMixin {
   getDatabases(): Promise<string[]>;
@@ -16,10 +17,7 @@ const byName = (a: string, b: string) => a.localeCompare(b);
 
 export const mongoAdapterSchemaMixin: MongoAdapterSchemaMixin & ThisType<MongoAdapter> = {
   async getDatabases() {
-    // `authorizedDatabases` lets a user without the `listDatabases` privilege see the ones they can use.
-    const { databases } = await this.run(client =>
-      client.db('admin').admin().listDatabases({ nameOnly: true, authorizedDatabases: true })
-    );
+    const { databases } = await this.run(listDatabases);
     return databases.map(({ name }) => name).sort(byName);
   },
 
