@@ -6,6 +6,7 @@ import { mongoWorkerOps, mongoWorkerStreams } from './ops';
 import { mongoExplainOps } from './ops.explain';
 import { mongoIndexOps } from './ops.indexes';
 import { mongoInsightsOps } from './ops.insights';
+import { mongoPipelineOps } from './ops.pipeline';
 import { mongoSchemaOps } from './ops.schema';
 import { mongoValidationOps } from './ops.validation';
 import { mongoTopologyOps } from './ops.topology';
@@ -19,6 +20,7 @@ export const { core, createAdapter, ops, streams, isReadOnly } =
       ...mongoWorkerOps,
       ...mongoSchemaOps,
       ...mongoIndexOps,
+      ...mongoPipelineOps,
       ...mongoValidationOps,
       ...mongoTopologyOps,
       ...mongoExplainOps,

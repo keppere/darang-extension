@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 describe('the menu of a collection', () => {
-  it('opens its schema, its indexes and its changes', async () => {
+  it('opens its schema, its indexes, its pipeline builder and its changes', async () => {
     const payload = { connectionId: 'c1', database: 'shop', collection: 'orders' };
     const at = { connectionId: 'c1', database: 'shop' };
     await pick(collectionItems(), 'Schema');
@@ -93,6 +93,11 @@ describe('the menu of a collection', () => {
     await pick(collectionItems(), 'Indexes');
     expect(openTab).toHaveBeenCalledWith('mongo-indexes', payload, {
       title: 'Indexes: orders',
+      ...at
+    });
+    await pick(collectionItems(), 'Pipeline');
+    expect(openTab).toHaveBeenCalledWith('mongo-pipeline', payload, {
+      title: 'Pipeline: orders',
       ...at
     });
     await pick(collectionItems(), 'Watch Changes');
@@ -123,6 +128,7 @@ describe('the menu of a collection', () => {
       'mongo-documents-1',
       'mongo-schema-1',
       'mongo-indexes-1',
+      'mongo-pipeline-1',
       'mongo-changes-1',
       'mongo-explain-1'
     ]);
@@ -142,6 +148,7 @@ describe('the menu of a collection', () => {
       ['mongo-documents-1', 'sales'],
       ['mongo-schema-1', 'Schema: sales'],
       ['mongo-indexes-1', 'Indexes: sales'],
+      ['mongo-pipeline-1', 'Pipeline: sales'],
       ['mongo-changes-1', 'Changes: sales'],
       ['mongo-explain-1', 'Explain: sales']
     ]);
@@ -168,7 +175,11 @@ describe('the menu of a collection', () => {
   });
 
   it('has no indexes and no rename for a view, whose drop loses no data', async () => {
-    expect(collectionItems('view').map(({ label }) => label)).toEqual(['Schema', 'Drop View']);
+    expect(collectionItems('view').map(({ label }) => label)).toEqual([
+      'Schema',
+      'Pipeline',
+      'Drop View'
+    ]);
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
     await pick(collectionItems('view'), 'Drop View');
     expect(confirmByName).not.toHaveBeenCalled();

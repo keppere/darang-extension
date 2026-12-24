@@ -12,15 +12,20 @@ import {
   MONGO_INDEXES_TAB_KIND,
   MONGO_SCHEMA_TAB_KIND,
   openChangesTab,
-  openStructureTab,
+  openCollectionTab,
   type MongoCollectionRef
 } from '../collectionTabs';
 import { callMongo } from '../mongo.api';
+import { MONGO_PIPELINE_TAB_KIND } from '../pipeline/pipelineTab';
 
-export const openSchema = (ref: MongoCollectionRef) => openStructureTab(MONGO_SCHEMA_TAB_KIND, ref);
+export const openSchema = (ref: MongoCollectionRef) =>
+  openCollectionTab(MONGO_SCHEMA_TAB_KIND, ref);
 
 export const openIndexes = (ref: MongoCollectionRef) =>
-  openStructureTab(MONGO_INDEXES_TAB_KIND, ref);
+  openCollectionTab(MONGO_INDEXES_TAB_KIND, ref);
+
+export const openPipeline = (ref: MongoCollectionRef) =>
+  openCollectionTab(MONGO_PIPELINE_TAB_KIND, ref);
 
 export const watchChanges = openChangesTab;
 

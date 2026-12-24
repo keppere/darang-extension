@@ -3,6 +3,8 @@ import { create } from 'zustand';
 export interface NewCollectionRequest {
   readonly connectionId: string;
   readonly database: string;
+  /** Opens the form for a view with this pipeline, in shell syntax. */
+  readonly view?: { readonly source: string; readonly pipeline: string };
   /** Shows the new collection wherever collections are listed. */
   readonly onCreated: () => Promise<void>;
 }

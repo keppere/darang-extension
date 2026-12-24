@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import {
   Activity,
   FileJson,
+  Layers,
   ListOrdered,
   ListTree,
   Network,
@@ -35,6 +36,7 @@ import {
   MONGO_INSIGHTS_TAB_KIND,
   MONGO_LOGS_TAB_KIND
 } from './insights/insightsTabKinds';
+import { LazyMongoPipelineTab, MONGO_PIPELINE_TAB_KIND } from './pipeline/pipelineTab';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
@@ -90,6 +92,14 @@ export const mongoRenderer = defineRendererExtension({
       title: 'Indexes',
       component: LazyMongoIndexesTab,
       icon: () => createElement(ListOrdered, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_PIPELINE_TAB_KIND,
+      title: 'Pipeline',
+      component: LazyMongoPipelineTab,
+      icon: () => createElement(Layers, TAB_ICON),
       scope: 'session',
       persisted: true
     });

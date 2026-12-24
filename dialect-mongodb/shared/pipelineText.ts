@@ -26,6 +26,8 @@ const MAX_STAGES = 1000;
 
 const INDENT = '  ';
 const LINE_BREAK_RE = /\r\n?|\n/;
+/** Every character that ends a comment in JavaScript. */
+const LINE_END_RE = /[\r\n\u2028\u2029]/;
 /** A stage at the start of a line: what tells a disabled stage from a comment, and where reading resumes. */
 const STAGE_START = String.raw`\{\s*(?:\$\w+|"\$\w+"|'\$\w+')\s*:`;
 const COMMENTED_STAGE_RE = new RegExp(String.raw`[ \t]*(?=${STAGE_START})`, 'y');
@@ -223,7 +225,7 @@ function commentText(lines: readonly string[]): string {
 }
 
 function endOfLine(text: string, from: number): number {
-  const at = text.slice(from).search(/[\r\n]/);
+  const at = text.slice(from).search(LINE_END_RE);
   return at === -1 ? text.length : from + at;
 }
 

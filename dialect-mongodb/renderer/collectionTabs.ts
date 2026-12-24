@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
-// collectionTabs.ts: the Schema, Indexes and Changes tabs of a collection, and what every tab on a collection, Documents
-// and Explain included, does when it is renamed or dropped.
+// collectionTabs.ts: the Schema, Indexes, Pipeline and Changes tabs of a collection, and what every tab on a collection,
+// Documents and Explain included, does when it is renamed or dropped.
 // ──────────────────────────────────────────────
 
 import { lazy } from 'react';
@@ -18,6 +18,7 @@ import {
   MONGO_EXPLAIN_TAB_KIND,
   type MongoExplainTabPayload
 } from './explain/explainTabKind';
+import { MONGO_PIPELINE_TAB_KIND } from './pipeline/pipelineTab';
 
 export interface MongoCollectionRef {
   readonly connectionId: string;
@@ -43,12 +44,16 @@ export const MONGO_INDEXES_TAB_KIND = 'mongo-indexes' as const;
 export const MONGO_CHANGES_TAB_KIND = 'mongo-changes' as const;
 
 type TitledTabKind =
-  typeof MONGO_SCHEMA_TAB_KIND | typeof MONGO_INDEXES_TAB_KIND | typeof MONGO_CHANGES_TAB_KIND;
+  | typeof MONGO_SCHEMA_TAB_KIND
+  | typeof MONGO_INDEXES_TAB_KIND
+  | typeof MONGO_PIPELINE_TAB_KIND
+  | typeof MONGO_CHANGES_TAB_KIND;
 
 const COLLECTION_TAB_KINDS = [
   MONGO_DOCUMENTS_TAB_KIND,
   MONGO_SCHEMA_TAB_KIND,
   MONGO_INDEXES_TAB_KIND,
+  MONGO_PIPELINE_TAB_KIND,
   MONGO_CHANGES_TAB_KIND,
   MONGO_EXPLAIN_TAB_KIND
 ] as const;
@@ -56,6 +61,7 @@ const COLLECTION_TAB_KINDS = [
 const TITLES: Readonly<Record<TitledTabKind, (name: string) => string>> = {
   'mongo-schema': collection => `Schema: ${collection}`,
   'mongo-indexes': collection => `Indexes: ${collection}`,
+  'mongo-pipeline': collection => `Pipeline: ${collection}`,
   'mongo-changes': name => `Changes: ${name}`
 };
 
@@ -66,8 +72,8 @@ const isSame = (
   a.connectionId === b.connectionId && a.database === b.database && a.collection === b.collection;
 
 /** Opens the tab, or focuses the one already on this collection. */
-export function openStructureTab(
-  kind: typeof MONGO_SCHEMA_TAB_KIND | typeof MONGO_INDEXES_TAB_KIND,
+export function openCollectionTab(
+  kind: Exclude<TitledTabKind, typeof MONGO_CHANGES_TAB_KIND>,
   ref: MongoCollectionRef
 ): string {
   const existing = listTabs(kind).find(({ payload }) => isSame(payload, ref));

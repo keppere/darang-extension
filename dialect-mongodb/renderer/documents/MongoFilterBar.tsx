@@ -1,12 +1,12 @@
-import { useMemo, useState, type Dispatch, type KeyboardEvent } from 'react';
+import { useMemo, useState, type Dispatch } from 'react';
 import { Play, SlidersHorizontal, Square, Undo2, Workflow } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
-import { Button, Input } from '@host/renderer/ui';
+import { Button } from '@host/renderer/ui';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
 import { queryPaths } from '@ext/dialect-mongodb/shared/schemaFields';
 import type { MongoCollectionRef } from '../collectionTabs';
-import { CompletionList } from '../completion/CompletionList';
-import { useQueryCompletion, type CompletionSource } from '../completion/useQueryCompletion';
+import { QueryInput } from '../completion/QueryInput';
+import type { CompletionSource } from '../completion/useQueryCompletion';
 import { openExplainTab } from '../explain/explainTabKind';
 import { useCollectionSchema } from '../schema/useCollectionSchema';
 import {
@@ -58,44 +58,20 @@ function QueryText({
   onRun
 }: QueryTextProps) {
   const problemId = `mongo-query-${field}-problem`;
-  const { listId, items, chosen, accept, close, takesKey, fieldProps } = useQueryCompletion(
-    text,
-    onChange,
-    completion
-  );
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (takesKey(event)) {
-      event.preventDefault();
-      return;
-    }
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    close();
-    onRun();
-  };
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <div className="relative">
-        <Input
-          {...fieldProps}
-          multiline
-          rows={Math.min(MAX_ROWS, text.split('\n').length)}
-          size="sm"
-          label={showsLabel ? label : undefined}
-          aria-label={label}
-          aria-invalid={problem !== undefined}
-          aria-describedby={problem ? problemId : undefined}
-          data-testid={`mongo-query-${field}`}
-          value={text}
-          placeholder={placeholder}
-          spellCheck={false}
-          className={`resize-none font-mono! ${problem ? 'border-error!' : ''}`}
-          onKeyDown={handleKeyDown}
-        />
-        {items.length > 0 && (
-          <CompletionList id={listId} items={items} chosen={chosen} onAccept={accept} />
-        )}
-      </div>
+      <QueryInput
+        text={text}
+        maxRows={MAX_ROWS}
+        label={label}
+        showsLabel={showsLabel}
+        placeholder={placeholder}
+        testId={`mongo-query-${field}`}
+        problemId={problem && problemId}
+        completion={completion}
+        onChange={onChange}
+        onEnter={onRun}
+      />
       {problem && (
         <TextProblem id={problemId} testId="mongo-query-problem" text={text} problem={problem} />
       )}

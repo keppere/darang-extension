@@ -25,6 +25,21 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
   through `mongoReplies.ts`; counts and write results must not get those options. The writer makes a `Map` of each document,
   in which the driver finds no fields: where it looks for some itself (`$out`, `$set`, `updateOne`), use `mongoArguments.ts`. `db.command` ignores the connection's read preference unless it is passed.
 
+## Pipeline builder
+
+- One text and its stages (`shared/pipelineBuilder.ts`): a change of the text reads the stages again and keeps the text as it is
+  typed, a change of a stage writes the text again. Where writing it would drop something, the stages are locked and say why.
+- A preview (`mongo.previewPipeline`) runs for a stage only while its preview is open: 20 documents, 2 MB, 10 seconds, no disk use, and
+  at most 10,000 documents into the first stage that reads everything (`planPreview`), which the result names. The worker judges it like
+  a read-only connection, on every connection: nobody confirms a preview.
+- `$out` and `$merge` run through `mongo.runPipeline` only, which takes no pipeline that just reads, wants `isConfirmed`, and has no time
+  limit, only Stop.
+- Both answer with the server's error as an outcome instead of throwing it. A stopped run answers too: the host passes on what a
+  `writes` op returns after a Stop, but not what it throws.
+- A run that failed, was stopped or got no answer says what may be left behind (`leftBehind`), never that nothing was written.
+- A `$sort` in a preview gets `_id` as its last key while `_id` is still the collection's: each stage has its own preview, and ties would
+  show other documents in each.
+
 ## Explain
 
 - An explain never writes. The guard refuses one that runs (`executionStats`, or no verbosity in `runCommand`) of anything but a

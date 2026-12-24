@@ -24,6 +24,12 @@ import {
   type MongoNewIndexKey,
   type MongoSetIndexHiddenRequest
 } from './indexOps';
+import type {
+  MongoPreviewOutcome,
+  MongoPreviewPipelineRequest,
+  MongoRunPipelineOutcome,
+  MongoRunPipelineRequest
+} from './pipelineOps';
 import {
   MAX_CAPPED_DOCUMENTS,
   TIME_SERIES_GRANULARITIES,
@@ -226,6 +232,8 @@ declare module '@host/shared/dialects/ops' {
     'mongo.createIndex': { req: MongoCreateIndexRequest; res: MongoCreateIndexResult };
     'mongo.setIndexHidden': { req: MongoSetIndexHiddenRequest; res: MongoDone };
     'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDone };
+    'mongo.previewPipeline': { req: MongoPreviewPipelineRequest; res: MongoPreviewOutcome };
+    'mongo.runPipeline': { req: MongoRunPipelineRequest; res: MongoRunPipelineOutcome };
     'mongo.readValidator': { req: MongoCollectionTarget; res: MongoValidation };
     'mongo.testValidator': { req: MongoTestValidatorRequest; res: MongoValidatorTest };
     'mongo.setValidator': { req: MongoSetValidatorRequest; res: MongoSetValidatorResult };
@@ -544,6 +552,23 @@ function parseSetIndexHidden(value: unknown): MongoSetIndexHiddenRequest {
   return { ...parseIndexTarget(r), isHidden: requestBoolean(r.isHidden, 'isHidden') };
 }
 
+// ── Pipelines ──
+
+function parsePreviewPipeline(value: unknown): MongoPreviewPipelineRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    pipelineEjson: requestText(r.pipelineEjson, 'pipelineEjson')
+  };
+}
+
+function parseRunPipeline(value: unknown): MongoRunPipelineRequest {
+  const r = requestRecord(value);
+  return { ...parsePreviewPipeline(r), isConfirmed: requestBoolean(r.isConfirmed, 'isConfirmed') };
+}
+
+// ── Validation ──
+
 function parseValidationRules(value: unknown): MongoValidationRules {
   const r = requestRecord(value, 'rules');
   return {
@@ -686,6 +711,8 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.createIndex': parseCreateIndex,
   'mongo.setIndexHidden': parseSetIndexHidden,
   'mongo.dropIndex': parseIndexTarget,
+  'mongo.previewPipeline': parsePreviewPipeline,
+  'mongo.runPipeline': parseRunPipeline,
   'mongo.readValidator': parseCollectionTarget,
   'mongo.testValidator': parseTestValidator,
   'mongo.setValidator': parseSetValidator,

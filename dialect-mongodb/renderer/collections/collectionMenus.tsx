@@ -2,7 +2,7 @@
 // collectionMenus.tsx: what the menus of the explorer and the navigator offer on a MongoDB database, collection and view.
 // ──────────────────────────────────────────────
 
-import { Activity, ListOrdered, ListTree, Network, Radio, ScrollText } from 'lucide-react';
+import { Activity, Layers, ListOrdered, ListTree, Network, Radio, ScrollText } from 'lucide-react';
 import type {
   DatabaseMenuContext,
   OwnItemsContext,
@@ -63,6 +63,11 @@ export function mongoCollectionItems({
       label: 'Schema',
       icon: <ListTree size={ICON_SIZE} />,
       onClick: async () => void (await loadActions()).openSchema(ref)
+    },
+    {
+      label: 'Pipeline',
+      icon: <Layers size={ICON_SIZE} />,
+      onClick: async () => void (await loadActions()).openPipeline(ref)
     }
   ];
   const dropItem = changeItem(isReadOnly, {
