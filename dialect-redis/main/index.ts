@@ -1,5 +1,11 @@
 import { defineMainExtension } from '@host/main/define';
-import { redisCore } from '@ext/dialect-redis/shared';
+import {
+  REDIS_READ_STATEMENT,
+  REDIS_SAMPLE_TARGET,
+  redisCore,
+  redisSampleQuery,
+  redisSampleRecords
+} from '@ext/dialect-redis/shared';
 import {
   commonExportStrategy,
   defaultRunFileDbOps,
@@ -20,7 +26,15 @@ export const redisMain: DialectMain = {
       'This connection is a Redis or Valkey server, not a SQL database. Never write SQL statements against it.',
       'Use Redis commands (one per line), preferring bounded or incremental reads (SCAN, HSCAN, SSCAN, ZRANGE with range bounds, LRANGE with bounds, XREVRANGE with COUNT).',
       'Never run KEYS *, FLUSHDB, FLUSHALL, MONITOR or DEBUG on a server without explicit user confirmation.'
-    ]
+    ],
+    reads: {
+      statement: REDIS_READ_STATEMENT,
+      sample: pattern => ({
+        query: redisSampleQuery(pattern),
+        records: redisSampleRecords
+      }),
+      sampleTarget: REDIS_SAMPLE_TARGET
+    }
   }
 };
 

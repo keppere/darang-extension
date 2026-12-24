@@ -185,6 +185,13 @@
   `WITHPAYLOADS`, `WITHSORTKEYS`, `WITHCURSOR`; RESP3 maps) into rows; the console grid uses it too
   (`mapRedisReply`), with the total and any aggregate cursor as messages.
 
+## Assistant reads
+
+- The host's `run_select` runs what `core.readOnlyGuard` allows, in `redis` mode, in a console session of its own that it
+  releases. `redisMain.aiProfile.reads` (`shared/redisAssistant.ts`) has the words the model is told and the sample query: one
+  `SCAN` whose key names the host cuts to its sample size (names only, never values). The pattern can come from the model, so
+  it always goes through `quoteRedisArgument`.
+
 ## Driver rules (`node-redis` v5 / `redis@5.12.5`)
 
 Verified in the R1 driver spike against Redis 8 (`8.12.2`) and Valkey 8 (`8.1.13`). Every adapter module must
