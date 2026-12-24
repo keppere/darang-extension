@@ -3,12 +3,9 @@
 // ──────────────────────────────────────────────
 
 import type {
-  ColumnInfo,
   EventDefinition,
   EventInfo,
   ForeignKeyInfo,
-  IndexInfo,
-  QueryResult,
   TableDefinition,
   TriggerDefinition,
   TriggerInfo,
@@ -23,13 +20,9 @@ const notYet = (feature: string) =>
   mongoError('MONGO_NOT_AVAILABLE', `${feature} is not available yet for MongoDB.`);
 
 export interface MongoAdapterUnsupportedMixin {
-  query<T = Record<string, unknown>>(): Promise<QueryResult<T>>;
   getCollations(): Promise<string[]>;
   createDatabase(name: string, collation?: string): Promise<void>;
-  dropDatabase(name: string): Promise<void>;
   editDatabase(oldName: string, newName: string, collation?: string): Promise<void>;
-  getColumns(database: string, table: string, schema?: string): Promise<ColumnInfo[]>;
-  getIndexes(database: string, table: string, schema?: string): Promise<IndexInfo[]>;
   getForeignKeys(database: string, table: string, schema?: string): Promise<ForeignKeyInfo[]>;
   getPrimaryKeys(database: string, table: string, schema?: string): Promise<string[]>;
   createTable(database: string, definition: TableDefinition, schema?: string): Promise<void>;
@@ -66,26 +59,14 @@ export interface MongoAdapterUnsupportedMixin {
 }
 
 export const mongoAdapterUnsupportedMixin: MongoAdapterUnsupportedMixin = {
-  async query() {
-    throw notYet('Running queries');
-  },
   async getCollations() {
     return [];
   },
   async createDatabase() {
-    throw notYet('Creating a database');
-  },
-  async dropDatabase() {
-    throw notYet('Dropping a database');
+    throw unsupported('Creating a database without a collection');
   },
   async editDatabase() {
     throw unsupported('Renaming databases');
-  },
-  async getColumns() {
-    return [];
-  },
-  async getIndexes() {
-    return [];
   },
   async getForeignKeys() {
     return [];

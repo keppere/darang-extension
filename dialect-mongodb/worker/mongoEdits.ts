@@ -23,14 +23,8 @@ import type {
 import type { MongoAdapter } from './MongoAdapter';
 import { toBsonDocument } from './bsonWriter';
 import { readCollectionFacts } from './mongoCollection';
-import {
-  NO_TRANSACTIONS,
-  refusedAll,
-  saveSteps,
-  writeFailure,
-  writeScope,
-  type SaveStep
-} from './mongoSaving';
+import { NO_TRANSACTIONS, refusedAll, saveSteps, writeScope, type SaveStep } from './mongoSaving';
+import { writeFailure } from './mongoWriteErrors';
 
 function fieldEdit(edit: MongoWireFieldEdit): MongoFieldEdit {
   return edit.kind === 'set'

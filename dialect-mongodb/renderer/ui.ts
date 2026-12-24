@@ -1,16 +1,16 @@
 import type { DialectUi } from '@host/renderer/dialects';
 import { NO_ACTIONS, callWithPlaceholders, noUserEnums } from '@host/renderer/explorerMenus';
-import { transferDatabaseItems, transferTableItems } from './transfer/menuItems';
+import { mongoCollectionItems, mongoDatabaseItems } from './collections/collectionMenus';
 
 export const mongoUi: DialectUi = {
   tableMenu: {
     inspectActions: NO_ACTIONS,
-    ownItems: transferTableItems,
     maintenanceActions: NO_ACTIONS,
     hasViewDdl: false,
-    qualifiedName: (database, itemName) => `${database}.${itemName}`
+    qualifiedName: (database, itemName) => `${database}.${itemName}`,
+    ownItems: mongoCollectionItems
   },
-  databaseMenu: transferDatabaseItems,
+  databaseMenu: mongoDatabaseItems,
   openTable: async target => {
     const { openMongoDocumentsTab } = await import('./documents/mongoDocumentsTabKind');
     return openMongoDocumentsTab(target);

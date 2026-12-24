@@ -26,7 +26,6 @@ import {
   MONGO_NULL,
   mongoObject,
   objectEntry,
-  type MongoEntry,
   type MongoObject,
   type MongoValue
 } from './mongoValue';
@@ -179,17 +178,6 @@ export function documentId(target: MongoEditTarget, document: MongoObject): stri
     field => valueAt(document, field.split('.')) ?? MONGO_NULL
   );
   return JSON.stringify([id, ...shardValues].map(writeEjson));
-}
-
-/** What finds the document again: `_id` and the whole top-level fields the shard key is in. */
-export function documentKey(target: MongoEditTarget, document: MongoObject): MongoObject {
-  const names = new Set(['_id', ...(target.shardKey ?? []).map(field => field.split('.')[0])]);
-  return mongoObject(
-    [...names].flatMap((name): MongoEntry[] => {
-      const value = objectEntry(document, name);
-      return value ? [[name, value]] : [];
-    })
-  );
 }
 
 // ── Making a change ──

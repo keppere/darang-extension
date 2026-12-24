@@ -75,6 +75,7 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
         onExport={() => openExportDialog({ ...payload, query: state.query })}
       />
       <MongoFilterBar
+        target={payload}
         state={state}
         isLoading={isLoading}
         isConnected={isConnected}
@@ -236,6 +237,12 @@ function Notices({ connectionId, state, isConnected, dispatch }: ConnectedPartPr
         <Notice testId="mongo-documents-memory-sort" tone="warning">
           No index gives this order, so the server sorts in memory. That can be slow on a large
           collection.
+        </Notice>
+      )}
+      {page?.isCut && (
+        <Notice testId="mongo-documents-cut" tone="info">
+          These documents are large, so this page ends after {page.documents.length}. The next page
+          goes on from there.
         </Notice>
       )}
       {page && !isConnected && (

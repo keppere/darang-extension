@@ -10,7 +10,8 @@ import {
   labClient,
   TOPOLOGIES
 } from '@ext/dialect-mongodb/worker/testing/mongoLab';
-import { liveMemory, lossyProxy, runMongoJob, type JobRunOptions } from './transferLab';
+import { startLossyProxy } from '@ext/dialect-mongodb/worker/testing/lossyProxy';
+import { liveMemory, runMongoJob, type JobRunOptions } from './transferLab';
 
 const PREFIX = `m12_limits_${process.pid}`;
 
@@ -21,49 +22,65 @@ beforeAll(async () => {
 afterAll(() => rm(folder, { recursive: true, force: true }));
 
 describe.runIf(isLabUp).each(TOPOLOGIES)('a connection lost on a %s', (_name, port) => {
-  // Without `replace` the batch goes through `mongoInserts.ts`, whose own tests cover a lost answer.
-  it('leaves the batch under way unconfirmed and ends the import there', async () => {
-    const collection = `${PREFIX}_lost_${port}`;
-    const filePath = join(folder, `${port}.txt`);
-    const lines = Array.from({ length: 5_000 }, (_, n) => `{"_id":${n},"lostMarker":1}\n`);
-    await writeFile(filePath, lines.join(''));
-    const proxy = await lossyProxy(port);
-    const adapter = await connectToLab(proxy.port);
-    let batches = 0;
-    try {
-      const result = await runMongoJob(
-        adapter,
-        'mongo.import',
-        {
-          database,
-          collection,
-          filePath,
-          layout: { kind: 'lines' },
-          existingIds: 'replace',
-          isNewCollection: true
-        },
-        {
-          afterOp: op => {
-            if (op === 'mongo.importBatch' && ++batches === 2) proxy.loseNextWrite();
-          }
-        }
-      );
-      expect(result).toMatchObject({
-        outcome: 'failed',
-        written: 2_000,
-        rejected: 0,
-        unconfirmed: 1_000,
-        unconfirmedLines: { from: 2_001, to: 3_000 },
-        message: expect.stringContaining('may or may not be written')
-      });
-    } finally {
-      await adapter.disconnect();
-      proxy.close();
+  const rules = [
+    ['report', 'insert'],
+    ['skip', 'insert'],
+    ['replace', 'update']
+  ] as const;
+  const losses = rules.flatMap(([existingIds, command]) =>
+    (['before', 'after'] as const).map(loss => ({ existingIds, command, loss }))
+  );
+
+  it.each(losses)(
+    'leaves the batch under way unconfirmed and ends the import: $existingIds, $loss the server had it',
+    async ({ existingIds, command, loss }) => {
+      const collection = `${PREFIX}_lost_${existingIds}_${loss}`;
+      const filePath = join(folder, `${port}_${existingIds}_${loss}.txt`);
+      const lines = Array.from({ length: 5_000 }, (_, n) => `{"_id":${n}}\n`);
+      await writeFile(filePath, lines.join(''));
+      const proxy = await startLossyProxy(port);
+      const adapter = await connectToLab(proxy.port);
       const client = await labClient(port);
-      await client.db(database).dropCollection(collection);
-      await client.close();
-    }
-  }, 60_000);
+      let batches = 0;
+      try {
+        const result = await runMongoJob(
+          adapter,
+          'mongo.import',
+          {
+            database,
+            collection,
+            filePath,
+            layout: { kind: 'lines' },
+            existingIds,
+            isNewCollection: true
+          },
+          {
+            afterOp: op => {
+              if (op === 'mongo.importBatch' && ++batches === 1)
+                proxy.loseNext(command, loss, true);
+            }
+          }
+        );
+        expect(result).toMatchObject({
+          outcome: 'failed',
+          written: 1_000,
+          rejected: 0,
+          unconfirmed: 1_000,
+          unconfirmedLines: { from: 1_001, to: 2_000 },
+          message: expect.stringContaining('may or may not be')
+        });
+        // Nothing after the lost batch was sent, and the lost one was not sent again.
+        const count = () => client.db(database).collection(collection).countDocuments();
+        await expect.poll(count).toBe(loss === 'before' ? 1_000 : 2_000);
+      } finally {
+        await adapter.disconnect();
+        await proxy.close();
+        await client.db(database).dropCollection(collection);
+        await client.close();
+      }
+    },
+    60_000
+  );
 });
 
 describe.runIf(isLabUp)('a collection of 200,000 documents', () => {

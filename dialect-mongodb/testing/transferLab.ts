@@ -1,7 +1,6 @@
 // Runs the pack's jobs against the lab the way the host's job worker does: the job in one place, its ops on the
 // connection's adapter, with the same rules for read-only connections and for an op that was cancelled.
 
-import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { mongoJobs } from '@ext/dialect-mongodb/main/transfer';
@@ -75,48 +74,4 @@ export function liveMemory(): number {
   (runInNewContext('gc') as () => void)();
   const { heapUsed, arrayBuffers } = process.memoryUsage();
   return heapUsed + arrayBuffers;
-}
-
-/** Stands between the adapter and a server of the lab, and can lose the answer to a write of documents with a `lostMarker`. */
-export async function lossyProxy(targetPort: number) {
-  const sockets = new Set<Socket>();
-  let losesNextWrite = false;
-  let isDown = false;
-  const cut = () => {
-    isDown = true;
-    for (const socket of sockets) socket.destroy();
-  };
-  const server = createServer(inbound => {
-    if (isDown) {
-      inbound.destroy();
-      return;
-    }
-    const outbound = connect(targetPort, 'localhost');
-    for (const socket of [inbound, outbound]) {
-      sockets.add(socket);
-      socket.on('error', () => {});
-      socket.on('close', () => {
-        inbound.destroy();
-        outbound.destroy();
-      });
-    }
-    inbound.on('data', (data: Buffer) => {
-      outbound.write(data);
-      if (!losesNextWrite || !data.includes('lostMarker')) return;
-      losesNextWrite = false;
-      cut();
-    });
-    outbound.on('data', data => inbound.write(data));
-  });
-  await new Promise<void>(resolve => server.listen(0, 'localhost', resolve));
-  return {
-    port: (server.address() as AddressInfo).port,
-    loseNextWrite: () => {
-      losesNextWrite = true;
-    },
-    close: () => {
-      cut();
-      server.close();
-    }
-  };
 }

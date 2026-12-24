@@ -12,8 +12,11 @@ import type { ConnectionConfig } from '@shared/types/connection.types';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import {
+  formatMongoNode,
   isMongoReadOnly,
   mongoError,
+  mongoHost,
+  mongoSeeds,
   mongoServers,
   normalizeMongoError
 } from '@ext/dialect-mongodb/shared';
@@ -40,6 +43,11 @@ export interface MongoServerFacts {
   readonly hasTransactions: boolean;
   /** Connected to this one member, which takes no writes. */
   readonly isDirectSecondary: boolean;
+}
+
+/** The server, and what the user allows this connection to do there. */
+export interface MongoPlaceFacts extends MongoServerFacts {
+  readonly isReadOnly: boolean;
 }
 
 const UNKNOWN_SERVER: MongoServerFacts = {
@@ -76,6 +84,8 @@ export class MongoAdapterCore {
   /** Bumped by every connect and disconnect: a connect that finds it changed belongs to a closed session. */
   private session = 0;
   private version: string | null = null;
+  /** The running queries, by the caller's id for them. */
+  protected readonly queries = new Map<string | symbol, AbortController>();
   private facts = UNKNOWN_SERVER;
 
   constructor(
@@ -86,6 +96,17 @@ export class MongoAdapterCore {
   protected requireClient(): MongoClient {
     if (!this.client) throw mongoError('MONGO_NOT_CONNECTED', 'Not connected to a MongoDB server.');
     return this.client;
+  }
+
+  protected get connectionConfig(): ConnectionConfig | undefined {
+    return this.config ?? undefined;
+  }
+
+  /** The database a call works on: the one asked for, else the connection's own. */
+  protected databaseFor(asked?: string): string {
+    const name = asked?.trim() || this.config?.database?.trim();
+    if (!name) throw mongoError('MONGO_UNSUPPORTED', 'Choose a database for this tab.');
+    return name;
   }
 
   /** Runs a driver call, turning what it throws into an error whose code crosses the worker boundary. */
@@ -195,6 +216,7 @@ export class MongoAdapterCore {
   }
 
   async ping(): Promise<boolean> {
+    if (!this.client) return false;
     await this.run(client => adminCommand(client, { ping: 1 }));
     return true;
   }
@@ -221,8 +243,17 @@ export class MongoAdapterCore {
     return `All ${servers.length} servers answer.`;
   }
 
-  get server(): MongoServerFacts {
-    return this.facts;
+  get server(): MongoPlaceFacts {
+    return { ...this.facts, isReadOnly: this.isReadOnly };
+  }
+
+  /** The server as the connection names it: through a tunnel, the driver knows a socket only. */
+  get connectedTo(): { readonly version: string; readonly address: string } {
+    const { config, version } = this;
+    if (!config) return { version: '', address: '' };
+    const address =
+      mongoServers(config) === 'srv' ? mongoHost(config) : formatMongoNode(mongoSeeds(config)[0]);
+    return { version: version ?? '', address };
   }
 
   get isReadOnly(): boolean {

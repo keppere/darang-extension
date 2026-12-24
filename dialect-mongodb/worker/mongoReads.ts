@@ -14,11 +14,20 @@ import {
   type MongoClient,
   type ReadPreference
 } from 'mongodb';
-import { planDocumentLookup, type MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
+import {
+  documentKey,
+  planDocumentLookup,
+  type MongoEditTarget
+} from '@ext/dialect-mongodb/shared/editPlan';
 import { readEjson, readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { guardMongoCommand } from '@ext/dialect-mongodb/shared/mongoGuard';
 import type { MongoCommand } from '@ext/dialect-mongodb/shared/mongoScript';
-import { mongoObject, objectEntry, type MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
+import {
+  mongoObject,
+  objectEntry,
+  type MongoObject,
+  type MongoValue
+} from '@ext/dialect-mongodb/shared/mongoValue';
 import { mongoError } from '@ext/dialect-mongodb/shared/mongoErrors';
 import type {
   MongoCollectionInfo,
@@ -36,13 +45,15 @@ import type { MongoAdapter } from './MongoAdapter';
 import { readBson, readBsonFields } from './bsonReader';
 import { collationOption, toBson, toBsonDocument } from './bsonWriter';
 import { readCollectionFacts, type MongoCollectionFacts } from './mongoCollection';
-import { idOrder, sortsInMemory, type ListedIndex } from './mongoPaging';
+import { idKey, idOrder, searchOf, skipSort, sortsInMemory, type ListedIndex } from './mongoPaging';
 import type { MongoRun } from './mongoRuns';
 
 const MEGABYTE = 1024 * 1024;
 export const MAX_PAGE_BYTES = 8 * MEGABYTE;
 /** A larger document is sent as a stub. */
 export const MAX_PAGE_DOCUMENT_BYTES = MEGABYTE;
+/** What is read for a page, with the documents that are only sent as stubs. */
+const MAX_PAGE_READ_BYTES = 64 * MEGABYTE;
 
 const EMPTY = mongoObject();
 
@@ -52,29 +63,33 @@ function objectOf(ejson: string | undefined): MongoObject | undefined {
 
 /** What the user typed may carry JavaScript for the server, which a read-only connection does not run. */
 function assertAllowed(adapter: MongoAdapter, command: MongoCommand): void {
-  if (!adapter.isReadOnly) return;
-  const { readOnlyRefusal } = guardMongoCommand(command);
-  if (readOnlyRefusal) throw mongoError('MONGO_READ_ONLY', readOnlyRefusal);
+  const { refusal, readOnlyRefusal } = guardMongoCommand(command);
+  if (refusal) throw mongoError('MONGO_REFUSED', refusal);
+  if (adapter.isReadOnly && readOnlyRefusal) throw mongoError('MONGO_READ_ONLY', readOnlyRefusal);
 }
 
 /** The key of a document too large to send: `_id` and the shard key's fields, read past everything else. */
-function stubKey(bytes: Uint8Array, shardKey: readonly string[] = []): MongoObject {
-  const names = new Set(['_id', ...shardKey.map(field => field.split('.')[0])]);
-  return readBsonFields(bytes, names);
+function stubKey(bytes: Uint8Array, target: MongoEditTarget, isProjected: boolean): MongoObject {
+  const names = ['_id', ...(target.shardKey ?? []).map(field => field.split('.')[0])];
+  const found = readBsonFields(bytes, new Set(names));
+  // The projection may have left out a field that the document does have.
+  return isProjected ? found : documentKey(target, found);
 }
 
-function pageDocument(bytes: Uint8Array, target: MongoEditTarget): MongoPageDocument {
+function pageDocument(
+  bytes: Uint8Array,
+  target: MongoEditTarget,
+  isProjected: boolean
+): MongoPageDocument {
   const byteLength = bytes.byteLength;
   if (byteLength > MAX_PAGE_DOCUMENT_BYTES) {
-    return { kind: 'stub', keyEjson: writeEjson(stubKey(bytes, target.shardKey)), byteLength };
+    return { kind: 'stub', keyEjson: writeEjson(stubKey(bytes, target, isProjected)), byteLength };
   }
   return { kind: 'document', documentEjson: writeEjson(readBson(bytes)), byteLength };
 }
 
-/** The document's `_id` as text to compare. */
-function idText(bytes: Uint8Array): string | undefined {
-  const id = objectEntry(readBsonFields(bytes, new Set(['_id'])), '_id');
-  return id && writeEjson(id);
+function idOf(bytes: Uint8Array): MongoValue | undefined {
+  return objectEntry(readBsonFields(bytes, new Set(['_id'])), '_id');
 }
 
 /** Undefined when they cannot be listed: not every user may, and a missing collection has none. */
@@ -136,6 +151,12 @@ function effectiveCollation(
   return locale?.kind === 'string' && locale.value === 'simple' ? undefined : collation;
 }
 
+function timeFieldOf({ options }: MongoCollectionFacts): string | undefined {
+  const series = objectEntry(options, 'timeseries');
+  const field = series?.kind === 'object' ? objectEntry(series, 'timeField') : undefined;
+  return field?.kind === 'string' ? field.value : undefined;
+}
+
 /** The driver checks each direction and knows `$meta` only in a plain object. */
 export function driverSort(sort: MongoObject): Map<string, 1 | -1> {
   const directions = sort.entries.map(([field, value]): [string, unknown] => [
@@ -171,20 +192,35 @@ export function findPage(
         options: mongoObject(options)
       });
       const facts = await readCollectionFacts(client, run, adapter.server, req);
-      const direction = idOrder(query, facts.hasIdIndex);
+      const ownCollation = effectiveCollation(collation, facts);
+      // Texts that this collation holds to be equal could not be told apart where an _id repeats.
+      const canGoOnFromId = facts.hasIdIndex && !(facts.idsMayRepeat && ownCollation);
+      const direction = idOrder(query, canGoOnFromId);
       if (req.start?.kind === 'after' && !direction) {
         throw mongoError('MONGO_REFUSED', 'This query cannot go on from a document. Start again.');
       }
+      const { collectionKind } = facts.target;
       const isSortedInMemory =
         !direction &&
         !!sort &&
-        facts.target.collectionKind === 'collection' &&
-        sortsInMemory(
-          (await listIndexes(client, run, req)) ?? [{ key: sort }],
-          filter,
-          sort,
-          effectiveCollation(collation, facts)
-        );
+        collectionKind === 'collection' &&
+        (searchOf(filter) !== undefined ||
+          sortsInMemory(
+            (await listIndexes(client, run, req)) ?? [{ key: sort }],
+            filter,
+            sort,
+            ownCollation
+          ));
+      const countedSort =
+        direction === undefined
+          ? skipSort(query, {
+              kind: collectionKind,
+              hasIdIndex: facts.hasIdIndex,
+              isSharded: adapter.server.isSharded,
+              timeField: timeFieldOf(facts),
+              sortsInMemory: isSortedInMemory
+            })
+          : undefined;
       const skip = req.start?.kind === 'skip' ? req.start.skip : 0;
       // One more tells whether there is a next page, and one is the last document of the previous one.
       const wanted = req.limit + 2;
@@ -195,7 +231,8 @@ export function findPage(
           raw: true,
           ...(projection ? { projection: toBsonDocument(projection) } : {}),
           ...(collation ? { collation: collationOption(collation) } : {}),
-          ...(facts.idsMayRepeat ? { batchSize: wanted } : { limit: wanted }),
+          // In _id order a page takes in all documents with the same _id, however many shards have one.
+          ...(direction && facts.idsMayRepeat ? { batchSize: wanted } : { limit: wanted }),
           ...extra
         });
       const selection = toBsonDocument(filter);
@@ -203,7 +240,7 @@ export function findPage(
         () =>
           find(selection, {
             ...(direction ? { sort: { _id: direction }, ...startBound(direction, req.start) } : {}),
-            ...(!direction && sort ? { sort: driverSort(sort) } : {}),
+            ...(countedSort ? { sort: driverSort(countedSort) } : {}),
             ...(skip > 0 ? { skip } : {})
           })
       ];
@@ -236,32 +273,36 @@ async function* inTurn(cursors: readonly (() => FindCursor)[]): AsyncGenerator<u
  */
 async function readPage(
   cursor: AsyncIterable<unknown>,
-  { limit, start }: MongoFindPageRequest,
+  { limit, start, projectionEjson }: MongoFindPageRequest,
   target: MongoEditTarget,
   isIdOrder: boolean
 ): Promise<Pick<MongoFindPageResult, 'documents' | 'next'>> {
-  const after = start?.kind === 'after' ? writeEjson(readEjson(start.idEjson)) : undefined;
+  const after = start?.kind === 'after' ? idKey(readEjson(start.idEjson)) : undefined;
   const documents: MongoPageDocument[] = [];
   let pageBytes = 0;
-  let lastId: string | undefined;
+  let readBytes = 0;
+  let last: { readonly id: MongoValue; readonly key: string } | undefined;
   for await (const raw of cursor) {
     const bytes = raw as Uint8Array;
-    const id = isIdOrder ? idText(bytes) : undefined;
-    if (documents.length === 0 && id !== undefined && id === after) continue;
+    const id = isIdOrder ? idOf(bytes) : undefined;
+    const current = id && { id, key: idKey(id) };
+    if (documents.length === 0 && current && current.key === after) continue;
     const added = bytes.byteLength > MAX_PAGE_DOCUMENT_BYTES ? 0 : bytes.byteLength;
     const isFull =
-      documents.length >= limit || (documents.length > 0 && pageBytes + added > MAX_PAGE_BYTES);
-    if (isFull && (id === undefined || id !== lastId)) {
+      documents.length >= limit ||
+      (documents.length > 0 &&
+        (pageBytes + added > MAX_PAGE_BYTES || readBytes + bytes.byteLength > MAX_PAGE_READ_BYTES));
+    if (isFull && (!current || current.key !== last?.key)) {
       const skipped = start?.kind === 'skip' ? start.skip : 0;
-      const next: MongoPageStart =
-        lastId === undefined
-          ? { kind: 'skip', skip: skipped + documents.length }
-          : { kind: 'after', idEjson: lastId };
+      const next: MongoPageStart = last
+        ? { kind: 'after', idEjson: writeEjson(last.id) }
+        : { kind: 'skip', skip: skipped + documents.length };
       return { documents, next };
     }
-    documents.push(pageDocument(bytes, target));
+    documents.push(pageDocument(bytes, target, projectionEjson !== undefined));
     pageBytes += added;
-    lastId = id;
+    readBytes += bytes.byteLength;
+    last = current;
   }
   return { documents };
 }
@@ -318,13 +359,17 @@ export function countDocuments(
         const count = await collection.estimatedDocumentCount(run.options());
         return { count, isEstimate: true };
       }
+      const collation = objectOf(req.collationEjson);
       assertAllowed(adapter, {
         kind: 'countDocuments',
         collection: req.collection,
         filter,
-        options: EMPTY
+        options: collation ? mongoObject([['collation', collation]]) : EMPTY
       });
-      const count = await collection.countDocuments(toBsonDocument(filter), run.options());
+      const count = await collection.countDocuments(toBsonDocument(filter), {
+        ...run.options(),
+        ...(collation ? { collation: collationOption(collation) } : {})
+      });
       return { count, isEstimate: false };
     },
     { signal, maxTimeMs: req.maxTimeMs }
@@ -345,6 +390,7 @@ export function collectionInfo(
         isCapped: capped === true,
         ...(shardKey ? { shardKey } : {}),
         ...(facts.editRefusal ? { editRefusal: facts.editRefusal } : {}),
+        ...(facts.insertRefusal ? { insertRefusal: facts.insertRefusal } : {}),
         hasTransactions: adapter.server.hasTransactions,
         optionsEjson: writeEjson(facts.options)
       };

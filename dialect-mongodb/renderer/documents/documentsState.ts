@@ -10,8 +10,9 @@ import type { DocumentTextFormat } from '@ext/dialect-mongodb/shared/documentRow
 import type { MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
 import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { readObjectText } from '@ext/dialect-mongodb/shared/mongoFilterText';
+import { guardMongoCommand } from '@ext/dialect-mongodb/shared/mongoGuard';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
-import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
+import { mongoObject, type MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import type {
   MongoCollectionInfo,
   MongoCountResult,
@@ -54,6 +55,8 @@ export interface DocumentsPage {
   readonly trail: PageTrail;
   readonly next?: MongoPageStart;
   readonly sortsInMemory: boolean;
+  /** It holds fewer documents than asked for, because they are large. */
+  readonly isCut: boolean;
 }
 
 export type PageLoad =
@@ -227,25 +230,50 @@ function loadPage(state: DocumentsState, trail: PageTrail): DocumentsState {
   return { ...state, load: { kind: 'loading', id, trail }, stubRead: undefined, lastId: id };
 }
 
-/** Reads the draft. A part that is wrong stops the run and keeps the page that is there. */
-function run(state: DocumentsState): DocumentsState {
+interface DraftParts {
+  readonly problems: DocumentsState['problems'];
+  /** The parts that ask for something: `{}` asks for nothing, as blank text does. */
+  readonly objects: Readonly<Partial<Record<QueryField, MongoObject>>>;
+}
+
+function readDraft(draft: QueryDraft): DraftParts {
   const problems: Partial<Record<QueryField, MongoScriptProblem>> = {};
-  const texts: Partial<Record<QueryField, string>> = {};
+  const objects: Partial<Record<QueryField, MongoObject>> = {};
   for (const field of QUERY_FIELDS) {
-    const result = readObjectText(state.draft[field]);
+    const result = readObjectText(draft[field]);
     if (!result.ok) problems[field] = result.problem;
-    // `{}` asks for nothing, as blank text does.
-    else if (result.object?.entries.length) texts[field] = writeEjson(result.object);
+    else if (result.object?.entries.length) objects[field] = result.object;
   }
+  return { problems, objects };
+}
+
+/** Why the user must agree before this query runs, such as JavaScript in it that the server would run. */
+export function confirmationsOf(draft: QueryDraft): readonly string[] {
+  const { problems, objects } = readDraft(draft);
+  if (Object.keys(problems).length > 0) return [];
+  const { filter = mongoObject(), projection, sort } = objects;
+  const options = mongoObject([
+    ...(projection ? [['projection', projection] as const] : []),
+    ...(sort ? [['sort', sort] as const] : [])
+  ]);
+  const verdict = guardMongoCommand({ kind: 'find', collection: '', filter, options });
+  // Refused on every connection: the worker says why.
+  return verdict.refusal ? [] : verdict.confirm;
+}
+
+/** A part of the draft that is wrong stops the run and keeps the page that is there. */
+function run(state: DocumentsState): DocumentsState {
+  const { problems, objects } = readDraft(state.draft);
   if (Object.keys(problems).length > 0) {
     const inOptions = QUERY_FIELDS.some(field => field !== 'filter' && problems[field]);
     return { ...state, problems, showsOptions: state.showsOptions || inOptions };
   }
+  const textOf = (field: QueryField) => objects[field] && writeEjson(objects[field]);
   const query: DocumentsQuery = {
-    filterEjson: texts.filter,
-    projectionEjson: texts.projection,
-    sortEjson: texts.sort,
-    collationEjson: texts.collation
+    filterEjson: textOf('filter'),
+    projectionEjson: textOf('projection'),
+    sortEjson: textOf('sort'),
+    collationEjson: textOf('collation')
   };
   return refresh({ ...state, problems, query }, FIRST_PAGE);
 }
@@ -279,7 +307,15 @@ function pageAnswered(
   return {
     ...state,
     load: { kind: 'idle' },
-    page: { id, query: state.query, documents, next, sortsInMemory, trail: load.trail },
+    page: {
+      id,
+      query: state.query,
+      documents,
+      next,
+      sortsInMemory,
+      isCut: next !== undefined && documents.length < state.pageSize,
+      trail: load.trail
+    },
     stubRead: undefined
   };
 }

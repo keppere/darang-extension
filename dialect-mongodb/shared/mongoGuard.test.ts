@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guardMongoCommand, type MongoGuardVerdict } from './mongoGuard';
+import { guardMongoCommand, storedValueRefusal, type MongoGuardVerdict } from './mongoGuard';
 import { parseMongoScript } from './mongoScript';
 import { mongoArray, mongoObject, mongoString } from './mongoValue';
 
@@ -143,6 +143,22 @@ describe('$out and $merge at any depth', () => {
   );
 });
 
+describe('operators internal to the server', () => {
+  const stage =
+    '{ $group: { _id: null, n: { $_internalJsReduce: { data: { k: 1, v: 1 }, eval: "function() {}" } } } }';
+  it.each([
+    `db.a.aggregate([${stage}])`,
+    `db.a.aggregate([{ $facet: { x: [${stage}] } }])`,
+    `db.a.aggregate([${stage}]).explain()`,
+    `db.runCommand({ aggregate: "a", pipeline: [${stage}], cursor: {} })`,
+    'db.a.find({ $expr: { $_internalJsEmit: { this: "$$ROOT", eval: "function() {}" } } })'
+  ])('no connection may run %s', text => {
+    const verdict = guard(text);
+    expect(verdict.refusal).toMatch(/\$_internal/);
+    expect(verdict.readOnlyRefusal).toBe(verdict.refusal);
+  });
+});
+
 describe('server-side JavaScript at any depth', () => {
   const FUNCTION = '[{ $match: { $expr: { $function: { body: "f", args: [], lang: "js" } } } }]';
   it.each([
@@ -209,5 +225,22 @@ describe('a command the parser did not build', () => {
     });
     expect(verdict.access).toBe('write');
     expect(verdict.readOnlyRefusal).toMatch(/"out"/);
+  });
+});
+
+describe("operators of the server's own", () => {
+  it.each([
+    'db.a.aggregate([{ $group: { _id: 1, x: { $_internalJsReduce: { data: "$x", eval: "f" } } } }])',
+    'db.a.find({ $expr: { $_internalJsEmit: {} } })',
+    'db.runCommand({ aggregate: "a", pipeline: [{ $_internalInhibitOptimization: {} }], cursor: {} })'
+  ])('are refused on every connection: %s', text => {
+    const { refusal, readOnlyRefusal } = guard(text);
+    expect(refusal).toContain('$_internal');
+    expect(readOnlyRefusal).toBe(refusal);
+  });
+
+  it('may not be stored either', () => {
+    const stored = mongoObject([['$_internalJsReduce', mongoString('x')]]);
+    expect(storedValueRefusal(stored)).toContain('$_internalJsReduce');
   });
 });

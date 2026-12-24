@@ -105,6 +105,13 @@ export function collectionEditRefusal(target: MongoEditTarget): string | undefin
   return undefined;
 }
 
+/** Why no document can be added to this collection here. A capped one and a time series take new documents. */
+export function collectionInsertRefusal(target: MongoEditTarget): string | undefined {
+  if (target.collectionKind === 'view') return 'A view is read-only.';
+  if (target.collection.startsWith('system.')) return 'System collections are read-only here.';
+  return undefined;
+}
+
 // ── Plans ──
 
 /** All staged edits of one document, in the order they were made, as one `updateOne`. */
@@ -161,6 +168,7 @@ export function planDelete(target: MongoEditTarget, subject: MongoDeleteSubject)
     const refusal = collectionEditRefusal(target);
     if (refusal) refuse(refusal);
     const document = subject.kind === 'document' ? subject.document : subject.key;
+    if (subject.kind === 'stub') checkWholeKey(target, document);
     const keyFilter = keyOf(target, document);
     const compared =
       subject.kind === 'document' && bsonByteLength(subject.document) <= MAX_EDITABLE_BYTES;
@@ -174,18 +182,45 @@ export function planDelete(target: MongoEditTarget, subject: MongoDeleteSubject)
   });
 }
 
-/** Finds one document again by its key: all of it, or only `_id` and the shard key. */
+/** The names at the top of a document that hold its `_id` and shard key. */
+function keyNames(target: MongoEditTarget): ReadonlySet<string> {
+  return new Set(['_id', ...(target.shardKey ?? []).map(field => field.split('.')[0])]);
+}
+
+/**
+ * What finds this document again: `_id`, and the whole values that hold the shard key. A field the document does not have
+ * is null, which is where the server files it, so that a key without the field is known to be incomplete.
+ */
+export function documentKey(target: MongoEditTarget, document: MongoObject): MongoObject {
+  return mongoObject(
+    [...keyNames(target)].flatMap((name): MongoEntry[] => {
+      const value = objectEntry(document, name);
+      if (value) return [[name, value]];
+      return name === '_id' ? [] : [[name, MONGO_NULL]];
+    })
+  );
+}
+
+/** A key from before the collection was sharded, or from a page with a projection, would match nothing. */
+function checkWholeKey(target: MongoEditTarget, key: MongoObject): void {
+  const missing = [...keyNames(target)].find(name => name !== '_id' && !objectEntry(key, name));
+  if (missing === undefined) return;
+  refuse(
+    `The document cannot be found without its field "${missing}", which is part of the shard key. Reload the documents, without a projection, and try again.`
+  );
+}
+
+/** Finds one document again by its `documentKey`. */
 export function planDocumentLookup(
   target: MongoEditTarget,
   key: MongoObject
 ):
   | MongoRefusal
   | { readonly kind: 'lookup'; readonly filter: MongoObject; readonly collation: MongoObject } {
-  return planned(() => ({
-    kind: 'lookup',
-    filter: keyOf(target, key),
-    collation: SIMPLE_COLLATION
-  }));
+  return planned(() => {
+    checkWholeKey(target, key);
+    return { kind: 'lookup', filter: keyOf(target, key), collation: SIMPLE_COLLATION };
+  });
 }
 
 /** The document with the edits made, whether or not they may be saved. */

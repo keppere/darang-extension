@@ -1,12 +1,23 @@
 import { defineWorkerExtension } from '@host/worker/define';
 import { isMongoReadOnly, mongoCore } from '@ext/dialect-mongodb/shared';
+import type { MongoOpId } from '@ext/dialect-mongodb/shared/ops';
 import { MongoAdapter } from './MongoAdapter';
 import { mongoWorkerOps } from './ops';
+import { mongoIndexOps } from './ops.indexes';
+import { mongoSchemaOps } from './ops.schema';
+import { mongoValidationOps } from './ops.validation';
+import { mongoTopologyOps } from './ops.topology';
 
-export const { core, createAdapter, ops, isReadOnly } = defineWorkerExtension({
+export const { core, createAdapter, ops, isReadOnly } = defineWorkerExtension<MongoAdapter>({
   kind: 'dialect',
   core: mongoCore,
   createAdapter: () => new MongoAdapter(),
-  ops: mongoWorkerOps,
+  ops: {
+    ...mongoWorkerOps,
+    ...mongoSchemaOps,
+    ...mongoIndexOps,
+    ...mongoValidationOps,
+    ...mongoTopologyOps
+  } satisfies Record<MongoOpId, unknown>,
   isReadOnly: config => isMongoReadOnly(config)
 });

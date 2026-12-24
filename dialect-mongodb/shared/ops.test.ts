@@ -46,6 +46,65 @@ describe('request checks', () => {
     expect(() => parsers['mongo.deleteDocuments'](req)).toThrow(/Invalid MongoDB request/);
   });
 
+  it.each([
+    { kind: 'plain' },
+    { kind: 'capped', sizeBytes: 4096, maxDocuments: 10 },
+    { kind: 'timeseries', timeField: 'at', granularity: 'hours', expireAfterSeconds: 0 },
+    { kind: 'view', source: 'orders', pipelineEjson: '[]' }
+  ])('reads a collection to create: $kind', definition => {
+    const parsed = parsers['mongo.createCollection']({ ...target, definition });
+    expect(parsed).toEqual({ ...target, definition });
+  });
+
+  it.each([
+    ['of no known kind', { kind: 'clustered' }],
+    ['capped at nothing', { kind: 'capped', sizeBytes: 0 }],
+    [
+      'with a granularity it does not have',
+      { kind: 'timeseries', timeField: 'a', granularity: 'd' }
+    ]
+  ])('refuses a collection %s', (_what, definition) => {
+    const create = () => parsers['mongo.createCollection']({ ...target, definition });
+    expect(create).toThrow(/Invalid MongoDB request/);
+  });
+
+  const index = {
+    ...target,
+    keys: [{ field: 'a', kind: 'asc' }],
+    isUnique: false,
+    isSparse: false,
+    isHidden: false
+  };
+
+  it('reads an index to create', () => {
+    expect(parsers['mongo.createIndex']({ ...index, name: 'x', extra: 1 })).toEqual({
+      ...index,
+      name: 'x'
+    });
+  });
+
+  it.each([
+    ['no keys', { keys: [] }],
+    ['a key of no known kind', { keys: [{ field: 'a', kind: 'up' }] }],
+    ['a time to live below 0', { expireAfterSeconds: -1 }]
+  ])('refuses an index with %s', (_what, change) => {
+    const create = () => parsers['mongo.createIndex']({ ...index, ...change });
+    expect(create).toThrow(/Invalid MongoDB request/);
+  });
+
+  it('refuses the name that stands for every index', () => {
+    const drop = () => parsers['mongo.dropIndex']({ ...target, index: '*' });
+    expect(drop).toThrow(/Invalid MongoDB request/);
+  });
+
+  it('takes nothing for the topology, and a limited list of collections to measure', () => {
+    expect(parsers['mongo.topology']({ command: 'shutdown' })).toEqual({});
+    const measure = (count: number) =>
+      parsers['mongo.shardData']({ collections: Array.from({ length: count }, () => target) });
+    expect(measure(2)).toEqual({ collections: [target, target] });
+    expect(() => measure(101)).toThrow(/at most 100/);
+  });
+
   it('knows its ops by name only', () => {
     expect(isMongoOpId('mongo.count')).toBe(true);
     expect(isMongoOpId('constructor')).toBe(false);

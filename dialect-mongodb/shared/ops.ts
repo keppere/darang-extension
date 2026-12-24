@@ -7,6 +7,43 @@
 
 import { isRecord } from '@shared/utils/guards';
 import { parseExportQuery } from './transfer/ops';
+import {
+  INDEX_KEY_KINDS,
+  MAX_EXPIRE_SECONDS,
+  type MongoCreateIndexRequest,
+  type MongoCreateIndexResult,
+  type MongoIndexTarget,
+  type MongoListIndexesResult,
+  type MongoNewIndexKey,
+  type MongoSetIndexHiddenRequest
+} from './indexOps';
+import {
+  MAX_CAPPED_DOCUMENTS,
+  TIME_SERIES_GRANULARITIES,
+  type MongoAnalyseSchemaRequest,
+  type MongoCollectionDefinition,
+  type MongoCreateCollectionRequest,
+  type MongoDone,
+  type MongoRenameCollectionRequest,
+  type MongoSchemaAnalysis
+} from './schemaOps';
+import {
+  VALIDATION_ACTIONS,
+  VALIDATION_LEVELS,
+  type MongoSetValidatorRequest,
+  type MongoSetValidatorResult,
+  type MongoTestValidatorRequest,
+  type MongoValidation,
+  type MongoValidationRules,
+  type MongoValidatorTest
+} from './validationOps';
+import {
+  TOPOLOGY_LIST_MAX,
+  type MongoShardDataRequest,
+  type MongoShardDataResult,
+  type MongoTopology,
+  type MongoTopologyRequest
+} from './topologyOps';
 
 export interface MongoCollectionTarget {
   readonly database: string;
@@ -151,6 +188,19 @@ declare module '@host/shared/dialects/ops' {
     'mongo.applyEdits': { req: MongoApplyEditsRequest; res: MongoWriteResult };
     'mongo.insertDocuments': { req: MongoInsertDocumentsRequest; res: MongoWriteResult };
     'mongo.deleteDocuments': { req: MongoDeleteDocumentsRequest; res: MongoWriteResult };
+    'mongo.analyseSchema': { req: MongoAnalyseSchemaRequest; res: MongoSchemaAnalysis };
+    'mongo.createCollection': { req: MongoCreateCollectionRequest; res: MongoDone };
+    'mongo.renameCollection': { req: MongoRenameCollectionRequest; res: MongoDone };
+    'mongo.dropCollection': { req: MongoCollectionTarget; res: MongoDone };
+    'mongo.listIndexes': { req: MongoCollectionTarget; res: MongoListIndexesResult };
+    'mongo.createIndex': { req: MongoCreateIndexRequest; res: MongoCreateIndexResult };
+    'mongo.setIndexHidden': { req: MongoSetIndexHiddenRequest; res: MongoDone };
+    'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDone };
+    'mongo.readValidator': { req: MongoCollectionTarget; res: MongoValidation };
+    'mongo.testValidator': { req: MongoTestValidatorRequest; res: MongoValidatorTest };
+    'mongo.setValidator': { req: MongoSetValidatorRequest; res: MongoSetValidatorResult };
+    'mongo.topology': { req: MongoTopologyRequest; res: MongoTopology };
+    'mongo.shardData': { req: MongoShardDataRequest; res: MongoShardDataResult };
   }
 }
 
@@ -339,6 +389,154 @@ function parseDeleteDocuments(value: unknown): MongoDeleteDocumentsRequest {
   };
 }
 
+// ── Schema, collections and indexes ──
+
+const COMPOUND_INDEX_MAX_KEYS = 32;
+
+/** The value, or absent: a request leaves out what the user did not fill in. */
+function optional<T>(value: unknown, read: (value: unknown) => T): T | undefined {
+  return value === undefined ? undefined : read(value);
+}
+
+function requestOneOf<T extends string>(value: unknown, choices: readonly T[], what: string): T {
+  const choice = choices.find(known => known === value);
+  if (choice === undefined) throw invalidMongoRequest(`${what} is of no known kind`);
+  return choice;
+}
+
+const parseSeconds = (value: unknown) =>
+  requestInteger(value, 0, MAX_EXPIRE_SECONDS, 'expireAfterSeconds');
+
+function parseAnalyseSchema(value: unknown): MongoAnalyseSchemaRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    budget: requestOneOf(r.budget, ['small', 'full'], 'budget')
+  };
+}
+
+function parseCollectionDefinition(value: unknown): MongoCollectionDefinition {
+  const r = requestRecord(value, 'definition');
+  switch (r.kind) {
+    case 'plain':
+      return { kind: 'plain' };
+    case 'capped':
+      return {
+        kind: 'capped',
+        sizeBytes: requestInteger(r.sizeBytes, 1, Number.MAX_SAFE_INTEGER, 'sizeBytes'),
+        maxDocuments: optional(r.maxDocuments, max =>
+          requestInteger(max, 1, MAX_CAPPED_DOCUMENTS, 'maxDocuments')
+        )
+      };
+    case 'timeseries':
+      return {
+        kind: 'timeseries',
+        timeField: requestName(r.timeField, 'timeField'),
+        metaField: optional(r.metaField, field => requestName(field, 'metaField')),
+        granularity: optional(r.granularity, granularity =>
+          requestOneOf(granularity, TIME_SERIES_GRANULARITIES, 'granularity')
+        ),
+        expireAfterSeconds: optional(r.expireAfterSeconds, parseSeconds)
+      };
+    case 'view':
+      return {
+        kind: 'view',
+        source: requestName(r.source, 'source'),
+        pipelineEjson: requestText(r.pipelineEjson, 'pipelineEjson')
+      };
+    default:
+      throw invalidMongoRequest('definition is of no known kind');
+  }
+}
+
+function parseCreateCollection(value: unknown): MongoCreateCollectionRequest {
+  const r = requestRecord(value);
+  return { ...parseCollectionTarget(r), definition: parseCollectionDefinition(r.definition) };
+}
+
+function parseRenameCollection(value: unknown): MongoRenameCollectionRequest {
+  const r = requestRecord(value);
+  return { ...parseCollectionTarget(r), newName: requestName(r.newName, 'newName') };
+}
+
+function parseNewIndexKey(value: unknown): MongoNewIndexKey {
+  const r = requestRecord(value, 'a key');
+  return {
+    field: requestName(r.field, 'field'),
+    kind: requestOneOf(r.kind, INDEX_KEY_KINDS, 'a key')
+  };
+}
+
+function parseCreateIndex(value: unknown): MongoCreateIndexRequest {
+  const r = requestRecord(value);
+  const keys = requestList(r.keys, 'keys', COMPOUND_INDEX_MAX_KEYS, parseNewIndexKey);
+  if (keys.length === 0) throw invalidMongoRequest('an index needs a key');
+  return {
+    ...parseCollectionTarget(r),
+    keys,
+    name: optional(r.name, name => requestName(name, 'name')),
+    isUnique: requestBoolean(r.isUnique, 'isUnique'),
+    isSparse: requestBoolean(r.isSparse, 'isSparse'),
+    isHidden: requestBoolean(r.isHidden, 'isHidden'),
+    expireAfterSeconds: optional(r.expireAfterSeconds, parseSeconds),
+    partialFilterEjson: optionalText(r.partialFilterEjson, 'partialFilterEjson'),
+    collationEjson: optionalText(r.collationEjson, 'collationEjson')
+  };
+}
+
+/** `*` stands for every index in the server's own command, so it is no name here. */
+function parseIndexTarget(value: unknown): MongoIndexTarget {
+  const r = requestRecord(value);
+  const index = requestName(r.index, 'index');
+  if (index === '*') throw invalidMongoRequest('index is not a valid name');
+  return { ...parseCollectionTarget(r), index };
+}
+
+function parseSetIndexHidden(value: unknown): MongoSetIndexHiddenRequest {
+  const r = requestRecord(value);
+  return { ...parseIndexTarget(r), isHidden: requestBoolean(r.isHidden, 'isHidden') };
+}
+
+function parseValidationRules(value: unknown): MongoValidationRules {
+  const r = requestRecord(value, 'rules');
+  return {
+    validatorEjson: optionalText(r.validatorEjson, 'validatorEjson'),
+    level: requestOneOf(r.level, VALIDATION_LEVELS, 'level'),
+    action: requestOneOf(r.action, VALIDATION_ACTIONS, 'action')
+  };
+}
+
+function parseSetValidator(value: unknown): MongoSetValidatorRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    loaded: parseValidationRules(r.loaded),
+    rules: parseValidationRules(r.rules)
+  };
+}
+
+function parseTestValidator(value: unknown): MongoTestValidatorRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    validatorEjson: requestText(r.validatorEjson, 'validatorEjson')
+  };
+}
+
+// ── Topology ──
+
+function parseTopology(value: unknown): MongoTopologyRequest {
+  requestRecord(value);
+  return {};
+}
+
+function parseShardData(value: unknown): MongoShardDataRequest {
+  const { collections } = requestRecord(value);
+  return {
+    collections: requestList(collections, 'collections', TOPOLOGY_LIST_MAX, parseCollectionTarget)
+  };
+}
+
 /**
  * Every op the window may call through `mongodb:call`, with its check. A new op is added here, to `DialectOps` and to
  * the worker's table.
@@ -352,7 +550,20 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.insertDocuments': parseInsertDocuments,
   'mongo.deleteDocuments': parseDeleteDocuments,
   // Called late, because that module uses the checks above.
-  'mongo.exportSample': (value: unknown) => parseExportQuery(value)
+  'mongo.exportSample': (value: unknown) => parseExportQuery(value),
+  'mongo.analyseSchema': parseAnalyseSchema,
+  'mongo.createCollection': parseCreateCollection,
+  'mongo.renameCollection': parseRenameCollection,
+  'mongo.dropCollection': parseCollectionTarget,
+  'mongo.listIndexes': parseCollectionTarget,
+  'mongo.createIndex': parseCreateIndex,
+  'mongo.setIndexHidden': parseSetIndexHidden,
+  'mongo.dropIndex': parseIndexTarget,
+  'mongo.readValidator': parseCollectionTarget,
+  'mongo.testValidator': parseTestValidator,
+  'mongo.setValidator': parseSetValidator,
+  'mongo.topology': parseTopology,
+  'mongo.shardData': parseShardData
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;

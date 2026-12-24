@@ -19,6 +19,7 @@ describe('mongoCore', () => {
     expect(exports.supportsSchemaExport).toBe(false);
     expect(exports.supportsBackup).toBe(false);
     expect(exports.supportsDatabaseCreate).toBe(false);
+    expect(exports.supportsDatabaseDrop).toBe(true);
     expect(connection.supportsServerStats).toBe(false);
     expect(queryExecution).toMatchObject({
       rowModel: 'none',
@@ -41,5 +42,10 @@ describe('mongoCore', () => {
     expect(guard?.('db.orders.find()', 'mongo')).toEqual({ allowed: true });
     expect(guard?.('db.orders.drop()', 'mongo')).toMatchObject({ allowed: false });
     expect(guard?.('db.orders.find()', 'sql')).toBeUndefined();
+  });
+
+  it('keeps passwords out of history and logs', () => {
+    const query = 'db.runCommand({ createUser: "b", pwd: "s3cret", roles: [] })';
+    expect(mongoCore.redactQuery?.(query, 'mongo')).not.toContain('s3cret');
   });
 });

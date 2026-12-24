@@ -3,7 +3,7 @@
 // write again from the same loaded document with the same code, so the text is what it does.
 // ──────────────────────────────────────────────
 
-import type { MongoEditTarget, MongoFieldEdit } from './editPlan';
+import { documentKey, type MongoEditTarget, type MongoFieldEdit } from './editPlan';
 import { readEjsonObject, sameMongoValue, writeEjson } from './mongoEjson';
 import { formatMongoCommand, type MongoCommand } from './mongoScript';
 import { mongoObject, objectEntry, type MongoObject, type MongoValue } from './mongoValue';
@@ -15,7 +15,6 @@ import {
   type MongoWriteOutcome
 } from './ops';
 import {
-  documentKey,
   fieldEdits,
   planStaged,
   stagedKind,

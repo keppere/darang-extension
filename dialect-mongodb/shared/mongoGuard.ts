@@ -14,6 +14,8 @@ export interface MongoGuardVerdict {
   readonly access: 'read' | 'write';
   /** Why the user must confirm first; empty when nothing needs it. */
   readonly confirm: readonly string[];
+  /** Why it may not run on any connection, whatever the user says. */
+  readonly refusal?: string;
   /** Why a read-only connection and the assistant may not run it; absent when they may. */
   readonly readOnlyRefusal?: string;
 }
@@ -62,10 +64,12 @@ const SERVER_JAVASCRIPT: ReadonlySet<string> = new Set([
   '$where',
   '$function',
   '$accumulator',
-  '$_internalJsEmit',
   'mapReduce',
   'mapreduce'
 ]);
+
+/** What the server's parts say to each other. Some run JavaScript, and none is meant for, or documented to, a user. */
+const INTERNAL_PREFIX = '$_internal';
 
 const WRITING_STAGES: ReadonlyMap<string, string> = new Map([
   ['$out', '$out replaces the whole target collection.'],
@@ -76,6 +80,7 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
   const found = namesIn(commandValues(command));
   const stages = [...WRITING_STAGES.keys()].filter(stage => found.has(stage));
   const scripts = [...SERVER_JAVASCRIPT].filter(name => found.has(name));
+  const refusal = internalRefusal(found);
   const unread = whyNotRead(command);
   const isWrite = unread !== undefined || stages.length > 0;
 
@@ -84,7 +89,8 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
     ...stages.map(stage => WRITING_STAGES.get(stage) ?? stage),
     ...(scripts.length > 0 ? [`It runs JavaScript on the server (${scripts.join(', ')}).`] : [])
   ];
-  const refusal =
+  const readOnlyRefusal =
+    refusal ??
     unread ??
     (stages.length > 0
       ? `${stages.join(' and ')} cannot run on a read-only connection.`
@@ -95,8 +101,32 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
   return {
     access: isWrite ? 'write' : 'read',
     confirm,
-    ...(refusal ? { readOnlyRefusal: refusal } : {})
+    ...(refusal ? { refusal } : {}),
+    ...(readOnlyRefusal ? { readOnlyRefusal } : {})
   };
+}
+
+function internalRefusal(names: ReadonlySet<string>): string | undefined {
+  const internal = [...names].filter(name => name.startsWith(INTERNAL_PREFIX));
+  return internal.length > 0
+    ? `${internal.join(' and ')} is for the server's own use and cannot be used here.`
+    : undefined;
+}
+
+/**
+ * Why a value may not be stored on the server as a view's pipeline or an index's partial filter; absent when it may.
+ * What is stored runs again with every later read, where nobody is asked, so nothing here can be confirmed.
+ */
+export function storedValueRefusal(value: MongoValue): string | undefined {
+  const names = namesIn([value]);
+  const refusal = internalRefusal(names);
+  if (refusal) return refusal;
+  const forbidden = [...WRITING_STAGES.keys(), ...SERVER_JAVASCRIPT].filter(name =>
+    names.has(name)
+  );
+  return forbidden.length > 0
+    ? `${forbidden.join(' and ')} cannot be used here: it would run with every later read.`
+    : undefined;
 }
 
 /** Why the command itself, whatever its pipelines hold, is not a known read. */

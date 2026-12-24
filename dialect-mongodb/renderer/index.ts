@@ -1,18 +1,28 @@
 import { createElement } from 'react';
-import { FileJson } from 'lucide-react';
+import { FileJson, ListOrdered, ListTree, Network } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
+import {
+  LazyMongoIndexesTab,
+  LazyMongoSchemaTab,
+  MONGO_INDEXES_TAB_KIND,
+  MONGO_SCHEMA_TAB_KIND
+} from './collectionTabs';
 import { mongoConnectionUi } from './connection';
 import { forgetSettings } from './documents/documentsMemory';
 import { LazyMongoDocumentsTab, MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
 import { forgetStagedEdits, stagedEdits } from './documents/stagedEdits.store';
 import { mongoEditorUi } from './editor';
 import { mongoIcon } from './icon';
+import { MongoAppEffects } from './MongoAppEffects';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
-import { TransferDialogs } from './transfer/TransferDialogs';
+import { LazyMongoTopologyTab, MONGO_TOPOLOGY_TAB_KIND } from './topology/topologyTabKind';
 import { mongoUi } from './ui';
+import { forgetValidationDraft, hasUnsavedRules } from './validation/validationDrafts.store';
+
+const TAB_ICON = { size: 14, className: 'text-accent' };
 
 export const mongoRenderer = defineRendererExtension({
   kind: 'dialect',
@@ -25,12 +35,11 @@ export const mongoRenderer = defineRendererExtension({
   icon: mongoIcon,
   telemetry: new MongoTelemetryProvider(),
   activate(ctx) {
-    ctx.appEffects.register(TransferDialogs);
     ctx.tabKinds.register({
       id: MONGO_DOCUMENTS_TAB_KIND,
       title: 'Documents',
       component: LazyMongoDocumentsTab,
-      icon: () => createElement(FileJson, { size: 14, className: 'text-accent' }),
+      icon: () => createElement(FileJson, TAB_ICON),
       scope: 'session',
       persisted: true,
       unsavedEdits: {
@@ -43,6 +52,36 @@ export const mongoRenderer = defineRendererExtension({
         forgetStagedEdits(tabId);
       }
     });
+    ctx.tabKinds.register({
+      id: MONGO_SCHEMA_TAB_KIND,
+      title: 'Schema',
+      component: LazyMongoSchemaTab,
+      icon: () => createElement(ListTree, TAB_ICON),
+      scope: 'session',
+      persisted: true,
+      unsavedEdits: {
+        count: tabId => (hasUnsavedRules(tabId) ? 1 : 0),
+        describe: () => 'validation rules that were never saved'
+      },
+      onClosed: (_payload, tabId) => forgetValidationDraft(tabId)
+    });
+    ctx.tabKinds.register({
+      id: MONGO_INDEXES_TAB_KIND,
+      title: 'Indexes',
+      component: LazyMongoIndexesTab,
+      icon: () => createElement(ListOrdered, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_TOPOLOGY_TAB_KIND,
+      title: 'Topology',
+      component: LazyMongoTopologyTab,
+      icon: () => createElement(Network, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.appEffects.register(MongoAppEffects);
   }
 });
 

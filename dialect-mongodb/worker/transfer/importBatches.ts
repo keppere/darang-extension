@@ -39,10 +39,11 @@ import {
 import { insertDocuments } from '../mongoInserts';
 import { readRaw } from '../mongoReads';
 import type { MongoRun } from '../mongoRuns';
-import { writeFailure, writeScope } from '../mongoSaving';
+import { writeScope } from '../mongoSaving';
+import { writeFailure } from '../mongoWriteErrors';
 
-/** Not allowed, or not the primary: the server took nothing. */
-const NOTHING_WRITTEN: ReadonlySet<unknown> = new Set([13, 18, 10107, 13435]);
+/** Not allowed: the server took nothing. "Not the primary" is no such answer, since it may answer the second try. */
+const NOTHING_WRITTEN: ReadonlySet<unknown> = new Set([13, 18]);
 
 function refuse(message: string): never {
   throw mongoError('MONGO_REFUSED', message);
@@ -305,7 +306,11 @@ export function replaceProblems(
     return all(isRejected ? 'rejected' : 'unconfirmed', message);
   }
   const listed = [err.writeErrors].flat();
-  if (listed.length === 0 && NOTHING_WRITTEN.has(err.code)) return all('rejected', message);
+  if (
+    listed.length === 0 &&
+    (NOTHING_WRITTEN.has(err.code) || err.hasErrorLabel('NoWritesPerformed'))
+  )
+    return all('rejected', message);
   const rejected = new Map(
     listed.map(({ index, errmsg }) => [planned[index]?.at, errmsg ?? err.message])
   );

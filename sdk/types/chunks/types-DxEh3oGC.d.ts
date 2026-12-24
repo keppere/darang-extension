@@ -78,7 +78,10 @@ interface DatabaseAdapter {
     getServerStats?(database?: string): Promise<DbServerStats>;
     /** Gracefully close all connections */
     disconnect(): Promise<void>;
-    /** Forcefully terminate any active queries */
+    /**
+     * Forcefully terminate any active queries. A query whose end the server does not confirm rejects with
+     * `ESTOPUNCONFIRMED`, and the tab then shows its message.
+     */
     terminate?(): Promise<void>;
     /** Atomic online backup of the database file to `destPath` (file engines). */
     backup?(destPath: string, database?: string): Promise<void>;

@@ -19,6 +19,7 @@ import {
 } from './mongoConfig';
 import { classifyMongoConnectError } from './mongoErrors';
 import { checkMongoReadOnlyQuery } from './mongoReadOnly';
+import { redactMongoQuery } from './mongoRedactor';
 import { describeMongoUri, formatMongoUri, parseMongoUri } from './mongoUri';
 
 export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
@@ -40,6 +41,7 @@ export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
   isPrimaryIndex: index => index.name === '_id_',
   classifyConnectError: classifyMongoConnectError,
   readOnlyGuard: (query, mode) => (mode === 'mongo' ? checkMongoReadOnlyQuery(query) : undefined),
+  redactQuery: redactMongoQuery,
   parameterlessQueryModes: ['mongo'],
   // The connection test names the servers that did not answer.
   providesConnectionNote: true,
@@ -63,5 +65,7 @@ export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
 
 export * from './mongoConfig';
 export * from './mongoErrors';
+export * from './mongoGuard';
+export * from './mongoRedactor';
 export * from './mongoUri';
 export * from './mongoUriOptions';

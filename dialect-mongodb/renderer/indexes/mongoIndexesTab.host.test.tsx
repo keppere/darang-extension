@@ -1,0 +1,226 @@
+// @vitest-environment happy-dom
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+const connection = vi.hoisted(() => ({ status: 'connected' }));
+vi.mock('@host/renderer/query', () => ({
+  useHostConnectionStatuses: () => ({ c1: connection.status }),
+  connectHostConnection: vi.fn(() => Promise.resolve({ status: 'connected' }))
+}));
+vi.mock('@host/renderer/dialogs', () => ({
+  hostDialogs: { alert: vi.fn(() => Promise.resolve()), confirm: vi.fn() }
+}));
+vi.mock('../mongo.api', () => ({ callMongo: vi.fn() }));
+
+import { hostDialogs } from '@host/renderer/dialogs';
+import type { MongoIndex, MongoListIndexesResult } from '@ext/dialect-mongodb/shared/indexOps';
+import { callMongo } from '../mongo.api';
+import { MongoIndexesTab } from './MongoIndexesTab';
+
+const target = { database: 'shop', collection: 'orders' };
+const payload = { connectionId: 'c1', ...target };
+
+const indexOf = (name: string, more: Partial<MongoIndex> = {}): MongoIndex => ({
+  name,
+  keys: [{ field: name.split('_')[0], direction: '1' }],
+  isUnique: false,
+  isSparse: false,
+  isHidden: false,
+  isBuilding: false,
+  ...more
+});
+
+const LIST: MongoListIndexesResult = {
+  indexes: [
+    indexOf('_id_', { keys: [{ field: '_id', direction: '1' }], protection: 'Needed.' }),
+    indexOf('at_-1', {
+      keys: [{ field: 'at', direction: '-1' }],
+      isUnique: true,
+      expireAfterSeconds: 3600,
+      partialFilterEjson: '{"status":"open"}',
+      sizeBytes: 20480,
+      use: { operations: 1234, sinceMs: 0 }
+    })
+  ]
+};
+
+type Op = Parameters<typeof callMongo>[1];
+let answers: Partial<Record<Op, () => unknown>>;
+const requestsOf = (op: Op) =>
+  vi.mocked(callMongo).mock.calls.flatMap(([, called, req]) => (called === op ? [req] : []));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  connection.status = 'connected';
+  answers = { 'mongo.listIndexes': () => LIST };
+  vi.mocked(callMongo).mockImplementation(
+    async (_connectionId, op) => (await answers[op]?.()) as never
+  );
+});
+afterEach(cleanup);
+
+async function openTab() {
+  const view = render(
+    <StrictMode>
+      <MongoIndexesTab tabId="t" isActive payload={payload} />
+    </StrictMode>
+  );
+  await screen.findByTestId('mongo-indexes');
+  return view;
+}
+
+const row = (name: string) => {
+  const found = screen.getAllByTestId('mongo-index').find(({ dataset }) => dataset.index === name);
+  if (!found) throw new Error(`No index ${name}`);
+  return within(found);
+};
+const button = (name: string, action: 'hide' | 'drop') =>
+  row(name).getByTestId<HTMLButtonElement>(`mongo-index-${action}`);
+
+describe('the list', () => {
+  it('shows keys, options, size and use', async () => {
+    await openTab();
+    const index = row('at_-1');
+    expect(index.getByLabelText('descending')).toBeTruthy();
+    expect(index.getByText('unique')).toBeTruthy();
+    expect(index.getByText('expires after 3,600 s')).toBeTruthy();
+    expect(index.getByText('{ status: "open" }')).toBeTruthy();
+    expect(index.getByText('1,234 times')).toBeTruthy();
+    expect(row('_id_').getAllByText('–')).toHaveLength(2);
+  });
+
+  it('says why there is no use and no size', async () => {
+    answers['mongo.listIndexes'] = () => ({
+      ...LIST,
+      sizeUnavailable: 'No size here.',
+      useUnavailable: 'Needs the clusterMonitor role.'
+    });
+    await openTab();
+    expect(screen.getByTestId('mongo-indexes-no-size').textContent).toBe('No size here.');
+    expect(screen.getByTestId('mongo-indexes-no-use').textContent).toContain('clusterMonitor');
+  });
+
+  it('shows an error with a retry', async () => {
+    answers['mongo.listIndexes'] = () => Promise.reject(new Error('not authorized'));
+    render(<MongoIndexesTab tabId="t" isActive payload={payload} />);
+    const error = await screen.findByTestId('mongo-indexes-error');
+    expect(error.textContent).toContain('not authorized');
+    answers['mongo.listIndexes'] = () => LIST;
+    fireEvent.click(screen.getByText('Retry'));
+    await screen.findByTestId('mongo-indexes');
+  });
+});
+
+describe('changes', () => {
+  it('leaves the index on _id alone', async () => {
+    await openTab();
+    expect(button('_id_', 'hide').disabled).toBe(true);
+    expect(button('_id_', 'drop').disabled).toBe(true);
+    expect(button('at_-1', 'drop').disabled).toBe(false);
+  });
+
+  it('offers none on a read-only connection, and says so', async () => {
+    answers['mongo.listIndexes'] = () => ({ ...LIST, changeRefusal: 'Read-only.' });
+    await openTab();
+    expect(screen.getByTestId('mongo-indexes-refusal').textContent).toBe('Read-only.');
+    expect(screen.getByTestId<HTMLButtonElement>('mongo-indexes-new').disabled).toBe(true);
+    expect(button('at_-1', 'hide').disabled).toBe(true);
+  });
+
+  it('hides an index and reads the list again', async () => {
+    await openTab();
+    const before = requestsOf('mongo.listIndexes').length;
+    fireEvent.click(button('at_-1', 'hide'));
+    await waitFor(() => expect(requestsOf('mongo.listIndexes')).toHaveLength(before + 1));
+    expect(requestsOf('mongo.setIndexHidden')).toEqual([
+      { ...target, index: 'at_-1', isHidden: true }
+    ]);
+  });
+
+  it('drops an index only once it is confirmed', async () => {
+    await openTab();
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false);
+    fireEvent.click(button('at_-1', 'drop'));
+    await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalledTimes(1));
+    expect(requestsOf('mongo.dropIndex')).toEqual([]);
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
+    fireEvent.click(button('at_-1', 'drop'));
+    await waitFor(() =>
+      expect(requestsOf('mongo.dropIndex')).toEqual([{ ...target, index: 'at_-1' }])
+    );
+  });
+
+  it('shows why a change failed', async () => {
+    answers['mongo.setIndexHidden'] = () => Promise.reject(new Error('needs collMod'));
+    await openTab();
+    fireEvent.click(button('at_-1', 'hide'));
+    await waitFor(() =>
+      expect(hostDialogs.alert).toHaveBeenCalledWith({ title: 'Error', message: 'needs collMod' })
+    );
+  });
+});
+
+describe('a new index', () => {
+  async function openDialog() {
+    await openTab();
+    fireEvent.click(screen.getByTestId('mongo-indexes-new'));
+    return screen.findByRole('dialog');
+  }
+  const type = (field: HTMLElement, value: string) =>
+    fireEvent.change(field, { target: { value } });
+
+  it('shows what is missing only once it is asked for, then builds it', async () => {
+    answers['mongo.createIndex'] = () => ({ name: 'n_1', existed: false });
+    const dialog = within(await openDialog());
+    expect(dialog.queryByText('Every key needs a field')).toBeNull();
+    fireEvent.click(dialog.getByTestId('mongo-index-create'));
+    expect(dialog.getByText('Every key needs a field')).toBeTruthy();
+    expect(requestsOf('mongo.createIndex')).toEqual([]);
+
+    type(dialog.getByLabelText('Field 1'), 'n');
+    expect(dialog.getByTestId<HTMLInputElement>('mongo-index-name').placeholder).toBe('n_1');
+    fireEvent.click(dialog.getByTestId('mongo-index-create'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(requestsOf('mongo.createIndex')).toEqual([
+      {
+        ...target,
+        keys: [{ field: 'n', kind: 'asc' }],
+        isUnique: false,
+        isSparse: false,
+        isHidden: false
+      }
+    ]);
+  });
+
+  it('stays open with the reason when the server refuses', async () => {
+    answers['mongo.createIndex'] = () => Promise.reject(new Error('duplicate key'));
+    const dialog = within(await openDialog());
+    type(dialog.getByLabelText('Field 1'), 'n');
+    fireEvent.click(dialog.getByTestId('mongo-index-create'));
+    expect((await dialog.findByTestId('mongo-index-error')).textContent).toBe('duplicate key');
+  });
+
+  it('stops the build before it closes', async () => {
+    let reject: (error: Error) => void = () => undefined;
+    answers['mongo.createIndex'] = () => new Promise((_resolve, no) => (reject = no));
+    const dialog = within(await openDialog());
+    type(dialog.getByLabelText('Field 1'), 'n');
+    fireEvent.click(dialog.getByTestId('mongo-index-create'));
+    fireEvent.click(await dialog.findByText('Stop'));
+    const call = vi.mocked(callMongo).mock.calls.find(([, op]) => op === 'mongo.createIndex');
+    expect(call?.[3]?.signal?.aborted).toBe(true);
+    reject(new Error('Stopped'));
+    fireEvent.click(await dialog.findByText('Cancel'));
+    expect(dialog.queryByTestId('mongo-index-error')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says so when the index was there already', async () => {
+    answers['mongo.createIndex'] = () => ({ name: 'at_-1', existed: true });
+    const dialog = within(await openDialog());
+    type(dialog.getByLabelText('Field 1'), 'at');
+    fireEvent.click(dialog.getByTestId('mongo-index-create'));
+    expect((await screen.findByTestId('mongo-indexes-built')).textContent).toContain('at_-1');
+  });
+});

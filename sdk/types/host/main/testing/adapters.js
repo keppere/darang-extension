@@ -28,6 +28,7 @@ var defaultExportCapabilities = {
   maxRowsPerInsert: null,
   ddlTargetDialects: ["ansi"],
   supportsDatabaseCreate: false,
+  supportsDatabaseDrop: false,
   foreignKeyLoadGuard: null,
   sessionPreamble: null,
   maxInsertBytes: null,

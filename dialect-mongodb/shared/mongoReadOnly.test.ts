@@ -17,7 +17,9 @@ describe('checkMongoReadOnlyQuery', () => {
     'db.orders.aggregate([{ $facet: { a: [{ $match: {} }] } }, { $out: "x" }])',
     'db.orders.find({ $where: "sleep(1000)" })',
     'db.orders.find({ $expr: { $function: { body: "x", args: [], lang: "js" } } })',
+    'db.runCommand({ shutdown: 1 })',
     'db.runCommand({ explain: { delete: "orders", deletes: [] } })',
+    'db.orders.aggregate([{ $group: { _id: null, n: { $_internalJsReduce: { data: { k: 1, v: 1 }, eval: "function() {}" } } } }])',
     'db.orders.find({',
     'while (true) {}'
   ])('refuses %j and says why', query => {

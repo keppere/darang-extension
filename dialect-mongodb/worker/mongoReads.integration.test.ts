@@ -177,6 +177,104 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
     made.reverse();
   });
 
+  it('shows each document once when many have the same sort value', async () => {
+    const { collection, native } = newCollection();
+    if (isSharded) await shardCollection(root, collection, { _id: 'hashed' });
+    const count = 600;
+    await native.insertMany(
+      Array.from(
+        { length: count },
+        (_, n) => ({ _id: `${(n * 7919) % count}`, half: n % 2 }) as Document
+      )
+    );
+    const { collection: view } = newCollection();
+    await client.db(database).createCollection(view, { viewOn: collection, pipeline: [] });
+    const sortEjson = ejson({ half: new Int32(1) });
+    const seen = async (req: Omit<MongoFindPageRequest, 'database' | 'limit'>) =>
+      new Set((await pagesOf({ limit: 50, ...req })).flat().map(idOf)).size;
+    expect(await seen({ collection, sortEjson })).toBe(count);
+    expect(await seen({ collection: view })).toBe(count);
+    expect(await seen({ collection: view, sortEjson })).toBe(count);
+    expect(await seen({ collection, collationEjson: '{"locale":"en"}' })).toBe(count);
+    await native.createIndex({ half: 1 });
+    expect(await seen({ collection, sortEjson })).toBe(count);
+    made.reverse();
+  }, 30_000);
+
+  it('goes on past documents that show only a part of their _id', async () => {
+    const { collection, native } = newCollection();
+    const ids = Array.from({ length: 10 }, (_, n) => ({ x: n, y: n % 2 }));
+    await native.insertMany(ids.map(_id => ({ _id }) as unknown as Document));
+    for (const projection of [{ '_id.y': new Int32(1) }, { _id: { y: new Int32(1) } }]) {
+      const pages = await pagesOf({ collection, limit: 3, projectionEjson: ejson(projection) });
+      expect(pages.map(page => page.length)).toEqual([3, 3, 3, 1]);
+    }
+  });
+
+  it('pages through a text search and through the nearest places', async () => {
+    const { collection, native } = newCollection();
+    await native.createIndex({ name: 'text' });
+    await native.createIndex({ at: '2dsphere' });
+    await native.insertMany(
+      Array.from({ length: 7 }, (_, n) => ({
+        _id: `${(n * 5) % 7}`,
+        name: 'red apple',
+        at: { type: 'Point', coordinates: [n, 0] }
+      })) as unknown as Document[]
+    );
+    const filterEjson = ejson({ $text: { $search: 'apple' } });
+    for (const sortEjson of [undefined, ejson({ score: { $meta: 'textScore' } })]) {
+      const pages = await pagesOf({ collection, limit: 3, filterEjson, sortEjson });
+      expect(new Set(pages.flat().map(idOf)).size).toBe(7);
+    }
+    const $geometry = { type: 'Point', coordinates: [new Int32(0), new Int32(0)] };
+    const near = ejson({ at: { $nearSphere: { $geometry } } });
+    const nearest = (await pagesOf({ collection, limit: 3, filterEjson: near })).flat().map(idOf);
+    expect(nearest).toEqual(['"0"', '"5"', '"3"', '"1"', '"6"', '"4"', '"2"']);
+  });
+
+  it('stops reading a page of large documents after a while', async () => {
+    const { collection, native } = newCollection();
+    const text = 'x'.repeat(15 * MEGABYTE);
+    for (let _id = 0; _id < 6; _id++) await native.insertOne({ _id, text } as Document);
+    const pages = await pagesOf({ collection, limit: 50 });
+    expect(pages.map(page => page.length)).toEqual([4, 2]);
+    expect(new Set(pages.flat().map(idOf)).size).toBe(6);
+  }, 60_000);
+
+  it.runIf(isSharded)('tells apart what has the same _id in another shard', async () => {
+    const { collection, native } = newCollection();
+    await shardCollection(root, collection, { region: 1 });
+    const namespace = `${database}.${collection}`;
+    const admin = root.db('admin');
+    await admin.command({ split: namespace, middle: { region: 'm' } });
+    const { shards } = await admin.command({ listShards: 1 });
+    const [first, second] = shards.map(({ _id }: { _id: string }) => _id);
+    await admin.command({ moveChunk: namespace, find: { region: 'a' }, to: first });
+    await admin.command({ moveChunk: namespace, find: { region: 'z' }, to: second });
+    await native.insertMany(
+      Array.from({ length: 16 }, (_, n) => [
+        { _id: new Int32(n), region: 'a' },
+        { _id: new Double(n), region: 'z' }
+      ]).flat() as unknown as Document[]
+    );
+    for (const limit of [1, 2, 5]) {
+      const pages = await pagesOf({ collection, limit });
+      expect(pages.flat(), `${limit} a page`).toHaveLength(32);
+    }
+
+    const readKey = (keyEjson: string) => readDocument(adapter, { database, collection, keyEjson });
+    await expect(readKey('{"_id":{"$numberInt":"1"}}')).rejects.toMatchObject({
+      code: 'MONGO_REFUSED'
+    });
+    await native.insertOne({ _id: 'big', text: 'x'.repeat(2 * MEGABYTE) } as unknown as Document);
+    const filterEjson = '{"_id":"big"}';
+    const [stub] = (await pagesOf({ collection, limit: 1, filterEjson })).flat();
+    expect(stub).toMatchObject({ keyEjson: '{"_id":"big","region":null}' });
+    const read = await readKey('{"_id":"big","region":null}');
+    expect(read.documentEjson).toContain('xxx');
+  });
+
   it('caps a page in bytes and sends a stub for a document over 1 MB', async () => {
     const { collection, native } = newCollection();
     const text = (size: number) => 'x'.repeat(size);
@@ -217,6 +315,17 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
       count: 2,
       isEstimate: false
     });
+  });
+
+  it('counts by the collation asked for, as a page does', async () => {
+    const { collection, native } = newCollection();
+    await native.insertMany([{ a: 'Red' }, { a: 'red' }, { a: 'blue' }]);
+    const query = { database, collection, filterEjson: '{"a":"red"}' };
+    expect(await countDocuments(adapter, query)).toMatchObject({ count: 1 });
+    const collationEjson = '{"locale":"en","strength":{"$numberInt":"2"}}';
+    expect(await countDocuments(adapter, { ...query, collationEjson })).toMatchObject({ count: 2 });
+    const page = await findPage(adapter, { ...query, collationEjson, limit: 10 });
+    expect(page.documents).toHaveLength(2);
   });
 
   it('stops a page that takes long, and honours its time limit', async () => {

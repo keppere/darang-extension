@@ -706,6 +706,8 @@ export interface IpcChannels {
     res: QueryResult & {
       /** Present when the worker refused the run with `ECONFIRM`; carries the reason to show the user. */
       confirmationRequired?: string;
+      /** Present when a stopped run of a query tab may still be going on the server; carries what to say about it. */
+      stopUnconfirmed?: string;
     };
   };
   'query:scan-file': { req: { connectionId: string; filePath: string }; res: RunFileScan };

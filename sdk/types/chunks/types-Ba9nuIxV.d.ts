@@ -1,10 +1,6 @@
 import { DialectId } from '@shared/types/connection.types';
-import { TableInfo, ColumnInfo } from '@shared/types/query.types';
-
-interface TableSchema {
-    table: TableInfo;
-    columns: ColumnInfo[];
-}
+import { ColumnInfo } from '@shared/types/query.types';
+import { T as TableSchema } from './schema.queries-CG57mtBQ.js';
 
 /** One entry of the flattened, multi-schema-merged table list the engine traverses. */
 type SchemaEntry = TableSchema & {
@@ -43,4 +39,4 @@ interface CompletionDialectStrategy {
     prewarmCaches(ctx: DialectRuntimeContext, schemasInPlay: SchemaEntry[]): Promise<void>;
 }
 
-export type { CompletionDialectStrategy as C, DialectRuntimeContext as D, SchemaEntry as S, TableSchema as T };
+export type { CompletionDialectStrategy as C, DialectRuntimeContext as D, SchemaEntry as S };

@@ -3,6 +3,7 @@ export { COMMAND_OPTIONS } from './mongoCommand';
 export type {
   MongoCommand,
   MongoCommandKind,
+  MongoCommandOf,
   MongoExplainVerbosity,
   MongoExplainableCommand,
   MongoUpdate

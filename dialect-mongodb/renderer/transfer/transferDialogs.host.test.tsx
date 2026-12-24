@@ -25,7 +25,7 @@ import { cancelJob, runDialectJob } from '@host/renderer/jobs';
 import { refreshHostDatabaseSchema } from '@host/renderer/query';
 import type { MongoImportPreview } from '@ext/dialect-mongodb/shared/transfer/ops';
 import { callMongo, startMongoJob } from '../mongo.api';
-import { mongoUi } from '../ui';
+import { transferCollectionItems } from './menuItems';
 import { openExportDialog, openImportDialog, useTransferDialog } from './transferDialog.store';
 import { TransferDialogs } from './TransferDialogs';
 // Loaded here, so that no test waits for a dialog's code.
@@ -405,34 +405,29 @@ describe('the import dialog', () => {
 // ── Menus ──
 
 describe('the menu entries', () => {
-  const context = {
-    connectionId: 'c1',
-    database: 'shop',
-    schema: undefined,
-    kind: 'table' as const,
-    itemName: 'orders',
-    isReadOnly: false,
-    readOnlySuffix: ' (read-only)'
+  const items = (change: { collection?: string; database?: string } & Partial<typeof writable>) => {
+    const { collection = 'orders', database = 'shop', ...state } = change;
+    const ref = { connectionId: 'c1', database, collection };
+    return transferCollectionItems(ref, { ...writable, ...state });
   };
-  const items = (change: object) =>
-    mongoUi.tableMenu
-      .ownItems?.({ ...context, ...change })
-      .map(({ label, disabled }) => [label, disabled ?? false]);
+  const writable = { isView: false, isReadOnly: false };
+  const labels = (...change: Parameters<typeof items>) =>
+    items(...change).map(({ label, disabled }) => [label, disabled ?? false]);
 
   it('import into and export a collection; a view and a system collection are only exported', () => {
     const exportOnly = [['Export Documents…', false]];
-    expect(items({})).toEqual([['Import Documents…', false], ...exportOnly]);
-    expect(items({ isReadOnly: true })).toEqual([
-      ['Import Documents… (read-only)', true],
+    expect(labels({})).toEqual([['Import Documents…', false], ...exportOnly]);
+    expect(labels({ isReadOnly: true })).toEqual([
+      ['Import Documents… (This connection is read-only)', true],
       ...exportOnly
     ]);
-    expect(items({ kind: 'view' })).toEqual(exportOnly);
-    expect(items({ itemName: 'system.views' })).toEqual(exportOnly);
-    expect(items({ database: 'config' })).toEqual(exportOnly);
+    expect(labels({ isView: true })).toEqual(exportOnly);
+    expect(labels({ collection: 'system.views' })).toEqual(exportOnly);
+    expect(labels({ database: 'config' })).toEqual(exportOnly);
   });
 
   it('open the dialogs', () => {
-    mongoUi.tableMenu.ownItems?.(context)[1].onClick?.();
+    items({})[1].onClick?.();
     expect(useTransferDialog.getState().dialog).toEqual({ kind: 'export', subject });
   });
 });
