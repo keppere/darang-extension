@@ -409,6 +409,8 @@ export interface AIResultPreview {
   truncated: boolean;
   /** Present when the query that produced this result failed. */
   error?: string;
+  /** The query the rows came from, for main to mask them by. Not shown to the model. */
+  statement?: string;
 }
 
 // ── Per-tool action unions ───────────────────────────────

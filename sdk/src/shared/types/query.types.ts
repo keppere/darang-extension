@@ -929,6 +929,8 @@ export interface DashboardWidgetOutput {
   truncated?: boolean;
   /** Rows the server produced when the result was capped (chart widgets) */
   totalRows?: number;
+  /** The query this came from. The widget's own text may have changed since. */
+  sql?: string;
 }
 
 export interface DashboardVariable {

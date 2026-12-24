@@ -71,6 +71,7 @@ export const redisCore: DialectCore<'redis'> = defineDialectCore<'redis'>({
   }
 });
 
+export * from './redisAssistant';
 export * from './redisCommandCatalog';
 export * from './redisCommandClassifier';
 export * from './redisConfig';

@@ -37,6 +37,9 @@ describe('redisRedactor', () => {
     expect(redactRedisCommandText('CONFIG SET requirepass "my secret pw"')).toBe(
       'CONFIG SET requirepass [REDACTED]'
     );
+    expect(redactRedisCommandText('CONFIG SET ldap.search_bind_passwd pw timeout 5')).toBe(
+      'CONFIG SET ldap.search_bind_passwd [REDACTED] timeout 5'
+    );
     expect(redactRedisCommandText('CONFIG SET maxmemory 100mb masterauth replSecret save ""')).toBe(
       'CONFIG SET maxmemory 100mb masterauth [REDACTED] save ""'
     );

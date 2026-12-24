@@ -1,10 +1,12 @@
 import type { DialectId } from '@shared/types/connection.types';
-import { assessReadOnlySql, type ReadOnlyVerdict } from './readOnlySqlGuard';
+import { assessDialectRead } from './dialectReadGuard';
+import type { ReadOnlyVerdict } from './readOnlySqlGuard';
 
 export type WidgetSqlVerdict = ReadOnlyVerdict;
 
 /**
- * Assesses whether a SQL query is strictly read-only and safe to run in a chart widget.
+ * Assesses whether a query is strictly read-only and safe to run in a chart widget. On a dialect without SQL its own
+ * guard decides; the rules below are the SQL ones.
  *
  * Rules:
  * 1. Empty or whitespace-only SQL is allowed (the runner skips empty widgets itself).
@@ -16,8 +18,8 @@ export type WidgetSqlVerdict = ReadOnlyVerdict;
  * 6. Dangerous side-effecting functions are blocked.
  * 7. Statements classified as `write` or `destructive` by `assessSqlRisk` are blocked.
  *
- * Delegates to the unified `assessReadOnlySql` with the 'widget' profile.
+ * Delegates to the unified `assessDialectRead` with the 'widget' profile.
  */
 export function assessWidgetSql(sql: string, dialect: DialectId): WidgetSqlVerdict {
-  return assessReadOnlySql(sql, dialect, 'widget');
+  return assessDialectRead(sql, dialect, 'widget');
 }
