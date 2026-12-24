@@ -43,6 +43,16 @@ describe('documentRows', () => {
     expect(rows).toEqual([{ a: '9223372036854775807', b: 5, c: '0.10' }]);
   });
 
+  it('shows plain digits in a column of several numeric types', () => {
+    const { fields, rows } = documentRows([
+      mongoObject([['n', { kind: 'int', text: '20' }]]),
+      mongoObject([['n', { kind: 'decimal', text: '19.90' }]]),
+      mongoObject([['n', { kind: 'long', text: '9007199254740993' }]])
+    ]);
+    expect(fields[0].type).toBe('number');
+    expect(rows.map(row => row.n)).toEqual([20, '19.90', '9007199254740993']);
+  });
+
   it('shows a value of a mixed column so that its type can be read', () => {
     const { rows } = documentRows([doc({ a: long('9223372036854775807') }), doc({ a: date(0) })]);
     expect(rows[0].a).toBe('NumberLong("9223372036854775807")');

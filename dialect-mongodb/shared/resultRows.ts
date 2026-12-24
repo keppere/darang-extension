@@ -42,10 +42,12 @@ export interface ResultRows {
   readonly omittedFields: number;
 }
 
+type ColumnType = MongoValueKind | 'number' | 'mixed';
+
 interface Column {
   readonly name: string;
-  /** The one type of its values, `null` aside; `mixed` when there are several. */
-  type?: MongoValueKind | 'mixed';
+  /** The one type of its values, `null` aside; `number` for several numeric ones, `mixed` for any others. */
+  type?: ColumnType;
   /** Documents that have the field. */
   present: number;
 }
@@ -69,7 +71,7 @@ function columnsOf(documents: readonly MongoObject[]): Column[] {
       columns.set(name, column);
       column.present++;
       if (value.kind === 'null') continue;
-      column.type = column.type === undefined || column.type === value.kind ? value.kind : 'mixed';
+      column.type = typeWith(column.type, value.kind);
     }
   }
   const id = columns.get('_id');
@@ -78,10 +80,17 @@ function columnsOf(documents: readonly MongoObject[]): Column[] {
     : [...columns.values()];
 }
 
+const NUMERIC: ReadonlySet<ColumnType> = new Set(['int', 'long', 'double', 'decimal', 'number']);
+
+function typeWith(type: ColumnType | undefined, kind: MongoValueKind): ColumnType {
+  if (type === undefined || type === kind) return kind;
+  return NUMERIC.has(type) && NUMERIC.has(kind) ? 'number' : 'mixed';
+}
+
 function fieldInfo({ name, type = 'null', present }: Column, documents: number): FieldInfo {
   return {
     name,
-    type: type === 'mixed' ? type : TYPE_NAMES[type],
+    type: type === 'mixed' || type === 'number' ? type : TYPE_NAMES[type],
     nullable: true,
     ...(type === 'date' ? { temporal: 'instant' as const } : {}),
     ...(present < documents ? { sparse: true } : {})

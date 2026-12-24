@@ -59,7 +59,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
     expect(fields.map(({ name, type }) => [name, type])).toEqual([
       ['_id', 'int'],
       ['status', 'string'],
-      ['total', 'mixed'],
+      ['total', 'number'],
       ['at', 'date'],
       ['items', 'array']
     ]);
@@ -68,7 +68,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
       {
         _id: 3,
         status: 'paid',
-        total: 'NumberLong("9007199254740993")',
+        total: '9007199254740993',
         at: undefined,
         items: '[{ sku: "a" }]'
       }
