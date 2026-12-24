@@ -103,6 +103,11 @@ interface AbcGridProps {
     maxRows?: number;
     /** The display rows (indices into `rows`) that the selection covers changed. */
     onSelectedRowsChange?: (rowIndices: number[]) => void;
+    /**
+     * The caller has its own editor: a double click or Enter on a cell calls this and the grid opens none. Enter needs the
+     * field's `isEditable`, as with the grid's own editors.
+     */
+    onEditCell?: (rowIndex: number, colName: string) => void;
     /** Header cell click handler. */
     onHeaderClick?: (colName: string) => void;
     /** Stretch the columns to fill the grid's width when they are narrower than it (they scroll when wider). */
