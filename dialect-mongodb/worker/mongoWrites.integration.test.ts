@@ -594,7 +594,13 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('writing to a %s', (name, port) => {
       expect(kinds(await edit(collection, [fields(fresh, set(['region'], 'us'))]))).toEqual([
         'refused'
       ]);
-      const key = id === 1 ? { _id: id, region: 'eu', x: { y: 1 } } : { _id: id };
+      const key =
+        id === 1 ? { _id: id, region: 'eu', x: { y: 1 } } : { _id: id, region: null, x: null };
+      const incomplete: MongoDeleteTarget = {
+        kind: 'uncompared',
+        keyEjson: ejson({ _id: new Int32(id) })
+      };
+      expect(kinds(await remove(collection, [incomplete]))).toEqual(['refused']);
       const wrong: MongoDeleteTarget = {
         kind: 'uncompared',
         keyEjson: ejson({ ...key, region: 'us' })

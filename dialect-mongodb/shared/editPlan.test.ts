@@ -3,7 +3,9 @@ import {
   MAX_EDITABLE_BYTES,
   MAX_EDITED_BYTES,
   collectionEditRefusal,
+  documentKey,
   planDelete,
+  planDocumentLookup,
   planFieldEdits,
   planReplacement,
   type MongoEditTarget,
@@ -390,6 +392,24 @@ describe('sizes', () => {
       reason: expect.stringMatching(/8 MB/)
     });
     expect(planReplacement(TARGET, sized(1), large)).toMatchObject({ kind: 'replace' });
+  });
+
+  it('does not look for a document by a key without the shard key', () => {
+    const sharded = { ...TARGET, shardKey: ['region', 'address.city'] };
+    const old = doc('{ _id: 1, region: "eu" }');
+    for (const plan of [
+      planDelete(sharded, { kind: 'stub', key: old }),
+      planDocumentLookup(sharded, old)
+    ]) {
+      expect(plan).toMatchObject({
+        kind: 'refused',
+        reason: expect.stringContaining('"address"')
+      });
+    }
+    const key = documentKey(sharded, old);
+    expect(key).toEqual(doc('{ _id: 1, region: "eu", address: null }'));
+    expect(planDelete(sharded, { kind: 'stub', key })).toMatchObject({ kind: 'delete' });
+    expect(planDocumentLookup(sharded, key)).toMatchObject({ kind: 'lookup' });
   });
 
   it('deletes a larger document, or a stub, by its key alone and says so', () => {

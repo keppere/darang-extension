@@ -4,7 +4,11 @@
 
 import { MongoBulkWriteError, ObjectId, type Document } from 'mongodb';
 import { bsonByteLength } from '@ext/dialect-mongodb/shared/bsonSize';
-import { planDocumentLookup, type MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
+import {
+  documentKey,
+  planDocumentLookup,
+  type MongoEditTarget
+} from '@ext/dialect-mongodb/shared/editPlan';
 import { readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import {
   mongoObject,
@@ -18,7 +22,7 @@ import type {
 } from '@ext/dialect-mongodb/shared/ops';
 import type { MongoAdapter } from './MongoAdapter';
 import { toBsonDocument } from './bsonWriter';
-import { readCollectionFacts, SECONDARY_REFUSAL } from './mongoCollection';
+import { readCollectionFacts } from './mongoCollection';
 import {
   inTransaction,
   NO_TRANSACTIONS,
@@ -126,7 +130,7 @@ async function inserted(
   document: MongoObject
 ): Promise<MongoWriteOutcome> {
   if (!getsServerClock(document)) return { kind: 'done', documentEjson: writeEjson(document) };
-  const lookup = planDocumentLookup(target, document);
+  const lookup = planDocumentLookup(target, documentKey(target, document));
   if (lookup.kind === 'refused') return { kind: 'done' };
   return savedDocument(scope, { keyFilter: lookup.filter, collation: lookup.collation });
 }
@@ -196,10 +200,10 @@ export function insertDocuments(
   const { documentEjsons, allOrNothing } = request;
   return adapter.runStoppable(
     async (client, run) => {
-      const { target } = await readCollectionFacts(client, run, server, request);
-      const refusal = insertRefusal(target, allOrNothing && !server.hasTransactions);
+      const { target, insertRefusal } = await readCollectionFacts(client, run, server, request);
+      const needsTransaction = allOrNothing && !server.hasTransactions;
+      const refusal = insertRefusal ?? (needsTransaction ? NO_TRANSACTIONS : undefined);
       if (refusal) return refusedAll(documentEjsons.length, refusal);
-      if (server.isDirectSecondary) return refusedAll(documentEjsons.length, SECONDARY_REFUSAL);
       const scope = writeScope(client, run, request);
       const entries = documentEjsons.map(newDocument);
       const insert = allOrNothing ? insertTogether : insertEach;
@@ -207,10 +211,4 @@ export function insertDocuments(
     },
     { signal }
   );
-}
-
-function insertRefusal(target: MongoEditTarget, lacksTransactions: boolean): string | undefined {
-  if (target.collectionKind === 'view') return 'A view is read-only.';
-  if (target.collection.startsWith('system.')) return 'System collections are read-only here.';
-  return lacksTransactions ? NO_TRANSACTIONS : undefined;
 }

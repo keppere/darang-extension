@@ -484,13 +484,34 @@ describe('closing the tab', () => {
 // ── What cannot be edited ──
 
 describe('what cannot be edited', () => {
+  const VIEW_INFO: MongoCollectionInfo = {
+    ...INFO,
+    kind: 'view',
+    editRefusal: 'A view is read-only.',
+    insertRefusal: 'A view is read-only.'
+  };
+
   it.each([
-    ['a view', { ...INFO, kind: 'view' }, 'A view is read-only.', true],
-    ['a time series', { ...INFO, kind: 'timeseries' }, 'time series', true],
-    ['a capped collection', { ...INFO, isCapped: true }, 'capped', false],
+    ['a view', VIEW_INFO, 'A view is read-only.', true],
+    [
+      'a time series',
+      { ...INFO, kind: 'timeseries', editRefusal: 'It is a time series collection.' },
+      'time series',
+      false
+    ],
+    [
+      'a capped collection',
+      { ...INFO, isCapped: true, editRefusal: 'It is capped.' },
+      'capped',
+      false
+    ],
     [
       'a read-only connection',
-      { ...INFO, editRefusal: 'This connection is read-only.' },
+      {
+        ...INFO,
+        editRefusal: 'This connection is read-only.',
+        insertRefusal: 'This connection is read-only.'
+      },
       'This connection is read-only.',
       true
     ]
@@ -520,11 +541,12 @@ describe('what cannot be edited', () => {
   });
 
   it('disables the menu and says why in it', async () => {
-    answers['mongo.collectionInfo'] = () => ({ ...INFO, kind: 'view' });
+    answers['mongo.collectionInfo'] = () => VIEW_INFO;
     await openTab();
     await waitFor(() => expect(screen.getByText('view')).toBeTruthy());
     fireEvent.contextMenu(table().getByText('open'));
-    expect(await screen.findByText('A view is read-only.')).toBeTruthy();
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByText('A view is read-only.')).toBeTruthy();
     const item = screen.getByText('Edit Value…').closest('[role="menuitem"]');
     expect(item?.getAttribute('aria-disabled')).toBe('true');
   });

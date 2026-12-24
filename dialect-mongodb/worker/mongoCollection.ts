@@ -4,10 +4,14 @@
 // ──────────────────────────────────────────────
 
 import { MongoServerError, type Document, type MongoClient } from 'mongodb';
-import { collectionEditRefusal, type MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
+import {
+  collectionEditRefusal,
+  collectionInsertRefusal,
+  type MongoEditTarget
+} from '@ext/dialect-mongodb/shared/editPlan';
 import { mongoObject, objectEntry, type MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import type { MongoCollectionTarget } from '@ext/dialect-mongodb/shared/ops';
-import type { MongoServerFacts } from './MongoAdapter.core';
+import type { MongoPlaceFacts } from './MongoAdapter.core';
 import { readBson } from './bsonReader';
 import type { MongoRun } from './mongoRuns';
 
@@ -19,13 +23,15 @@ export interface MongoCollectionFacts {
   readonly hasIdIndex: boolean;
   /** `_id` is unique only within a shard, unless the collection is sharded by it. */
   readonly idsMayRepeat: boolean;
+  /** Why no document can be changed or deleted, and why none can be added. */
   readonly editRefusal?: string;
+  readonly insertRefusal?: string;
 }
 
 const UNKNOWN_SHARD_KEY =
   'This collection is sharded and your user cannot see by which fields, so its documents cannot be told apart safely. Ask for read access to the database "config".';
 
-export const SECONDARY_REFUSAL = 'This server is a secondary, which takes no changes.';
+const SECONDARY_REFUSAL = 'This server is a secondary, which takes no changes.';
 
 const UNAUTHORIZED = 13;
 /** The aggregation stage is not known to this server. */
@@ -136,10 +142,25 @@ async function shardKeyOf(
   }
 }
 
+/** The server keeps its own records there: the shards and chunks of a cluster, the oplog of a replica set. */
+const SERVER_DATABASES: ReadonlySet<string> = new Set(['config', 'local']);
+
+/** Why nothing can be written at all, whatever the collection. */
+function placeRefusalOf(
+  database: string,
+  { isReadOnly, isDirectSecondary }: MongoPlaceFacts
+): string | undefined {
+  if (SERVER_DATABASES.has(database)) {
+    return `The database "${database}" belongs to the server and is read-only here.`;
+  }
+  if (isReadOnly) return 'This connection is read-only.';
+  return isDirectSecondary ? SECONDARY_REFUSAL : undefined;
+}
+
 export async function readCollectionFacts(
   client: MongoClient,
   run: MongoRun,
-  server: MongoServerFacts,
+  server: MongoPlaceFacts,
   request: MongoCollectionTarget
 ): Promise<MongoCollectionFacts> {
   const { kind, options, hasIdIndex } = await listed(client, run, request);
@@ -152,18 +173,19 @@ export async function readCollectionFacts(
     capped: capped?.kind === 'bool' && capped.value,
     ...(shardKey && shardKey !== 'hidden' ? { shardKey } : {})
   };
+  const placeRefusal = placeRefusalOf(request.database, server);
   const editRefusal =
     collectionEditRefusal(target) ??
-    (server.isDirectSecondary
-      ? 'This server is a secondary, which takes no changes.'
-      : undefined) ??
+    placeRefusal ??
     (shardKey === 'hidden' ? UNKNOWN_SHARD_KEY : undefined);
+  const insertRefusal = collectionInsertRefusal(target) ?? placeRefusal;
   const isShardedById = shardKey?.length === 1 && shardKey[0] === '_id';
   return {
     target,
     options,
     hasIdIndex,
     idsMayRepeat: shardKey !== undefined && !isShardedById,
-    ...(editRefusal ? { editRefusal } : {})
+    ...(editRefusal ? { editRefusal } : {}),
+    ...(insertRefusal ? { insertRefusal } : {})
   };
 }
