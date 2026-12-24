@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { errorLogMessage } from '@shared/utils/errors';
-import { classifyMongoConnectError, mongoError, normalizeMongoError } from './mongoErrors';
+import {
+  classifyMongoConnectError,
+  mongoError,
+  normalizeMongoError,
+  noUsableServer,
+  signInFailure
+} from './mongoErrors';
 
 const codeOf = (err: unknown) => (normalizeMongoError(err) as { code?: string }).code;
 
@@ -54,6 +60,43 @@ describe('normalizeMongoError', () => {
     });
   });
 
+  it('names every server that was tried, each with its reason', () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:1'), {
+      code: 'ECONNREFUSED'
+    });
+    const servers = new Map<string, object>([
+      ['db:1', { error: refused }],
+      ['db:2', { type: 'RSSecondary', error: null }],
+      ['db:3', { type: 'Unknown', error: null }]
+    ]);
+    const selection = Object.assign(new Error('Server selection timed out after 10000 ms'), {
+      name: 'MongoServerSelectionError',
+      reason: { servers }
+    });
+    expect(normalizeMongoError(selection)).toMatchObject({
+      code: 'ECONNREFUSED',
+      message:
+        'None of the servers could be used. db:1: connect ECONNREFUSED 10.0.0.1:1; db:2: it is a secondary; db:3: it did not answer in time'
+    });
+  });
+
+  it('puts a wrong set name before a server that is down, and cuts a long list', () => {
+    const down = { reason: 'connect ECONNREFUSED', code: 'ECONNREFUSED' };
+    const wrong = { address: 'db:9', reason: 'other set', code: 'MONGO_REPLICA_SET' };
+    expect(noUsableServer([{ address: 'db:1', ...down }, wrong])).toMatchObject({
+      code: 'MONGO_REPLICA_SET'
+    });
+    const many = Array.from({ length: 7 }, (_, at) => ({ address: `db:${at}`, ...down }));
+    expect(noUsableServer(many).message).toMatch(/db:4: connect ECONNREFUSED; and 2 more$/);
+  });
+
+  it('says where the server looked for the user', () => {
+    expect(signInFailure('shop').message).toContain('is not defined in the database "shop"');
+    expect(signInFailure('shop').message).toContain('Authentication database');
+    expect(signInFailure('admin').message).toContain('in another database than "admin"');
+    expect(errorLogMessage(signInFailure('shop'))).toBe('MongoDB error (AuthenticationFailed)');
+  });
+
   it('keeps an error that already has a text code, and wraps what is not an Error', () => {
     const err = Object.assign(new Error('x'), { code: 'ENOTFOUND' });
     expect(normalizeMongoError(err)).toBe(err);
@@ -66,6 +109,7 @@ describe('classifyMongoConnectError', () => {
     ['MONGO_LOOKUP', 'resolve'],
     ['MONGO_TUNNEL', 'tunnel'],
     ['MONGO_UNREACHABLE', 'connect'],
+    ['MONGO_REPLICA_SET', 'connect'],
     ['MONGO_TLS_REQUIRED', 'tls'],
     ['AuthenticationFailed', 'login'],
     ['ECONNREFUSED', undefined]

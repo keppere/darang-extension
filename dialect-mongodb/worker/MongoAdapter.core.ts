@@ -19,14 +19,20 @@ import {
   mongoHost,
   mongoSeeds,
   mongoServers,
-  normalizeMongoError
+  normalizeMongoError,
+  noUsableServer,
+  signInFailure
 } from '@ext/dialect-mongodb/shared';
 import { buildMongoClientSettings, mongoStopSettings } from './mongoClientOptions';
-import { answers, watchForUnreachableSeeds } from './mongoReachability';
+import { answers, watchServers } from './mongoReachability';
 import { MongoServerKiller, trackMongoServers } from './mongoRunKiller';
 import { MongoRuns, type MongoRun, type MongoRunSettings } from './mongoRuns';
 
 const log = rootLog.child('mongodb-adapter');
+
+/** By name: the driver is loaded with the adapter, and its classes are not needed for this. */
+const isSelectionFailure = (err: unknown) =>
+  err instanceof Error && err.name === 'MongoServerSelectionError';
 
 const PROBE_TIMEOUT_MS = 2_000;
 
@@ -166,14 +172,18 @@ export class MongoAdapterCore {
       };
     } catch (err) {
       if (client) await this.close(client);
-      throw this.connectFailure(normalizeMongoError(err), config);
+      throw this.connectFailure(normalizeMongoError(err), config, client);
     }
   }
 
   private async open(client: MongoClient): Promise<void> {
-    const { allFailed, stop } = watchForUnreachableSeeds(client);
+    const { allFailed, tried, stop } = watchServers(client);
     try {
       await Promise.race([client.connect(), allFailed]);
+    } catch (err) {
+      const servers = tried();
+      if (!isSelectionFailure(err) || servers.length === 0) throw err;
+      throw noUsableServer(servers);
     } finally {
       stop();
     }
@@ -192,7 +202,12 @@ export class MongoAdapterCore {
   }
 
   /** The driver's SRV failures that are not DNS errors have no code: no server listed, or one of another domain. */
-  private connectFailure(err: Error, config: ConnectionConfig): Error {
+  private connectFailure(err: Error, config: ConnectionConfig, client?: MongoClient): Error {
+    const { source, mechanism } = client?.options.credentials ?? {};
+    if ((err as { code?: unknown }).code === 'AuthenticationFailed' && source && mechanism) {
+      // A certificate and LDAP have their users outside the server's databases.
+      return source === '$external' ? err : signInFailure(source);
+    }
     const isLookup =
       mongoServers(config) === 'srv' &&
       (err.name === 'MongoAPIError' || err.name === 'MongoParseError');

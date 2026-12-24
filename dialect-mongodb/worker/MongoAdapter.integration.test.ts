@@ -123,6 +123,11 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
         code: 'AuthenticationFailed',
         step: 'login'
       });
+      const elsewhere = { mongoOptions: { authSource: DATABASE } };
+      expect(await failure(config(port, elsewhere))).toMatchObject({
+        code: 'AuthenticationFailed',
+        message: expect.stringContaining(`is not defined in the database "${DATABASE}"`)
+      });
       expect(await failure(config(port, { user: '' }), '')).toMatchObject({
         code: 'MONGO_LOGIN_REQUIRED',
         step: 'login'
@@ -168,6 +173,26 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
       expect(Date.now() - started).toBeLessThan(5_000);
     }
   );
+
+  it.runIf(isFullLab)('names every server it tried, and a wrong set name, at once', async () => {
+    const started = Date.now();
+    const wrongSet = (port: number, more: object = {}) =>
+      config(port, { mongoOptions: { uriOptions: 'replicaSet=nope', ...more } });
+    expect(await failure(wrongSet(PRIMARY))).toMatchObject({
+      code: 'MONGO_REPLICA_SET',
+      step: 'connect',
+      message: expect.stringMatching(
+        /^localhost:\d+: it is in the replica set "\w+", not in "nope"$/
+      )
+    });
+    expect((await failure(wrongSet(STANDALONE))).message).toContain('it is not in a replica set');
+    const both = await failure(
+      wrongSet(PRIMARY, { servers: 'several', seeds: `localhost:${DEAD}` })
+    );
+    expect(both.message).toContain('not in "nope"');
+    expect(both.message).toMatch(new RegExp(`localhost:${DEAD}: .*ECONNREFUSED`));
+    expect(Date.now() - started).toBeLessThan(9_000);
+  });
 
   it.runIf(isFullLab)('checks the server certificate as the TLS mode says', async () => {
     const withTls = (sslConfig: ConnectionConfig['sslConfig']) => config(STANDALONE, { sslConfig });

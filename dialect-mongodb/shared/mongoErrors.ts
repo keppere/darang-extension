@@ -5,6 +5,8 @@ import { isRecord } from '@shared/utils/guards';
 import { serverErrorText } from './serverErrorText';
 
 export type MongoErrorCode =
+  /** The server's own name for it. */
+  | 'AuthenticationFailed'
   /** The host asks the user and runs it again. */
   | 'ECONFIRM'
   /** The host's codes for a run the user stopped, and for one that may go on in spite of it. */
@@ -23,6 +25,7 @@ export type MongoErrorCode =
   | 'MONGO_READ_ONLY'
   | 'MONGO_SYNTAX'
   | 'MONGO_REFUSED'
+  | 'MONGO_REPLICA_SET'
   | 'MONGO_STOPPED'
   | 'MONGO_STOP_UNCONFIRMED'
   | 'MONGO_TLS_REQUIRED'
@@ -66,26 +69,78 @@ function causeWithCode(err: unknown): { code: string; message: string } | undefi
   return undefined;
 }
 
-/** Why one server could not be used, from the driver's error about it. */
-export function mongoServerFailure(address: string, err: unknown): Error {
-  const cause = causeWithCode(err);
-  return withCode(
-    new Error(`${address}: ${cause?.message || errorMessage(err)}`),
-    cause?.code ?? 'MONGO_UNREACHABLE'
-  );
+/** A server that was tried, and why it was not used. */
+export interface TriedServer {
+  readonly address: string;
+  readonly reason: string;
+  readonly code?: string;
 }
+
+const MAX_NAMED_SERVERS = 5;
+export const NO_ANSWER = 'it did not answer in time';
+
+/** Why one server could not be used, from the driver's error about it. */
+export function failedServer(address: string, err: unknown): TriedServer {
+  const cause = causeWithCode(err);
+  return {
+    address,
+    reason: serverErrorText(cause?.message || errorMessage(err)),
+    code: cause?.code
+  };
+}
+
+/** No server could be used: every one that was tried, each with its own reason. */
+export function noUsableServer(tried: readonly TriedServer[]): Error {
+  // A name to correct says more than a server that may be back in a minute.
+  const code =
+    tried.find(server => server.code === 'MONGO_REPLICA_SET')?.code ??
+    tried.find(server => server.code)?.code ??
+    'MONGO_UNREACHABLE';
+  const named = tried
+    .slice(0, MAX_NAMED_SERVERS)
+    .map(({ address, reason }) => `${address}: ${reason}`);
+  if (tried.length === 1) return withCode(new Error(named[0]), code);
+  const rest = tried.length - named.length;
+  const parts = [...named, ...(rest > 0 ? [`and ${rest} more`] : [])];
+  return withCode(new Error(`None of the servers could be used. ${parts.join('; ')}`), code);
+}
+
+/** The driver's words for a server that answered, but that the operation could not use. */
+const ANSWERED_AS: Readonly<Record<string, string>> = {
+  RSPrimary: 'it is the primary',
+  RSSecondary: 'it is a secondary',
+  RSArbiter: 'it is an arbiter, which holds no data',
+  RSGhost: 'its replica set is not ready',
+  RSOther: 'it is a member that cannot be read now'
+};
 
 /** What "no usable server" hides: the driver's own message is a bare timeout. */
 function selectionFailure(err: Error): Error {
   const topology = (err as { reason?: unknown }).reason;
   const servers = isRecord(topology) ? topology.servers : undefined;
-  if (servers instanceof Map) {
-    for (const [address, server] of servers) {
-      if (isRecord(server) && server.error)
-        return mongoServerFailure(String(address), server.error);
-    }
+  if (!(servers instanceof Map) || servers.size === 0) {
+    return mongoError('MONGO_UNREACHABLE', err.message);
   }
-  return mongoError('MONGO_UNREACHABLE', err.message);
+  return noUsableServer(
+    [...servers].map(([key, server]: [unknown, unknown]) => {
+      const address = String(key);
+      if (!isRecord(server)) return { address, reason: NO_ANSWER };
+      if (server.error) return failedServer(address, server.error);
+      return { address, reason: ANSWERED_AS[String(server.type)] ?? NO_ANSWER };
+    })
+  );
+}
+
+/** A refused sign-in. The server never says which part was wrong; `database` is where it looked for the user. */
+export function signInFailure(database: string): MongoCodedError {
+  const where =
+    database === 'admin'
+      ? 'the user is defined in another database than "admin"'
+      : `the user is not defined in the database "${database}". Most users are defined in "admin"`;
+  return mongoError(
+    'AuthenticationFailed',
+    `Authentication failed. The user or the password is wrong, or ${where}. Check the field "Authentication database".`
+  );
 }
 
 /** The number of a server error. The driver leaves it a BSON type in replies that were asked for as they are. */
@@ -119,6 +174,7 @@ const STEP_OF_CODE: Readonly<Record<string, TestStepId>> = {
   MONGO_TUNNEL: 'tunnel',
   MONGO_LOOKUP: 'resolve',
   MONGO_HOST: 'connect',
+  MONGO_REPLICA_SET: 'connect',
   MONGO_UNREACHABLE: 'connect',
   MONGO_CERTIFICATE: 'tls',
   MONGO_TLS_REQUIRED: 'tls',
