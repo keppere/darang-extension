@@ -17,12 +17,17 @@ import {
   type PipelineBuilder
 } from '@ext/dialect-mongodb/shared/pipelineBuilder';
 import { pipelineCode, type PipelineLanguage } from '@ext/dialect-mongodb/shared/pipelineCode';
-import { COMMON_STAGES, pipelineUpTo } from '@ext/dialect-mongodb/shared/pipelineStages';
+import {
+  isFirstOnly,
+  offeredStages,
+  pipelineUpTo
+} from '@ext/dialect-mongodb/shared/pipelineStages';
 import { writePipelineText } from '@ext/dialect-mongodb/shared/pipelineText';
 import { queryPaths } from '@ext/dialect-mongodb/shared/schemaFields';
 import { openNewCollection } from '../collections/newCollection.store';
 import type { MongoCollectionRef } from '../collectionTabs';
 import { CentredMessage, ConnectButton, Notice } from '../documents/DocumentsNotices';
+import { useSearchIndexes } from '../indexes/useSearchIndexes';
 import { refreshDatabase } from '../refreshDatabase';
 import { useCollectionSchema } from '../schema/useCollectionSchema';
 import { MONGO_PIPELINE_TAB_KIND } from './pipelineTab';
@@ -50,9 +55,11 @@ const KEEPS_FIELDS: ReadonlySet<string> = new Set([
   '$limit',
   '$match',
   '$sample',
+  '$search',
   '$set',
   '$skip',
-  '$sort'
+  '$sort',
+  '$vectorSearch'
 ]);
 
 export function MongoPipelineTab({ tabId, isActive, payload }: TabViewProps<'mongo-pipeline'>) {
@@ -261,6 +268,10 @@ function StageList({
   const [hasBeenUsed, setHasBeenUsed] = useState(false);
   const { analysis } = useCollectionSchema(target, 'small', hasBeenUsed);
   const paths = useMemo(() => (analysis ? queryPaths(analysis.schema) : []), [analysis]);
+  const hasSearch = useSearchIndexes(target).answer?.kind === 'listed';
+  // A search goes to the front, so one that is there already leaves no place for another.
+  const startsWithSearch = stages.some(({ enabled, operator }) => enabled && isFirstOnly(operator));
+  const offered = offeredStages([], hasSearch && !startsWithSearch);
   const isLocked = lock !== undefined;
   const firstChange = stages.findIndex(
     ({ enabled, operator }) => enabled && !KEEPS_FIELDS.has(operator)
@@ -290,6 +301,7 @@ function StageList({
             paths={firstChange === -1 || at <= firstChange ? paths : undefined}
             showsPreview={previewed.has(stage.id)}
             isVisible={isVisible}
+            hasSearch={hasSearch}
             dispatch={dispatch}
             onTogglePreview={togglePreview}
           />
@@ -301,12 +313,15 @@ function StageList({
           aria-label="Add a stage"
           data-testid="mongo-stage-add"
           placeholder="Add stage…"
-          options={COMMON_STAGES.map(value => ({ value, label: value }))}
+          options={offered.map(value => ({ value, label: value }))}
           value=""
           disabled={isLocked}
-          onChange={event =>
-            dispatch({ type: 'add', operator: event.target.value, afterId: stages.at(-1)?.id })
-          }
+          onChange={({ target: { value: operator } }) => {
+            // The select also reports that the chosen option has left the list, as those of Search do.
+            if (operator === '') return;
+            const afterId = isFirstOnly(operator) ? undefined : stages.at(-1)?.id;
+            dispatch({ type: 'add', operator, afterId });
+          }}
         />
       </div>
     </div>

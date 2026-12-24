@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  firstSearch,
   leftBehind,
   planPreview,
   PREVIEW_DOCUMENTS,
@@ -44,7 +45,8 @@ describe('planPreview', () => {
 
   it.each([
     '[{ $limit: 50 }, { $sort: { a: 1 } }]',
-    '[{ $sample: { size: 50 } }, { $group: { _id: 1 } }]'
+    '[{ $sample: { size: 50 } }, { $group: { _id: 1 } }]',
+    '[{ $vectorSearch: { index: "v", limit: 50 } }, { $group: { _id: 1 } }]'
   ])('leaves %s alone: it is small already', text => {
     expect(plan(text).limitedAt).toBeUndefined();
   });
@@ -80,6 +82,24 @@ describe('sorts in a preview', () => {
         .items.map(stage => shellText(stage))
         .filter(stage => stage.includes('$sort'))
     );
+  });
+});
+
+describe('a search in a preview', () => {
+  it('stays the first stage, with its input limit and stable sorts behind it', () => {
+    expect(plan('[{ $search: { index: "s" } }, { $sort: { a: 1 } }]').stages).toEqual([
+      '{ $search: { index: "s" } }',
+      INPUT,
+      '{ $sort: { a: 1, _id: 1 } }',
+      END
+    ]);
+  });
+
+  it('is found only at the start', () => {
+    const search = firstSearch(pipelineOf('[{ $searchMeta: { index: "s" } }, { $limit: 1 }]'));
+    expect(search?.operator).toBe('$searchMeta');
+    expect(firstSearch(pipelineOf('[{ $match: {} }, { $search: {} }]'))).toBeUndefined();
+    expect(firstSearch(pipelineOf('[]'))).toBeUndefined();
   });
 });
 

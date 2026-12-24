@@ -65,6 +65,21 @@ export function problemAt(
   return { message, start, end, line, column: column + 1 };
 }
 
+const FIRST_ONLY: ReadonlySet<string> = new Set(['$search', '$searchMeta', '$vectorSearch']);
+
+/** The stages of Search: they read its index in place of the collection, so nothing can come before them. */
+export function isFirstOnly(operator: string): boolean {
+  return FIRST_ONLY.has(operator);
+}
+
+/** Why a stage cannot stand where it is. A stage that is turned off does not count. */
+export function placeProblem(stages: readonly PipelineStage[], at: number): string | undefined {
+  const { operator, enabled } = stages[at];
+  const isMisplaced =
+    enabled && isFirstOnly(operator) && stages.slice(0, at).some(stage => stage.enabled);
+  return isMisplaced ? `${operator} can only be the first stage` : undefined;
+}
+
 /** What is wrong with a stage, at a position in its body. */
 export function stageProblem(stage: PipelineStage): MongoScriptProblem | undefined {
   if (!OPERATOR_RE.test(stage.operator)) {
@@ -81,10 +96,10 @@ export function pipelineUpTo(
   lastStageId?: string
 ): PipelineResult {
   const items: MongoValue[] = [];
-  for (const stage of stages) {
+  for (const [at, stage] of stages.entries()) {
     if (stage.enabled) {
-      const problem = stageProblem(stage);
-      if (problem) return { ok: false, stageId: stage.id, message: problem.message };
+      const message = stageProblem(stage)?.message ?? placeProblem(stages, at);
+      if (message !== undefined) return { ok: false, stageId: stage.id, message };
       const result = readStageBody(stage.body);
       if (result.ok) items.push(mongoObject([[stage.operator, result.value]]));
     }
@@ -129,6 +144,14 @@ const STARTER_BODIES: ReadonlyMap<string, string> = new Map([
   ['$project', '{\n  field: 1\n}'],
   ['$replaceRoot', '{\n  newRoot: "$field"\n}'],
   ['$sample', '{ size: 20 }'],
+  [
+    '$search',
+    '{\n  index: "default",\n  text: {\n    query: "words",\n    path: { wildcard: "*" }\n  }\n}'
+  ],
+  [
+    '$searchMeta',
+    '{\n  index: "default",\n  exists: { path: "field" },\n  count: { type: "total" }\n}'
+  ],
   ['$set', '{\n  newField: "$field"\n}'],
   [
     '$setWindowFields',
@@ -139,11 +162,18 @@ const STARTER_BODIES: ReadonlyMap<string, string> = new Map([
   ['$sortByCount', '"$field"'],
   ['$unionWith', '{\n  coll: "collection",\n  pipeline: []\n}'],
   ['$unset', '"field"'],
-  ['$unwind', '{\n  path: "$field",\n  preserveNullAndEmptyArrays: true\n}']
+  ['$unwind', '{\n  path: "$field",\n  preserveNullAndEmptyArrays: true\n}'],
+  [
+    '$vectorSearch',
+    '{\n  index: "vector_index",\n  path: "embedding",\n  queryVector: [0.1, 0.2],\n  numCandidates: 100,\n  limit: 10\n}'
+  ]
 ]);
 
-/** The stages with a starter body, for the "add stage" list. */
-export const COMMON_STAGES: readonly string[] = [...STARTER_BODIES.keys()];
+/** The stages with a starter body that can stand after `before`. Those of Search only where the server has it. */
+export function offeredStages(before: readonly PipelineStage[], hasSearch: boolean): string[] {
+  const isFirst = !before.some(({ enabled }) => enabled);
+  return [...STARTER_BODIES.keys()].filter(name => !isFirstOnly(name) || (hasSearch && isFirst));
+}
 
 export function starterBody(operator: string): string {
   return STARTER_BODIES.get(operator) ?? '{}';

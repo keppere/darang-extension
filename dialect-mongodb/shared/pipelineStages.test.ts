@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { shellText } from './mongoShellText';
 import { parseMongoScript } from './mongoScript';
 import {
-  COMMON_STAGES,
+  offeredStages,
+  placeProblem,
   pipelineUpTo,
   previewPipeline,
   readStageBody,
@@ -15,6 +16,8 @@ import { readPipelineText, writePipelineText } from './pipelineText';
 function stage(operator: string, body: string, more: Partial<PipelineStage> = {}): PipelineStage {
   return { id: `${operator}-${body}`, operator, body, enabled: true, ...more };
 }
+
+const ALL_STAGES = offeredStages([], true);
 
 function ids(prefix = 'new'): () => string {
   let next = 1;
@@ -67,8 +70,8 @@ describe('stage bodies', () => {
   });
 
   it('starts every common stage with a valid body', () => {
-    expect(COMMON_STAGES).toContain('$lookup');
-    for (const operator of COMMON_STAGES) {
+    expect(ALL_STAGES).toContain('$lookup');
+    for (const operator of ALL_STAGES) {
       expect(stageProblem(stage(operator, starterBody(operator))), operator).toBeUndefined();
     }
     expect(starterBody('$brandNew')).toBe('{}');
@@ -146,10 +149,10 @@ describe('stages to text and back', () => {
 
   it.each<[string, PipelineStage[]]>([
     ['nothing', []],
-    ['starter bodies', COMMON_STAGES.map(name => stage(name, starterBody(name)))],
+    ['starter bodies', ALL_STAGES.map(name => stage(name, starterBody(name)))],
     [
       'starter bodies, all disabled',
-      COMMON_STAGES.map(name => stage(name, starterBody(name), { enabled: false }))
+      ALL_STAGES.map(name => stage(name, starterBody(name), { enabled: false }))
     ],
     [
       'brackets, quotes and slashes in values',
@@ -342,5 +345,36 @@ describe('stable ids', () => {
 
   it('stay when the operator is replaced in place', () => {
     expect(idsAfter(m1, { ...m2, operator: '$set' }, s)).toEqual(['m1', 'm2', 's']);
+  });
+});
+
+describe('the stages of Search', () => {
+  const match = stage('$match', '{}');
+  const search = stage('$search', '{ exists: { path: "a" } }');
+
+  it('are offered only where the server has them and nothing comes before', () => {
+    const offered = (...args: Parameters<typeof offeredStages>) =>
+      offeredStages(...args).filter(name => /search/i.test(name));
+    expect(offered([], true)).toEqual(['$search', '$searchMeta', '$vectorSearch']);
+    expect(offered([{ ...match, enabled: false }], true)).toHaveLength(3);
+    expect(offered([match], true)).toEqual([]);
+    expect(offered([], false)).toEqual([]);
+  });
+
+  it('keep a pipeline from running when they come later', () => {
+    expect(placeProblem([match, search], 1)).toBe('$search can only be the first stage');
+    expect(pipelineUpTo([match, search])).toMatchObject({ ok: false, stageId: search.id });
+    expect(previewPipeline([match, search], search.id)).toMatchObject({ ok: false });
+    for (const stages of [
+      [search, match],
+      [{ ...match, enabled: false }, search],
+      [match, { ...search, enabled: false }]
+    ]) {
+      expect(pipelineUpTo(stages).ok).toBe(true);
+    }
+  });
+
+  it('are previewed', () => {
+    expect(previewPipeline([search, match], match.id).ok).toBe(true);
   });
 });

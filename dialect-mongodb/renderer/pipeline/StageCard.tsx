@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Trash2 } from 'luc
 import { Button, Select, Toggle } from '@host/renderer/ui';
 import type { PipelineAction } from '@ext/dialect-mongodb/shared/pipelineBuilder';
 import {
-  COMMON_STAGES,
+  offeredStages,
+  placeProblem,
   stageProblem,
   type PipelineStage
 } from '@ext/dialect-mongodb/shared/pipelineStages';
@@ -31,6 +32,8 @@ export interface StageCardProps {
   readonly paths: readonly QueryPath[] | undefined;
   readonly showsPreview: boolean;
   readonly isVisible: boolean;
+  /** The server has the stages of Search. */
+  readonly hasSearch: boolean;
   readonly dispatch: Dispatch<PipelineAction>;
   readonly onTogglePreview: (id: string) => void;
 }
@@ -43,12 +46,14 @@ export function StageCard({
   paths,
   showsPreview,
   isVisible,
+  hasSearch,
   dispatch,
   onTogglePreview
 }: StageCardProps) {
   const stage = stages[at];
   const { id, operator, body, enabled, comment } = stage;
   const problem = useMemo(() => stageProblem(stage), [stage]);
+  const misplaced = placeProblem(stages, at);
   const problemId = useId();
   const completed = COMPLETED[operator];
   const label = operator || 'Unknown stage';
@@ -75,7 +80,7 @@ export function StageCard({
             aria-label={`Operator of stage ${at + 1}`}
             data-testid="mongo-stage-operator"
             className="font-mono!"
-            options={operatorOptions(operator)}
+            options={operatorOptions(operator, offeredStages(stages.slice(0, at), hasSearch))}
             value={operator}
             disabled={isLocked}
             onChange={event => dispatch({ type: 'setOperator', id, operator: event.target.value })}
@@ -109,6 +114,15 @@ export function StageCard({
         {problem && (
           <TextProblem id={problemId} testId="mongo-stage-problem" text={body} problem={problem} />
         )}
+        {misplaced && (
+          <p
+            role="alert"
+            data-testid="mongo-stage-misplaced"
+            className="text-error m-0 mt-1 text-xs"
+          >
+            {misplaced}
+          </p>
+        )}
       </div>
       <div className="border-border-subtle border-t px-1 py-0.5">
         <Button
@@ -129,8 +143,8 @@ export function StageCard({
   );
 }
 
-function operatorOptions(operator: string) {
-  const names = COMMON_STAGES.includes(operator) ? COMMON_STAGES : [operator, ...COMMON_STAGES];
+function operatorOptions(operator: string, offered: readonly string[]) {
+  const names = offered.includes(operator) ? offered : [operator, ...offered];
   return names.map(value => ({ value, label: value || 'Choose…' }));
 }
 

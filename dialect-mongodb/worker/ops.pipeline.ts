@@ -3,16 +3,16 @@
 // that ends in `$out` or `$merge` runs only once the user confirmed it.
 // ──────────────────────────────────────────────
 
-import { MongoError, MongoServerError, type AggregationCursor, type Document } from 'mongodb';
-import { errorCode, errorMessage } from '@shared/utils/errors';
+import { MongoServerError, type AggregationCursor, type Document, type MongoClient } from 'mongodb';
+import { errorMessage } from '@shared/utils/errors';
 import type { DialectWorkerOps } from '@host/worker/dialect';
 import { guardMongoCommand, mongoError } from '@ext/dialect-mongodb/shared';
 import { readEjson, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
-import type { MongoErrorCode } from '@ext/dialect-mongodb/shared/mongoErrors';
 import type { MongoCommand } from '@ext/dialect-mongodb/shared/mongoScript';
 import { mongoObject, type MongoArray } from '@ext/dialect-mongodb/shared/mongoValue';
 import type { MongoCollectionTarget } from '@ext/dialect-mongodb/shared/ops';
 import {
+  firstSearch,
   leftBehind,
   planPreview,
   PREVIEW_BYTES,
@@ -27,8 +27,10 @@ import { readBson } from './bsonReader';
 import type { MongoAdapter } from './MongoAdapter';
 import { pipelineStages } from './mongoArguments';
 import { assertMongoRunAllowed } from './mongoRunGuard';
-import { NO_TIME_LIMIT } from './mongoRuns';
-import { isStopped, withSentence, writeFailure } from './mongoWriteErrors';
+import { NO_TIME_LIMIT, type MongoRun } from './mongoRuns';
+import { withSentence } from './mongoWriteErrors';
+import { searchIndexNote } from './ops.search';
+import { runStoppableWrite, type StoppableWrite } from './stoppableWrite';
 
 function readPipeline(ejson: string): MongoArray {
   const pipeline = readEjson(ejson);
@@ -69,7 +71,13 @@ async function previewPipeline(
           readPreference: client.readPreference
         });
       try {
-        return { ...(await readPreview(cursor)), ...(limitedAt !== undefined && { limitedAt }) };
+        const preview = await readPreview(cursor);
+        const note = await missingIndexNote(client, run, { database, collection }, asked, preview);
+        return {
+          ...preview,
+          ...(limitedAt !== undefined && { limitedAt }),
+          ...(note !== undefined && { note })
+        };
       } catch (err) {
         if (err instanceof MongoServerError) refusal = errorMessage(err);
         throw err;
@@ -83,6 +91,19 @@ async function previewPipeline(
     if (refusal === undefined || signal.aborted) throw err;
     return { kind: 'failed', message: refusal };
   }
+}
+
+/** A search in an index that is not there finds nothing, or counts to 0, and the server says no more than that. */
+async function missingIndexNote(
+  client: MongoClient,
+  run: MongoRun,
+  target: MongoCollectionTarget,
+  pipeline: MongoArray,
+  { documentEjsons }: MongoPipelinePreview
+): Promise<string | undefined> {
+  const search = firstSearch(pipeline);
+  if (!search || (documentEjsons.length > 0 && search.operator !== '$searchMeta')) return undefined;
+  return searchIndexNote(client, run, target, search.body);
 }
 
 async function readPreview(cursor: AggregationCursor<Document>): Promise<MongoPipelinePreview> {
@@ -120,44 +141,27 @@ async function runWritingPipeline(
   if (guardMongoCommand(command).access !== 'write') {
     throw mongoError('MONGO_UNSUPPORTED', 'This pipeline writes nothing.');
   }
-  let failure: MongoRunPipelineOutcome | undefined;
-  const running = adapter.runStoppable(
-    async (client, run) => {
-      const target = client.db(database).collection(collection);
-      try {
-        await target.aggregate(pipelineStages(pipeline.items), run.options()).toArray();
-      } catch (err) {
-        if (err instanceof MongoError) failure = pipelineFailure(err, pipeline);
-        throw err;
-      }
-    },
+  const write = await runStoppableWrite(
+    adapter,
+    (client, run) =>
+      client
+        .db(database)
+        .collection(collection)
+        .aggregate(pipelineStages(pipeline.items), run.options())
+        .toArray(),
     { signal, maxTimeMs: NO_TIME_LIMIT }
   );
-  try {
-    await running;
-    return { kind: 'done' };
-  } catch (err) {
-    const stopped = stopOutcome(err, pipeline);
-    if (stopped) return stopped;
-    if (!failure) throw err;
-    return failure;
-  }
+  return outcomeOf(write, pipeline);
 }
 
-/** Undefined when it did not end because of a Stop. */
-function stopOutcome(err: unknown, pipeline: MongoArray): MongoRunPipelineOutcome | undefined {
-  const isUnconfirmed = errorCode(err) === ('MONGO_STOP_UNCONFIRMED' satisfies MongoErrorCode);
-  if (!isUnconfirmed && !isStopped(err)) return undefined;
-  const message = withSentence(errorMessage(err), leftBehind(pipeline, isUnconfirmed)).trimEnd();
-  return { kind: 'stopped', message };
-}
-
-function pipelineFailure(err: MongoError, pipeline: MongoArray): MongoRunPipelineOutcome {
-  const isOpen = writeFailure(err).kind === 'unknown';
+function outcomeOf(write: StoppableWrite, pipeline: MongoArray): MongoRunPipelineOutcome {
+  if (write.kind === 'done') return write;
+  const { kind } = write;
+  const isOpen = kind === 'unknown' || (kind === 'stopped' && !write.isConfirmed);
+  const message = withSentence(write.message, leftBehind(pipeline, isOpen)).trimEnd();
+  if (kind === 'stopped') return { kind, message };
   const answer = isOpen ? 'The server did not confirm that it ran:' : 'The pipeline failed:';
-  const reason = withSentence(errorMessage(err), leftBehind(pipeline, isOpen));
-  const message = `${answer} ${reason}`.trimEnd();
-  return { kind: isOpen ? 'unknown' : 'failed', message };
+  return { kind, message: `${answer} ${message}` };
 }
 
 export const mongoPipelineOps = {

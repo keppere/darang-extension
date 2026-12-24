@@ -31,6 +31,13 @@ import type {
   MongoRunPipelineRequest
 } from './pipelineOps';
 import {
+  SEARCH_INDEX_KINDS,
+  type MongoCreateSearchIndexRequest,
+  type MongoListSearchIndexesResult,
+  type MongoSearchIndexOutcome,
+  type MongoSearchIndexTarget
+} from './searchIndexOps';
+import {
   MAX_CAPPED_DOCUMENTS,
   TIME_SERIES_GRANULARITIES,
   type MongoAnalyseSchemaRequest,
@@ -232,6 +239,9 @@ declare module '@host/shared/dialects/ops' {
     'mongo.createIndex': { req: MongoCreateIndexRequest; res: MongoCreateIndexResult };
     'mongo.setIndexHidden': { req: MongoSetIndexHiddenRequest; res: MongoDone };
     'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDone };
+    'mongo.listSearchIndexes': { req: MongoCollectionTarget; res: MongoListSearchIndexesResult };
+    'mongo.createSearchIndex': { req: MongoCreateSearchIndexRequest; res: MongoSearchIndexOutcome };
+    'mongo.dropSearchIndex': { req: MongoSearchIndexTarget; res: MongoSearchIndexOutcome };
     'mongo.previewPipeline': { req: MongoPreviewPipelineRequest; res: MongoPreviewOutcome };
     'mongo.runPipeline': { req: MongoRunPipelineRequest; res: MongoRunPipelineOutcome };
     'mongo.readValidator': { req: MongoCollectionTarget; res: MongoValidation };
@@ -547,6 +557,20 @@ function parseIndexTarget(value: unknown): MongoIndexTarget {
   return { ...parseCollectionTarget(r), index };
 }
 
+function parseSearchIndexTarget(value: unknown): MongoSearchIndexTarget {
+  const r = requestRecord(value);
+  return { ...parseCollectionTarget(r), index: requestName(r.index, 'index') };
+}
+
+function parseCreateSearchIndex(value: unknown): MongoCreateSearchIndexRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseSearchIndexTarget(r),
+    kind: requestOneOf(r.kind, SEARCH_INDEX_KINDS, 'kind'),
+    definitionEjson: requestText(r.definitionEjson, 'definitionEjson')
+  };
+}
+
 function parseSetIndexHidden(value: unknown): MongoSetIndexHiddenRequest {
   const r = requestRecord(value);
   return { ...parseIndexTarget(r), isHidden: requestBoolean(r.isHidden, 'isHidden') };
@@ -711,6 +735,9 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.createIndex': parseCreateIndex,
   'mongo.setIndexHidden': parseSetIndexHidden,
   'mongo.dropIndex': parseIndexTarget,
+  'mongo.listSearchIndexes': parseCollectionTarget,
+  'mongo.createSearchIndex': parseCreateSearchIndex,
+  'mongo.dropSearchIndex': parseSearchIndexTarget,
   'mongo.previewPipeline': parsePreviewPipeline,
   'mongo.runPipeline': parseRunPipeline,
   'mongo.readValidator': parseCollectionTarget,
