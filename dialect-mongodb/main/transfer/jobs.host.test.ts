@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,11 +25,10 @@ type AnyOp = (req: never, options?: { signal?: AbortSignal }) => unknown;
 
 function context(ops: Record<string, AnyOp>, signal = new AbortController().signal) {
   const onProgress = vi.fn();
-  const onWarning = vi.fn();
   const callOp = async (name: string, req: unknown, options?: { signal?: AbortSignal }) =>
     ops[name]?.(req as never, options);
-  const ctx = { callOp, signal, onProgress, onWarning } as unknown as DialectJobContext<never>;
-  return { ctx, onProgress, onWarning };
+  const ctx = { callOp, signal, onProgress } as unknown as DialectJobContext<never>;
+  return { ctx, onProgress };
 }
 
 // ── Export ──
@@ -92,6 +91,19 @@ describe('the export job', () => {
     expect(closed).toHaveBeenCalled();
   });
 
+  it('says that a folder has the name, and not which call failed', async () => {
+    await mkdir(filePath);
+    const result = await mongoJobs['mongo.export'].run(
+      lines(),
+      context(exportOps([['{}']]).ops).ctx
+    );
+    expect(result).toMatchObject({
+      outcome: 'failed',
+      message: 'A folder has this name. Choose another name for the file.'
+    });
+    expect(await readdir(folder)).toEqual(['file.json']);
+  });
+
   it('leaves no file when it is stopped', async () => {
     const stop = new AbortController();
     const { ops } = exportOps([['{}'], ['{}']]);
@@ -112,9 +124,9 @@ describe('the export job', () => {
   it('warns when field names had to be escaped, not when a text only looks like it', async () => {
     const escaped = '{"a":{"$darangObject":[["$oid",{"$numberInt":"1"}]]}}';
     const text = JSON.stringify({ a: '{"$darangObject"' });
-    const { ctx, onWarning } = context(exportOps([[escaped, text]]).ops);
-    await mongoJobs['mongo.export'].run(lines(), ctx);
-    expect(onWarning.mock.calls.flat()).toEqual([expect.stringMatching(/^1 document has field/)]);
+    const { ctx } = context(exportOps([[escaped, text]]).ops);
+    const { warnings } = await mongoJobs['mongo.export'].run(lines(), ctx);
+    expect(warnings).toEqual([expect.stringMatching(/^1 document has field/)]);
   });
 
   it('writes a lone empty cell so that its line is not blank', async () => {
@@ -157,9 +169,8 @@ describe('the import job', () => {
     }: { layout?: MongoImportRequest['layout']; send?: Send; signal?: AbortSignal } = {}
   ) {
     await writeFile(filePath, content);
-    const { ctx, onWarning } = context({ 'mongo.importBatch': send as AnyOp }, signal);
-    const result = await mongoJobs['mongo.import'].run({ ...request, filePath, layout }, ctx);
-    return { ...result, warnings: onWarning.mock.calls.flat() };
+    const { ctx } = context({ 'mongo.importBatch': send as AnyOp }, signal);
+    return mongoJobs['mongo.import'].run({ ...request, filePath, layout }, ctx);
   }
 
   it('says that a file is empty', async () => {
@@ -170,7 +181,55 @@ describe('the import job', () => {
         written: 0
       });
     }
-    expect(await run('[]', { layout: { kind: 'array' } })).toMatchObject({ outcome: 'finished' });
+    expect(await run('[]', { layout: { kind: 'array' } })).toMatchObject({
+      outcome: 'finished',
+      warnings: ['The array has no documents. The collection was not created.']
+    });
+  });
+
+  it('says that a file is gone, without the words of the system', async () => {
+    const { ctx } = context({});
+    const gone = mongoJobs['mongo.import'].run(
+      { ...request, filePath: join(folder, 'gone.json') },
+      ctx
+    );
+    await expect(gone).rejects.toThrow('The file, or the folder it was in, is no longer there.');
+  });
+
+  it('tells rejected documents of one line apart', async () => {
+    const { rejections } = await run('[{"a":1},5,{"a":2},6]', { layout: { kind: 'array' } });
+    expect(rejections.map(({ line, place }) => [line, place])).toEqual([
+      [1, 2],
+      [1, 4]
+    ]);
+  });
+
+  it('reads documents over several lines, and goes on after one that is wrong', async () => {
+    const sent: string[] = [];
+    const { rejections, written } = await run(
+      '{\n  "a": 1\n}\n{\n  "a": x\n}\nnonsense {\n{ "a": { "b": "}" } } {"a":3}\n',
+      {
+        layout: { kind: 'objects' },
+        send: (batch, options) => {
+          sent.push(...batch.documentEjsons);
+          return writesAll(batch, options);
+        }
+      }
+    );
+    expect(written).toBe(3);
+    expect(sent[1]).toBe('{"a":{"b":"}"}}');
+    expect(rejections).toEqual([
+      { line: 4, reason: 'Expected a JSON value (line 5, character 8).' },
+      { line: 7, reason: 'A document in { } is expected here.' }
+    ]);
+  });
+
+  it('writes what comes before a document that never ends', async () => {
+    expect(await run('{\n"a":1\n}\n{\n"b": [1\n', { layout: { kind: 'objects' } })).toMatchObject({
+      outcome: 'failed',
+      written: 1,
+      message: expect.stringContaining('inside the document that starts at line 4')
+    });
   });
 
   it('writes what an array without an end holds before it breaks off, and says so', async () => {
@@ -313,7 +372,8 @@ describe('the import job', () => {
           { name: 'a', type: 'int' },
           { name, type: 'string' }
         ],
-        emptyCells: 'omit'
+        emptyCells: 'omit',
+        isUnguarding: false
       }) as const;
     const { rejections, written } = await run('a,b\r\n1,x\r\n2\r\nz,y\r\n', {
       layout: layout('b')
@@ -348,6 +408,34 @@ describe('the preview job', () => {
     expect(lines.fields.map(({ path }) => path)).toEqual(['a', 'b', 'b.c']);
     expect(lines.fields[0].types).toMatch(/\(1\), .*\(1\)/);
     expect((await preview('\ufeff [ {"a":1} ]')).format).toBe('array');
+  });
+
+  it('knows documents over several lines from one on each line', async () => {
+    const formatOf = async (content: string) => (await preview(content)).format;
+    const pretty = await preview('{\n  "_id": 1,\n  "n": 5\n}\n{\n  "_id": 2\n}\n');
+    expect(pretty).toMatchObject({
+      format: 'objects',
+      records: [
+        { line: 1, text: '{ _id: 1, n: 5 }' },
+        { line: 5, text: '{ _id: 2 }' }
+      ]
+    });
+    expect(await formatOf('{ "a": "}",\r\n"b": 1 }')).toBe('objects');
+    expect(await formatOf('{"a":1}\n{"a":2}')).toBe('lines');
+    // The first line breaks off; the others are documents of their own.
+    expect(await formatOf('{"a":\n{"a":2}\n{"a":3}')).toBe('lines');
+    expect(await formatOf('{"a":1}')).toBe('lines');
+  });
+
+  it('takes no picture and no archive for a CSV file', async () => {
+    const png = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13];
+    await expect(preview(new Uint8Array(png))).rejects.toThrow('This is not a text file.');
+    await expect(preview(new Uint8Array([0x1f, 0x8b, 8, 0, 1]))).rejects.toThrow('compressed');
+  });
+
+  it('finds the apostrophes an export puts in front of formulas', async () => {
+    expect((await preview("a,b\n1,'=1+1\n")).csv?.hasGuards).toBe(true);
+    expect((await preview("a,b\n1,'tis\n")).csv?.hasGuards).toBe(false);
   });
 
   it('reads a CSV file with the delimiter and header the user chose', async () => {

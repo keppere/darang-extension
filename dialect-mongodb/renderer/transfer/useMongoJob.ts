@@ -24,11 +24,7 @@ export type JobRun<K extends MongoJobId> =
       readonly progress?: DialectJobProgress<K>;
       readonly isStopping: boolean;
     }
-  | {
-      readonly kind: 'ended';
-      readonly result: DialectJobResult<K>;
-      readonly warnings: readonly string[];
-    }
+  | { readonly kind: 'ended'; readonly result: DialectJobResult<K> }
   /** It was refused, or ended without a result. `hadBegun`: it had reported progress before. */
   | { readonly kind: 'failed'; readonly message: string; readonly hadBegun: boolean };
 
@@ -65,7 +61,6 @@ export function useMongoJob<K extends MongoJobId>(connectionId: string, name: K)
   const start = async (req: DialectJobRequest<K>) => {
     const job: CurrentJob = { wantsStop: false };
     current.current = job;
-    const warnings: string[] = [];
     let hadBegun = false;
     const show = (next: JobRun<K>) => {
       if (current.current === job) setRun(next);
@@ -81,10 +76,9 @@ export function useMongoJob<K extends MongoJobId>(connectionId: string, name: K)
         onProgress: progress => {
           hadBegun = true;
           show({ kind: 'running', progress, isStopping: job.wantsStop });
-        },
-        onWarning: message => warnings.push(message)
+        }
       });
-      show({ kind: 'ended', result, warnings });
+      show({ kind: 'ended', result });
     } catch (err) {
       show({ kind: 'failed', message: errorMessage(err), hadBegun });
     } finally {

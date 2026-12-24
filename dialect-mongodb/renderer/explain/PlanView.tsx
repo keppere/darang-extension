@@ -43,7 +43,8 @@ export function PlanSummary({ plan }: { readonly plan: ExplainPlan }) {
           ))}
         </ul>
       ) : (
-        isReadable(plan) && (
+        isReadable(plan) &&
+        plan.root.stage !== 'EOF' && (
           <p
             className="text-text-primary m-0 flex items-center gap-1.5"
             data-testid="mongo-explain-no-flags"

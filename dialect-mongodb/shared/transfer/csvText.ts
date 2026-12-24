@@ -8,6 +8,12 @@ export type CsvRecord =
   | { readonly ok: true; readonly cells: readonly string[] }
   | { readonly ok: false; readonly problem: string };
 
+/** The apostrophe that an export writes in front of a cell a spreadsheet would run as a formula. */
+const GUARD_RE = /^'(?=[=+\-@\t\r])/;
+
+export const hasFormulaGuard = (cell: string): boolean => GUARD_RE.test(cell);
+export const withoutFormulaGuard = (cell: string): string => cell.replace(GUARD_RE, '');
+
 /** `text` is a whole record as `recordSplitter.ts` cuts it, so every quoted cell in it is closed. */
 export function readCsvRecord(text: string, delimiter: string): CsvRecord {
   const cells: string[] = [];

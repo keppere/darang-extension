@@ -56,6 +56,8 @@ export interface MongoExportResult extends MongoExportProgress {
   /** Only a finished export leaves a file. */
   readonly outcome: 'finished' | 'stopped' | 'failed';
   readonly message?: string;
+  /** Here, and not in the job's live messages: one that is sent just before the end may arrive after it. */
+  readonly warnings?: readonly string[];
 }
 
 export interface MongoExportBatch {
@@ -65,8 +67,12 @@ export interface MongoExportBatch {
 
 // ── Import ──
 
+/** `lines`: one document on each line. `objects`: one after the other, each over any number of lines. */
+const JSON_FILE_FORMATS = ['lines', 'objects', 'array'] as const;
+export type JsonFileFormat = (typeof JSON_FILE_FORMATS)[number];
+
 export type MongoFileLayout =
-  | { readonly kind: 'lines' | 'array' }
+  | { readonly kind: JsonFileFormat }
   | {
       readonly kind: 'csv';
       readonly delimiter: string;
@@ -74,6 +80,8 @@ export type MongoFileLayout =
       /** One per cell of a record. */
       readonly columns: readonly CsvColumn[];
       readonly emptyCells: EmptyCells;
+      /** Takes away the apostrophe that an export puts in front of a formula. */
+      readonly isUnguarding: boolean;
     };
 
 export type MongoFileFormat = MongoFileLayout['kind'];
@@ -93,6 +101,8 @@ export interface MongoImportRequest extends MongoCollectionTarget {
 export interface RejectedDocument {
   /** Where the document starts in the file. */
   readonly line: number;
+  /** Which document of the file, counted from 1, where several can start on one line. */
+  readonly place?: number;
   readonly reason: string;
 }
 
@@ -116,11 +126,13 @@ export interface MongoImportResult extends MongoImportCounts {
   readonly rejections: readonly RejectedDocument[];
   /** The lines the unconfirmed documents are from. */
   readonly unconfirmedLines?: { readonly from: number; readonly to: number };
+  /** Here, and not in the job's live messages: one that is sent just before the end may arrive after it. */
+  readonly warnings?: readonly string[];
 }
 
 export const MAX_LISTED_REJECTIONS = 100_000;
 
-/** `layout` as the user changed it; absent for a file just chosen, which is then looked at. */
+/** The format as the user changed it; absent for a file just chosen, which is then looked at. */
 export interface MongoImportPreviewRequest {
   readonly filePath: string;
   readonly format?: MongoFileFormat;
@@ -148,6 +160,8 @@ export interface MongoImportPreview {
     readonly delimiter: string;
     readonly hasHeader: boolean;
     readonly columns: readonly CsvColumn[];
+    /** Whether a cell of the sample has the apostrophe that an export puts in front of a formula. */
+    readonly hasGuards: boolean;
     /** The first cells of each column, as they are in the file. */
     readonly rows: readonly (readonly string[])[];
   };
@@ -279,14 +293,14 @@ function parseColumn(value: unknown): CsvColumn {
 
 function parseLayout(value: unknown): MongoFileLayout {
   const r = requestRecord(value, 'layout');
-  if (r.kind === 'lines' || r.kind === 'array') return { kind: r.kind };
-  if (r.kind !== 'csv') throw invalidMongoRequest('layout is of no known kind');
+  if (r.kind !== 'csv') return { kind: oneOf(r.kind, JSON_FILE_FORMATS, 'layout') };
   return {
     kind: 'csv',
     delimiter: oneOf(r.delimiter, CSV_DELIMITERS, 'delimiter'),
     hasHeader: requestBoolean(r.hasHeader, 'hasHeader'),
     columns: requestList(r.columns, 'columns', MAX_CSV_FIELDS, parseColumn),
-    emptyCells: oneOf(r.emptyCells, EMPTY_CELLS, 'emptyCells')
+    emptyCells: oneOf(r.emptyCells, EMPTY_CELLS, 'emptyCells'),
+    isUnguarding: requestBoolean(r.isUnguarding, 'isUnguarding')
   };
 }
 
@@ -306,7 +320,7 @@ function parseImportPreview(value: unknown): MongoImportPreviewRequest {
   return {
     filePath: requestFilePath(r.filePath),
     ...(r.format !== undefined && {
-      format: oneOf(r.format, ['lines', 'array', 'csv'] as const, 'format')
+      format: oneOf(r.format, [...JSON_FILE_FORMATS, 'csv'] as const, 'format')
     }),
     ...(r.delimiter !== undefined && {
       delimiter: oneOf(r.delimiter, CSV_DELIMITERS, 'delimiter')

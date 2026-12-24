@@ -4,8 +4,8 @@
 
 import { Int32, type Collection, type Document } from 'mongodb';
 import type { DialectWorkerOps } from '@host/worker/dialect';
-import { errorMessage } from '@shared/utils/errors';
-import { mongoError } from '@ext/dialect-mongodb/shared';
+import { mongoError, mongoErrorText } from '@ext/dialect-mongodb/shared';
+import { errorCode } from '@shared/utils/errors';
 import {
   defaultIndexName,
   indexKeyValue,
@@ -34,8 +34,10 @@ export function listIndexes(
       const source = client.db(database).collection(collection);
       const raw = await source.listIndexes({ ...run.options(), raw: true }).toArray();
       const building = new Set<string>();
-      const sizes = await measure(() => indexSizes(source, run));
-      const uses = await measure(() => indexUses(source, run, building));
+      const sizes = await measure('The size of the indexes', 'read', () => indexSizes(source, run));
+      const uses = await measure('The use of the indexes', 'clusterMonitor', () =>
+        indexUses(source, run, building)
+      );
       const indexes = raw.map((description): MongoIndex => {
         const index = readIndexDescription(readRaw(description));
         const sizeBytes = valueOf(sizes, index.name);
@@ -63,7 +65,11 @@ function valueOf<T>(measured: Measured<T>, name: string): T | undefined {
 }
 
 /** Sizes and uses are extras that need privileges of their own: the list stands without them. */
-async function measure<T>(read: () => Promise<Map<string, T>>): Promise<Measured<T>> {
+async function measure<T>(
+  what: string,
+  role: string,
+  read: () => Promise<Map<string, T>>
+): Promise<Measured<T>> {
   try {
     return { values: await read() };
   } catch (err) {
@@ -73,8 +79,8 @@ async function measure<T>(read: () => Promise<Map<string, T>>): Promise<Measured
     return {
       unavailable:
         codeName === 'Unauthorized'
-          ? 'This user has no privilege to read it.'
-          : `The server did not give it: ${errorMessage(err)}`
+          ? `${what} is not shown: it needs a role that allows it, such as ${role}.`
+          : `${what} is not shown: ${mongoErrorText(err)}`
     };
   }
 }
@@ -193,12 +199,18 @@ export const mongoIndexOps = {
     writes: true,
     async run(adapter, { database, collection, index }, { signal }) {
       assertChangeable(index);
-      await adapter.runStoppable(
-        (client, run) =>
-          client.db(database).command({ dropIndexes: collection, index }, run.options()),
-        { signal }
-      );
-      return { done: true };
+      try {
+        await adapter.runStoppable(
+          (client, run) =>
+            client.db(database).command({ dropIndexes: collection, index }, run.options()),
+          { signal }
+        );
+      } catch (err) {
+        // Since 9.0 the server says nothing of an index that was gone.
+        if (errorCode(err) === 'IndexNotFound') return { wasGone: true };
+        throw err;
+      }
+      return { wasGone: false };
     }
   }
 } satisfies DialectWorkerOps<MongoAdapter>;

@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
 // recordSplitter.ts: cuts a file, chunk by chunk, into its records with their line numbers: the lines of an EJSON lines
-// file, the items of a JSON array, the records of a CSV file. It works on bytes and keeps only the record it is in, so
+// file, objects written over several lines, the items of a JSON array, the records of a CSV file. It works on bytes and keeps only the record it is in, so
 // that a file of any size takes little memory. Whether a record is a document is for its reader to say.
 // ──────────────────────────────────────────────
 
@@ -24,7 +24,8 @@ export interface RecordSplitter {
 }
 
 export type FileShape =
-  { readonly kind: 'lines' | 'array' } | { readonly kind: 'csv'; readonly delimiter: string };
+  | { readonly kind: 'lines' | 'objects' | 'array' }
+  | { readonly kind: 'csv'; readonly delimiter: string };
 
 const LF = 0x0a;
 const CR = 0x0d;
@@ -87,6 +88,8 @@ class RecordBytes {
   }
 }
 
+const STRAY_TEXT = 'A document in { } is expected here.';
+
 const isBlank = (record: FileRecord) => 'text' in record && record.text.trim() === '';
 
 class LineSplitter implements RecordSplitter {
@@ -122,6 +125,88 @@ class LineSplitter implements RecordSplitter {
   }
 }
 
+/** Where a byte of JSON text is: in a string, and inside how many brackets. */
+class JsonNesting {
+  depth = 0;
+  isInString = false;
+  private isEscaped = false;
+
+  get isOutside(): boolean {
+    return this.depth === 0 && !this.isInString;
+  }
+
+  follow(byte: number): void {
+    if (this.isInString) {
+      if (this.isEscaped) this.isEscaped = false;
+      else if (byte === BACKSLASH) this.isEscaped = true;
+      else if (byte === QUOTE) this.isInString = false;
+    } else if (byte === QUOTE) this.isInString = true;
+    else if (byte === OPEN_BRACE || byte === OPEN_BRACKET) this.depth++;
+    else if ((byte === CLOSE_BRACE || byte === CLOSE_BRACKET) && this.depth > 0) this.depth--;
+  }
+}
+
+/**
+ * Whether the first object of a file goes on after its line. A line that only breaks off has another document below it,
+ * not the rest of its own.
+ */
+export function startsOverLines(head: string): boolean {
+  const lines = head.split('\n').filter(line => line.trim() !== '');
+  if (lines.length < 2 || !lines[0].trimStart().startsWith('{')) return false;
+  const nesting = new JsonNesting();
+  for (const byte of new TextEncoder().encode(lines[0])) nesting.follow(byte);
+  return nesting.depth > 0 && !nesting.isInString && !lines[1].startsWith('{');
+}
+
+/** Objects one after the other, each over as many lines as it likes: what `mongosh` and `jq` print. */
+class ObjectSplitter implements RecordSplitter {
+  private readonly bytes: RecordBytes;
+  private readonly nesting = new JsonNesting();
+  private line = 1;
+  private place: 'between' | 'object' | 'stray' = 'between';
+  private objectLine = 1;
+
+  constructor(maxBytes: number) {
+    this.bytes = new RecordBytes(maxBytes);
+  }
+
+  push(chunk: Uint8Array): FileRecord[] {
+    const records: FileRecord[] = [];
+    let start = 0;
+    for (let at = 0; at < chunk.length; at++) {
+      const byte = chunk[at];
+      if (this.place === 'between' && !isSpace(byte)) {
+        this.place = byte === OPEN_BRACE ? 'object' : 'stray';
+        if (this.place === 'stray') records.push({ line: this.line, problem: STRAY_TEXT });
+        this.objectLine = this.line;
+        start = at;
+      }
+      if (this.place === 'object') {
+        this.nesting.follow(byte);
+        if (this.nesting.isOutside) {
+          this.bytes.add(chunk.subarray(start, at + 1));
+          records.push(this.bytes.take(this.objectLine));
+          this.place = 'between';
+        }
+      }
+      if (byte === LF) {
+        this.line++;
+        // What is wrong on one line says nothing about the next.
+        if (this.place === 'stray') this.place = 'between';
+      }
+    }
+    if (this.place === 'object') this.bytes.add(chunk.subarray(start));
+    return records;
+  }
+
+  end(): FileRecord[] {
+    if (this.place !== 'object') return [];
+    throw new TransferFileError(
+      `The file stops inside the document that starts at line ${this.objectLine}. A bracket or a quote may be missing.`
+    );
+  }
+}
+
 type ArrayPlace = 'before' | 'item' | 'after';
 
 class ArraySplitter implements RecordSplitter {
@@ -130,9 +215,7 @@ class ArraySplitter implements RecordSplitter {
   private line = 1;
   /** The line of the current item's first character, once there is one. */
   private itemLine: number | undefined;
-  private depth = 0;
-  private isInString = false;
-  private isEscaped = false;
+  private readonly nesting = new JsonNesting();
   private hasComma = false;
   /** Kept for the next call, so that the records before it are not lost. */
   private failure: TransferFileError | undefined;
@@ -182,16 +265,8 @@ class ArraySplitter implements RecordSplitter {
 
   /** Follows strings and brackets. False for the comma or bracket that ends the item. */
   private isInside(byte: number): boolean {
-    if (this.isInString) {
-      if (this.isEscaped) this.isEscaped = false;
-      else if (byte === BACKSLASH) this.isEscaped = true;
-      else if (byte === QUOTE) this.isInString = false;
-      return true;
-    }
-    if (byte === QUOTE) this.isInString = true;
-    else if (byte === OPEN_BRACE || byte === OPEN_BRACKET) this.depth++;
-    else if (this.depth === 0) return byte !== COMMA && byte !== CLOSE_BRACKET;
-    else if (byte === CLOSE_BRACE || byte === CLOSE_BRACKET) this.depth--;
+    if (this.nesting.isOutside && (byte === COMMA || byte === CLOSE_BRACKET)) return false;
+    this.nesting.follow(byte);
     return true;
   }
 
@@ -295,6 +370,8 @@ function splitterFor(shape: FileShape, maxBytes: number): RecordSplitter {
   switch (shape.kind) {
     case 'lines':
       return new LineSplitter(maxBytes);
+    case 'objects':
+      return new ObjectSplitter(maxBytes);
     case 'array':
       return new ArraySplitter(maxBytes);
     case 'csv':

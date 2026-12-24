@@ -7,12 +7,7 @@ import type { QueryExecOptions } from '@host/worker/dialect';
 import { log as rootLog } from '@host/worker/log';
 import { errorCode } from '@shared/utils/errors';
 import type { FieldInfo, QueryResult } from '@shared/types/query.types';
-import {
-  guardMongoCommand,
-  mongoError,
-  redactMongoQuery,
-  redactMongoUris
-} from '@ext/dialect-mongodb/shared';
+import { guardMongoCommand, mongoError, redactMongoQuery } from '@ext/dialect-mongodb/shared';
 import {
   parseMongoScript,
   scriptProblemText,
@@ -212,12 +207,7 @@ function runFailure(
   if (!(err instanceof Error)) return err;
   const code = errorCode(err);
   if (code === 'MONGO_STOPPED' && !note) return mongoError('ECANCEL', 'Query execution cancelled.');
-  // The server repeats the whole command, documents included, when it is not allowed.
-  const message = redactMongoUris(err.message).replace(
-    /( to execute command) \{ "?(\w+)[\s\S]*$/,
-    '$1 $2'
-  );
-  const text = `${where}${note ? withSentence(message, note) : message}`;
+  const text = `${where}${note ? withSentence(err.message, note) : err.message}`;
   if (code === 'MONGO_STOP_UNCONFIRMED') return mongoError('ESTOPUNCONFIRMED', text);
   if (isStopped && note) return mongoError('ESTOPPED', text);
   err.message = text;

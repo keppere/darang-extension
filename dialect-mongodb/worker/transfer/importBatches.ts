@@ -11,7 +11,7 @@ import {
 } from 'mongodb';
 import { planDocumentLookup, type MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
 import { readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
-import { mongoError } from '@ext/dialect-mongodb/shared/mongoErrors';
+import { mongoError, mongoErrorText } from '@ext/dialect-mongodb/shared/mongoErrors';
 import {
   mongoArray,
   mongoObject,
@@ -312,7 +312,7 @@ export function replaceProblems(
   )
     return all('rejected', message);
   const rejected = new Map(
-    listed.map(({ index, errmsg }) => [planned[index]?.at, errmsg ?? err.message])
+    listed.map(({ index, errmsg }) => [planned[index]?.at, mongoErrorText(errmsg ?? err)])
   );
   const concern = err.result.getWriteConcernError();
   if (listed.length > 0 && !concern) {
@@ -322,8 +322,8 @@ export function replaceProblems(
     });
   }
   const unsure = concern
-    ? `Written, but not confirmed as the connection asks: ${concern.errmsg ?? err.message}`
-    : withSentence(err.message, UNKNOWN_WRITE);
+    ? `Written, but not confirmed as the connection asks: ${mongoErrorText(concern.errmsg ?? err)}`
+    : withSentence(mongoErrorText(err), UNKNOWN_WRITE);
   return planned.map(({ at }) => {
     const reason = rejected.get(at);
     return reason === undefined

@@ -73,6 +73,8 @@ const GROWING_STAGES: ReadonlySet<string> = new Set(['$densify', '$unwind', '$un
 export interface PreviewPlan {
   readonly pipeline: MongoArray;
   readonly limitedAt?: string;
+  /** What reaches that stage is at most what the collection has. */
+  readonly isInputWithinCollection: boolean;
 }
 
 /** The pipeline with a limit at its end, for one document more than is shown, and one before the first stage that needs it. */
@@ -80,11 +82,16 @@ export function planPreview({ items: asked }: MongoArray): PreviewPlan {
   const items = withStableSorts(asked);
   const end = limitStage(PREVIEW_DOCUMENTS + 1);
   const at = firstUnlimited(items);
-  if (at === -1) return { pipeline: mongoArray([...items, end]) };
+  if (at === -1) {
+    return { pipeline: mongoArray([...items, end]), isInputWithinCollection: true };
+  }
   const input = limitStage(PREVIEW_INPUT_DOCUMENTS);
   return {
     pipeline: mongoArray([...items.slice(0, at), input, ...items.slice(at), end]),
-    limitedAt: stageOperator(items[at])
+    limitedAt: stageOperator(items[at]),
+    isInputWithinCollection: !items
+      .slice(0, at)
+      .some(stage => GROWING_STAGES.has(stageOperator(stage)))
   };
 }
 

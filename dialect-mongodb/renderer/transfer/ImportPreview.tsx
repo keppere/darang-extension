@@ -15,7 +15,7 @@ import type {
   PreviewRecord
 } from '@ext/dialect-mongodb/shared/transfer/ops';
 import { columnsProblem, type ImportAction, type ImportState } from './importState';
-import { DELIMITERS, FILE_FORMATS, Note } from './TransferParts';
+import { DELIMITERS, IMPORT_FORMATS, Note } from './TransferParts';
 
 /** Every column is imported; only so many are drawn. */
 const SHOWN_COLUMNS = 200;
@@ -67,7 +67,7 @@ export function ImportPreview({ state, dispatch }: PartProps) {
         size="sm"
         label="Format"
         value={preview.format}
-        options={FILE_FORMATS}
+        options={IMPORT_FORMATS}
         disabled={isReading}
         onChange={format => dispatch({ type: 'setFormat', format })}
       />
@@ -105,8 +105,8 @@ function Records({
         data-testid="mongo-import-records"
         className="border-border-subtle bg-bg-surface m-0 flex max-h-56 list-none flex-col gap-2 overflow-auto rounded border p-2"
       >
-        {records.map(record => (
-          <li key={record.line} className="flex gap-3 text-xs">
+        {records.map((record, at) => (
+          <li key={at} className="flex gap-3 text-xs">
             <span className="text-text-muted w-12 shrink-0 text-right">line {record.line}</span>
             {'text' in record ? (
               <pre className="text-text-primary m-0 min-w-0 font-mono break-words whitespace-pre-wrap select-text">
@@ -153,7 +153,7 @@ function CsvPreview({
   csv,
   dispatch
 }: PartProps & { readonly csv: NonNullable<MongoImportPreview['csv']> }) {
-  const { columns, emptyCells, isReading } = state;
+  const { columns, emptyCells, isUnguarding, isReading } = state;
   const problem = columnsProblem(state);
   const examples = csv.rows.slice(0, SHOWN_VALUES);
   return (
@@ -184,6 +184,11 @@ function CsvPreview({
           onChange={event => dispatch({ type: 'setHeader', hasHeader: event.target.checked })}
         />
       </div>
+      <Checkbox
+        label="Take away the apostrophe in front of a formula ('=1+1), which an export adds"
+        checked={isUnguarding}
+        onChange={event => dispatch({ type: 'setUnguarding', isUnguarding: event.target.checked })}
+      />
       <div className="border-border-subtle max-h-64 overflow-auto rounded border">
         <table className="w-full border-collapse text-xs" data-testid="mongo-import-columns">
           <thead>

@@ -3,7 +3,7 @@
 // ──────────────────────────────────────────────
 
 import { useId, type ReactNode } from 'react';
-import { CircleAlert, CircleCheck, CircleHelp, CircleX, Lock } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleHelp, Info, CircleX, Lock } from 'lucide-react';
 import type { CutList } from '@ext/dialect-mongodb/shared/topologyOps';
 
 export const UNKNOWN = '–';
@@ -91,13 +91,14 @@ export function LongName({ children }: { readonly children: ReactNode }) {
   return <span className="inline-block max-w-60 font-mono wrap-break-word">{children}</span>;
 }
 
-export type StateTone = 'good' | 'attention' | 'bad' | 'unknown';
+export type StateTone = 'good' | 'attention' | 'bad' | 'unknown' | 'info';
 
 const STATE_ICONS = {
   good: { Icon: CircleCheck, className: 'text-success' },
   attention: { Icon: CircleAlert, className: 'text-warning' },
   bad: { Icon: CircleX, className: 'text-error' },
-  unknown: { Icon: CircleHelp, className: 'text-text-muted' }
+  unknown: { Icon: CircleHelp, className: 'text-text-muted' },
+  info: { Icon: Info, className: 'text-text-muted' }
 } as const;
 
 /** A state in words, with an icon of its own shape for each tone. */

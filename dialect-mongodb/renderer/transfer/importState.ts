@@ -31,6 +31,7 @@ export interface ImportState {
   /** Of a CSV file, as the user changed them. */
   readonly columns: readonly CsvColumn[];
   readonly emptyCells: EmptyCells;
+  readonly isUnguarding: boolean;
   readonly isNewCollection: boolean;
   readonly collection: string;
   readonly existingIds: ExistingIdRule;
@@ -45,6 +46,7 @@ export type ImportAction =
   | { readonly type: 'previewFailed'; readonly id: number; readonly message: string }
   | { readonly type: 'setColumn'; readonly at: number; readonly column: CsvColumn }
   | { readonly type: 'setEmptyCells'; readonly emptyCells: EmptyCells }
+  | { readonly type: 'setUnguarding'; readonly isUnguarding: boolean }
   | { readonly type: 'setIsNew'; readonly isNewCollection: boolean }
   | { readonly type: 'setCollection'; readonly collection: string }
   | { readonly type: 'setExistingIds'; readonly existingIds: ExistingIdRule };
@@ -54,6 +56,7 @@ export function createImportState(collection: string | undefined): ImportState {
     isReading: false,
     columns: [],
     emptyCells: 'omit',
+    isUnguarding: false,
     isNewCollection: collection === undefined,
     collection: collection ?? '',
     existingIds: 'report'
@@ -95,7 +98,13 @@ export function importReducer(state: ImportState, action: ImportAction): ImportS
     case 'previewRead': {
       if (action.id !== state.look?.id) return state;
       const { preview } = action;
-      return { ...state, isReading: false, preview, columns: preview.csv?.columns ?? [] };
+      return {
+        ...state,
+        isReading: false,
+        preview,
+        columns: preview.csv?.columns ?? [],
+        isUnguarding: preview.csv?.hasGuards ?? false
+      };
     }
     case 'previewFailed':
       if (action.id !== state.look?.id) return state;
@@ -106,6 +115,8 @@ export function importReducer(state: ImportState, action: ImportAction): ImportS
     }
     case 'setEmptyCells':
       return { ...state, emptyCells: action.emptyCells };
+    case 'setUnguarding':
+      return { ...state, isUnguarding: action.isUnguarding };
     case 'setIsNew':
       return { ...state, isNewCollection: action.isNewCollection };
     case 'setCollection':
@@ -117,12 +128,17 @@ export function importReducer(state: ImportState, action: ImportAction): ImportS
   }
 }
 
-function layoutOf({ preview, columns, emptyCells }: ImportState): MongoFileLayout | undefined {
+function layoutOf({
+  preview,
+  columns,
+  emptyCells,
+  isUnguarding
+}: ImportState): MongoFileLayout | undefined {
   if (!preview) return undefined;
   if (preview.format !== 'csv') return { kind: preview.format };
   if (!preview.csv) return undefined;
   const { delimiter, hasHeader } = preview.csv;
-  return { kind: 'csv', delimiter, hasHeader, columns, emptyCells };
+  return { kind: 'csv', delimiter, hasHeader, columns, emptyCells, isUnguarding };
 }
 
 /** Why documents cannot be made of the CSV columns as they are. */
@@ -131,10 +147,13 @@ export function columnsProblem({ preview, columns }: ImportState): string | unde
 }
 
 export function collectionProblem(
-  { collection }: ImportState,
+  { collection, isNewCollection }: ImportState,
   database: string
 ): string | undefined {
   if (collection.includes('$')) return 'The name of a collection cannot have a $.';
+  if (isNewCollection && collection !== collection.trim()) {
+    return 'The name of a new collection cannot start or end with a space.';
+  }
   return serverPlaceRefusal(database, collection);
 }
 

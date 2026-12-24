@@ -34,6 +34,20 @@ describe('readImportDocument', () => {
     expect(read('['.repeat(5_000_000))).toContain('The value is nested too deeply');
   });
 
+  it('takes away the apostrophe of an export only when asked to', () => {
+    const layout = (isUnguarding: boolean): MongoFileLayout => ({
+      kind: 'csv',
+      delimiter: ',',
+      hasHeader: false,
+      columns: ['a', 'b', 'c'].map(name => ({ name, type: 'string' })),
+      emptyCells: 'omit',
+      isUnguarding
+    });
+    const text = "'=1+1,'-5 degrees,'tis";
+    expect(read(text, layout(true))).toBe('{"a":"=1+1","b":"-5 degrees","c":"\'tis"}');
+    expect(read(text, layout(false))).toContain('"a":"\'=1+1"');
+  });
+
   it('refuses text that UTF-8 cannot hold and names with a zero byte', () => {
     expect(read('{"a":"\\ud83d"}')).toContain('half a character');
     expect(read('{"a":"\\ud83d\\ude00"}')).toBe('{"a":"😀"}');
@@ -68,7 +82,8 @@ describe('readImportDocument', () => {
         { name: 'n', type: 'int' },
         { name: 'j', type: 'json' }
       ],
-      emptyCells: 'omit'
+      emptyCells: 'omit',
+      isUnguarding: false
     };
     expect(read('1;"{""b"":1,""b"":2}"', layout)).toBe('! It has the field "b" twice.');
     expect(read('1;', layout)).toBe('{"n":{"$numberInt":"1"}}');

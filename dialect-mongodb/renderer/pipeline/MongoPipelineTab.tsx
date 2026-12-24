@@ -68,6 +68,7 @@ export function MongoPipelineTab({ tabId, isActive, payload }: TabViewProps<'mon
   const { connectionId } = payload;
   const isConnected = useHostConnectionStatuses()[connectionId] === 'connected';
   const { text, lock, problems } = builder;
+  const { answer } = useSearchIndexes(payload);
 
   useEffect(() => {
     updateTabPayload(tabId, MONGO_PIPELINE_TAB_KIND, previous =>
@@ -78,9 +79,11 @@ export function MongoPipelineTab({ tabId, isActive, payload }: TabViewProps<'mon
   return (
     <div data-testid="mongo-pipeline-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
       <PipelineHeader
+        tabId={tabId}
         target={payload}
         builder={builder}
         isConnected={isConnected}
+        changeRefusal={answer?.changeRefusal}
         view={view}
         onView={setView}
       />
@@ -109,6 +112,7 @@ export function MongoPipelineTab({ tabId, isActive, payload }: TabViewProps<'mon
               target={payload}
               builder={builder}
               isVisible={isActive}
+              hasSearch={answer?.kind === 'listed'}
               dispatch={dispatch}
             />
           </div>
@@ -131,20 +135,24 @@ export function MongoPipelineTab({ tabId, isActive, payload }: TabViewProps<'mon
 // ── The header ──
 
 function PipelineHeader({
+  tabId,
   target,
   builder,
   isConnected,
+  changeRefusal,
   view,
   onView
 }: {
+  readonly tabId: string;
   readonly target: MongoCollectionRef;
   readonly builder: PipelineBuilder;
   readonly isConnected: boolean;
+  readonly changeRefusal: string | undefined;
   readonly view: PipelineView;
   readonly onView: (view: PipelineView) => void;
 }) {
   const { connectionId, database, collection } = target;
-  const { stages, problems, lock } = builder;
+  const { text, stages, problems, lock } = builder;
   const { isRunning, outcome, run, stop } = useRunPipeline(target);
   const [copyMenu, setCopyMenu] = useState<{ x: number; y: number }>();
   const pipeline = useMemo(() => pipelineUpTo(stages), [stages]);
@@ -167,7 +175,13 @@ function PipelineHeader({
       connectionId,
       database,
       view: { source: collection, pipeline: enabledText() },
-      onCreated: () => refreshDatabase(connectionId, database)
+      onCreated: () => {
+        updateTabPayload(tabId, MONGO_PIPELINE_TAB_KIND, previous => ({
+          ...previous,
+          savedText: text
+        }));
+        return refreshDatabase(connectionId, database);
+      }
     });
 
   return (
@@ -204,8 +218,10 @@ function PipelineHeader({
             variant="secondary"
             size="sm"
             data-testid="mongo-pipeline-save-view"
-            disabled={!ready || !isConnected || warning !== undefined}
-            title={refusal ?? (warning ? 'A view cannot write' : undefined)}
+            disabled={
+              !ready || !isConnected || warning !== undefined || changeRefusal !== undefined
+            }
+            title={refusal ?? (warning ? 'A view cannot write' : changeRefusal)}
             onClick={saveAsView}
           >
             <Save size={13} aria-hidden="true" />
@@ -218,19 +234,28 @@ function PipelineHeader({
             </Button>
           )}
           {!isRunning && warning && pipeline.ok && (
-            <Button
-              variant="danger"
-              size="sm"
-              data-testid="mongo-pipeline-run"
-              disabled={!isConnected}
-              onClick={() => void run(pipeline.pipeline, warning)}
-            >
-              <Play size={13} aria-hidden="true" />
-              Run and Write…
-            </Button>
+            // A disabled button shows no tooltip of its own.
+            <span className="flex" title={changeRefusal}>
+              <Button
+                variant="danger"
+                size="sm"
+                data-testid="mongo-pipeline-run"
+                disabled={!isConnected || changeRefusal !== undefined}
+                onClick={() => void run(pipeline.pipeline, warning)}
+              >
+                <Play size={13} aria-hidden="true" />
+                Run and Write…
+              </Button>
+            </span>
           )}
         </div>
       </div>
+      {warning && changeRefusal && (
+        <Notice testId="mongo-pipeline-read-only" tone="info">
+          {changeRefusal} This pipeline writes, so it cannot run here. Its stages can still be
+          previewed.
+        </Notice>
+      )}
       {outcome && (
         <Notice testId="mongo-pipeline-outcome" tone={outcome.tone}>
           {outcome.text}
@@ -256,11 +281,13 @@ function StageList({
   target,
   builder: { stages, lock },
   isVisible,
+  hasSearch,
   dispatch
 }: {
   readonly target: MongoCollectionRef;
   readonly builder: PipelineBuilder;
   readonly isVisible: boolean;
+  readonly hasSearch: boolean;
   readonly dispatch: Dispatch<PipelineAction>;
 }) {
   const [previewed, setPreviewed] = useState<ReadonlySet<string>>(() => new Set());
@@ -268,7 +295,6 @@ function StageList({
   const [hasBeenUsed, setHasBeenUsed] = useState(false);
   const { analysis } = useCollectionSchema(target, 'small', hasBeenUsed);
   const paths = useMemo(() => (analysis ? queryPaths(analysis.schema) : []), [analysis]);
-  const hasSearch = useSearchIndexes(target).answer?.kind === 'listed';
   // A search goes to the front, so one that is there already leaves no place for another.
   const startsWithSearch = stages.some(({ enabled, operator }) => enabled && isFirstOnly(operator));
   const offered = offeredStages([], hasSearch && !startsWithSearch);

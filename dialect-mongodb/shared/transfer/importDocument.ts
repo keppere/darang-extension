@@ -6,7 +6,7 @@ import { bsonByteLength } from '../bsonSize';
 import { EjsonError } from '../mongoEjson';
 import type { MongoObject, MongoValue } from '../mongoValue';
 import { csvDocument } from './csvColumns';
-import { readCsvRecord } from './csvText';
+import { readCsvRecord, withoutFormulaGuard } from './csvText';
 import { readFileDocument } from './fileEjson';
 import type { MongoFileLayout } from './ops';
 import type { FileRecord } from './recordSplitter';
@@ -95,7 +95,8 @@ function parsed(
   if (layout.kind === 'csv') {
     const record = readCsvRecord(text, layout.delimiter);
     if (!record.ok) return { reason: record.problem };
-    const made = csvDocument(record.cells, layout.columns, layout.emptyCells);
+    const cells = layout.isUnguarding ? record.cells.map(withoutFormulaGuard) : record.cells;
+    const made = csvDocument(cells, layout.columns, layout.emptyCells);
     return made.ok ? { document: made.document } : { reason: made.problem };
   }
   try {

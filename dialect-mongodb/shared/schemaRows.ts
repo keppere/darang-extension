@@ -107,7 +107,7 @@ export function shortCount(count: number): string {
   return `${scaled < 100 ? Number(scaled.toFixed(1)) : Math.round(scaled)} ${unit}`;
 }
 
-/** Which documents the schema comes from: `From 1,000 of 2.4 M documents, picked at random`. */
+/** Which documents the schema comes from: `From 1,000 of 2,400,000 documents, picked at random`. */
 export function sourceText({
   schema,
   source,
@@ -119,14 +119,15 @@ export function sourceText({
   const read = documentCount.toLocaleString('en-US');
   const documents = documentCount === 1 ? 'document' : 'documents';
   if (source === 'sample') {
-    const all = total === undefined ? '' : ` of ${shortCount(total)}`;
+    const all = total === undefined ? '' : ` of ${total.toLocaleString('en-US')}`;
     return `From ${read}${all} documents, picked at random`;
   }
   // The server had no more to give.
   if (!cutBy && documentCount < SCHEMA_BUDGETS[budget].documents) {
     return documentCount === 1 ? 'From the only document' : `From all ${read} documents`;
   }
-  const all = total !== undefined && total > documentCount ? ` of ${shortCount(total)}` : '';
+  const all =
+    total !== undefined && total > documentCount ? ` of ${total.toLocaleString('en-US')}` : '';
   return `From the first ${read}${all} ${all ? 'documents' : documents}`;
 }
 

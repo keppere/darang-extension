@@ -16,9 +16,13 @@ import {
   MongoWriteConcernError,
   type ClientSession
 } from 'mongodb';
-import { errorCode, errorMessage } from '@shared/utils/errors';
+import { errorCode } from '@shared/utils/errors';
 import { EjsonError } from '@ext/dialect-mongodb/shared/mongoEjson';
-import { serverErrorNumber, type MongoErrorCode } from '@ext/dialect-mongodb/shared/mongoErrors';
+import {
+  mongoErrorText,
+  serverErrorNumber,
+  type MongoErrorCode
+} from '@ext/dialect-mongodb/shared/mongoErrors';
 import type { MongoWriteOutcome } from '@ext/dialect-mongodb/shared/ops';
 import { UnwritableValueError } from './bsonWriter';
 import type { MongoRun, MongoRunCallOptions } from './mongoRuns';
@@ -108,7 +112,7 @@ export function withSentence(message: string, sentence: string): string {
 }
 
 function unknownOutcome(err: MongoError): MongoWriteFailure {
-  return { kind: 'unknown', message: withSentence(errorMessage(err), UNKNOWN_WRITE) };
+  return { kind: 'unknown', message: withSentence(mongoErrorText(err), UNKNOWN_WRITE) };
 }
 
 /** The outcome of a write outside a transaction. */
@@ -118,7 +122,7 @@ export function writeFailure(err: unknown, isNumbered = false): MongoWriteFailur
   const failure = asMongoError(err);
   return mayBeWritten(failure, isNumbered)
     ? unknownOutcome(failure)
-    : { kind: 'failed', message: errorMessage(failure) };
+    : { kind: 'failed', message: mongoErrorText(failure) };
 }
 
 /** Before the commit nothing is saved, whatever became of the write itself. */
@@ -132,7 +136,7 @@ export function undoneFailure(err: unknown): MongoWriteFailure {
       message: 'Someone else was changing this document at the same time. Reload it and try again.'
     };
   }
-  return { kind: 'failed', message: `Nothing was saved: ${errorMessage(failure)}` };
+  return { kind: 'failed', message: `Nothing was saved: ${mongoErrorText(failure)}` };
 }
 
 /** The server says so when it undid a transaction; anything else leaves the commit open. */

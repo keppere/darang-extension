@@ -13,7 +13,7 @@ vi.mock('@host/renderer/schemaObjects', () => ({ refreshSchema: vi.fn(() => Prom
 vi.mock('@host/renderer/dialogs', () => ({
   hostDialogs: { alert: vi.fn(() => Promise.resolve()), confirm: vi.fn() }
 }));
-vi.mock('@host/renderer/tabs', () => ({ updateTabPayload: vi.fn() }));
+vi.mock('@host/renderer/tabs', () => ({ readTabPayload: vi.fn(), updateTabPayload: vi.fn() }));
 vi.mock('@host/renderer/uiState', () => ({
   useThemeMode: () => 'dark',
   writeHostClipboardText: vi.fn(() => Promise.resolve({ success: true }))
@@ -27,7 +27,8 @@ vi.mock('../mongo.api', () => ({ callMongo: vi.fn() }));
 
 import { hostDialogs } from '@host/renderer/dialogs';
 import { refreshSchema } from '@host/renderer/schemaObjects';
-import { updateTabPayload } from '@host/renderer/tabs';
+import { readTabPayload, updateTabPayload } from '@host/renderer/tabs';
+import { hasUnsavedPipeline } from './pipelineTab';
 import { writeHostClipboardText } from '@host/renderer/uiState';
 import type { MongoPipelinePreview } from '@ext/dialect-mongodb/shared/pipelineOps';
 import { closeNewCollection, useNewCollectionStore } from '../collections/newCollection.store';
@@ -83,6 +84,36 @@ const button = (testId: string) => screen.getByTestId<HTMLButtonElement>(testId)
 const pause = () => new Promise(resolve => setTimeout(resolve, 600));
 
 const TWO_STAGES = '[\n  // open only\n  { $match: { status: "open" } },\n  { $limit: 5 }\n]';
+
+describe('closing the tab', () => {
+  it('loses only what someone wrote and made no view from', () => {
+    const isLost = (state?: { text?: string; savedText?: string }) => {
+      vi.mocked(readTabPayload).mockReturnValue(state && { ...payload, ...state });
+      return hasUnsavedPipeline('t');
+    };
+    expect(isLost()).toBe(false);
+    expect(isLost({})).toBe(false);
+    expect(isLost({ text: ' [\n]; ' })).toBe(false);
+    expect(isLost({ text: TWO_STAGES })).toBe(true);
+    expect(isLost({ text: '[ // later' })).toBe(true);
+    expect(isLost({ text: TWO_STAGES, savedText: TWO_STAGES })).toBe(false);
+    expect(isLost({ text: TWO_STAGES, savedText: '[]' })).toBe(true);
+  });
+});
+
+describe('on a read-only connection', () => {
+  it('nothing that writes can be clicked, and the tab says why', async () => {
+    const changeRefusal = 'This connection is read-only.';
+    answers['mongo.listSearchIndexes'] = () => ({ kind: 'absent', changeRefusal });
+    const editor = await openTab(TWO_STAGES);
+    await waitFor(() => expect(button('mongo-pipeline-save-view').disabled).toBe(true));
+    change(editor, '[{ $out: "copy" }]');
+    expect((await screen.findByTestId('mongo-pipeline-read-only')).textContent).toContain(
+      changeRefusal
+    );
+    expect(button('mongo-pipeline-run').disabled).toBe(true);
+  });
+});
 
 describe('cards and text', () => {
   it('change together, and the text is saved with the tab', async () => {

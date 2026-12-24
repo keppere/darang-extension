@@ -27,6 +27,7 @@ import {
   type MongoServerLogRequest,
   type MongoServerLogResult,
   type MongoSetProfilingRequest,
+  type MongoSetProfilingResult,
   type MongoSlowOperationsRequest,
   type MongoSlowOperationsResult,
   type ServerSample
@@ -81,12 +82,12 @@ class InsightsReader extends ServerReader {
       .toArray();
   }
 
-  /** The collections a user may see that hold data, by name. A view stores nothing. */
-  async collectionNames(database: string): Promise<string[]> {
+  /** Those a user may see, by name. A view stores nothing, a time series is a collection. */
+  async namesOf(database: string, types: readonly string[]): Promise<string[]> {
     const listed = await this.client
       .db(database)
       .listCollections(
-        { type: { $in: ['collection', 'timeseries'] } },
+        { type: { $in: [...types] } },
         { ...this.options(), nameOnly: true, authorizedCollections: true, readPreference }
       )
       .toArray();
@@ -205,13 +206,24 @@ function readDatabase(
   const { isSharded, hasTransactions } = adapter.server;
   return readInsights(adapter, signal, async reader => {
     const needsRead = `the role "read" on this database, or ${CLUSTER_MONITOR}`;
-    const totals = await reader.part('the size of this database', needsRead, async () =>
+    const size = await reader.part('the size of this database', needsRead, async () =>
       readDatabaseTotals(await reader.command({ dbStats: 1 }, database))
     );
     const names = await reader.part('the collections of this database', needsRead, () =>
-      reader.collectionNames(database)
+      reader.namesOf(database, ['collection', 'timeseries'])
+    );
+    const views = await reader.part('the views of this database', needsRead, () =>
+      reader.namesOf(database, ['view'])
     );
     const kind = isSharded ? 'sharded' : hasTransactions ? 'replicaSet' : 'standalone';
+    // The server's own figures count `system.views`, and a time series as a view.
+    const totals: typeof size =
+      size.kind === 'read' && names.kind === 'read' && views.kind === 'read'
+        ? {
+            kind: 'read',
+            value: { ...size.value, collections: names.value.length, views: views.value.length }
+          }
+        : size;
     if (names.kind === 'refused') return { kind, totals, collections: names, indexes: names };
     const collections = await reader.part('the size of the collections', needsRead, () =>
       readSizes(reader, database, names.value)
@@ -320,22 +332,53 @@ function readSlow(
   });
 }
 
+/** A threshold this connection has set on one member. It belongs to the server, not to the database that is profiled. */
+interface SetThreshold {
+  readonly before: number;
+  readonly current: number;
+  /** The databases whose profiler this connection turned on. */
+  readonly databases: ReadonlySet<string>;
+}
+
+const setThresholds = new WeakMap<MongoAdapter, Map<string, SetThreshold>>();
+
 async function setProfiling(
   adapter: MongoAdapter,
   { database, slowMs }: MongoSetProfilingRequest,
   signal: AbortSignal
-): Promise<{ done: true }> {
+): Promise<MongoSetProfilingResult> {
   if (adapter.server.isSharded) {
     throw mongoError('MONGO_REFUSED', 'A router has no profiler. Connect to a shard to set one.');
   }
-  const command = slowMs === undefined ? { profile: 0 } : { profile: 1, slowms: slowMs };
+  const thresholds = setThresholds.get(adapter) ?? new Map<string, SetThreshold>();
+  setThresholds.set(adapter, thresholds);
   const set = await readInsights(adapter, signal, reader =>
-    reader.part('the setting of the profiler', SETS_PROFILER, () =>
-      reader.command(command, database)
-    )
+    reader.part('the setting of the profiler', SETS_PROFILER, async () => {
+      const member = (await reader.member()) ?? '';
+      const found = readProfilerStatus(await reader.command({ profile: -1 }, database)).slowMs;
+      const known = thresholds.get(member);
+      // Someone else has set another one since: that is the one to keep.
+      const own = known?.current === found ? known : undefined;
+      const databases = new Set(own?.databases);
+      if (slowMs !== undefined) {
+        await reader.command({ profile: 1, slowms: slowMs }, database);
+        databases.add(database);
+        thresholds.set(member, { before: own?.before ?? found, current: slowMs, databases });
+        return { slowMs, isPutBack: false };
+      }
+      databases.delete(database);
+      if (!own || databases.size > 0) {
+        await reader.command({ profile: 0 }, database);
+        if (own) thresholds.set(member, { ...own, databases });
+        return { slowMs: found, isPutBack: false };
+      }
+      await reader.command({ profile: 0, slowms: own.before }, database);
+      thresholds.delete(member);
+      return { slowMs: own.before, isPutBack: true };
+    })
   );
   if (set.kind === 'refused') throw mongoError('MONGO_REFUSED', set.problem);
-  return { done: true };
+  return set.value;
 }
 
 // ── The log ──

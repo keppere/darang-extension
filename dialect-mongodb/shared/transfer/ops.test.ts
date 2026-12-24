@@ -7,7 +7,8 @@ const csvLayout = {
   delimiter: ',',
   hasHeader: true,
   columns: [{ name: 'a', type: 'int' }],
-  emptyCells: 'omit'
+  emptyCells: 'omit',
+  isUnguarding: false
 };
 const importRequest = {
   ...target,

@@ -201,7 +201,7 @@ describe.skipIf(!hasSearch)('search indexes', () => {
       const sorted = await preview(adapter, 'fruit', `[${SEARCH}, { $sort: { price: 1 } }]`);
       expect(sorted.documentEjsons).toHaveLength(2);
       expect(sorted.documentEjsons[0]).toContain('green apple');
-      expect(sorted.limitedAt).toBe('$sort');
+      expect(sorted.limitedAt).toBeUndefined();
 
       const nearest = await preview(
         adapter,

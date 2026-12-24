@@ -6,7 +6,7 @@
 // ──────────────────────────────────────────────
 
 import { isRecord } from '@shared/utils/guards';
-import { redactMongoQuery } from './mongoRedactor';
+import { redactMongoQuery, redactMongoUris } from './mongoRedactor';
 import { shellKey } from './mongoShellText';
 import {
   isBackground,
@@ -93,6 +93,13 @@ export type MongoSlowOperationsResult =
 export interface MongoSetProfilingRequest extends MongoDatabaseRequest {
   /** Absent: turn it off. */
   readonly slowMs?: number;
+}
+
+export interface MongoSetProfilingResult {
+  /** The threshold as it is now, for every database of the server and for its log. */
+  readonly slowMs: number;
+  /** Turning it off has put back the threshold from before Darang changed it. */
+  readonly isPutBack: boolean;
 }
 
 export const SERVER_LOGS = ['global', 'startupWarnings'] as const;
@@ -485,6 +492,13 @@ const OLD_LINE_RE = /^(\S+)\s+([FEWID]\d?)\s+(\S+)\s+\[[^\]]*\]\s+([\s\S]*)$/;
 const clip = (text: string) =>
   text.length > LOG_DETAILS_MAX ? `${text.slice(0, LOG_DETAILS_MAX)}…` : text;
 
+/** Without one of these a text holds no call, no command and no quoted value. */
+const QUOTES_RE = /["'`\\([{:=]/;
+
+/** Such a text can be prose with the name of a call in it: "Auth metrics report". */
+const redactMessage = (text: string) =>
+  QUOTES_RE.test(text) ? redactMongoQuery(text) : redactMongoUris(text);
+
 /** Lines quote commands, so what they say goes through the redactor for credentials before it is cut. */
 export function readLogLine(line: string): ServerLogLine {
   const entry = parsedEntry(line);
@@ -496,7 +510,7 @@ export function readLogLine(line: string): ServerLogLine {
     ...lineTime(textOf(recordOf(t).$date)),
     severity: SEVERITIES[textOf(s) ?? ''] ?? 'debug',
     ...(component && component !== '-' && { component }),
-    message: clip(redactMongoQuery(textOf(msg) ?? '')),
+    message: clip(redactMessage(textOf(msg) ?? '')),
     ...(details && { details })
   };
 }
@@ -513,13 +527,13 @@ function parsedEntry(line: string): Record<string, unknown> | undefined {
 
 function readOldLine(line: string): ServerLogLine {
   const match = OLD_LINE_RE.exec(line.trim());
-  if (!match) return { severity: 'info', message: clip(redactMongoQuery(line.trim())) };
+  if (!match) return { severity: 'info', message: clip(redactMessage(line.trim())) };
   const [, time, severity, component, message] = match;
   return {
     ...lineTime(time),
     severity: SEVERITIES[severity[0]] ?? 'debug',
     ...(component !== '-' && { component }),
-    message: clip(redactMongoQuery(message))
+    message: clip(redactMessage(message))
   };
 }
 

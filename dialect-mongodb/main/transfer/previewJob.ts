@@ -10,10 +10,15 @@ import {
   type InferredField
 } from '@ext/dialect-mongodb/shared/schemaAnalyser';
 import { guessCsvType, type CsvColumn } from '@ext/dialect-mongodb/shared/transfer/csvColumns';
-import { bestDelimiter, readCsvRecord } from '@ext/dialect-mongodb/shared/transfer/csvText';
+import {
+  bestDelimiter,
+  hasFormulaGuard,
+  readCsvRecord
+} from '@ext/dialect-mongodb/shared/transfer/csvText';
 import { readImportDocument } from '@ext/dialect-mongodb/shared/transfer/importDocument';
 import {
   MAX_CSV_FIELDS,
+  type JsonFileFormat,
   type MongoFileFormat,
   type MongoImportPreview,
   type MongoImportPreviewRequest,
@@ -22,6 +27,7 @@ import {
 } from '@ext/dialect-mongodb/shared/transfer/ops';
 import {
   createRecordSplitter,
+  startsOverLines,
   TransferFileError,
   withoutByteOrderMark,
   type FileRecord,
@@ -55,11 +61,23 @@ async function readSample(file: OpenFile, shape: FileShape, head: Uint8Array): P
   return { records: records.slice(0, SAMPLE_RECORDS) };
 }
 
+/** No text has a zero byte. A picture or an archive would otherwise be taken for a CSV file of one column. */
+function assertText(head: Uint8Array): void {
+  const text = withoutByteOrderMark(head);
+  if (text[0] === 0x1f && text[1] === 0x8b) {
+    throw new TransferFileError(
+      'The file is compressed. Unpack it first and choose what was in it.'
+    );
+  }
+  if (text.includes(0)) throw new TransferFileError('This is not a text file.');
+}
+
 function detectFormat(head: Uint8Array): MongoFileFormat {
   const text = new TextDecoder().decode(withoutByteOrderMark(head).subarray(0, 64 * 1024));
   const first = text.trimStart()[0];
   if (first === '[') return 'array';
-  return first === '{' ? 'lines' : 'csv';
+  if (first !== '{') return 'csv';
+  return startsOverLines(text) ? 'objects' : 'lines';
 }
 
 /** The delimiter that cuts the first record into the most cells. */
@@ -91,7 +109,7 @@ function flatFields(fields: readonly InferredField[]): PreviewField[] {
   ]);
 }
 
-function documentsPreview(sample: Sample, format: 'lines' | 'array') {
+function documentsPreview(sample: Sample, format: JsonFileFormat) {
   const analyser = createSchemaAnalyser();
   const records: PreviewRecord[] = [];
   for (const record of sample.records) {
@@ -130,10 +148,11 @@ function csvPreview(sample: Sample, delimiter: string, hasHeader: boolean) {
     const type = guessCsvType(rows.flatMap(cells => cells[at] ?? []));
     return { name: header?.[at].trim() ?? `field${at + 1}`, type };
   });
+  const hasGuards = rows.some(cells => cells.some(hasFormulaGuard));
   const shown = rows
     .slice(0, SHOWN_RECORDS)
     .map(cells => cells.map(cell => clipText(cell, SHOWN_CELL)));
-  return { records, fields: [], csv: { delimiter, hasHeader, columns, rows: shown } };
+  return { records, fields: [], csv: { delimiter, hasHeader, hasGuards, columns, rows: shown } };
 }
 
 export async function runPreviewJob(
@@ -144,6 +163,7 @@ export async function runPreviewJob(
   try {
     // A copy: the file reads its next chunk into the same buffer.
     const head = (await file.read()).slice();
+    assertText(head);
     const format = request.format ?? detectFormat(head);
     const delimiter = request.delimiter ?? (format === 'csv' ? detectDelimiter(head) : ',');
     const shape: FileShape = format === 'csv' ? { kind: format, delimiter } : { kind: format };

@@ -109,6 +109,13 @@ describe('what a change of a stage would lose', () => {
     expect(after(state, { type: 'add', operator: '$match' })).toBe(state);
   });
 
+  it('gives a comment between two stages of one line to the one it stands before', () => {
+    const { stages } = openPipeline(
+      '[{ $match: {} }, /* mine */ { $limit: 7 } /* its own */, { $skip: 1 }]'
+    );
+    expect(stages.map(({ comment }) => comment)).toEqual([undefined, 'mine\nits own', undefined]);
+  });
+
   it.each([
     ['quotes, commas and layout', '[{\'$limit\':5,},{"$skip" : 1}];'],
     ['comments of every kind', '[ /* a */ { /* b */ $limit: 5 } // c\n, { $skip: 1 } ]'],

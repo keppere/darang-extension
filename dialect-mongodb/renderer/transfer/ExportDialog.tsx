@@ -18,6 +18,7 @@ import {
   exportReducer,
   exportSource,
   hasQuery,
+  readBackProblem,
   type ExportAction,
   type ExportSourceChoice,
   type ExportSourceResult,
@@ -27,7 +28,7 @@ import type { ExportSubject } from './transferDialog.store';
 import {
   countOf,
   DELIMITERS,
-  FILE_FORMATS,
+  EXPORT_FORMATS,
   fileFilters,
   Note,
   ProgressBar,
@@ -241,7 +242,7 @@ function FormatFields({
         size="sm"
         label="Format"
         value={state.format}
-        options={FILE_FORMATS}
+        options={EXPORT_FORMATS}
         onChange={format => dispatch({ type: 'setFormat', format })}
       />
       {state.format === 'csv' ? (
@@ -278,6 +279,7 @@ function CsvFields({
   const [path, setPath] = useState('');
   const { fields } = state;
   const chosen = fields.filter(({ isChosen }) => isChosen).length;
+  const notReadBack = readBackProblem(exportFormat(state));
   const add = () => {
     dispatch({ type: 'addField', path: path.trim() });
     setPath('');
@@ -361,6 +363,18 @@ function CsvFields({
       {fieldsRead.kind === 'failed' && (
         <Note tone="error">The fields could not be read: {fieldsRead.message}</Note>
       )}
+      {fieldsRead.kind === 'read' && chosen === 0 && (
+        <Note tone="warning" testId="mongo-export-no-field">
+          {fieldsRead.documents === 0
+            ? 'There are no documents to find fields in. A CSV file needs at least one: add it by its name, or choose another format.'
+            : 'A CSV file needs at least one field.'}
+        </Note>
+      )}
+      {notReadBack !== undefined && (
+        <Note tone="warning" testId="mongo-export-not-read-back">
+          An import cannot read this file as it is. {notReadBack}
+        </Note>
+      )}
       <Note testId="mongo-export-csv-rule">
         An array or a document goes into one cell as Extended JSON; a dotted path takes a single
         value out of it. A missing field and null are both an empty cell. A cell that a spreadsheet
@@ -416,7 +430,7 @@ function ExportRun({
         <Note>
           <span className="font-mono">{filePath}</span>
         </Note>
-        <Warnings warnings={run.warnings} />
+        <Warnings warnings={run.result.warnings} />
       </div>
     );
   }

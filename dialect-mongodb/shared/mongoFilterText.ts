@@ -15,12 +15,15 @@ export type MongoObjectTextResult =
   | { readonly ok: true; readonly object?: MongoObject }
   | { readonly ok: false; readonly problem: MongoScriptProblem };
 
-export function readObjectText(text: string): MongoObjectTextResult {
+export function readObjectText(
+  text: string,
+  example = '{ status: "open" }'
+): MongoObjectTextResult {
   if (text.trim() === '') return { ok: true };
   const result = readOne(text, 'object', node =>
     node.type === 'ObjectExpression'
       ? readObject(node)
-      : refuse(node, 'Write one object, as in { status: "open" }')
+      : refuse(node, `Write one object, as in ${example}`)
   );
   return result.ok ? { ok: true, object: result.value } : { ok: false, problem: result.error };
 }

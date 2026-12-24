@@ -25,7 +25,7 @@ import {
 } from '../topology/topologyParts';
 import { CommandText, millisText, ReadingBody, RefreshControls, Toolbar } from './insightsParts';
 import type { LogsViewProps } from './MongoLogsTab';
-import { operationTitle, profilerQuestion, readThreshold } from './serverChanges';
+import { operationTitle, profilerQuestion, readThreshold, thresholdNote } from './serverChanges';
 import { keepLatest, usePolledRead } from './usePolledRead';
 
 const ORDERS: { value: SlowOperationOrder; label: string }[] = [
@@ -136,6 +136,8 @@ function Profiler({
   readonly result: ReadResult;
   readonly onChanged: () => void;
 }) {
+  // Here, since a changed threshold starts the settings again.
+  const [note, setNote] = useState<string>();
   if (status.kind === 'refused') {
     return <Section testId="mongo-profiler" title="Profiler" problem={status.problem} />;
   }
@@ -168,8 +170,20 @@ function Profiler({
           isConnected={isConnected}
           status={status.value}
           member={member}
-          onChanged={onChanged}
+          onChanged={changed => {
+            setNote(changed);
+            onChanged();
+          }}
         />
+      )}
+      {level === 0 && note && (
+        <p
+          role="status"
+          data-testid="mongo-profiler-note"
+          className="text-text-secondary m-0 text-xs"
+        >
+          {note}
+        </p>
       )}
     </Section>
   );
@@ -188,7 +202,8 @@ function ProfilerSettings({
   readonly isConnected: boolean;
   readonly status: ProfilerStatus;
   readonly member: string | undefined;
-  readonly onChanged: () => void;
+  /** With what there is to say about it. */
+  readonly onChanged: (note: string | undefined) => void;
 }) {
   const [text, setText] = useState(String(currentMs));
   const [error, setError] = useState<string>();
@@ -198,8 +213,8 @@ function ProfilerSettings({
     setIsSetting(true);
     setError(undefined);
     try {
-      await callMongo(connectionId, 'mongo.setProfiling', { database, slowMs });
-      onChanged();
+      const set = await callMongo(connectionId, 'mongo.setProfiling', { database, slowMs });
+      onChanged(slowMs === undefined ? thresholdNote(set) : undefined);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

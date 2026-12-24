@@ -53,19 +53,17 @@ export async function runMongoJob<K extends DialectJobName>(
   req: DialectJobRequest<K>,
   options: JobRunOptions = {}
 ) {
-  const warnings: string[] = [];
   const { run } = mongoJobs[job] as DialectJob<
     DialectJobRequest<K>,
     DialectJobs[K]['res'],
     DialectJobProgress<K>
   >;
-  const result = await run(req, {
+  return run(req, {
     callOp: callOp(adapter, options),
     signal: options.signal ?? new AbortController().signal,
     onProgress: progress => options.onProgress?.(progress),
-    onWarning: message => warnings.push(message)
+    onWarning: () => undefined
   });
-  return { ...result, warnings };
 }
 
 /** What this process still uses after a full garbage collection. */

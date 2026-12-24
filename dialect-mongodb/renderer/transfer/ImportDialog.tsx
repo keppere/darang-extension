@@ -80,7 +80,7 @@ export function ImportDialog({
       isOpen
       // A running import can be stopped, not left alone.
       onClose={() => run.kind !== 'running' && onClose()}
-      title={collection === undefined ? `Import into ${database}` : `Import into ${collection}`}
+      title={`Import into ${state.collection || (state.isNewCollection ? 'a new collection' : database)}`}
       size="lg"
       closeOnOverlayClick={false}
     >
@@ -98,12 +98,7 @@ export function ImportDialog({
                   <FileUp size={13} aria-hidden="true" />
                   Choose file…
                 </Button>
-                <span
-                  className="text-text-secondary min-w-0 truncate font-mono text-xs"
-                  title={state.look?.filePath}
-                >
-                  {state.look?.filePath ?? 'Extended JSON (lines or an array) or CSV'}
-                </span>
+                <ChosenFile filePath={state.look?.filePath} />
               </div>
               {fileProblem && <Note tone="error">{fileProblem}</Note>}
               <ImportPreview state={state} dispatch={dispatch} />
@@ -154,6 +149,30 @@ export function ImportDialog({
         </Dialog.Footer>
       </div>
     </Dialog>
+  );
+}
+
+/** The folder gives way when there is no room: the name of the file says which one it is. */
+function ChosenFile({ filePath }: { readonly filePath: string | undefined }) {
+  if (filePath === undefined) {
+    return (
+      <span className="text-text-secondary min-w-0 truncate text-xs">
+        Extended JSON (a document on each line, one after the other, or an array) or CSV
+      </span>
+    );
+  }
+  const nameAt = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\')) + 1;
+  return (
+    <span
+      className="text-text-secondary flex min-w-0 font-mono text-xs"
+      title={filePath}
+      data-testid="mongo-import-file"
+    >
+      <span className="min-w-0 truncate">{filePath.slice(0, nameAt)}</span>
+      <span className="text-text-primary max-w-full shrink-0 truncate">
+        {filePath.slice(nameAt)}
+      </span>
+    </span>
   );
 }
 

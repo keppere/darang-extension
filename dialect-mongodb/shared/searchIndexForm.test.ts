@@ -48,5 +48,9 @@ describe('the New Search Index form', () => {
     expect(problemsOf(setText('definition', '{ mappings: '))).toEqual({
       definition: expect.stringMatching(/^Line 1, column/)
     });
+    expect(problemsOf(setText('definition', '5')).definition).toContain('{ mappings: {');
+    expect(
+      problemsOf({ type: 'setKind', kind: 'vectorSearch' }, setText('definition', '5')).definition
+    ).toContain('{ fields: [');
   });
 });

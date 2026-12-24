@@ -4,9 +4,8 @@
 // ──────────────────────────────────────────────
 
 import { MongoServerError, type AggregationCursor, type Document, type MongoClient } from 'mongodb';
-import { errorMessage } from '@shared/utils/errors';
 import type { DialectWorkerOps } from '@host/worker/dialect';
-import { guardMongoCommand, mongoError } from '@ext/dialect-mongodb/shared';
+import { guardMongoCommand, mongoError, mongoErrorText } from '@ext/dialect-mongodb/shared';
 import { readEjson, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type { MongoCommand } from '@ext/dialect-mongodb/shared/mongoScript';
 import { mongoObject, type MongoArray } from '@ext/dialect-mongodb/shared/mongoValue';
@@ -17,11 +16,13 @@ import {
   planPreview,
   PREVIEW_BYTES,
   PREVIEW_DOCUMENTS,
+  PREVIEW_INPUT_DOCUMENTS,
   PREVIEW_MAX_TIME_MS,
   type MongoPipelinePreview,
   type MongoPreviewOutcome,
   type MongoPreviewPipelineRequest,
-  type MongoRunPipelineOutcome
+  type MongoRunPipelineOutcome,
+  type PreviewPlan
 } from '@ext/dialect-mongodb/shared/pipelineOps';
 import { readBson } from './bsonReader';
 import type { MongoAdapter } from './MongoAdapter';
@@ -30,6 +31,7 @@ import { assertMongoRunAllowed } from './mongoRunGuard';
 import { NO_TIME_LIMIT, type MongoRun } from './mongoRuns';
 import { withSentence } from './mongoWriteErrors';
 import { searchIndexNote } from './ops.search';
+import { storedDocumentCount } from './schemaAnalysis';
 import { runStoppableWrite, type StoppableWrite } from './stoppableWrite';
 
 function readPipeline(ejson: string): MongoArray {
@@ -59,7 +61,8 @@ async function previewPipeline(
       // Whatever the window checked: nobody confirms a preview, so it is judged like a read-only connection.
       const { readOnlyRefusal } = guardMongoCommand(aggregateOf(collection, asked));
       if (readOnlyRefusal) throw mongoError('MONGO_REFUSED', readOnlyRefusal);
-      const { pipeline, limitedAt } = planPreview(asked);
+      const plan = planPreview(asked);
+      const { pipeline } = plan;
       const cursor = client
         .db(database)
         .collection(collection)
@@ -72,6 +75,9 @@ async function previewPipeline(
         });
       try {
         const preview = await readPreview(cursor);
+        const limitedAt = (await gotEverything(client, run, { database, collection }, plan))
+          ? undefined
+          : plan.limitedAt;
         const note = await missingIndexNote(client, run, { database, collection }, asked, preview);
         return {
           ...preview,
@@ -79,7 +85,7 @@ async function previewPipeline(
           ...(note !== undefined && { note })
         };
       } catch (err) {
-        if (err instanceof MongoServerError) refusal = errorMessage(err);
+        if (err instanceof MongoServerError) refusal = mongoErrorText(err);
         throw err;
       }
     },
@@ -91,6 +97,18 @@ async function previewPipeline(
     if (refusal === undefined || signal.aborted) throw err;
     return { kind: 'failed', message: refusal };
   }
+}
+
+/** Whether the limit before a stage left nothing out, so that there is nothing to warn of. */
+async function gotEverything(
+  client: MongoClient,
+  run: MongoRun,
+  { database, collection }: MongoCollectionTarget,
+  { limitedAt, isInputWithinCollection }: PreviewPlan
+): Promise<boolean> {
+  if (limitedAt === undefined || !isInputWithinCollection) return false;
+  const total = await storedDocumentCount(client.db(database), collection, run);
+  return total !== undefined && total <= PREVIEW_INPUT_DOCUMENTS;
 }
 
 /** A search in an index that is not there finds nothing, or counts to 0, and the server says no more than that. */

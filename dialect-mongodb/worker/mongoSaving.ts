@@ -15,9 +15,9 @@ import {
   type MongoClient
 } from 'mongodb';
 import { bestEffort } from '@shared/utils/async';
-import { errorMessage } from '@shared/utils/errors';
 import { log as rootLog } from '@host/worker/log';
 import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
+import { mongoErrorText } from '@ext/dialect-mongodb/shared/mongoErrors';
 import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import type {
   MongoCollectionTarget,
@@ -122,7 +122,7 @@ async function unmatchedDocument(scope: WriteScope, key: DocumentKey): Promise<M
     if (!(err instanceof MongoError) && !isStopped(err)) throw err;
     return {
       kind: 'failed',
-      message: `Not saved, because the document was changed or deleted since it was loaded. It could not be read again: ${errorMessage(err)}`
+      message: `Not saved, because the document was changed or deleted since it was loaded. It could not be read again: ${mongoErrorText(err)}`
     };
   }
 }

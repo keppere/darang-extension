@@ -161,6 +161,14 @@ describe('the plan', () => {
     expect(screen.getByTestId('mongo-explain-no-flags')).toBeTruthy();
   });
 
+  it('praises no plan of a collection that is not there', async () => {
+    const plan = { explainVersion: '1', queryPlanner: { winningPlan: { stage: 'EOF' } } };
+    answers['mongo.explain'] = () => ({ replyEjson: JSON.stringify(plan) });
+    await openPlan();
+    expect(stages()).toEqual(['EOF']);
+    expect(screen.queryByTestId('mongo-explain-no-flags')).toBeNull();
+  });
+
   it('shows a stage it does not know by its name, and the plans that were rejected', async () => {
     answers['mongo.explain'] = () => ({
       replyEjson: replyOf(

@@ -4,7 +4,7 @@
 // A question names an operation by its id, command, collection and user. Its filter and documents stay in the table.
 // ──────────────────────────────────────────────
 
-import { MAX_SLOW_MS } from '@ext/dialect-mongodb/shared/insightsOps';
+import { MAX_SLOW_MS, type MongoSetProfilingResult } from '@ext/dialect-mongodb/shared/insightsOps';
 import {
   isRouterOperation,
   type ServerOperation
@@ -57,4 +57,14 @@ export function profilerQuestion(
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+const DEFAULT_SLOW_MS = 100;
+
+/** What turning the profiler off did to the threshold, which outlives it. */
+export function thresholdNote({ slowMs, isPutBack }: MongoSetProfilingResult): string | undefined {
+  const time = `${countText(slowMs)} ms`;
+  if (isPutBack) return `The threshold is ${time} again, as it was before.`;
+  if (slowMs === DEFAULT_SLOW_MS) return undefined;
+  return `The threshold stays at ${time} for all databases of this server, and its log notes every operation that takes longer. Darang cannot tell what it was before, or another database still uses it.`;
 }

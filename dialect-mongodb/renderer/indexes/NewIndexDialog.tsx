@@ -1,5 +1,6 @@
 import { useReducer } from 'react';
 import { Plus, X } from 'lucide-react';
+import { hostDialogs } from '@host/renderer/dialogs';
 import { Button, Checkbox, Dialog, Input, Select } from '@host/renderer/ui';
 import {
   indexFormReducer,
@@ -51,7 +52,18 @@ export function NewIndexDialog({
   const problems = hasTried && !result.ok ? result.problems : {};
   const defaultName = defaultIndexName(form.keys.filter(({ field }) => field.trim() !== ''));
 
-  const create = () =>
+  const create = async () => {
+    if (result.ok && result.request.expireAfterSeconds === 0) {
+      const isConfirmed = await hostDialogs.confirm({
+        title: 'Delete Documents by Their Date',
+        message:
+          `With 0 seconds, MongoDB deletes every document of "${database}.${collection}" as soon as the date in the field has passed. ` +
+          'Those with a date in the past are deleted within about a minute, and cannot be brought back.',
+        confirmText: 'Create Index',
+        isDangerous: true
+      });
+      if (!isConfirmed) return;
+    }
     submit(
       result.ok &&
         (async signal => {
@@ -60,6 +72,7 @@ export function NewIndexDialog({
         }),
       onCreated
     );
+  };
   const textProps = (field: keyof IndexFormTexts) => ({
     size: 'sm' as const,
     value: form[field],
@@ -181,7 +194,7 @@ export function NewIndexDialog({
           size="sm"
           data-testid="mongo-index-create"
           loading={isRunning}
-          onClick={create}
+          onClick={() => void create()}
         >
           Create Index
         </Button>

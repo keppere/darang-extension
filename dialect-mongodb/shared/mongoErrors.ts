@@ -2,6 +2,7 @@ import type { ConnectErrorContext } from '@host/shared/dialects/connectError';
 import type { TestStepId } from '@shared/types/connectionTest.types';
 import { errorLogMessage, errorMessage, type ErrorWithLogMessage } from '@shared/utils/errors';
 import { isRecord } from '@shared/utils/guards';
+import { serverErrorText } from './serverErrorText';
 
 export type MongoErrorCode =
   /** The host asks the user and runs it again. */
@@ -29,8 +30,17 @@ export type MongoErrorCode =
   | 'MONGO_UNREACHABLE'
   | 'MONGO_UNSUPPORTED';
 
-/** An Error whose `code` crosses the worker boundary. */
 /**
+ * An error of the server or the driver in words for the window. Every op that puts one into its answer takes this, never
+ * `errorMessage`: the server's own text can repeat the whole command.
+ */
+export function mongoErrorText(err: unknown): string {
+  return serverErrorText(errorMessage(err));
+}
+
+/**
+ * An Error whose `code` crosses the worker boundary.
+ *
  * The host logs `logMessage` in place of the message, which can hold documents, field values or the text of the user. Its
  * code is what a log needs.
  */
@@ -89,9 +99,10 @@ export function serverErrorNumber(err: { readonly code?: unknown }): number | un
  * TLS code beneath it, or one of ours. Read by shape, because this half never imports the driver.
  */
 export function normalizeMongoError(err: unknown): Error {
-  if (!(err instanceof Error)) return withCode(new Error(errorMessage(err)), 'MONGO_UNKNOWN');
+  if (!(err instanceof Error)) return withCode(new Error(mongoErrorText(err)), 'MONGO_UNKNOWN');
   const { code, codeName, name } = err as { code?: unknown; codeName?: unknown; name: string };
   if (errorLogMessage(err) !== undefined) return err;
+  err.message = mongoErrorText(err);
   if (typeof code === 'string') return withCode(err, code, name);
   if (name === 'MongoServerSelectionError') return selectionFailure(err);
   const number = serverErrorNumber({ code });

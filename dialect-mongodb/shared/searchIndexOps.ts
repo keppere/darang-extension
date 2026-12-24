@@ -24,15 +24,16 @@ export interface MongoSearchIndex {
   readonly message?: string;
 }
 
-export type MongoListSearchIndexesResult =
-  /** The server has no Search, or this user may not ask. */
-  | { readonly kind: 'absent' }
+export type MongoListSearchIndexesResult = (
   | {
-      readonly kind: 'listed';
-      readonly indexes: readonly MongoSearchIndex[];
-      /** Why this connection may not change them; absent when it may. */
-      readonly changeRefusal?: string;
-    };
+      /** The server has no Search, or this user may not ask. */
+      readonly kind: 'absent';
+    }
+  | { readonly kind: 'listed'; readonly indexes: readonly MongoSearchIndex[] }
+) & {
+  /** Why this connection may not change anything; absent when it may. */
+  readonly changeRefusal?: string;
+};
 
 export interface MongoSearchIndexTarget extends MongoCollectionTarget {
   readonly index: string;

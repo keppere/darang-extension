@@ -39,6 +39,7 @@ type ImportContext = DialectJobContext<MongoImportProgress>;
 
 interface BatchDocument {
   readonly line: number;
+  readonly place: number;
   readonly ejson: string;
 }
 
@@ -62,7 +63,9 @@ class ImportRun {
   private unconfirmed = 0;
   private unconfirmedLines: { from: number; to: number } | undefined;
   private withServerClock = 0;
-  private hasRecords = false;
+  /** Records read so far. */
+  private place = 0;
+  private readonly warnings: string[] = [];
   private isHeaderDue: boolean;
   private bytesRead = 0;
   private lastReport = 0;
@@ -89,15 +92,17 @@ class ImportRun {
       }
     }
     await this.flush();
-    if (!this.hasRecords && this.request.layout.kind !== 'array') {
-      throw new ImportEnd('The file is empty.');
-    }
+    if (this.place > 0) return;
+    if (this.request.layout.kind !== 'array') throw new ImportEnd('The file is empty.');
+    this.warnings.push(
+      `The array has no documents.${this.request.isNewCollection ? ' The collection was not created.' : ''}`
+    );
   }
 
   result(outcome: MongoImportResult['outcome'], message?: string): MongoImportResult {
     if (this.withServerClock > 0) {
       const count = this.withServerClock;
-      this.ctx.onWarning(
+      this.warnings.push(
         `${count} ${count === 1 ? 'document has' : 'documents have'} an empty timestamp, which the server replaces with the current time.`
       );
     }
@@ -106,8 +111,11 @@ class ImportRun {
       ...(message !== undefined && { message }),
       ...this.counts(),
       // The server's answers for a batch come after what was wrong in the file itself.
-      rejections: [...this.rejections].sort((a, b) => a.line - b.line),
-      ...(this.unconfirmedLines && { unconfirmedLines: this.unconfirmedLines })
+      rejections: [...this.rejections].sort(
+        (a, b) => a.line - b.line || (a.place ?? 0) - (b.place ?? 0)
+      ),
+      ...(this.unconfirmedLines && { unconfirmedLines: this.unconfirmedLines }),
+      ...(this.warnings.length > 0 && { warnings: this.warnings })
     };
   }
 
@@ -124,28 +132,32 @@ class ImportRun {
   }
 
   private async take(record: FileRecord): Promise<void> {
-    this.hasRecords = true;
+    this.place++;
     if (this.isHeaderDue) {
       this.isHeaderDue = false;
       return;
     }
     const read = readImportDocument(record, this.request.layout);
     if (!read.ok) {
-      this.reject(read.line, read.reason);
+      this.reject({ line: read.line, place: this.place }, read.reason);
       return;
     }
     if (getsServerClock(read.document)) this.withServerClock++;
     const ejson = writeEjson(read.document);
     if (this.batchCharacters + ejson.length > BATCH_CHARACTERS) await this.flush();
-    this.batch.push({ line: read.line, ejson });
+    this.batch.push({ line: read.line, place: this.place, ejson });
     this.batchCharacters += ejson.length;
     if (this.batch.length >= BATCH_DOCUMENTS) await this.flush();
   }
 
-  private reject(line: number, reason: string): void {
+  private reject({ line, place }: Omit<BatchDocument, 'ejson'>, reason: string): void {
     this.rejected++;
     if (this.rejections.length < MAX_LISTED_REJECTIONS) {
-      this.rejections.push({ line, reason: clipText(reason, MAX_REASON_LENGTH) });
+      this.rejections.push({
+        line,
+        ...(this.request.layout.kind === 'array' && { place }),
+        reason: clipText(reason, MAX_REASON_LENGTH)
+      });
     }
   }
 
@@ -166,7 +178,7 @@ class ImportRun {
     this.written += result.written;
     this.skipped += result.skipped;
     for (const { at, kind, message } of result.problems) {
-      if (kind === 'rejected') this.reject(batch[at].line, message);
+      if (kind === 'rejected') this.reject(batch[at], message);
     }
     const unsure = result.problems.filter(({ kind }) => kind === 'unconfirmed');
     if (unsure.length > 0) {

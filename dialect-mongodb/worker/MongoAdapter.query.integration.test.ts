@@ -275,8 +275,10 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
         (err: Error) => err.message
       );
     const createUser = 'db.runCommand({ createUser: "m4", pwd: "s3cret-Pa55", roles: [] })';
-    expect(await refusal(createUser)).toMatch(/not authorized .* command createUser$/);
-    expect(await refusal('db.orders.hideIndex("by_status")')).toMatch(/ command collMod$/);
+    expect(await refusal(createUser)).toMatch(/^Your user may not run createUser on the database/);
+    expect(await refusal('db.orders.hideIndex("by_status")')).toMatch(
+      /^Your user may not run collMod on .* such as dbAdmin\.$/
+    );
   });
 
   it('refuses an internal operator on every connection, also after a yes', async () => {

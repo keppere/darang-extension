@@ -32,8 +32,8 @@ const SEVERITIES: Readonly<Record<LogSeverity, readonly [StateTone, string]>> = 
   fatal: ['bad', 'Fatal'],
   error: ['bad', 'Error'],
   warning: ['attention', 'Warning'],
-  info: ['unknown', 'Info'],
-  debug: ['unknown', 'Debug']
+  info: ['info', 'Info'],
+  debug: ['info', 'Debug']
 };
 
 const isReadable = ({ lines }: MongoServerLogResult) => lines.kind === 'read';

@@ -1,5 +1,5 @@
 import type { Document, MongoClient } from 'mongodb';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sleep } from '@shared/utils/async';
 import type { MongoOperationsResult } from '@ext/dialect-mongodb/shared/insightsOps';
 import type { ServerOperation } from '@ext/dialect-mongodb/shared/serverOperations';
@@ -349,6 +349,27 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('on a %s', (topology, port) => {
   });
 });
 
+describe.skipIf(!isLabUp)('the totals of a database', () => {
+  it('count what the list and the tree show', async () => {
+    const name = `${PREFIX}_counted`;
+    const root = await labClient(SERVER, 'root');
+    try {
+      const db = root.db(name);
+      await db.collection('plain').insertOne({});
+      await db.createCollection('series', { timeseries: { timeField: 'at' } });
+      await db.createCollection('seen', { viewOn: 'plain', pipeline: [] });
+      await as(SERVER, 'root', async adapter => {
+        const { totals, collections } = await run.database(adapter, name);
+        expect(read(totals)).toMatchObject({ collections: 2, views: 1 });
+        expect(read(collections).total).toBe(2);
+      });
+    } finally {
+      await root.db(name).dropDatabase();
+      await root.close();
+    }
+  });
+});
+
 describe.skipIf(!isLabUp)('the profiler', () => {
   let root: MongoClient;
   beforeAll(async () => {
@@ -397,11 +418,50 @@ describe.skipIf(!isLabUp)('the profiler', () => {
 
       await run.profiling(adapter, PROFILED);
       expect((await state()).status.level).toBe(0);
+      expect((await state()).status.slowMs).toBe(100);
       // What it recorded stays.
       expect((await state()).list.items.length).toBeGreaterThan(0);
     });
     await root.db(PROFILED).command({ profile: 0, slowms: 100 });
   }, 30_000);
+});
+
+describe.skipIf(!isLabUp)('the threshold, which all databases share', () => {
+  const [ONE, OTHER] = [`${PREFIX}_one`, `${PREFIX}_other`];
+  let root: MongoClient;
+  const threshold = async () => (await root.db(OTHER).command({ profile: -1 })).slowms;
+  const setTo = (slowms: number) => root.db(ONE).command({ profile: 0, slowms });
+  beforeAll(async () => {
+    root = await labClient(SERVER, 'root');
+  });
+  beforeEach(() => setTo(70));
+  afterAll(async () => {
+    await setTo(100);
+    await root.close();
+  });
+
+  it('is put back when the profiler is turned off', async () => {
+    await as(SERVER, 'root', async adapter => {
+      await run.profiling(adapter, ONE, 5);
+      await run.profiling(adapter, ONE, 6);
+      expect(await threshold()).toBe(6);
+      expect(await run.profiling(adapter, ONE)).toEqual({ slowMs: 70, isPutBack: true });
+      expect(await threshold()).toBe(70);
+    });
+  });
+
+  it('stays when someone else has set it since, or another database still uses it', async () => {
+    await as(SERVER, 'root', async adapter => {
+      await run.profiling(adapter, ONE, 5);
+      await setTo(30);
+      expect(await run.profiling(adapter, ONE)).toEqual({ slowMs: 30, isPutBack: false });
+
+      await run.profiling(adapter, ONE, 5);
+      await run.profiling(adapter, OTHER, 5);
+      expect(await run.profiling(adapter, ONE)).toEqual({ slowMs: 5, isPutBack: false });
+      expect(await run.profiling(adapter, OTHER)).toEqual({ slowMs: 30, isPutBack: true });
+    });
+  });
 });
 
 describe.skipIf(!isLabUp)('a read-only connection', () => {

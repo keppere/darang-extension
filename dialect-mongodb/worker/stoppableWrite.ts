@@ -4,8 +4,8 @@
 // ──────────────────────────────────────────────
 
 import { MongoError, type MongoClient } from 'mongodb';
-import { errorCode, errorMessage } from '@shared/utils/errors';
-import type { MongoErrorCode } from '@ext/dialect-mongodb/shared/mongoErrors';
+import { errorCode } from '@shared/utils/errors';
+import { mongoErrorText, type MongoErrorCode } from '@ext/dialect-mongodb/shared/mongoErrors';
 import type { MongoAdapter } from './MongoAdapter';
 import type { MongoRun, MongoRunSettings } from './mongoRuns';
 import { isStopped, writeFailure } from './mongoWriteErrors';
@@ -32,7 +32,7 @@ export async function runStoppableWrite(
         // Judged here: outside, the driver's error has become one for the window.
         if (err instanceof MongoError) {
           const kind = writeFailure(err).kind === 'unknown' ? 'unknown' : 'failed';
-          failure = { kind, message: errorMessage(err) };
+          failure = { kind, message: mongoErrorText(err) };
         }
         throw err;
       }
@@ -41,7 +41,7 @@ export async function runStoppableWrite(
   } catch (err) {
     const isUnconfirmed = errorCode(err) === ('MONGO_STOP_UNCONFIRMED' satisfies MongoErrorCode);
     if (isUnconfirmed || isStopped(err)) {
-      return { kind: 'stopped', message: errorMessage(err), isConfirmed: !isUnconfirmed };
+      return { kind: 'stopped', message: mongoErrorText(err), isConfirmed: !isUnconfirmed };
     }
     if (!failure) throw err;
     return failure;

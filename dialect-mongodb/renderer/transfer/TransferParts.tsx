@@ -1,10 +1,17 @@
 // What the export and the import dialog share.
 
 import type { ReactNode } from 'react';
-import type { MongoFileFormat } from '@ext/dialect-mongodb/shared/transfer/ops';
+import type { MongoExportFormat, MongoFileFormat } from '@ext/dialect-mongodb/shared/transfer/ops';
 
-export const FILE_FORMATS: { value: MongoFileFormat; label: string }[] = [
+export const EXPORT_FORMATS: { value: MongoExportFormat['kind']; label: string }[] = [
   { value: 'lines', label: 'EJSON lines' },
+  { value: 'array', label: 'JSON array' },
+  { value: 'csv', label: 'CSV' }
+];
+
+export const IMPORT_FORMATS: { value: MongoFileFormat; label: string }[] = [
+  { value: 'lines', label: 'EJSON lines' },
+  { value: 'objects', label: 'JSON documents' },
   { value: 'array', label: 'JSON array' },
   { value: 'csv', label: 'CSV' }
 ];
@@ -17,7 +24,7 @@ export const DELIMITERS = [
 ];
 
 /** The extensions of a file dialog, the one of `format` first. */
-export function fileFilters(format: MongoFileFormat) {
+export function fileFilters(format: MongoExportFormat['kind']) {
   if (format === 'csv') return [{ name: 'CSV', extensions: ['csv', 'tsv', 'txt'] }];
   return [
     {
@@ -79,7 +86,7 @@ export function ProgressBar({ label, share }: { readonly label: string; readonly
   );
 }
 
-export function Warnings({ warnings }: { readonly warnings: readonly string[] }) {
+export function Warnings({ warnings = [] }: { readonly warnings?: readonly string[] }) {
   return warnings.map(warning => (
     <Note key={warning} tone="warning" testId="mongo-transfer-warning">
       {warning}

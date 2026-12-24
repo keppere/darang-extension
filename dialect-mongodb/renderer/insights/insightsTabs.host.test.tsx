@@ -149,7 +149,7 @@ beforeEach(() => {
     'mongo.currentOp': () => running([operation()]),
     'mongo.killOp': () => ({ outcome: 'sent' }),
     'mongo.slowOperations': () => slowResult(OFF),
-    'mongo.setProfiling': () => ({ done: true }),
+    'mongo.setProfiling': () => ({ slowMs: 100, isPutBack: true }),
     'mongo.serverLog': (): MongoServerLogResult => ({ isRouter: false, lines: listOf() })
   };
   vi.mocked(callMongo).mockImplementation(
@@ -485,6 +485,24 @@ describe('Slow operations', () => {
     fireEvent.click(screen.getByTestId('mongo-profiler-off'));
     await waitFor(() => expect(callsOf('mongo.setProfiling')).toHaveLength(1));
     expect(callsOf('mongo.setProfiling')[0][2]).toEqual({ database: 'shop', slowMs: undefined });
+  });
+
+  it('says what became of the threshold after the profiler is off', async () => {
+    const turnOff = async (set: { slowMs: number; isPutBack: boolean }) => {
+      let level = 1;
+      answers['mongo.slowOperations'] = () => slowResult({ ...OFF, level, slowMs: 5 });
+      answers['mongo.setProfiling'] = () => {
+        level = 0;
+        return set;
+      };
+      const { unmount } = render(logs('slow'));
+      fireEvent.click(await screen.findByTestId('mongo-profiler-off'));
+      const note = await textOf('mongo-profiler-note');
+      unmount();
+      return note;
+    };
+    expect(await turnOff({ slowMs: 100, isPutBack: true })).toContain('100 ms again');
+    expect(await turnOff({ slowMs: 5, isPutBack: false })).toContain('stays at 5 ms');
   });
 
   it('cannot be set on a read-only connection, and does not exist on a router', async () => {

@@ -101,7 +101,7 @@ describe('what was read', () => {
   const read = (documentCount: number) => ({ ...ORDERS.schema, documentCount });
 
   it.each([
-    ['sample', 1_000, 2_400_000, 'From 1,000 of 2.4 M documents, picked at random'],
+    ['sample', 1_000, 2_400_000, 'From 1,000 of 2,400,000 documents, picked at random'],
     ['first', 1_000, 8_500, 'From the first 1,000 of 8,500 documents'],
     ['first', 1_000, undefined, 'From the first 1,000 documents'],
     ['first', 20, 20, 'From all 20 documents'],

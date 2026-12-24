@@ -11,7 +11,6 @@ import type { DialectJobContext } from '@host/shared/dialects';
 import { escapeCsvCell } from '@host/main/dialects';
 import { log as rootLog } from '@host/main/log';
 import { bestEffort } from '@shared/utils/async';
-import { errorMessage } from '@shared/utils/errors';
 import { ESCAPE_KEY, readEjson, readEjsonObject } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { csvCellText, fieldAt } from '@ext/dialect-mongodb/shared/transfer/csvColumns';
 import { writeRelaxedEjson } from '@ext/dialect-mongodb/shared/transfer/fileEjson';
@@ -21,6 +20,7 @@ import type {
   MongoExportRequest,
   MongoExportResult
 } from '@ext/dialect-mongodb/shared/transfer/ops';
+import { fileErrorText } from './fileErrors';
 
 const log = rootLog.child('mongodb-export');
 const PROGRESS_INTERVAL_MS = 200;
@@ -95,13 +95,13 @@ export async function runExportJob(
     file = undefined;
     ctx.signal.throwIfAborted();
     await rename(partial, filePath);
-    if (escaped > 0 && format.kind !== 'csv') warnOfEscapes(ctx, escaped);
-    return { outcome: 'finished', ...done };
+    const warnings = escaped > 0 && format.kind !== 'csv' ? [escapesText(escaped)] : undefined;
+    return { outcome: 'finished', ...done, ...(warnings && { warnings }) };
   } catch (err) {
     if (file) await bestEffort(file.close(), 'close an unfinished export', log);
     await bestEffort(rm(partial, { force: true }), 'delete an unfinished export', log);
     if (ctx.signal.aborted) return { outcome: 'stopped', ...done };
-    return { outcome: 'failed', message: errorMessage(err), ...done };
+    return { outcome: 'failed', message: fileErrorText(err), ...done };
   } finally {
     if (exportId !== undefined) {
       await bestEffort(ctx.callOp('mongo.exportClose', { exportId }), 'close an export', log);
@@ -109,11 +109,9 @@ export async function runExportJob(
   }
 }
 
-function warnOfEscapes(ctx: DialectJobContext<MongoExportProgress>, count: number): void {
+function escapesText(count: number): string {
   const documents = count === 1 ? 'document has' : 'documents have';
-  ctx.onWarning(
-    `${count} ${documents} field names that Extended JSON reserves, such as $oid. They are written in a form that Darang can import again, but that other tools do not know.`
-  );
+  return `${count} ${documents} field names that Extended JSON reserves, such as $oid. They are written in a form that Darang can import again, but that other tools do not know.`;
 }
 
 /** Resolves with the number of documents with escaped field names. */

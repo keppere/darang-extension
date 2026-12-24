@@ -48,15 +48,16 @@ function listSearchIndexes(
 ): Promise<MongoListSearchIndexesResult> {
   return adapter.runStoppable(
     async (client, run): Promise<MongoListSearchIndexesResult> => {
+      const refusal = adapter.isReadOnly && { changeRefusal: 'This connection is read-only.' };
       try {
         return {
           kind: 'listed',
           indexes: await readSearchIndexes(client, run, target),
-          ...(adapter.isReadOnly && { changeRefusal: 'This connection is read-only.' })
+          ...refusal
         };
       } catch (err) {
         const code = err instanceof MongoServerError ? serverCode(err) : undefined;
-        if (code !== undefined && NO_SEARCH.has(code)) return { kind: 'absent' };
+        if (code !== undefined && NO_SEARCH.has(code)) return { kind: 'absent', ...refusal };
         throw err;
       }
     },

@@ -79,6 +79,11 @@ export interface MongoCreateIndexResult {
   readonly existed: boolean;
 }
 
+export interface MongoDropIndexResult {
+  /** Someone else dropped it before. Servers since 9.0 do not tell. */
+  readonly wasGone: boolean;
+}
+
 export interface MongoIndexTarget extends MongoCollectionTarget {
   readonly index: string;
 }

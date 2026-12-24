@@ -7,6 +7,7 @@
 
 import type { Db, Document } from 'mongodb';
 import { yieldToEventLoop } from '@shared/utils/async';
+import { mongoError } from '@ext/dialect-mongodb/shared/mongoErrors';
 import { objectEntry, type MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import type { MongoCollectionTarget } from '@ext/dialect-mongodb/shared/ops';
 import {
@@ -44,11 +45,12 @@ export function analyseSchema(
   return adapter.runStoppable(
     async (client, run): Promise<MongoSchemaAnalysis> => {
       const db = client.db(database);
-      const { type, validator } = await describeCollection(db, collection, run);
-      const total =
-        type === 'collection'
-          ? await db.collection(collection).estimatedDocumentCount(run.options())
-          : undefined;
+      const description = await describeCollection(db, collection, run);
+      if (!description && budgetName === 'full') {
+        throw mongoError('MONGO_UNSUPPORTED', `There is no collection "${collection}".`);
+      }
+      const validator = description?.validator;
+      const total = await estimatedCount(db, collection, { run, type: description?.type });
       const isSample = shouldSample(total, budget);
       const analyser = createSchemaAnalyser(validator);
       const cutBy = await readDocuments(db, collection, {
@@ -74,21 +76,46 @@ export function analyseSchema(
   );
 }
 
-/** A user who may only read some collections may not list them; the documents then speak for themselves. */
+/** The server's own estimate, which only a plain collection has: counting a view runs it. */
+export async function storedDocumentCount(
+  db: Db,
+  collection: string,
+  run: MongoRun
+): Promise<number | undefined> {
+  const description = await describeCollection(db, collection, run);
+  return estimatedCount(db, collection, { run, type: description?.type });
+}
+
+async function estimatedCount(
+  db: Db,
+  collection: string,
+  { run, type }: { readonly run: MongoRun; readonly type: string | undefined }
+): Promise<number | undefined> {
+  return type === 'collection'
+    ? db.collection(collection).estimatedDocumentCount(run.options())
+    : undefined;
+}
+
+/**
+ * Undefined when it is not there. A user who may only read some collections may not list them: the documents then speak
+ * for themselves.
+ */
 async function describeCollection(
   db: Db,
   collection: string,
   run: MongoRun
-): Promise<CollectionDescription> {
+): Promise<CollectionDescription | undefined> {
   const options = { ...run.options(), raw: true };
-  const [raw] = await db
+  const listed = await db
     .listCollections({ name: collection }, options)
     .toArray()
     .catch((err: unknown) => {
-      if (errorCodeName(err) === 'Unauthorized') return [];
+      if (errorCodeName(err) === 'Unauthorized') return undefined;
       throw err;
     });
-  if (!raw) return { type: 'unknown' };
+  if (!listed) return { type: 'unknown' };
+  const [raw] = listed;
+  if (!raw) return undefined;
   const description = readRaw(raw);
   const type = objectEntry(description, 'type');
   const collectionOptions = objectEntry(description, 'options');

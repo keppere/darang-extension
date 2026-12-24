@@ -160,8 +160,27 @@ describe('changes', () => {
     await openTab();
     fireEvent.click(button('at_-1', 'hide'));
     await waitFor(() =>
-      expect(hostDialogs.alert).toHaveBeenCalledWith({ title: 'Error', message: 'needs collMod' })
+      expect(hostDialogs.alert).toHaveBeenCalledWith({
+        title: 'Index Not Changed',
+        message: 'needs collMod'
+      })
     );
+  });
+
+  it('says that an index was already gone, and reads the list again after that and a failure', async () => {
+    vi.mocked(hostDialogs.confirm).mockResolvedValue(true);
+    answers['mongo.dropIndex'] = () => ({ wasGone: true });
+    await openTab();
+    const before = requestsOf('mongo.listIndexes').length;
+    fireEvent.click(button('at_-1', 'drop'));
+    expect((await screen.findByTestId('mongo-indexes-built')).textContent).toBe(
+      'The index "at_-1" was already gone.'
+    );
+    await waitFor(() => expect(requestsOf('mongo.listIndexes')).toHaveLength(before + 1));
+    answers['mongo.setIndexHidden'] = () => Promise.reject(new Error('There is no index "at_-1".'));
+    await waitFor(() => expect(button('at_-1', 'hide').disabled).toBe(false));
+    fireEvent.click(button('at_-1', 'hide'));
+    await waitFor(() => expect(requestsOf('mongo.listIndexes')).toHaveLength(before + 2));
   });
 });
 
@@ -195,6 +214,20 @@ describe('a new index', () => {
         isHidden: false
       }
     ]);
+  });
+
+  it('asks before it deletes every document whose date has passed', async () => {
+    answers['mongo.createIndex'] = () => ({ name: 'at_1', existed: false });
+    const dialog = within(await openDialog());
+    type(dialog.getByLabelText('Field 1'), 'at');
+    type(dialog.getByTestId('mongo-index-expireAfter'), '0');
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false);
+    fireEvent.click(dialog.getByTestId('mongo-index-create'));
+    await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalledTimes(1));
+    expect(requestsOf('mongo.createIndex')).toEqual([]);
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
+    fireEvent.click(dialog.getByTestId('mongo-index-create'));
+    await waitFor(() => expect(requestsOf('mongo.createIndex')).toHaveLength(1));
   });
 
   it('stays open with the reason when the server refuses', async () => {

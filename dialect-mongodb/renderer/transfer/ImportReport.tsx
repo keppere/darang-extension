@@ -78,7 +78,7 @@ export function ImportReport({
       </Note>
     );
   }
-  const { result, warnings } = run;
+  const { result } = run;
   return (
     <div className="flex flex-col gap-3" data-testid="mongo-import-report">
       <p className="text-text-primary m-0 text-sm" role="status">
@@ -97,7 +97,7 @@ export function ImportReport({
           be in the collection: look before you import them again.
         </Note>
       )}
-      <Warnings warnings={warnings} />
+      <Warnings warnings={result.warnings} />
       {result.rejections.length > 0 && <Rejections result={result} collection={collection} />}
     </div>
   );
@@ -140,18 +140,23 @@ function Rejections({
         </Button>
       </div>
       <div className="border-border-subtle max-h-56 overflow-auto rounded border">
-        <table className="w-full border-collapse text-xs" data-testid="mongo-import-rejections">
+        <table
+          className="w-full table-fixed border-collapse text-xs"
+          data-testid="mongo-import-rejections"
+        >
           <thead>
             <tr className="text-text-secondary bg-bg-surface text-left">
-              <th className="w-20 px-2 py-1 font-medium">Line</th>
+              <th className="w-40 px-2 py-1 font-medium">Line</th>
               <th className="px-2 py-1 font-medium">Reason</th>
             </tr>
           </thead>
           <tbody>
-            {rejections.slice(0, SHOWN_REJECTIONS).map(({ line, reason }, at) => (
+            {rejections.slice(0, SHOWN_REJECTIONS).map((rejection, at) => (
               <tr key={at} className="border-border-subtle border-t align-top">
-                <td className="text-text-secondary px-2 py-1 font-mono">{line}</td>
-                <td className="text-text-primary px-2 py-1 break-words select-text">{reason}</td>
+                <td className="text-text-secondary px-2 py-1 font-mono">{placeText(rejection)}</td>
+                <td className="text-text-primary px-2 py-1 break-words select-text">
+                  {rejection.reason}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -171,9 +176,14 @@ function Rejections({
   );
 }
 
+/** In an array on one line, the line alone would not find the document. */
+function placeText({ line, place }: RejectedDocument): string {
+  return place === undefined ? String(line) : `${line}, document ${place}`;
+}
+
 /** One line per document. */
 export function rejectionsText(rejections: readonly RejectedDocument[]): string {
   return rejections
-    .map(({ line, reason }) => `Line ${line}: ${reason.replace(/\s+/g, ' ')}\n`)
+    .map(rejection => `Line ${placeText(rejection)}: ${rejection.reason.replace(/\s+/g, ' ')}\n`)
     .join('');
 }

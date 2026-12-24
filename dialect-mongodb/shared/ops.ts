@@ -19,6 +19,7 @@ import {
   MAX_EXPIRE_SECONDS,
   type MongoCreateIndexRequest,
   type MongoCreateIndexResult,
+  type MongoDropIndexResult,
   type MongoIndexTarget,
   type MongoListIndexesResult,
   type MongoNewIndexKey,
@@ -78,6 +79,7 @@ import {
   type MongoServerLogResult,
   type MongoServerStatusRequest,
   type MongoSetProfilingRequest,
+  type MongoSetProfilingResult,
   type MongoSlowOperationsRequest,
   type MongoSlowOperationsResult,
   type ServerSample
@@ -238,7 +240,7 @@ declare module '@host/shared/dialects/ops' {
     'mongo.listIndexes': { req: MongoCollectionTarget; res: MongoListIndexesResult };
     'mongo.createIndex': { req: MongoCreateIndexRequest; res: MongoCreateIndexResult };
     'mongo.setIndexHidden': { req: MongoSetIndexHiddenRequest; res: MongoDone };
-    'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDone };
+    'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDropIndexResult };
     'mongo.listSearchIndexes': { req: MongoCollectionTarget; res: MongoListSearchIndexesResult };
     'mongo.createSearchIndex': { req: MongoCreateSearchIndexRequest; res: MongoSearchIndexOutcome };
     'mongo.dropSearchIndex': { req: MongoSearchIndexTarget; res: MongoSearchIndexOutcome };
@@ -255,7 +257,7 @@ declare module '@host/shared/dialects/ops' {
     'mongo.currentOp': { req: MongoServerStatusRequest; res: MongoOperationsResult };
     'mongo.killOp': { req: MongoKillOpRequest; res: MongoKillOpResult };
     'mongo.slowOperations': { req: MongoSlowOperationsRequest; res: MongoSlowOperationsResult };
-    'mongo.setProfiling': { req: MongoSetProfilingRequest; res: MongoDone };
+    'mongo.setProfiling': { req: MongoSetProfilingRequest; res: MongoSetProfilingResult };
     'mongo.serverLog': { req: MongoServerLogRequest; res: MongoServerLogResult };
   }
 }

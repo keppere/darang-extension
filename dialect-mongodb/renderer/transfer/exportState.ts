@@ -4,13 +4,13 @@
 
 import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
-import { pipelineUpTo } from '@ext/dialect-mongodb/shared/pipelineStages';
+import { pipelineUpTo, problemAt } from '@ext/dialect-mongodb/shared/pipelineStages';
 import { readPipelineText } from '@ext/dialect-mongodb/shared/pipelineText';
+import { csvColumnsProblem } from '@ext/dialect-mongodb/shared/transfer/csvColumns';
 import type { OfferedField } from '@ext/dialect-mongodb/shared/transfer/csvFields';
 import type {
   MongoExportFormat,
-  MongoExportSource,
-  MongoFileFormat
+  MongoExportSource
 } from '@ext/dialect-mongodb/shared/transfer/ops';
 import type { DocumentsQuery } from '../documents/documentsState';
 
@@ -26,7 +26,7 @@ export interface ChosenField {
 export interface ExportState {
   readonly source: ExportSourceChoice;
   readonly pipelineText: string;
-  readonly format: MongoFileFormat;
+  readonly format: MongoExportFormat['kind'];
   readonly isRelaxed: boolean;
   readonly fields: readonly ChosenField[];
   readonly delimiter: string;
@@ -36,7 +36,7 @@ export interface ExportState {
 export type ExportAction =
   | { readonly type: 'setSource'; readonly source: ExportSourceChoice }
   | { readonly type: 'setPipeline'; readonly text: string }
-  | { readonly type: 'setFormat'; readonly format: MongoFileFormat }
+  | { readonly type: 'setFormat'; readonly format: MongoExportFormat['kind'] }
   | { readonly type: 'setRelaxed'; readonly isRelaxed: boolean }
   | { readonly type: 'setDelimiter'; readonly delimiter: string }
   | { readonly type: 'setHeader'; readonly hasHeader: boolean }
@@ -121,6 +121,8 @@ export type ExportSourceResult =
   | { readonly ok: true; readonly source: MongoExportSource }
   | { readonly ok: false; readonly problem: MongoScriptProblem };
 
+const WRITES: ReadonlySet<string> = new Set(['$out', '$merge']);
+
 function pipelineSource(text: string): ExportSourceResult {
   let lastId = 0;
   const read = readPipelineText(text, [], () => String(++lastId));
@@ -130,6 +132,13 @@ function pipelineSource(text: string): ExportSourceResult {
   if (!result.ok) {
     const { message } = result;
     return { ok: false, problem: { message, start: 0, end: text.length, line: 1, column: 1 } };
+  }
+  const writing = read.stages.find(({ enabled, operator }) => enabled && WRITES.has(operator));
+  if (writing) {
+    const { operator } = writing;
+    const start = Math.max(text.lastIndexOf(operator), 0);
+    const message = `An export only reads. Take ${operator} out of the pipeline.`;
+    return { ok: false, problem: problemAt(text, message, start, start + operator.length) };
   }
   return { ok: true, source: { kind: 'aggregate', pipelineEjson: writeEjson(result.pipeline) } };
 }
@@ -148,6 +157,12 @@ export function exportSource(
     default:
       return source satisfies never;
   }
+}
+
+/** Why an import could not read the CSV file as it would be written; undefined when it can. */
+export function readBackProblem(format: MongoExportFormat | undefined): string | undefined {
+  if (format?.kind !== 'csv') return undefined;
+  return csvColumnsProblem(format.fields.map(name => ({ name, type: 'string' })));
 }
 
 /** Undefined for a CSV file without a column. */

@@ -39,7 +39,6 @@ interface FakeJob {
   readonly name: string;
   readonly req: Record<string, unknown>;
   readonly progress: (progress: unknown) => void;
-  readonly warn: (message: string) => void;
   readonly end: (result: unknown) => void;
   readonly fail: (message: string) => void;
 }
@@ -64,7 +63,6 @@ beforeEach(() => {
         name,
         req,
         progress: progress => options.onProgress?.(progress as never),
-        warn: message => options.onWarning?.(message),
         end: result => resolve(result as never),
         fail: message => reject(new Error(message))
       });
@@ -119,8 +117,8 @@ describe('the export dialog', () => {
     });
     await act(async () => job.progress({ documents: 1_200, bytes: 2_048 }));
     expect(screen.getByTestId('mongo-export-running').textContent).toContain('1,200 documents');
-    job.warn('Some names were escaped.');
-    await act(async () => job.end({ outcome: 'finished', documents: 1, bytes: 10 }));
+    const warnings = ['Some names were escaped.'];
+    await act(async () => job.end({ outcome: 'finished', documents: 1, bytes: 10, warnings }));
     const finished = screen.getByTestId('mongo-export-finished').textContent;
     expect(finished).toContain('1 document exported');
     expect(finished).toContain('/tmp/orders.jsonl');
@@ -203,6 +201,41 @@ describe('the export dialog', () => {
     expect(button('mongo-export-start').disabled).toBe(true);
   });
 
+  it('refuses a pipeline that writes before a file is chosen', async () => {
+    show(() => openExportDialog(subject));
+    await screen.findByTestId('mongo-export-dialog');
+    await pick('Aggregation');
+    const text = screen.getByTestId('mongo-export-pipeline');
+    fireEvent.change(text, { target: { value: '[{ $limit: 1 }, { $out: "stolen" }]' } });
+    expect(screen.getByTestId('mongo-export-pipeline-problem').textContent).toContain(
+      'An export only reads. Take $out out of the pipeline.'
+    );
+    expect(button('mongo-export-start').disabled).toBe(true);
+  });
+
+  it('says why a collection without documents gives no CSV file', async () => {
+    vi.mocked(callMongo).mockResolvedValue({ documentEjsons: [] } as never);
+    show(() => openExportDialog(subject));
+    await screen.findByTestId('mongo-export-dialog');
+    await pick('CSV');
+    expect((await screen.findByTestId('mongo-export-no-field')).textContent).toContain(
+      'no documents'
+    );
+  });
+
+  it('warns of columns that an import would refuse', async () => {
+    vi.mocked(callMongo).mockResolvedValue({
+      documentEjsons: ['{"value":"x"}', '{"value":{"amount":"y"}}']
+    } as never);
+    show(() => openExportDialog(subject));
+    await screen.findByTestId('mongo-export-dialog');
+    await pick('CSV');
+    expect((await screen.findByTestId('mongo-export-not-read-back')).textContent).toContain(
+      '"value" cannot hold a value and also the field "value.amount"'
+    );
+    expect(button('mongo-export-start').disabled).toBe(false);
+  });
+
   it('can be stopped but not closed while it runs', async () => {
     show(() => openExportDialog(subject));
     await screen.findByTestId('mongo-export-dialog');
@@ -247,6 +280,7 @@ const CSV_PREVIEW: MongoImportPreview = {
   csv: {
     delimiter: ',',
     hasHeader: true,
+    hasGuards: false,
     columns: [
       { name: 'id', type: 'int' },
       { name: 'name', type: 'string' }
@@ -331,6 +365,31 @@ describe('the import dialog', () => {
     expect(refreshHostDatabaseSchema).toHaveBeenCalledWith('c1', 'shop');
   });
 
+  it('offers to take away the apostrophes it finds in a CSV file', async () => {
+    show(() => openImportDialog(subject));
+    const csv = { ...CSV_PREVIEW.csv!, hasGuards: true };
+    await chooseFile({ ...CSV_PREVIEW, csv }, '/tmp/in.csv');
+    expect(screen.getByRole('checkbox', { name: /apostrophe/ }).getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect((await run()).req.layout).toMatchObject({ isUnguarding: true });
+  });
+
+  it('names the collection it writes to, the file, and a name that is only a space', async () => {
+    show(() => openImportDialog(subject));
+    await chooseFile(LINES_PREVIEW, '/home/ada/a long way down/in.json');
+    expect(screen.getByRole('dialog', { name: 'Import into orders' })).toBeTruthy();
+    // In a part of its own, which is not cut.
+    expect(within(screen.getByTestId('mongo-import-file')).getByText('in.json')).toBeTruthy();
+    await pick('New collection');
+    const name = screen.getByTestId('mongo-import-collection');
+    fireEvent.change(name, { target: { value: 'fresh' } });
+    expect(screen.getByRole('dialog', { name: 'Import into fresh' })).toBeTruthy();
+    fireEvent.change(name, { target: { value: ' ' } });
+    expect(screen.getByRole('alert').textContent).toContain('start or end with a space');
+    expect(button('mongo-import-start').disabled).toBe(true);
+  });
+
   it('lets the columns of a CSV file be named and left out', async () => {
     show(() => openImportDialog(subject));
     await chooseFile(CSV_PREVIEW, '/tmp/in.csv');
@@ -350,7 +409,8 @@ describe('the import dialog', () => {
         { name: 'id', type: 'int' },
         { name: 'person.name', type: 'string' }
       ],
-      emptyCells: 'omit'
+      emptyCells: 'omit',
+      isUnguarding: false
     });
   });
 
@@ -362,7 +422,7 @@ describe('the import dialog', () => {
     expect(first.at(-1)?.req).toMatchObject({ filePath: '/tmp/in.json', format: 'csv' });
     expect(button('mongo-import-start').disabled).toBe(true);
     await act(async () => first.at(-1)?.end(CSV_PREVIEW));
-    await click(screen.getByRole('checkbox'));
+    await click(screen.getByRole('checkbox', { name: 'Field names in the first row' }));
     expect(lastJob('mongo.importPreview').req).toMatchObject({
       format: 'csv',
       delimiter: ',',

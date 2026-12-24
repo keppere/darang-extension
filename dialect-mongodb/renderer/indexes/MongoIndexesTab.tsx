@@ -24,33 +24,36 @@ export function MongoIndexesTab({ payload, isActive }: TabViewProps<'mongo-index
   const { list, error, isConnected, isLoading, reload } = useMongoIndexes(payload);
   const search = useSearchIndexes(payload, isActive);
   const [isCreating, setIsCreating] = useState(false);
-  const [builtNotice, setBuiltNotice] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   /** The index a change runs on. */
   const [changing, setChanging] = useState<string>();
   const changeRefusal = isConnected ? list?.changeRefusal : 'Not connected';
 
-  const change = async (index: MongoIndex, run: () => Promise<unknown>) => {
+  /** What `run` resolves to is shown above the list. */
+  const change = async (index: MongoIndex, run: () => Promise<string | undefined>) => {
     setChanging(index.name);
-    setBuiltNotice(undefined);
+    setNotice(undefined);
     try {
-      await run();
-      reload();
+      setNotice(await run());
     } catch (err) {
-      await hostDialogs.alert({ title: 'Error', message: errorMessage(err) });
+      await hostDialogs.alert({ title: 'Index Not Changed', message: errorMessage(err) });
     } finally {
       setChanging(undefined);
+      // Also after a failure: the index may be gone.
+      reload();
     }
   };
 
   const toggleHidden = (index: MongoIndex) =>
-    change(index, () =>
-      callMongo(connectionId, 'mongo.setIndexHidden', {
+    change(index, async () => {
+      await callMongo(connectionId, 'mongo.setIndexHidden', {
         database,
         collection,
         index: index.name,
         isHidden: !index.isHidden
-      })
-    );
+      });
+      return undefined;
+    });
 
   const drop = async (index: MongoIndex) => {
     const isConfirmed = await hostDialogs.confirm({
@@ -63,7 +66,10 @@ export function MongoIndexesTab({ payload, isActive }: TabViewProps<'mongo-index
     });
     if (!isConfirmed) return;
     const target = { database, collection, index: index.name };
-    await change(index, () => callMongo(connectionId, 'mongo.dropIndex', target));
+    await change(index, async () => {
+      const { wasGone } = await callMongo(connectionId, 'mongo.dropIndex', target);
+      return wasGone ? `The index "${index.name}" was already gone.` : undefined;
+    });
   };
 
   return (
@@ -112,9 +118,9 @@ export function MongoIndexesTab({ payload, isActive }: TabViewProps<'mongo-index
           {error}
         </Notice>
       )}
-      {builtNotice && (
+      {notice && (
         <Notice testId="mongo-indexes-built" tone="info">
-          {builtNotice}
+          {notice}
         </Notice>
       )}
       {isConnected && list?.changeRefusal && (
@@ -177,7 +183,7 @@ export function MongoIndexesTab({ payload, isActive }: TabViewProps<'mongo-index
           onClose={() => setIsCreating(false)}
           onCreated={({ name, existed }) => {
             setIsCreating(false);
-            setBuiltNotice(existed ? `The same index is there already: ${name}` : undefined);
+            setNotice(existed ? `The same index is there already: ${name}` : undefined);
             reload();
           }}
         />

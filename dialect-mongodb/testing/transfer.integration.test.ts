@@ -236,8 +236,17 @@ describe.runIf(isLabUp).each(TOPOLOGIES)('import and export on a %s', (_name, po
       { name: 'price', type: 'double' }
     ]);
     const { delimiter, hasHeader, columns } = preview.csv!;
-    const layout = { kind: 'csv', delimiter, hasHeader, columns, emptyCells: 'omit' } as const;
+    const layout = {
+      kind: 'csv',
+      delimiter,
+      hasHeader,
+      columns,
+      emptyCells: 'omit',
+      isUnguarding: preview.csv!.hasGuards
+    } as const;
     expect(counts(await runImport(target, layout))).toMatchObject({ written: 2, rejected: 0 });
+    // As it was before the export.
+    expect(await target.findOne({ _id: 1 as never })).toMatchObject({ name: '=SUM(A1)' });
     expect(await target.findOne({ _id: 2 as never })).toEqual({ _id: 2, name: 'b\nc', price: 1.5 });
   });
 

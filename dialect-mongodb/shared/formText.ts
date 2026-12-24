@@ -32,8 +32,8 @@ function storedEjson(value: MongoValue): FieldResult<string> {
 }
 
 /** An object in shell syntax, as Extended JSON. */
-export function readStoredObject(text: string): FieldResult<string> {
-  const result = readObjectText(text);
+export function readStoredObject(text: string, example?: string): FieldResult<string> {
+  const result = readObjectText(text, example);
   if (!result.ok) return { ok: false, problem: placeOf(result.problem) };
   return result.object ? storedEjson(result.object) : { ok: true };
 }

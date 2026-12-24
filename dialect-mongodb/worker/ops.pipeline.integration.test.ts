@@ -63,6 +63,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('pipeline ops on a %s', (_topology, p
     ]);
     const db = app.db(LAB_DATABASE);
     await insertNumbered(db.collection(nameOf('numbers')), 12_000);
+    await db.collection(nameOf('few')).insertMany([{ n: 1 }, { n: 2 }, { n: 3 }]);
     const body = 'x'.repeat(900 * 1024);
     await db.collection(nameOf('heavy')).insertMany([{ body }, { body }, { body }]);
   }, 60_000);
@@ -90,6 +91,16 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('pipeline ops on a %s', (_topology, p
     const small = await preview(adapter, 'numbers', '[{ $limit: 50 }, { $count: "n" }]');
     expect(small.limitedAt).toBeUndefined();
     expect(small.documentEjsons).toEqual(['{"n":{"$numberInt":"50"}}']);
+  });
+
+  it('names no limit that left nothing out', async () => {
+    const [few, grown] = await Promise.all([
+      preview(adapter, 'few', '[{ $sort: { n: -1 } }]'),
+      preview(adapter, 'few', '[{ $unionWith: "numbers" }, { $count: "n" }]')
+    ]);
+    expect(few.documentEjsons).toHaveLength(3);
+    expect(few.limitedAt).toBeUndefined();
+    expect(grown.limitedAt).toBe('$count');
   });
 
   it('gives the same documents to a sort and to the stage after it', async () => {

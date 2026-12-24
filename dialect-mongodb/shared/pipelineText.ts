@@ -239,6 +239,11 @@ function readTrivia(text: string, start: number): { comments: Comment[]; next: n
     if (run.length > 0) comments.push({ text: run.join('\n'), trailing: false });
     run = [];
   };
+  /** A comment between two stages of one line belongs to the one it stands before. */
+  const settle = (next: number) => {
+    const leads = trailing && next < text.length && !/[,\]]/.test(text[next]);
+    return leads ? comments.map(comment => ({ ...comment, trailing: false })) : comments;
+  };
   for (;;) {
     const space = spaceEnd(text, at);
     if (/[\r\n]/.test(text.slice(at, space))) trailing = false;
@@ -262,7 +267,7 @@ function readTrivia(text: string, start: number): { comments: Comment[]; next: n
       at = close === -1 ? end : close + 2;
     } else {
       endRun();
-      return { comments, next: at };
+      return { comments: settle(at), next: at };
     }
   }
 }

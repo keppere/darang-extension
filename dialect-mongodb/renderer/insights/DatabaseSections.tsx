@@ -91,6 +91,9 @@ export function DatabaseSections({
   );
 }
 
+const counted = (count: number, one: string, many = `${one}s`) =>
+  `${countText(count)} ${count === 1 ? one : many}`;
+
 function Totals({ totals }: { readonly totals: DatabaseTotals }) {
   const { collections, views, documents, dataBytes, storageBytes, indexes, indexBytes } = totals;
   return (
@@ -99,7 +102,7 @@ function Totals({ totals }: { readonly totals: DatabaseTotals }) {
         testId="mongo-insights-documents"
         label="Documents"
         value={countText(documents)}
-        note={`in ${countText(collections)} collections${views > 0 ? `, and ${countText(views)} views` : ''}`}
+        note={`in ${counted(collections, 'collection')}${views > 0 ? `, and ${counted(views, 'view')}` : ''}`}
       />
       <Figure
         testId="mongo-insights-data"
@@ -117,7 +120,7 @@ function Totals({ totals }: { readonly totals: DatabaseTotals }) {
         testId="mongo-insights-index-size"
         label="Indexes on disk"
         value={formatBytesKB(indexBytes)}
-        note={`${countText(indexes)} indexes`}
+        note={counted(indexes, 'index', 'indexes')}
       />
     </Figures>
   );

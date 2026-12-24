@@ -10,6 +10,7 @@ import {
   type FileRecord,
   type FileShape
 } from '@ext/dialect-mongodb/shared/transfer/recordSplitter';
+import { fileErrorText } from './fileErrors';
 
 export const CHUNK_BYTES = 1024 * 1024;
 
@@ -21,7 +22,9 @@ export interface OpenFile {
 }
 
 export async function openFile(filePath: string): Promise<OpenFile> {
-  const file = await open(filePath, 'r');
+  const file = await open(filePath, 'r').catch((err: unknown) => {
+    throw new TransferFileError(fileErrorText(err));
+  });
   const stat = await file.stat();
   if (!stat.isFile()) {
     await file.close();

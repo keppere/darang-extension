@@ -10,6 +10,7 @@ import {
   type MongoEditTarget
 } from '@ext/dialect-mongodb/shared/editPlan';
 import { readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
+import { mongoErrorText } from '@ext/dialect-mongodb/shared/mongoErrors';
 import {
   mongoObject,
   type MongoEntry,
@@ -88,7 +89,10 @@ function refusedDocuments(err: MongoBulkWriteError): ReadonlyMap<number, MongoWr
   return new Map(
     err.result
       .getWriteErrors()
-      .map(({ index, errmsg }) => [index, { kind: 'failed', message: errmsg ?? err.message }])
+      .map(({ index, errmsg }) => [
+        index,
+        { kind: 'failed', message: mongoErrorText(errmsg ?? err) }
+      ])
   );
 }
 
@@ -106,7 +110,7 @@ function batchProblems({
   const unconfirmed = err.result.getWriteConcernError();
   const ofAnswered: MongoWriteFailure | undefined = unconfirmed && {
     kind: 'unknown',
-    message: `Written, but not confirmed as the connection asks: ${unconfirmed.errmsg ?? err.message}`
+    message: `Written, but not confirmed as the connection asks: ${mongoErrorText(unconfirmed.errmsg ?? err)}`
   };
   const ofRest: MongoWriteFailure = unconfirmed
     ? {

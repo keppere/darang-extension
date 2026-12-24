@@ -58,6 +58,11 @@ export function searchIndexFormReducer(
   }
 }
 
+const EXAMPLES: Readonly<Record<SearchIndexKind, string>> = {
+  search: '{ mappings: { dynamic: true } }',
+  vectorSearch: '{ fields: [ { type: "vector", … } ] }'
+};
+
 export type SearchIndexFormProblems = Partial<Record<'name' | 'definition', string>>;
 
 export type SearchIndexFormResult =
@@ -69,7 +74,7 @@ export type SearchIndexFormResult =
 
 export function readSearchIndexForm(form: SearchIndexForm): SearchIndexFormResult {
   const index = form.name.trim();
-  const definition = readStoredObject(form.definition);
+  const definition = readStoredObject(form.definition, EXAMPLES[form.kind]);
   const definitionProblem = definition.ok ? 'Write a definition' : definition.problem;
   if (index === '' || !definition.ok || definition.value === undefined) {
     return {

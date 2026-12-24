@@ -349,7 +349,9 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('schema and index ops on a %s', (topo
     expect(ttl).toMatchObject({ isSparse: true, isHidden: true, expireAfterSeconds: 60 });
     expect(text.keys.map(({ field }) => field).sort()).toEqual(['body', 'title']);
     // `readWrite` has no privilege for `$indexStats`.
-    expect(useUnavailable).toBe('This user has no privilege to read it.');
+    expect(useUnavailable).toBe(
+      'The use of the indexes is not shown: it needs a role that allows it, such as clusterMonitor.'
+    );
     expect(indexes.every(({ use }) => use === undefined)).toBe(true);
   });
 
@@ -362,6 +364,14 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('schema and index ops on a %s', (topo
     const used = indexes.find(({ name }) => name === 'n_1');
     expect(used?.use?.operations).toBeGreaterThan(0);
     expect(used?.use?.sinceMs).toBeGreaterThan(0);
+  });
+
+  it('says that a collection is gone instead of showing an empty schema', async () => {
+    await expect(analyse(adapter, 'dropped', 'full')).rejects.toThrow(
+      `There is no collection "${nameOf('dropped')}".`
+    );
+    // What completion asks for on its own needs no error.
+    expect((await analyse(adapter, 'dropped', 'small')).schema.documentCount).toBe(0);
   });
 
   it('hides, shows again and drops an index, but never the one on _id', async () => {
@@ -387,6 +397,9 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('schema and index ops on a %s', (topo
     await hide('n_1', false);
     await drop('n_1');
     expect(await names()).toEqual(['_id_']);
+    // 8.0 refuses it, 9.0 does not.
+    expect(await drop('n_1')).toEqual({ wasGone: true });
+    await expect(hide('n_1', true)).rejects.toThrow('There is no index "n_1".');
     await expect(hide('_id_', true)).rejects.toMatchObject({ code: 'MONGO_UNSUPPORTED' });
     await expect(drop('_id_')).rejects.toMatchObject({ code: 'MONGO_UNSUPPORTED' });
   });

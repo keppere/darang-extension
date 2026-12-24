@@ -36,7 +36,11 @@ import {
   MONGO_INSIGHTS_TAB_KIND,
   MONGO_LOGS_TAB_KIND
 } from './insights/insightsTabKinds';
-import { LazyMongoPipelineTab, MONGO_PIPELINE_TAB_KIND } from './pipeline/pipelineTab';
+import {
+  hasUnsavedPipeline,
+  LazyMongoPipelineTab,
+  MONGO_PIPELINE_TAB_KIND
+} from './pipeline/pipelineTab';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
@@ -101,7 +105,14 @@ export const mongoRenderer = defineRendererExtension({
       component: LazyMongoPipelineTab,
       icon: () => createElement(Layers, TAB_ICON),
       scope: 'session',
-      persisted: true
+      persisted: true,
+      unsavedEdits: {
+        count: tabId => (hasUnsavedPipeline(tabId) ? 1 : 0),
+        describe: count =>
+          count === 1
+            ? 'a pipeline that was never saved'
+            : `${count} pipelines that were never saved`
+      }
     });
     ctx.tabKinds.register({
       id: MONGO_CHANGES_TAB_KIND,

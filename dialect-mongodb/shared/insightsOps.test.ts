@@ -239,6 +239,16 @@ describe('the log', () => {
     });
   });
 
+  it.each([
+    'Auth metrics report',
+    'Received first command on ingress connection since session start or auth handshake'
+  ])('leaves prose with the name of a call alone: %s', msg => {
+    expect(readLogLine(line({ msg })).message).toBe(msg);
+    expect(readLogLine(line({ msg: `${msg}: db.auth("bob", "hunter2")` })).message).not.toContain(
+      'hunter2'
+    );
+  });
+
   const user = { createUser: 'bob', pwd: 'hunter2' };
   it.each([
     ['in a command', line({ attr: { command: user } })],
