@@ -1,0 +1,354 @@
+// ──────────────────────────────────────────────
+// The MongoDB pack's dialect ops and the checks main runs on their requests before they reach the worker.
+//
+// BSON values cross as canonical EJSON text (`mongoEjson.ts`): fields named `…Ejson` hold one value, `documentEjson` and
+// `keyEjson` an object. The worker builds every filter and update itself, from what the window loaded and changed.
+// ──────────────────────────────────────────────
+
+import { isRecord } from '@shared/utils/guards';
+
+export interface MongoCollectionTarget {
+  readonly database: string;
+  readonly collection: string;
+}
+
+// ── Reading ──
+
+/** Where a page starts: after a document in `_id` order, or past a number of documents in any other order. */
+export type MongoPageStart =
+  | { readonly kind: 'after'; readonly idEjson: string }
+  | { readonly kind: 'skip'; readonly skip: number };
+
+export interface MongoFindPageRequest extends MongoCollectionTarget {
+  readonly filterEjson?: string;
+  readonly projectionEjson?: string;
+  readonly sortEjson?: string;
+  readonly collationEjson?: string;
+  readonly limit: number;
+  readonly start?: MongoPageStart;
+  readonly maxTimeMs?: number;
+}
+
+export type MongoPageDocument =
+  | { readonly kind: 'document'; readonly documentEjson: string; readonly byteLength: number }
+  /** Too large to send with a page. `keyEjson` has `_id` and the shard key; `mongo.readDocument` loads the rest. */
+  | { readonly kind: 'stub'; readonly keyEjson: string; readonly byteLength: number };
+
+export interface MongoFindPageResult {
+  readonly documents: readonly MongoPageDocument[];
+  /** Absent on the last page. A page may be shorter than `limit` and still have a next one: pages are capped in bytes. */
+  readonly next?: MongoPageStart;
+  /** True when no index gives the requested order, so the server sorts in memory. */
+  readonly sortsInMemory: boolean;
+}
+
+export interface MongoReadDocumentRequest extends MongoCollectionTarget {
+  readonly keyEjson: string;
+}
+
+export interface MongoReadDocumentResult {
+  /** Absent when the document is gone. */
+  readonly documentEjson?: string;
+}
+
+export interface MongoCountRequest extends MongoCollectionTarget {
+  /** Absent: the collection's own estimate, which is instant. */
+  readonly filterEjson?: string;
+  readonly maxTimeMs?: number;
+}
+
+export interface MongoCountResult {
+  readonly count: number;
+  readonly isEstimate: boolean;
+}
+
+export interface MongoCollectionInfo {
+  readonly kind: 'collection' | 'view' | 'timeseries';
+  readonly isCapped: boolean;
+  /** Field names of the shard key, on a sharded collection. */
+  readonly shardKey?: readonly string[];
+  /** Why its documents cannot be edited here; absent when they can. */
+  readonly editRefusal?: string;
+  /** Whether several edits can be saved all or nothing: a replica set or a sharded cluster. */
+  readonly hasTransactions: boolean;
+  /** `validator`, `collation`, `viewOn`, `pipeline` and the rest, as the server lists them. */
+  readonly optionsEjson: string;
+}
+
+// ── Writing ──
+
+/** A field by its names from the top; a number is a place in an array. */
+export type MongoWirePath = readonly (string | number)[];
+
+export type MongoWireFieldEdit =
+  | { readonly kind: 'set'; readonly path: MongoWirePath; readonly valueEjson: string }
+  | { readonly kind: 'unset'; readonly path: MongoWirePath }
+  | { readonly kind: 'rename'; readonly path: MongoWirePath; readonly name: string };
+
+export type MongoDocumentChange =
+  | { readonly kind: 'fields'; readonly edits: readonly MongoWireFieldEdit[] }
+  | { readonly kind: 'replace'; readonly documentEjson: string };
+
+export interface MongoDocumentEdit {
+  /** The whole document as it was loaded. */
+  readonly loadedEjson: string;
+  readonly change: MongoDocumentChange;
+}
+
+export interface MongoApplyEditsRequest extends MongoCollectionTarget {
+  readonly edits: readonly MongoDocumentEdit[];
+  /** In one transaction; refused where `hasTransactions` is false. */
+  readonly allOrNothing: boolean;
+}
+
+export interface MongoInsertDocumentsRequest extends MongoCollectionTarget {
+  readonly documentEjsons: readonly string[];
+  readonly allOrNothing: boolean;
+}
+
+export type MongoDeleteTarget =
+  | { readonly kind: 'document'; readonly documentEjson: string }
+  /** By its key alone, without comparing it: only after the user confirmed that. */
+  | { readonly kind: 'uncompared'; readonly keyEjson: string };
+
+export interface MongoDeleteDocumentsRequest extends MongoCollectionTarget {
+  readonly targets: readonly MongoDeleteTarget[];
+  readonly allOrNothing: boolean;
+}
+
+export type MongoWriteOutcome =
+  /** `documentEjson` is the document as it is now; absent after a delete. */
+  | { readonly kind: 'done'; readonly documentEjson?: string }
+  | { readonly kind: 'unchanged' }
+  /** Someone else changed it since it was loaded; `documentEjson` is what is there now. */
+  | { readonly kind: 'conflict'; readonly documentEjson: string }
+  | { readonly kind: 'gone' }
+  /** Too large to compare: ask the user, then delete it as `uncompared`. */
+  | { readonly kind: 'needsConfirmation'; readonly reason: string }
+  | { readonly kind: 'refused'; readonly reason: string }
+  | { readonly kind: 'failed'; readonly message: string }
+  /** The server may or may not have written it: the answer never came. */
+  | { readonly kind: 'unknown'; readonly message: string }
+  /** Not tried, or undone, because another one of an all-or-nothing save did not go through. */
+  | { readonly kind: 'notSaved' };
+
+export interface MongoWriteResult {
+  /** One per edit, document or target, in the request's order. */
+  readonly outcomes: readonly MongoWriteOutcome[];
+}
+
+declare module '@host/shared/dialects/ops' {
+  interface DialectOps {
+    'mongo.findPage': { req: MongoFindPageRequest; res: MongoFindPageResult };
+    'mongo.readDocument': { req: MongoReadDocumentRequest; res: MongoReadDocumentResult };
+    'mongo.count': { req: MongoCountRequest; res: MongoCountResult };
+    'mongo.collectionInfo': { req: MongoCollectionTarget; res: MongoCollectionInfo };
+    'mongo.applyEdits': { req: MongoApplyEditsRequest; res: MongoWriteResult };
+    'mongo.insertDocuments': { req: MongoInsertDocumentsRequest; res: MongoWriteResult };
+    'mongo.deleteDocuments': { req: MongoDeleteDocumentsRequest; res: MongoWriteResult };
+  }
+}
+
+// ── Checks in main ──
+
+export const MONGO_PAGE_LIMIT_MAX = 1_000;
+export const MONGO_WRITE_BATCH_MAX = 1_000;
+export const MONGO_MAX_TIME_MS = 60 * 60 * 1_000;
+/** A 16 MB document can take several times that as EJSON. */
+const MAX_EJSON_LENGTH = 64 * 1024 * 1024;
+const MAX_NAME_LENGTH = 1_024;
+const MAX_PATH_LENGTH = 200;
+
+export function invalidMongoRequest(what: string): Error {
+  return Object.assign(new Error(`Invalid MongoDB request: ${what}.`), { code: 'EINVAL' });
+}
+
+export function requestRecord(value: unknown, what = 'the request'): Record<string, unknown> {
+  if (!isRecord(value)) throw invalidMongoRequest(`${what} must be an object`);
+  return value;
+}
+
+export function requestText(value: unknown, what: string, max = MAX_EJSON_LENGTH): string {
+  if (typeof value !== 'string' || value.length > max)
+    throw invalidMongoRequest(`${what} must be text`);
+  return value;
+}
+
+export function optionalText(value: unknown, what: string): string | undefined {
+  return value === undefined ? undefined : requestText(value, what);
+}
+
+export function requestInteger(value: unknown, min: number, max: number, what: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw invalidMongoRequest(`${what} must be a whole number from ${min} to ${max}`);
+  }
+  return value;
+}
+
+export function requestBoolean(value: unknown, what: string): boolean {
+  if (typeof value !== 'boolean') throw invalidMongoRequest(`${what} must be true or false`);
+  return value;
+}
+
+export function requestList<T>(
+  value: unknown,
+  what: string,
+  max: number,
+  read: (item: unknown) => T
+): T[] {
+  if (!Array.isArray(value) || value.length > max) {
+    throw invalidMongoRequest(`${what} must be a list of at most ${max}`);
+  }
+  return value.map(read);
+}
+
+function requestName(value: unknown, what: string): string {
+  const name = requestText(value, what, MAX_NAME_LENGTH);
+  if (name === '' || name.includes('\0')) throw invalidMongoRequest(`${what} is not a valid name`);
+  return name;
+}
+
+export function parseCollectionTarget(value: unknown): MongoCollectionTarget {
+  const r = requestRecord(value);
+  return {
+    database: requestName(r.database, 'database'),
+    collection: requestName(r.collection, 'collection')
+  };
+}
+
+function optionalMaxTime(value: unknown): { maxTimeMs?: number } {
+  if (value === undefined) return {};
+  return { maxTimeMs: requestInteger(value, 1, MONGO_MAX_TIME_MS, 'maxTimeMs') };
+}
+
+function parsePageStart(value: unknown): MongoPageStart {
+  const r = requestRecord(value, 'start');
+  if (r.kind === 'after') return { kind: 'after', idEjson: requestText(r.idEjson, 'idEjson') };
+  if (r.kind === 'skip') {
+    return { kind: 'skip', skip: requestInteger(r.skip, 0, Number.MAX_SAFE_INTEGER, 'skip') };
+  }
+  throw invalidMongoRequest('start is of no known kind');
+}
+
+function parseFindPage(value: unknown): MongoFindPageRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    filterEjson: optionalText(r.filterEjson, 'filterEjson'),
+    projectionEjson: optionalText(r.projectionEjson, 'projectionEjson'),
+    sortEjson: optionalText(r.sortEjson, 'sortEjson'),
+    collationEjson: optionalText(r.collationEjson, 'collationEjson'),
+    limit: requestInteger(r.limit, 1, MONGO_PAGE_LIMIT_MAX, 'limit'),
+    ...(r.start !== undefined && { start: parsePageStart(r.start) }),
+    ...optionalMaxTime(r.maxTimeMs)
+  };
+}
+
+function parseReadDocument(value: unknown): MongoReadDocumentRequest {
+  const r = requestRecord(value);
+  return { ...parseCollectionTarget(r), keyEjson: requestText(r.keyEjson, 'keyEjson') };
+}
+
+function parseCount(value: unknown): MongoCountRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    filterEjson: optionalText(r.filterEjson, 'filterEjson'),
+    ...optionalMaxTime(r.maxTimeMs)
+  };
+}
+
+function parsePath(value: unknown): MongoWirePath {
+  return requestList(value, 'path', MAX_PATH_LENGTH, step => {
+    if (typeof step === 'string') return step;
+    return requestInteger(step, 0, Number.MAX_SAFE_INTEGER, 'an array position');
+  });
+}
+
+function parseFieldEdit(value: unknown): MongoWireFieldEdit {
+  const r = requestRecord(value, 'an edit');
+  const path = parsePath(r.path);
+  switch (r.kind) {
+    case 'set':
+      return { kind: 'set', path, valueEjson: requestText(r.valueEjson, 'valueEjson') };
+    case 'unset':
+      return { kind: 'unset', path };
+    case 'rename':
+      return { kind: 'rename', path, name: requestText(r.name, 'name') };
+    default:
+      throw invalidMongoRequest('an edit is of no known kind');
+  }
+}
+
+function parseDocumentEdit(value: unknown): MongoDocumentEdit {
+  const r = requestRecord(value, 'an edit');
+  const change = requestRecord(r.change, 'change');
+  const loadedEjson = requestText(r.loadedEjson, 'loadedEjson');
+  if (change.kind === 'replace') {
+    const documentEjson = requestText(change.documentEjson, 'documentEjson');
+    return { loadedEjson, change: { kind: 'replace', documentEjson } };
+  }
+  if (change.kind !== 'fields') throw invalidMongoRequest('change is of no known kind');
+  const edits = requestList(change.edits, 'edits', MONGO_WRITE_BATCH_MAX, parseFieldEdit);
+  return { loadedEjson, change: { kind: 'fields', edits } };
+}
+
+function parseApplyEdits(value: unknown): MongoApplyEditsRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    edits: requestList(r.edits, 'edits', MONGO_WRITE_BATCH_MAX, parseDocumentEdit),
+    allOrNothing: requestBoolean(r.allOrNothing, 'allOrNothing')
+  };
+}
+
+function parseInsertDocuments(value: unknown): MongoInsertDocumentsRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    documentEjsons: requestList(r.documentEjsons, 'documentEjsons', MONGO_WRITE_BATCH_MAX, text =>
+      requestText(text, 'a document')
+    ),
+    allOrNothing: requestBoolean(r.allOrNothing, 'allOrNothing')
+  };
+}
+
+function parseDeleteTarget(value: unknown): MongoDeleteTarget {
+  const r = requestRecord(value, 'a target');
+  if (r.kind === 'document') {
+    return { kind: 'document', documentEjson: requestText(r.documentEjson, 'documentEjson') };
+  }
+  if (r.kind === 'uncompared') {
+    return { kind: 'uncompared', keyEjson: requestText(r.keyEjson, 'keyEjson') };
+  }
+  throw invalidMongoRequest('a target is of no known kind');
+}
+
+function parseDeleteDocuments(value: unknown): MongoDeleteDocumentsRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    targets: requestList(r.targets, 'targets', MONGO_WRITE_BATCH_MAX, parseDeleteTarget),
+    allOrNothing: requestBoolean(r.allOrNothing, 'allOrNothing')
+  };
+}
+
+/**
+ * Every op the window may call through `mongodb:call`, with its check. A new op is added here, to `DialectOps` and to
+ * the worker's table.
+ */
+export const MONGO_REQUEST_PARSERS = {
+  'mongo.findPage': parseFindPage,
+  'mongo.readDocument': parseReadDocument,
+  'mongo.count': parseCount,
+  'mongo.collectionInfo': parseCollectionTarget,
+  'mongo.applyEdits': parseApplyEdits,
+  'mongo.insertDocuments': parseInsertDocuments,
+  'mongo.deleteDocuments': parseDeleteDocuments
+} as const;
+
+export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;
+
+export function isMongoOpId(value: unknown): value is MongoOpId {
+  return typeof value === 'string' && Object.hasOwn(MONGO_REQUEST_PARSERS, value);
+}

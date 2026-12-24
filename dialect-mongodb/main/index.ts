@@ -6,6 +6,7 @@ import {
   type DialectMain
 } from '@host/main/dialects';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
+import { registerMongoHandlers } from './handlers';
 
 // SQL dumps, backup and SQL files are off by capability, so the host never asks these strategies for MongoDB objects.
 export const mongoMain: DialectMain = {
@@ -24,7 +25,8 @@ export const mongoMain: DialectMain = {
 export const mongoMainExtension = defineMainExtension({
   kind: 'dialect',
   core: mongoCore,
-  main: mongoMain
+  main: mongoMain,
+  activate: registerMongoHandlers
 });
 
 export const mongoMainPack = mongoMainExtension.pack;

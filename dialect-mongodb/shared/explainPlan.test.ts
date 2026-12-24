@@ -1,15 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readExplainPlan, type ExplainNode, type ExplainPlan } from './explainPlan';
 import { readEjson } from './mongoEjson';
 import { parseMongoScript } from './mongoScript';
 import type { MongoValue } from './mongoValue';
+import fixture from './explainPlan.fixture.json';
 
 /** Replies of MongoDB 8.0 as canonical EJSON, keyed `<topology>.<case>.<verbosity>`, without what names the server. */
-const REPLIES = JSON.parse(
-  readFileSync(resolve(__dirname, 'explainPlan.fixture.json'), 'utf8')
-) as Record<string, string>;
+const REPLIES: Record<string, string> = fixture;
 
 function real(name: string): ExplainPlan {
   return readExplainPlan(readEjson(REPLIES[name]));
