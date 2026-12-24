@@ -1,4 +1,5 @@
 import {
+  BSON,
   MongoNetworkError,
   MongoServerError,
   MongoServerSelectionError,
@@ -22,6 +23,7 @@ const interrupted = () => mongoError('MONGO_STOPPED', 'Stopped.');
 /** A server that answers what each step says, and whose document can always be read again. */
 function setup(commit: () => Promise<void> = async () => {}) {
   const session = {
+    serverSession: { txnNumber: 0 },
     startTransaction: vi.fn(),
     commitTransaction: vi.fn(commit),
     abortTransaction: vi.fn(async () => {})
@@ -68,31 +70,64 @@ describe('saving one by one', () => {
     expect(steps[2].send).not.toHaveBeenCalled();
   });
 
-  it('knows that nothing was sent when no server could be found', async () => {
-    const { scope } = setup();
-    const noServer = Object.assign(Object.create(MongoServerSelectionError.prototype) as Error, {
+  const noServer = () =>
+    Object.assign(Object.create(MongoServerSelectionError.prototype) as Error, {
       errorLabelSet: new Set<string>()
     });
-    expect(await kindsOf(saveSteps(scope, [fails(noServer)], false))).toEqual(['failed']);
+
+  it('is a failure when no server was found, unless an earlier try was sent', async () => {
+    const { scope, session } = setup();
+    expect(await kindsOf(saveSteps(scope, [fails(noServer())], false))).toEqual(['failed']);
+    const secondTry = step(() => {
+      session.serverSession.txnNumber++;
+      return Promise.reject(noServer());
+    });
+    expect(await kindsOf(saveSteps(scope, [secondTry], false))).toEqual(['unknown']);
   });
 
-  it('tells a refusal by a server that is not the primary from an interrupted write', async () => {
-    const error = (code: number) =>
-      new MongoServerError({ message: 'x', code, errorLabels: ['RetryableWriteError'] });
+  it('trusts a refusal, but not a server that broke off or is no longer the primary', async () => {
+    const error = (code: number, ...errorLabels: string[]) =>
+      new MongoServerError({ message: 'x', code, errorLabels });
     const { scope } = setup();
-    const steps = [fails(error(10107)), fails(error(11600)), saves()];
-    expect(await kindsOf(saveSteps(scope, steps, false))).toEqual(['failed', 'unknown', 'done']);
+    const steps = [
+      fails(error(11000)),
+      fails(error(11600, 'RetryableWriteError')),
+      fails(error(11601)),
+      fails(error(10107, 'RetryableWriteError')),
+      fails(error(10107, 'RetryableWriteError', 'NoWritesPerformed')),
+      saves()
+    ];
+    expect(await kindsOf(saveSteps(scope, steps, false))).toEqual([
+      'failed',
+      'unknown',
+      'unknown',
+      'unknown',
+      'failed',
+      'done'
+    ]);
   });
 
-  it('lets a Stop through', async () => {
+  it('refuses what the driver cannot write, and goes on with the rest', async () => {
+    const { scope } = setup();
+    const steps = [fails(new BSON.BSONError('null byte')), saves()];
+    expect(await kindsOf(saveSteps(scope, steps, false))).toEqual(['refused', 'done']);
+  });
+
+  it('keeps what is known when it is stopped halfway', async () => {
     const { scope, stop } = setup();
     const stopping = step(async () => {
       stop();
       return 1;
     });
-    await expect(saveSteps(scope, [stopping, saves()], false)).rejects.toMatchObject({
-      code: 'MONGO_STOPPED'
-    });
+    const unmatched = step(async () => 0);
+    const steps = [unmatched, stopping, saves(), saves()];
+    expect(await kindsOf(saveSteps(scope, steps, false))).toEqual([
+      'conflict',
+      'done',
+      'notSaved',
+      'notSaved'
+    ]);
+    expect(steps[2].send).not.toHaveBeenCalled();
   });
 });
 
@@ -120,15 +155,24 @@ describe('saving all or nothing', () => {
     ]);
   });
 
+  it('is a failure only when the server says that it undid the commit', async () => {
+    const answer = (code: number, ...errorLabels: string[]) =>
+      setup(() => Promise.reject(new MongoServerError({ message: 'x', code, errorLabels }))).scope;
+    const undone = answer(251, 'TransientTransactionError');
+    expect(await kindsOf(saveSteps(undone, [saves()], true))).toEqual(['failed']);
+    expect(await kindsOf(saveSteps(answer(11601), [saves()], true))).toEqual(['unknown']);
+  });
+
   it('undoes everything when it is stopped before the commit', async () => {
     const { scope, session, stop } = setup();
     const last = step(async () => {
       stop();
       return 1;
     });
-    await expect(saveSteps(scope, [saves(), last], true)).rejects.toMatchObject({
-      code: 'MONGO_STOPPED'
-    });
+    expect(await kindsOf(saveSteps(scope, [saves(), last], true))).toEqual([
+      'notSaved',
+      'notSaved'
+    ]);
     expect(session.abortTransaction).toHaveBeenCalledOnce();
     expect(session.commitTransaction).not.toHaveBeenCalled();
   });

@@ -482,6 +482,66 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('writing to a %s', (name, port) => {
     expect(await native.countDocuments()).toBe(2);
   });
 
+  it('calls nothing saved when the server refuses the whole insert', async () => {
+    const outcomes = await insert('x'.repeat(250), ['{"_id":"a"}', '{"_id":"b"}']);
+    expect(kinds(outcomes)).toEqual(['failed', 'failed']);
+  });
+
+  it('tells a refused document from one that is only not confirmed', async () => {
+    const { collection, native } = newCollection();
+    await native.insertOne({ _id: 'taken' } as Document);
+    const strict = await connectToLab(port, { mongoOptions: { uriOptions: 'w=7&wtimeoutMS=500' } });
+    try {
+      const documentEjsons = ['{"_id":"a"}', '{"_id":"taken"}', '{"_id":"b"}'];
+      const request = { database, collection, documentEjsons, allOrNothing: false };
+      const { outcomes } = await insertDocuments(strict, request);
+      // A standalone server refuses such a write as a whole.
+      expect(kinds(outcomes)).toEqual(
+        name === 'standalone' ? ['failed', 'failed', 'failed'] : ['unknown', 'failed', 'unknown']
+      );
+      expect(await native.countDocuments()).toBe(name === 'standalone' ? 1 : 3);
+    } finally {
+      await strict.disconnect();
+    }
+  });
+
+  it('refuses a name with a null character, and only that edit', async () => {
+    const { collection, native } = newCollection();
+    await native.insertMany([1, 2, 3].map(n => ({ _id: n, a: n }) as Document));
+    const [first, second, third] = await Promise.all([1, 2, 3].map(n => load(native, n)));
+    const outcomes = await edit(collection, [
+      fields(first, set(['a'], 10)),
+      fields(second, { kind: 'set', path: ['a'], valueEjson: '{"x\\u0000y":true}' }),
+      replacement(
+        third,
+        '{"_id":{"$numberInt":"3"},"r":{"$regularExpression":{"pattern":"a\\u0000","options":""}}}'
+      )
+    ]);
+    expect(kinds(outcomes)).toEqual(['done', 'refused', 'refused']);
+    expect(kinds(await insert(collection, ['{"_id":4,"b":[{"x\\u0000":true}]}']))).toEqual([
+      'refused'
+    ]);
+  });
+
+  it('says what a stopped save has done and what not', async () => {
+    const { collection, native } = newCollection();
+    const ids = Array.from({ length: 300 }, (_, n) => n);
+    await native.insertMany(ids.map(n => ({ _id: n, a: 'old' }) as Document));
+    const edits = ids.map(n => fields(ejson({ _id: n, a: 'old' }), set(['a'], 'new')));
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 60);
+    const request = { database, collection, edits, allOrNothing: false };
+    const { outcomes } = await applyEdits(adapter, request, abort.signal);
+    const count = (kind: MongoWriteOutcome['kind']) =>
+      kinds(outcomes).filter(k => k === kind).length;
+    expect(outcomes).toHaveLength(300);
+    expect(count('notSaved')).toBeGreaterThan(0);
+    expect(count('done') + count('unknown') + count('notSaved')).toBe(300);
+    const saved = await native.countDocuments({ a: 'new' });
+    expect(saved).toBeGreaterThanOrEqual(count('done'));
+    expect(saved).toBeLessThanOrEqual(count('done') + count('unknown'));
+  });
+
   it('refuses edits of a view and of a capped collection, which takes new documents', async () => {
     const { native, collection } = newCollection();
     await native.insertOne({ _id: 1 } as Document);
