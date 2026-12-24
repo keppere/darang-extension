@@ -134,6 +134,13 @@ describe('sizes and index use', () => {
     });
   });
 
+  it('has no count for a time series, for which the server gives none', () => {
+    const stats = { storageStats: { size: 10, storageSize: 5, totalIndexSize: 4 } };
+    expect(readCollectionSize('readings', [stats])).not.toHaveProperty('documents');
+    // An empty collection does have a count.
+    expect(readCollectionSize('empty', [{ storageStats: { count: 0 } }]).documents).toBe(0);
+  });
+
   const indexOn = (host: string, ops: number, since: number, more: object = {}) => ({
     name: 'city_1',
     key: [{ k: 'city', v: 1 }],

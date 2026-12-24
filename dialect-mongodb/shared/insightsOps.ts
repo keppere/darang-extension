@@ -352,7 +352,8 @@ export interface DatabaseTotals {
 
 export interface CollectionSize {
   readonly collection: string;
-  readonly documents: number;
+  /** Undefined for a time series: the server counts only its buckets. */
+  readonly documents?: number;
   /** Before compression. */
   readonly dataBytes: number;
   readonly storageBytes: number;
@@ -411,7 +412,7 @@ export function readCollectionSize(
   }
   return {
     collection,
-    documents: sum('count'),
+    ...(stats.some(shard => shard.count !== undefined) && { documents: sum('count') }),
     dataBytes: sum('size'),
     storageBytes: sum('storageSize'),
     indexBytes: sum('totalIndexSize'),

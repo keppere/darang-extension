@@ -1,12 +1,42 @@
 {
-  "tagline": "Connect to MongoDB and list its collections",
-  "about": "Connect Darang to standalone MongoDB servers, replica sets and sharded clusters, and list their databases, collections and views. Paste a mongodb:// or mongodb+srv:// URI and Darang fills in the form and names any option it leaves out. Browsing documents and running queries are not available yet.",
+  "tagline": "Browse, edit and query MongoDB, with typed values and a pipeline builder",
+  "about": "Connect Darang to MongoDB servers, replica sets and sharded clusters. Page through documents as a table, a tree or JSON, edit them with their exact BSON types, and save changes without overwriting what someone else changed. Write queries in mongosh syntax with completion, build aggregation pipelines with a preview of each stage, see how a query runs and which index would help, and look after schemas, validation rules and indexes. Import and export JSON and CSV, watch changes live, and see the state of the server.",
   "features": [
-    "mongodb:// and mongodb+srv:// URIs, with one server, several servers or a DNS name",
-    "Verified TLS with your own CA, and sign-in with a password, an X.509 certificate or LDAP",
-    "SSH and Kubernetes tunnels to a single server",
-    "Databases, collections and views in the navigator"
+    "Documents as a table, a tree or JSON; NumberLong, NumberDecimal, dates and ObjectIds keep their type",
+    "Safe saves: a document someone else changed is shown side by side, never overwritten",
+    "A query editor in mongosh syntax with completion, Stop, and a question before dangerous commands",
+    "Pipeline builder with a preview of every stage, and the pipeline as mongosh, Node.js or Python code",
+    "Explain stage by stage: what was read, what was slow, and the index that would help, ready to create",
+    "Schema analysis, validation rules checked against your documents, index and collection management",
+    "Import and export of JSON lines, JSON and CSV, with a report of every rejected line",
+    "Live change streams, Insights, running operations, slow queries, replica set and shard views",
+    "Verified TLS, password, X.509 and LDAP sign-in, SSH and Kubernetes tunnels, read-only connections"
   ],
-  "tags": ["database", "mongodb", "nosql", "documents"],
-  "screenshots": []
+  "tags": ["database", "mongodb", "nosql", "documents", "aggregation"],
+  "screenshots": [
+    {
+      "file": "documents.webp",
+      "caption": "Documents as a table, a tree or JSON, with every value in its own type",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "query.webp",
+      "caption": "Queries in mongosh syntax, with results in the grid",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "pipeline.webp",
+      "caption": "Build a pipeline and see what each stage gives",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "explain.webp",
+      "caption": "See how a query runs, and the index that would help",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
 }

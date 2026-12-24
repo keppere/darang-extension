@@ -111,6 +111,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('on a %s', (topology, port) => {
   afterAll(async () => {
     if (!root) return;
     await root.db(LAB_DATABASE).dropCollection(collection);
+    await root.db(LAB_DATABASE).dropCollection(`${PREFIX}_readings`);
     await root.close();
   });
 
@@ -154,6 +155,20 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('on a %s', (topology, port) => {
         sinceMs: expect.any(Number) as number
       });
       expect(byName('unused_1')?.hosts).toHaveLength(port === SHARDED ? 2 : 1);
+    });
+  });
+
+  it('shows no number of documents for a time series instead of none', async () => {
+    const readings = `${PREFIX}_readings`;
+    const db = root.db(LAB_DATABASE);
+    await db.createCollection(readings, { timeseries: { timeField: 'at' } });
+    await db.collection(readings).insertMany([{ at: new Date(0) }, { at: new Date(1) }]);
+    await as(port, 'root', async adapter => {
+      const size = read((await run.database(adapter)).collections).items.find(
+        item => item.collection === readings
+      );
+      expect(size?.dataBytes).toBeGreaterThan(0);
+      expect(size).not.toHaveProperty('documents');
     });
   });
 
