@@ -2,7 +2,6 @@
 // a read-only connection.
 
 import type { DialectWorkerOps } from '@host/worker/dialect';
-import type { MongoOpId } from '@ext/dialect-mongodb/shared/ops';
 import type { MongoAdapter } from './MongoAdapter';
 import { applyEdits, deleteDocuments } from './mongoEdits';
 import { insertDocuments } from './mongoInserts';
@@ -37,4 +36,4 @@ export const mongoWorkerOps = {
     writes: true,
     run: (adapter, req, { signal }) => deleteDocuments(adapter, req, signal)
   }
-} satisfies DialectWorkerOps<MongoAdapter> & Record<MongoOpId, unknown>;
+} satisfies DialectWorkerOps<MongoAdapter>;

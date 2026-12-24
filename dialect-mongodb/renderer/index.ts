@@ -1,17 +1,26 @@
 import { createElement } from 'react';
-import { FileJson } from 'lucide-react';
+import { FileJson, ListOrdered, ListTree } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
+import {
+  LazyMongoIndexesTab,
+  LazyMongoSchemaTab,
+  MONGO_INDEXES_TAB_KIND,
+  MONGO_SCHEMA_TAB_KIND
+} from './collectionTabs';
 import { mongoConnectionUi } from './connection';
 import { forgetSettings } from './documents/documentsMemory';
 import { LazyMongoDocumentsTab, MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
 import { forgetStagedEdits, stagedEdits } from './documents/stagedEdits.store';
 import { mongoEditorUi } from './editor';
 import { mongoIcon } from './icon';
+import { MongoAppEffects } from './MongoAppEffects';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
 import { mongoUi } from './ui';
+
+const TAB_ICON = { size: 14, className: 'text-accent' };
 
 export const mongoRenderer = defineRendererExtension({
   kind: 'dialect',
@@ -28,7 +37,7 @@ export const mongoRenderer = defineRendererExtension({
       id: MONGO_DOCUMENTS_TAB_KIND,
       title: 'Documents',
       component: LazyMongoDocumentsTab,
-      icon: () => createElement(FileJson, { size: 14, className: 'text-accent' }),
+      icon: () => createElement(FileJson, TAB_ICON),
       scope: 'session',
       persisted: true,
       unsavedEdits: {
@@ -41,6 +50,23 @@ export const mongoRenderer = defineRendererExtension({
         forgetStagedEdits(tabId);
       }
     });
+    ctx.tabKinds.register({
+      id: MONGO_SCHEMA_TAB_KIND,
+      title: 'Schema',
+      component: LazyMongoSchemaTab,
+      icon: () => createElement(ListTree, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_INDEXES_TAB_KIND,
+      title: 'Indexes',
+      component: LazyMongoIndexesTab,
+      icon: () => createElement(ListOrdered, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.appEffects.register(MongoAppEffects);
   }
 });
 
