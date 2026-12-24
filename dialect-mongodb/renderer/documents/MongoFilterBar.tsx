@@ -1,5 +1,6 @@
 import { useMemo, useState, type Dispatch } from 'react';
 import { Play, SlidersHorizontal, Square, Undo2 } from 'lucide-react';
+import { hostDialogs } from '@host/renderer/dialogs';
 import { Button } from '@host/renderer/ui';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
 import { queryPaths } from '@ext/dialect-mongodb/shared/schemaFields';
@@ -7,7 +8,12 @@ import type { MongoCollectionRef } from '../collectionTabs';
 import { QueryInput } from '../completion/QueryInput';
 import type { CompletionSource } from '../completion/useQueryCompletion';
 import { useCollectionSchema } from '../schema/useCollectionSchema';
-import type { DocumentsAction, DocumentsState, QueryField } from './documentsState';
+import {
+  confirmationsOf,
+  type DocumentsAction,
+  type DocumentsState,
+  type QueryField
+} from './documentsState';
 import { TextProblem } from './TextProblem';
 
 const COMPLETED: Readonly<Record<QueryField, CompletionSource['completed'] | undefined>> = {
@@ -93,8 +99,17 @@ export function MongoFilterBar({
   const paths = useMemo(() => (analysis ? queryPaths(analysis.schema) : []), [analysis]);
   const optionsInUse = OPTION_FIELDS.filter(({ field }) => draft[field].trim() !== '').length;
   const isBlank = optionsInUse === 0 && draft.filter === '';
-  const run = () => {
-    if (isConnected) dispatch({ type: 'run' });
+  const run = async () => {
+    if (!isConnected) return;
+    const reasons = confirmationsOf(draft);
+    const mayRun =
+      reasons.length === 0 ||
+      (await hostDialogs.confirm({
+        title: 'Run this query?',
+        message: reasons.join(' '),
+        confirmText: 'Run'
+      }));
+    if (mayRun) dispatch({ type: 'run' });
   };
   const textProps = (field: QueryField) => {
     const completed = COMPLETED[field];
@@ -104,7 +119,7 @@ export function MongoFilterBar({
       problem: problems[field],
       completion: completed && { completed, paths },
       onChange: (text: string) => dispatch({ type: 'edit', field, text }),
-      onRun: run
+      onRun: () => void run()
     };
   };
   return (
@@ -150,7 +165,7 @@ export function MongoFilterBar({
             size="sm"
             data-testid="mongo-query-run"
             disabled={!isConnected}
-            onClick={run}
+            onClick={() => void run()}
           >
             <Play size={13} aria-hidden="true" />
             Find

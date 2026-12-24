@@ -12,8 +12,11 @@ import type { ConnectionConfig } from '@shared/types/connection.types';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import {
+  formatMongoNode,
   isMongoReadOnly,
   mongoError,
+  mongoHost,
+  mongoSeeds,
   mongoServers,
   normalizeMongoError
 } from '@ext/dialect-mongodb/shared';
@@ -40,6 +43,11 @@ export interface MongoServerFacts {
   readonly hasTransactions: boolean;
   /** Connected to this one member, which takes no writes. */
   readonly isDirectSecondary: boolean;
+}
+
+/** The server, and what the user allows this connection to do there. */
+export interface MongoPlaceFacts extends MongoServerFacts {
+  readonly isReadOnly: boolean;
 }
 
 const UNKNOWN_SERVER: MongoServerFacts = {
@@ -235,8 +243,17 @@ export class MongoAdapterCore {
     return `All ${servers.length} servers answer.`;
   }
 
-  get server(): MongoServerFacts {
-    return this.facts;
+  get server(): MongoPlaceFacts {
+    return { ...this.facts, isReadOnly: this.isReadOnly };
+  }
+
+  /** The server as the connection names it: through a tunnel, the driver knows a socket only. */
+  get connectedTo(): { readonly version: string; readonly address: string } {
+    const { config, version } = this;
+    if (!config) return { version: '', address: '' };
+    const address =
+      mongoServers(config) === 'srv' ? mongoHost(config) : formatMongoNode(mongoSeeds(config)[0]);
+    return { version: version ?? '', address };
   }
 
   get isReadOnly(): boolean {

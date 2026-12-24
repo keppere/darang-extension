@@ -12,10 +12,10 @@ import { mongoObject, objectEntry, type MongoObject, type MongoValue } from './m
 
 export interface MongoGuardVerdict {
   readonly access: 'read' | 'write';
-  /** Why no connection may run it, whatever the user confirms. */
-  readonly refusal?: string;
   /** Why the user must confirm first; empty when nothing needs it. */
   readonly confirm: readonly string[];
+  /** Why it may not run on any connection, whatever the user says. */
+  readonly refusal?: string;
   /** Why a read-only connection and the assistant may not run it; absent when they may. */
   readonly readOnlyRefusal?: string;
 }
@@ -68,13 +68,8 @@ const SERVER_JAVASCRIPT: ReadonlySet<string> = new Set([
   'mapreduce'
 ]);
 
-/** The server's own operators, not documented and not checked: `$_internalJsReduce` runs JavaScript inside a `$group`. */
+/** What the server's parts say to each other. Some run JavaScript, and none is meant for, or documented to, a user. */
 const INTERNAL_PREFIX = '$_internal';
-
-function internalRefusal(names: ReadonlySet<string>): string | undefined {
-  const internal = [...names].find(name => name.startsWith(INTERNAL_PREFIX));
-  return internal && `${internal} is an internal operator of the server and cannot be used.`;
-}
 
 const WRITING_STAGES: ReadonlyMap<string, string> = new Map([
   ['$out', '$out replaces the whole target collection.'],
@@ -85,8 +80,8 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
   const found = namesIn(commandValues(command));
   const stages = [...WRITING_STAGES.keys()].filter(stage => found.has(stage));
   const scripts = [...SERVER_JAVASCRIPT].filter(name => found.has(name));
+  const refusal = internalRefusal(found);
   const unread = whyNotRead(command);
-  const internal = internalRefusal(found);
   const isWrite = unread !== undefined || stages.length > 0;
 
   const confirm = [
@@ -95,7 +90,7 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
     ...(scripts.length > 0 ? [`It runs JavaScript on the server (${scripts.join(', ')}).`] : [])
   ];
   const readOnlyRefusal =
-    internal ??
+    refusal ??
     unread ??
     (stages.length > 0
       ? `${stages.join(' and ')} cannot run on a read-only connection.`
@@ -106,9 +101,16 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
   return {
     access: isWrite ? 'write' : 'read',
     confirm,
-    ...(internal ? { refusal: internal } : {}),
+    ...(refusal ? { refusal } : {}),
     ...(readOnlyRefusal ? { readOnlyRefusal } : {})
   };
+}
+
+function internalRefusal(names: ReadonlySet<string>): string | undefined {
+  const internal = [...names].filter(name => name.startsWith(INTERNAL_PREFIX));
+  return internal.length > 0
+    ? `${internal.join(' and ')} is for the server's own use and cannot be used here.`
+    : undefined;
 }
 
 /**
@@ -117,8 +119,8 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
  */
 export function storedValueRefusal(value: MongoValue): string | undefined {
   const names = namesIn([value]);
-  const internal = internalRefusal(names);
-  if (internal) return internal;
+  const refusal = internalRefusal(names);
+  if (refusal) return refusal;
   const forbidden = [...WRITING_STAGES.keys(), ...SERVER_JAVASCRIPT].filter(name =>
     names.has(name)
   );

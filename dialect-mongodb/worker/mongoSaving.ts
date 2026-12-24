@@ -8,10 +8,6 @@
 
 import {
   MongoError,
-  MongoNetworkError,
-  MongoServerError,
-  MongoServerSelectionError,
-  MongoWriteConcernError,
   ReadPreference,
   WriteConcern,
   type Collection,
@@ -21,7 +17,7 @@ import {
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import { log as rootLog } from '@host/worker/log';
-import { EjsonError, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
+import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import type {
   MongoCollectionTarget,
@@ -29,28 +25,24 @@ import type {
   MongoWriteResult
 } from '@ext/dialect-mongodb/shared/ops';
 import { readBson } from './bsonReader';
-import { collationOption, UnwritableValueError } from './bsonWriter';
+import { collationOption } from './bsonWriter';
 import { readRaw } from './mongoReads';
 import type { MongoRun, MongoRunCallOptions } from './mongoRuns';
+import {
+  commitFailure,
+  isDisconnected,
+  isStopped,
+  sendWrite,
+  undoneFailure,
+  writeFailure,
+  type MongoWriteFailure,
+  type SentWrite
+} from './mongoWriteErrors';
 
 const log = rootLog.child('mongodb-writes');
 
 export const NO_TRANSACTIONS =
   'All or nothing needs a transaction, which a standalone server does not have.';
-
-/** Another write changed the document while a transaction was changing it. */
-const WRITE_CONFLICT = 112;
-const BUSY: MongoWriteFailure = {
-  kind: 'failed',
-  message: 'Someone else was changing this document at the same time. Reload it and try again.'
-};
-/** The server took no writes at all, so nothing was written. */
-const NOT_PRIMARY: ReadonlySet<unknown> = new Set([10107, 13435]);
-
-export type MongoWriteFailure = Extract<
-  MongoWriteOutcome,
-  { kind: 'failed' | 'unknown' | 'refused' }
->;
 
 /** One write on one document, ready to be sent. */
 export interface PlannedStep {
@@ -92,34 +84,6 @@ export function refusedAll(count: number, reason: string): MongoWriteResult {
   return { outcomes: Array.from({ length: count }, () => ({ kind: 'refused', reason })) };
 }
 
-// ── What an error means ──
-
-/** Whether the server may have written although it did not say so. */
-function isAnswerLost(err: MongoError): boolean {
-  if (err instanceof MongoNetworkError || err instanceof MongoWriteConcernError) return true;
-  if (err instanceof MongoServerError && NOT_PRIMARY.has(err.code)) return false;
-  return (
-    err.hasErrorLabel('RetryableWriteError') || err.hasErrorLabel('UnknownTransactionCommitResult')
-  );
-}
-
-function isDisconnected(err: unknown): boolean {
-  return err instanceof MongoNetworkError || err instanceof MongoServerSelectionError;
-}
-
-/** The outcome of a write that threw. Throws what is neither the server's nor the driver's: a Stop, or a bug. */
-export function writeFailure(err: unknown): MongoWriteFailure {
-  if (err instanceof UnwritableValueError || err instanceof EjsonError) {
-    return { kind: 'refused', reason: err.message };
-  }
-  if (!(err instanceof MongoError)) throw err;
-  if (!isAnswerLost(err)) return { kind: 'failed', message: errorMessage(err) };
-  return {
-    kind: 'unknown',
-    message: `The server did not confirm it, so it may or may not be saved: ${errorMessage(err)}`
-  };
-}
-
 // ── After a write ──
 
 type DocumentKey = Pick<PlannedStep, 'keyFilter' | 'collation'>;
@@ -144,7 +108,7 @@ export async function savedDocument(
     const documentEjson = await readAgain(scope, key);
     return { kind: 'done', ...(documentEjson !== undefined ? { documentEjson } : {}) };
   } catch (err) {
-    if (err instanceof MongoError) return { kind: 'done' };
+    if (err instanceof MongoError || isStopped(err)) return { kind: 'done' };
     throw err;
   }
 }
@@ -155,7 +119,7 @@ async function unmatchedDocument(scope: WriteScope, key: DocumentKey): Promise<M
     const documentEjson = await readAgain(scope, key);
     return documentEjson === undefined ? { kind: 'gone' } : { kind: 'conflict', documentEjson };
   } catch (err) {
-    if (!(err instanceof MongoError)) throw err;
+    if (!(err instanceof MongoError) && !isStopped(err)) throw err;
     return {
       kind: 'failed',
       message: `Not saved, because the document was changed or deleted since it was loaded. It could not be read again: ${errorMessage(err)}`
@@ -167,32 +131,53 @@ function sentStep(scope: WriteScope, step: PlannedStep): Promise<MongoWriteOutco
   return step.isDelete ? Promise.resolve({ kind: 'done' }) : savedDocument(scope, step);
 }
 
-function send(scope: WriteScope, step: PlannedStep): Promise<number> {
-  return step.send({ ...scope.run.options(), collation: collationOption(step.collation) });
+function send({ run }: WriteScope, step: PlannedStep): Promise<SentWrite<number>> {
+  return sendWrite(run, options =>
+    step.send({ ...options, collation: collationOption(step.collation) })
+  );
 }
 
 // ── One by one ──
+
+/** What became of a step, and what to say of all those after it when they are not to be tried. */
+interface StepResult {
+  readonly outcome: MongoWriteOutcome;
+  readonly rest?: MongoWriteOutcome;
+}
+
+async function saveStep(scope: WriteScope, step: PlannedStep): Promise<StepResult> {
+  let sent: SentWrite<number>;
+  try {
+    sent = await send(scope, step);
+  } catch (err) {
+    if (!isStopped(err)) throw err;
+    return { outcome: { kind: 'notSaved' }, rest: { kind: 'notSaved' } };
+  }
+  if (sent.kind === 'answered') {
+    return { outcome: await (sent.value > 0 ? sentStep : unmatchedDocument)(scope, step) };
+  }
+  const outcome = writeFailure(sent.err, sent.isNumbered);
+  // Each try would wait for a server again.
+  return isDisconnected(sent.err)
+    ? { outcome, rest: { kind: 'failed', message: 'Not tried, because the connection was lost.' } }
+    : { outcome };
+}
 
 async function saveEach(
   scope: WriteScope,
   steps: readonly SaveStep[]
 ): Promise<MongoWriteOutcome[]> {
   const outcomes: MongoWriteOutcome[] = [];
-  let isConnectionLost = false;
+  let rest: MongoWriteOutcome | undefined;
   for (const step of steps) {
     if (step.kind === 'decided') {
       outcomes.push(step.outcome);
-    } else if (isConnectionLost) {
-      // Each try would wait for a server again.
-      outcomes.push({ kind: 'failed', message: 'Not tried, because the connection was lost.' });
+    } else if (rest) {
+      outcomes.push(rest);
     } else {
-      try {
-        const matched = await send(scope, step);
-        outcomes.push(await (matched > 0 ? sentStep(scope, step) : unmatchedDocument(scope, step)));
-      } catch (err) {
-        outcomes.push(writeFailure(err));
-        isConnectionLost = isDisconnected(err);
-      }
+      const result = await saveStep(scope, step);
+      outcomes.push(result.outcome);
+      rest = result.rest;
     }
   }
   return outcomes;
@@ -203,6 +188,7 @@ async function saveEach(
 type TransactionResult<T> =
   | { readonly kind: 'committed' }
   | { readonly kind: 'undone'; readonly why: T }
+  | { readonly kind: 'stopped' }
   /** The commit itself failed: the same for every write in it. */
   | { readonly kind: 'notCommitted'; readonly outcome: MongoWriteFailure };
 
@@ -225,6 +211,7 @@ export async function inTransaction<T>(
     if (why === undefined) run.options();
   } catch (err) {
     await undo();
+    if (isStopped(err)) return { kind: 'stopped' };
     throw err;
   }
   if (why !== undefined) {
@@ -235,15 +222,8 @@ export async function inTransaction<T>(
     await session.commitTransaction();
     return { kind: 'committed' };
   } catch (err) {
-    return { kind: 'notCommitted', outcome: writeFailure(err) };
+    return { kind: 'notCommitted', outcome: commitFailure(err) };
   }
-}
-
-/** Before the commit nothing is saved, so a lost answer is a plain failure. */
-export function undoneFailure(failure: MongoWriteFailure): MongoWriteFailure {
-  return failure.kind === 'unknown'
-    ? { kind: 'failed', message: 'The connection was lost, so nothing was saved.' }
-    : failure;
 }
 
 interface Undoing {
@@ -258,12 +238,9 @@ async function sendAll(
 ): Promise<Undoing | undefined> {
   for (const step of steps) {
     if (step.kind === 'decided') continue;
-    try {
-      if ((await send(scope, step)) === 0) return { step };
-    } catch (err) {
-      const isBusy = err instanceof MongoServerError && err.code === WRITE_CONFLICT;
-      return { step, failure: isBusy ? BUSY : undoneFailure(writeFailure(err)) };
-    }
+    const sent = await send(scope, step);
+    if (sent.kind === 'threw') return { step, failure: undoneFailure(sent.err) };
+    if (sent.value === 0) return { step };
   }
   return undefined;
 }
@@ -281,6 +258,7 @@ async function saveTogether(
     return each(() => ({ kind: 'notSaved' }));
   }
   const result = await inTransaction(scope, () => sendAll(scope, steps));
+  if (result.kind === 'stopped') return each(() => ({ kind: 'notSaved' }));
   if (result.kind === 'notCommitted') return each(() => result.outcome);
   if (result.kind === 'undone') {
     const { step: culprit, failure } = result.why;

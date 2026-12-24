@@ -25,9 +25,13 @@ vi.mock('@host/renderer/query', () => ({
 vi.mock('@host/renderer/uiState', () => ({
   writeHostClipboardText: vi.fn(() => Promise.resolve({ success: true }))
 }));
+vi.mock('@host/renderer/dialogs', () => ({
+  hostDialogs: { confirm: vi.fn(), prompt: vi.fn(), alert: vi.fn() }
+}));
 vi.mock('../mongo.api', () => ({ callMongo: vi.fn() }));
 
 import { connectHostConnection } from '@host/renderer/query';
+import { hostDialogs } from '@host/renderer/dialogs';
 import { focusTab, listTabs, openTab } from '@host/renderer/tabs';
 import { writeHostClipboardText } from '@host/renderer/uiState';
 import type { MongoCollectionInfo, MongoFindPageResult } from '@ext/dialect-mongodb/shared/ops';
@@ -117,6 +121,36 @@ function find(text: string): void {
 }
 
 // ── Tests ──
+
+describe('a query that needs a word first', () => {
+  it('asks before the server runs JavaScript', async () => {
+    await openTabWithDocuments();
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const asked = callsOf('mongo.findPage').length;
+    find("{ $where: 'this.a > 1' }");
+    await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(hostDialogs.confirm).mock.calls[0][0]).toMatchObject({
+      message: expect.stringContaining('$where')
+    });
+    expect(callsOf('mongo.findPage')).toHaveLength(asked);
+    find("{ $where: 'this.a > 1' }");
+    await waitFor(() => expect(callsOf('mongo.findPage').length).toBeGreaterThan(asked));
+  });
+
+  it('does not ask for an ordinary one', async () => {
+    await openTabWithDocuments();
+    const asked = callsOf('mongo.findPage').length;
+    find("{ status: 'open' }");
+    await waitFor(() => expect(callsOf('mongo.findPage').length).toBeGreaterThan(asked));
+    expect(hostDialogs.confirm).not.toHaveBeenCalled();
+  });
+
+  it('says when a page is shorter because its documents are large', async () => {
+    answers['mongo.findPage'] = () => ({ ...pageOf(ORDER), next: { kind: 'skip', skip: 1 } });
+    await openTabWithDocuments();
+    expect(screen.getByTestId('mongo-documents-cut').textContent).toContain('ends after 1');
+  });
+});
 
 describe('opening a collection', () => {
   it('opens a Documents tab named after it', async () => {

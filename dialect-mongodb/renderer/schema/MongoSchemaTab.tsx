@@ -1,18 +1,29 @@
 // ──────────────────────────────────────────────
-// The Schema tab: the fields found in some of a collection's documents, with what they were read from.
+// The Schema tab: the fields found in some of a collection's documents, with what they were read from, and the validation
+// rules of the collection.
 // ──────────────────────────────────────────────
 
+import { useMemo, useState } from 'react';
 import { ListTree, RefreshCw, Square } from 'lucide-react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
-import { Button, LogoLoader } from '@host/renderer/ui';
+import { Button, LogoLoader, SegmentedControl } from '@host/renderer/ui';
 import { cutText, sourceText } from '@ext/dialect-mongodb/shared/schemaRows';
 import type { MongoSchemaAnalysis } from '@ext/dialect-mongodb/shared/schemaOps';
 import { CentredMessage, ConnectButton, Notice } from '../documents/DocumentsNotices';
+import { useValidationDraft } from '../validation/validationDrafts.store';
+import { ValidationPart } from '../validation/ValidationPart';
+import { isDraftChanged } from '../validation/validationState';
 import { SchemaTree } from './SchemaTree';
 import { useCollectionSchema, type CollectionSchema } from './useCollectionSchema';
 
-export function MongoSchemaTab({ isActive, payload }: TabViewProps<'mongo-schema'>) {
+type SchemaTabPart = 'fields' | 'validation';
+
+export function MongoSchemaTab({ tabId, isActive, payload }: TabViewProps<'mongo-schema'>) {
   const schema = useCollectionSchema(payload, 'full');
+  const draft = useValidationDraft(tabId);
+  const hasUnsaved = useMemo(() => draft !== undefined && isDraftChanged(draft), [draft]);
+  // The app takes down tabs that were not used for a while; one with unsaved rules comes back to them.
+  const [part, setPart] = useState<SchemaTabPart>(hasUnsaved ? 'validation' : 'fields');
   const { analysis, isLoading, isConnected, stop, refresh } = schema;
   const { connectionId, database, collection } = payload;
   return (
@@ -22,7 +33,18 @@ export function MongoSchemaTab({ isActive, payload }: TabViewProps<'mongo-schema
         <h2 className="text-text-primary m-0 min-w-0 truncate font-mono text-sm font-semibold">
           {database}.{collection}
         </h2>
-        {analysis && (
+        <SegmentedControl
+          size="sm"
+          className="shrink-0"
+          ariaLabel="Part of the schema"
+          value={part}
+          options={[
+            { value: 'fields', label: 'Fields' },
+            { value: 'validation', label: hasUnsaved ? 'Validation (unsaved)' : 'Validation' }
+          ]}
+          onChange={setPart}
+        />
+        {analysis && part === 'fields' && (
           <span
             data-testid="mongo-schema-source"
             className="text-text-secondary min-w-0 truncate text-xs"
@@ -30,7 +52,9 @@ export function MongoSchemaTab({ isActive, payload }: TabViewProps<'mongo-schema
             {sourceText(analysis)}
           </span>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div
+          className={`ml-auto shrink-0 items-center gap-2 ${part === 'fields' ? 'flex' : 'hidden'}`}
+        >
           {isLoading ? (
             <Button variant="secondary" size="sm" data-testid="mongo-schema-stop" onClick={stop}>
               <Square size={13} aria-hidden="true" />
@@ -50,16 +74,24 @@ export function MongoSchemaTab({ isActive, payload }: TabViewProps<'mongo-schema
           )}
         </div>
       </div>
-      {analysis && <AnalysisNotices analysis={analysis} />}
-      {analysis && !isConnected && (
-        <Notice testId="mongo-schema-disconnected" tone="warning">
-          Disconnected. This schema was read before.
-          <ConnectButton connectionId={connectionId} />
-        </Notice>
+      {part === 'validation' ? (
+        <div className="min-h-0 flex-1">
+          <ValidationPart tabId={tabId} target={payload} schema={schema} />
+        </div>
+      ) : (
+        <>
+          {analysis && <AnalysisNotices analysis={analysis} />}
+          {analysis && !isConnected && (
+            <Notice testId="mongo-schema-disconnected" tone="warning">
+              Disconnected. This schema was read before.
+              <ConnectButton connectionId={connectionId} />
+            </Notice>
+          )}
+          <div className="min-h-0 flex-1" aria-busy={isLoading}>
+            <SchemaBody schema={schema} connectionId={connectionId} isVisible={isActive} />
+          </div>
+        </>
       )}
-      <div className="min-h-0 flex-1" aria-busy={isLoading}>
-        <SchemaBody schema={schema} connectionId={connectionId} isVisible={isActive} />
-      </div>
     </div>
   );
 }

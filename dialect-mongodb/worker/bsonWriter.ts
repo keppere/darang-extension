@@ -48,6 +48,9 @@ function toDate(text: string): Date {
 export function toBsonDocument(object: MongoObject): Document {
   const fields = new Map<string, unknown>();
   for (const [key, value] of object.entries) {
+    if (key.includes('\0')) {
+      throw new UnwritableValueError('A field name cannot have a null character in it.');
+    }
     if (fields.has(key)) {
       throw new UnwritableValueError(`The field "${key}" is there twice, which cannot be written.`);
     }

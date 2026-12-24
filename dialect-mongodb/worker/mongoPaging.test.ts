@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { readEjsonObject } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
-import { idOrder, sortsInMemory, type ListedIndex } from './mongoPaging';
+import {
+  idKey,
+  idOrder,
+  skipSort,
+  sortsInMemory,
+  type ListedIndex,
+  type PageOrder,
+  type SkipOrder
+} from './mongoPaging';
 
 /** Shorthand: plain numbers become integers. */
 function doc(value: object): MongoObject {
@@ -27,10 +35,90 @@ describe('idOrder', () => {
     ['_id kept', { projection: doc({ _id: 1, a: 1 }) }, 1],
     ['_id left out', { projection: doc({ _id: 0 }) }, undefined],
     ['_id left out as false', { projection: doc({ _id: false }) }, undefined],
-    ['_id computed', { projection: doc({ _id: '$name' }) }, undefined]
+    ['_id computed', { projection: doc({ _id: '$name' }) }, undefined],
+    ['a part of _id', { projection: doc({ '_id.x': 1 }) }, undefined],
+    ['a text search', { filter: doc({ $and: [{ $text: { $search: 'x' } }] }) }, undefined],
+    ['by distance', { filter: doc({ at: { $near: [1, 2] } }) }, undefined]
   ])('%s', (_name, order, expected) => {
     expect(idOrder(order, true)).toBe(expected);
     expect(idOrder(order, false)).toBeUndefined();
+  });
+});
+
+describe('skipSort', () => {
+  const COLLECTION: SkipOrder = {
+    kind: 'collection',
+    hasIdIndex: true,
+    isSharded: false,
+    sortsInMemory: false
+  };
+  const VIEW: SkipOrder = { ...COLLECTION, kind: 'view', hasIdIndex: false };
+  const SERIES: SkipOrder = { ...VIEW, kind: 'timeseries', timeField: 'at' };
+  const text = doc({ $text: { $search: 'x' } });
+  const near = doc({ at: { $near: [1, 2] } });
+
+  it.each<[string, PageOrder, SkipOrder, object | undefined]>([
+    ['nothing asked for', {}, COLLECTION, { _id: 1 }],
+    ['another collation', { collation: doc({ locale: 'en' }) }, COLLECTION, undefined],
+    [
+      'another collation, over shards',
+      { collation: doc({ locale: 'en' }) },
+      { ...COLLECTION, isSharded: true },
+      { _id: 1 }
+    ],
+    ['a time series over shards', {}, { ...SERIES, isSharded: true }, { at: 1, _id: 1 }],
+    ['no index on _id', {}, { ...COLLECTION, hasIdIndex: false }, undefined],
+    ['a view', {}, VIEW, { _id: 1 }],
+    ['a time series', {}, SERIES, { at: 1 }],
+    ['a text search', { filter: text }, COLLECTION, { _id: 1 }],
+    ['the nearest', { filter: near }, COLLECTION, undefined],
+    ['an index on the field', { sort: doc({ a: 1 }) }, COLLECTION, { a: 1 }],
+    [
+      'a sort in memory',
+      { sort: doc({ a: -1 }) },
+      { ...COLLECTION, sortsInMemory: true },
+      { a: -1, _id: 1 }
+    ],
+    ['a sorted view', { sort: doc({ a: 1 }) }, VIEW, { a: 1, _id: 1 }],
+    ['_id already in it', { sort: doc({ a: 1, _id: -1 }) }, VIEW, { a: 1, _id: -1 }],
+    ['the natural order', { sort: doc({ $natural: -1 }) }, VIEW, { $natural: -1 }],
+    ['a series by time', { sort: doc({ at: -1 }) }, SERIES, { at: -1 }],
+    ['a series by value', { sort: doc({ a: 1 }) }, SERIES, { a: 1, _id: 1 }]
+  ])('%s', (_name, order, how, expected) => {
+    expect(skipSort(order, how)).toEqual(expected && doc(expected));
+  });
+});
+
+describe('idKey', () => {
+  const key = (value: object) => idKey(readEjsonObject(JSON.stringify({ value })).entries[0][1]);
+
+  it('is the same for numbers of the same value, also inside an object', () => {
+    const tens = [
+      { $numberInt: '10' },
+      { $numberLong: '10' },
+      { $numberDouble: '10.0' },
+      { $numberDecimal: '1.00E+1' }
+    ];
+    expect(new Set(tens.map(key)).size).toBe(1);
+    expect(new Set(tens.map(ten => key({ a: 'x', b: ten }))).size).toBe(1);
+    const half = key({ $numberDouble: '-0.5' });
+    expect(key({ $numberDecimal: '-0.50' })).toBe(half);
+    expect(key({ $numberDouble: '-0.0' })).toBe(key({ $numberInt: '0' }));
+    expect(key({ $numberDecimal: 'NaN' })).toBe(key({ $numberDouble: 'NaN' }));
+    expect(key({ $numberDecimal: '-Infinity' })).toBe(key({ $numberDouble: '-Infinity' }));
+  });
+
+  it('keeps apart what only looks the same', () => {
+    const different = [
+      { $numberDouble: '0.1' },
+      { $numberDecimal: '0.1' },
+      { $numberLong: '9007199254740993' },
+      { $numberDouble: '9007199254740992.0' },
+      { a: { $numberInt: '1' }, b: { $numberInt: '2' } },
+      { b: { $numberInt: '2' }, a: { $numberInt: '1' } }
+    ];
+    expect(new Set(different.map(key)).size).toBe(different.length);
+    expect(idKey({ kind: 'string', value: '1' })).not.toBe(key({ $numberInt: '1' }));
   });
 });
 

@@ -6,13 +6,12 @@
 import { hostDialogs } from '@host/renderer/dialogs';
 import { log as rootLog } from '@host/renderer/log';
 import { getHostConnection } from '@host/renderer/query';
-import type { MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
+import { documentKey, type MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
 import { readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import type { MongoWriteOutcome, MongoWriteResult } from '@ext/dialect-mongodb/shared/ops';
 import {
   countText,
-  documentKey,
   resolveUnknown,
   stagedDocument,
   stagedKind,
