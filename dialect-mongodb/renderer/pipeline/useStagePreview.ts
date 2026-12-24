@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useHostConnectionStatuses } from '@host/renderer/query';
-import type { MongoPipelinePreview } from '@ext/dialect-mongodb/shared/pipelineOps';
+import type {
+  MongoPipelinePreview,
+  MongoPreviewOutcome
+} from '@ext/dialect-mongodb/shared/pipelineOps';
 import { errorMessage } from '@shared/utils/errors';
 import type { MongoCollectionRef } from '../collectionTabs';
 import { callMongo } from '../mongo.api';
@@ -8,10 +11,7 @@ import { callMongo } from '../mongo.api';
 /** While someone types, only the text they stop at is run. */
 const PREVIEW_DELAY_MS = 400;
 
-type Ending =
-  | { readonly kind: 'done'; readonly preview: MongoPipelinePreview }
-  | { readonly kind: 'failed'; readonly message: string }
-  | { readonly kind: 'stopped' };
+type Ending = MongoPreviewOutcome | { readonly kind: 'stopped' };
 
 export interface StagePreview {
   readonly isConnected: boolean;
@@ -46,8 +46,8 @@ export function useStagePreview(
       try {
         const request = { database, collection, pipelineEjson };
         const result = await callMongo(connectionId, 'mongo.previewPipeline', request, { signal });
-        if (!signal.aborted) setPreview(result);
-        end({ kind: 'done', preview: result });
+        if (!signal.aborted && result.kind === 'done') setPreview(result.preview);
+        end(result);
       } catch (err) {
         end({ kind: 'failed', message: errorMessage(err) });
       }

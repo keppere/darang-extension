@@ -17,8 +17,9 @@ import {
   type MongoSetIndexHiddenRequest
 } from './indexOps';
 import type {
-  MongoPipelinePreview,
+  MongoPreviewOutcome,
   MongoPreviewPipelineRequest,
+  MongoRunPipelineOutcome,
   MongoRunPipelineRequest
 } from './pipelineOps';
 import {
@@ -200,8 +201,8 @@ declare module '@host/shared/dialects/ops' {
     'mongo.createIndex': { req: MongoCreateIndexRequest; res: MongoCreateIndexResult };
     'mongo.setIndexHidden': { req: MongoSetIndexHiddenRequest; res: MongoDone };
     'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDone };
-    'mongo.previewPipeline': { req: MongoPreviewPipelineRequest; res: MongoPipelinePreview };
-    'mongo.runPipeline': { req: MongoRunPipelineRequest; res: MongoDone };
+    'mongo.previewPipeline': { req: MongoPreviewPipelineRequest; res: MongoPreviewOutcome };
+    'mongo.runPipeline': { req: MongoRunPipelineRequest; res: MongoRunPipelineOutcome };
     'mongo.readValidator': { req: MongoCollectionTarget; res: MongoValidation };
     'mongo.testValidator': { req: MongoTestValidatorRequest; res: MongoValidatorTest };
     'mongo.setValidator': { req: MongoSetValidatorRequest; res: MongoSetValidatorResult };

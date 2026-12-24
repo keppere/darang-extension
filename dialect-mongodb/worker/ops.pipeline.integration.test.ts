@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type { MongoAdapter } from './MongoAdapter';
 import { mongoPipelineOps } from './ops.pipeline';
+import { startLossyProxy } from './testing/lossyProxy';
 import {
   connectToLab,
   insertNumbered,
@@ -23,8 +24,14 @@ const request = (what: string, pipeline: string) => ({
   pipelineEjson: writeEjson(parseTestValue(pipeline))
 });
 
-const preview = (adapter: MongoAdapter, what: string, pipeline: string, signal = never) =>
+const previewOutcome = (adapter: MongoAdapter, what: string, pipeline: string, signal = never) =>
   mongoPipelineOps['mongo.previewPipeline'].run(adapter, request(what, pipeline), { signal });
+
+async function preview(...args: Parameters<typeof previewOutcome>) {
+  const outcome = await previewOutcome(...args);
+  if (outcome.kind !== 'done') throw new Error(outcome.message);
+  return outcome.preview;
+}
 
 const runWith = (
   adapter: MongoAdapter,
@@ -85,6 +92,25 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('pipeline ops on a %s', (_topology, p
     expect(small.documentEjsons).toEqual(['{"n":{"$numberInt":"50"}}']);
   });
 
+  it('gives the same documents to a sort and to the stage after it', async () => {
+    const sort = '{ $sort: { tie: 1 } }';
+    const sorted = await preview(adapter, 'numbers', `[${sort}]`);
+    const next = await preview(adapter, 'numbers', `[${sort}, { $limit: 5 }]`);
+    expect(next.documentEjsons).toEqual(sorted.documentEjsons.slice(0, 5));
+  });
+
+  it("answers with the server's error, so that its values are not thrown into a log", async () => {
+    const outcome = await previewOutcome(
+      adapter,
+      'numbers',
+      '[{ $project: { a: { $toInt: { $concat: ["ann@secret", { $toString: "$n" }] } } } }]'
+    );
+    expect(outcome).toMatchObject({
+      kind: 'failed',
+      message: expect.stringContaining('ann@secret')
+    });
+  });
+
   it('stops at its size', async () => {
     const heavy = await preview(adapter, 'heavy', '[]');
     expect(heavy).toMatchObject({ hasMore: true, isCutBySize: true });
@@ -131,10 +157,43 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('pipeline ops on a %s', (_topology, p
     await expect(runWith(readOnly, out)).rejects.toMatchObject({ code: 'MONGO_READ_ONLY' });
     expect(await has('out')).toBe(false);
 
-    expect(await runWith(adapter, out)).toEqual({ done: true });
+    expect(await runWith(adapter, out)).toEqual({ kind: 'done' });
     expect(await count('out')).toBe(5);
     await runWith(adapter, `[{ $match: { n: 7 } }, { $merge: { into: "${nameOf('out')}" } }]`);
     expect(await count('out')).toBe(6);
+  });
+
+  it('says that $merge keeps what it had changed when it fails', async () => {
+    const into = nameOf('partly');
+    await runWith(adapter, `[{ $match: { n: 3 } }, { $out: "${into}" }]`);
+    const outcome = await runWith(
+      adapter,
+      `[{ $match: { n: { $lt: 5 } } }, { $sort: { n: 1 } }, { $merge: { into: "${into}", whenMatched: "fail" } }]`
+    );
+    expect(outcome).toMatchObject({
+      kind: 'failed',
+      message: expect.stringMatching(/duplicate key.*\$merge had already changed stay changed\.$/s)
+    });
+    expect(await count('partly')).toBeGreaterThanOrEqual(1);
+  });
+
+  it.each(['$out', '$merge'])('does not say that a %s failed when its answer is lost', async op => {
+    const into = `lost_${op.slice(1)}`;
+    const proxy = await startLossyProxy(port);
+    const through = await connectToLab(proxy.port, { connectTimeoutSec: 1 });
+    try {
+      proxy.loseNext('aggregate', 'after', true);
+      const pipeline = `[{ $match: { n: { $lt: 5 } } }, { ${op}: "${nameOf(into)}" }]`;
+      const outcome = await runWith(through, pipeline);
+      expect(outcome).toMatchObject({
+        kind: 'unknown',
+        message: expect.stringMatching(/did not confirm.*may/s)
+      });
+      expect(await count(into)).toBe(5);
+    } finally {
+      await through.disconnect();
+      await proxy.close();
+    }
   });
 
   it('runs no pipeline that only reads: its result would be lost', async () => {

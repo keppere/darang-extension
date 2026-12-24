@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { planPreview, PREVIEW_DOCUMENTS, PREVIEW_INPUT_DOCUMENTS, writtenBy } from './pipelineOps';
+import {
+  leftBehind,
+  planPreview,
+  PREVIEW_DOCUMENTS,
+  PREVIEW_INPUT_DOCUMENTS,
+  writtenBy
+} from './pipelineOps';
 import { readStageBody } from './pipelineStages';
 import { shellText } from './mongoShellText';
 
@@ -50,6 +56,44 @@ describe('planPreview', () => {
     ['[{ $match: {} }, { $sample: { size: 5 } }]', '$sample']
   ])('limits %s at %s', (text, operator) => {
     expect(plan(text).limitedAt).toBe(operator);
+  });
+});
+
+describe('sorts in a preview', () => {
+  const sorts = (text: string) => plan(text).stages.filter(stage => stage.includes('$sort'));
+
+  it('leave no tie open, so that each stage is shown the same documents', () => {
+    expect(sorts('[{ $match: {} }, { $sort: { a: -1 } }, { $limit: 5 }]')).toEqual([
+      '{ $sort: { a: -1, _id: 1 } }'
+    ]);
+  });
+
+  it.each([
+    ['with an order for _id', '[{ $sort: { _id: -1, a: 1 } }]'],
+    ['by a part of _id', '[{ $sort: { "_id.a": 1 } }]'],
+    ['after a stage that makes its own _id', '[{ $group: { _id: "$tags" } }, { $sort: { n: 1 } }]'],
+    ['of something that is no list of keys', '[{ $sort: 1 }]'],
+    ['without a key', '[{ $sort: {} }]']
+  ])('stay as they are %s', (_what, text) => {
+    expect(sorts(text)).toEqual(
+      pipelineOf(text)
+        .items.map(stage => shellText(stage))
+        .filter(stage => stage.includes('$sort'))
+    );
+  });
+});
+
+describe('leftBehind', () => {
+  const merge = pipelineOf('[{ $merge: "copy" }]');
+  const out = pipelineOf('[{ $out: "copy" }]');
+
+  it('never says that nothing was written', () => {
+    expect(leftBehind(merge, false)).toBe(
+      'Documents that $merge had already changed stay changed.'
+    );
+    expect(leftBehind(merge, true)).toContain('It may also have finished.');
+    expect(leftBehind(out, true)).toContain('may have happened');
+    expect(leftBehind(out, false)).toBe('');
   });
 });
 

@@ -25,6 +25,18 @@ export interface MongoPipelinePreview {
   readonly isCutBySize: boolean;
 }
 
+/**
+ * What the server made of it. Its error is an answer and not a throw: it can hold values of documents, and the app logs
+ * what an operation throws.
+ */
+export type MongoPreviewOutcome =
+  | { readonly kind: 'done'; readonly preview: MongoPipelinePreview }
+  | { readonly kind: 'failed'; readonly message: string };
+
+/** `unknown`: the answer never came, or it leaves open whether the pipeline was carried out. */
+export type MongoRunPipelineOutcome =
+  { readonly kind: 'done' } | { readonly kind: 'failed' | 'unknown'; readonly message: string };
+
 /** A pipeline that ends in `$out` or `$merge`. */
 export interface MongoRunPipelineRequest extends MongoCollectionTarget {
   readonly pipelineEjson: string;
@@ -60,7 +72,8 @@ export interface PreviewPlan {
 }
 
 /** The pipeline with a limit at its end, for one document more than is shown, and one before the first stage that needs it. */
-export function planPreview({ items }: MongoArray): PreviewPlan {
+export function planPreview({ items: asked }: MongoArray): PreviewPlan {
+  const items = withStableSorts(asked);
   const end = limitStage(PREVIEW_DOCUMENTS + 1);
   const at = firstUnlimited(items);
   if (at === -1) return { pipeline: mongoArray([...items, end]) };
@@ -69,6 +82,30 @@ export function planPreview({ items }: MongoArray): PreviewPlan {
     pipeline: mongoArray([...items.slice(0, at), input, ...items.slice(at), end]),
     limitedAt: stageOperator(items[at])
   };
+}
+
+/** After these, `_id` is still the one of the collection: unique, and never a list. */
+const KEEPS_ID: ReadonlySet<string> = new Set(['$limit', '$lookup', '$match', '$skip', '$sort']);
+const MAX_SORT_KEYS = 32;
+
+/**
+ * Each stage has a preview of its own, so a sort that leaves ties open could give every one of them other documents.
+ * With `_id` as its last key it gives the same ones each time.
+ */
+function withStableSorts(stages: readonly MongoValue[]): readonly MongoValue[] {
+  const changesId = stages.findIndex(stage => !KEEPS_ID.has(stageOperator(stage)));
+  const end = changesId === -1 ? stages.length : changesId;
+  return stages.map((stage, at) => (at < end ? withStableSort(stage) : stage));
+}
+
+function withStableSort(stage: MongoValue): MongoValue {
+  const [operator, keys] = (stage.kind === 'object' && stage.entries[0]) || [];
+  if (operator !== '$sort' || keys?.kind !== 'object') return stage;
+  const isComplete = keys.entries.some(([key]) => key === '_id' || key.startsWith('_id.'));
+  if (isComplete || keys.entries.length === 0 || keys.entries.length >= MAX_SORT_KEYS) return stage;
+  return mongoObject([
+    ['$sort', mongoObject([...keys.entries, ['_id', { kind: 'int', text: '1' }]])]
+  ]);
 }
 
 function limitStage(count: number): MongoValue {
@@ -115,6 +152,20 @@ export function writtenBy({ items }: MongoArray, database: string): string | und
   if (operator !== '$merge') return undefined;
   const into = value.kind === 'object' ? (objectEntry(value, 'into') ?? value) : value;
   return `$merge changes documents in ${targetName(into, database)}.`;
+}
+
+/**
+ * What a run that failed or was stopped may have left behind. `$out` swaps the collection once its result is complete;
+ * `$merge` changes one document after the other.
+ */
+export function leftBehind({ items }: MongoArray, isOpen: boolean): string {
+  if (stageOperator(items.at(-1) ?? mongoArray([])) === '$merge') {
+    const finished = isOpen ? ' It may also have finished.' : '';
+    return `Documents that $merge had already changed stay changed.${finished}`;
+  }
+  return isOpen
+    ? '$out replaces the collection in one step at its end, and that may have happened.'
+    : '';
 }
 
 function targetName(target: MongoValue, database: string): string {

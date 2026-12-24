@@ -50,7 +50,7 @@ const pipelinesOf = (op: Op) =>
 beforeEach(() => {
   vi.clearAllMocks();
   connection.status = 'connected';
-  answers = { 'mongo.previewPipeline': () => PREVIEW };
+  answers = { 'mongo.previewPipeline': () => ({ kind: 'done', preview: PREVIEW }) };
   vi.mocked(callMongo).mockImplementation(
     async (_connectionId, op, _req, options) => (await answers[op]?.(options?.signal)) as never
   );
@@ -135,7 +135,10 @@ describe('a preview', () => {
   });
 
   it('says what it left out', async () => {
-    answers['mongo.previewPipeline'] = () => ({ ...PREVIEW, hasMore: true, limitedAt: '$sort' });
+    answers['mongo.previewPipeline'] = () => ({
+      kind: 'done',
+      preview: { ...PREVIEW, hasMore: true, limitedAt: '$sort' }
+    });
     await openTab('[{ $sort: { a: 1 } }]');
     showPreview(0);
     const status = stage(0).getByTestId('mongo-stage-preview-status');
@@ -179,7 +182,7 @@ describe('a preview', () => {
   });
 
   it('shows a failure, and waits for a connection', async () => {
-    answers['mongo.previewPipeline'] = () => Promise.reject(new Error('unknown operator'));
+    answers['mongo.previewPipeline'] = () => ({ kind: 'failed', message: 'unknown operator' });
     await openTab('[{ $match: { a: { $b: 1 } } }]');
     showPreview(0);
     const error = await stage(0).findByTestId('mongo-stage-preview-error');
@@ -212,7 +215,7 @@ describe('the whole pipeline', () => {
     expect(callMongo).not.toHaveBeenCalled();
 
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
-    answers['mongo.runPipeline'] = () => ({ done: true });
+    answers['mongo.runPipeline'] = () => ({ kind: 'done' });
     fireEvent.click(button('mongo-pipeline-run'));
     await screen.findByTestId('mongo-pipeline-outcome');
     expect(callsOf('mongo.runPipeline')[0][2]).toEqual({
@@ -229,14 +232,27 @@ describe('the whole pipeline', () => {
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
     answers['mongo.runPipeline'] = signal =>
       new Promise((_resolve, reject) => {
-        signal?.addEventListener('abort', () => reject(new Error('Stopped.')));
+        signal?.addEventListener('abort', () => reject(new Error('Canceled.')));
       });
-    await openTab(OUT);
+    await openTab('[{ $merge: "copy" }]');
     fireEvent.click(button('mongo-pipeline-run'));
     fireEvent.click(await screen.findByTestId('mongo-pipeline-stop'));
     const outcome = await screen.findByTestId('mongo-pipeline-outcome');
-    expect(outcome.textContent).toContain('Stopped.');
+    expect(outcome.textContent).toBe(
+      'Stopped. Documents that $merge had already changed stay changed. It may also have finished.'
+    );
     expect(outcome.getAttribute('role')).toBe('status');
+  });
+
+  it('shows what a failed run says, and what is there now', async () => {
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
+    answers['mongo.runPipeline'] = () => ({ kind: 'unknown', message: 'Not confirmed.' });
+    await openTab(OUT);
+    fireEvent.click(button('mongo-pipeline-run'));
+    const outcome = await screen.findByTestId('mongo-pipeline-outcome');
+    expect(outcome.textContent).toBe('Not confirmed.');
+    expect(outcome.getAttribute('role')).toBe('alert');
+    await waitFor(() => expect(refreshSchema).toHaveBeenCalled());
   });
 
   it('opens the form for a view, without the stages that are off', async () => {

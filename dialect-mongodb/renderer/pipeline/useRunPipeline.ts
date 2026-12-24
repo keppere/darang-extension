@@ -5,7 +5,7 @@ import { getHostConnection } from '@host/renderer/query';
 import { guardMongoCommand } from '@ext/dialect-mongodb/shared';
 import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { mongoObject, type MongoArray } from '@ext/dialect-mongodb/shared/mongoValue';
-import { writtenBy } from '@ext/dialect-mongodb/shared/pipelineOps';
+import { leftBehind, writtenBy } from '@ext/dialect-mongodb/shared/pipelineOps';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { MongoCollectionRef } from '../collectionTabs';
@@ -70,19 +70,24 @@ export function useRunPipeline({
     try {
       const request = { database, collection, pipelineEjson: writeEjson(pipeline), isConfirmed };
       const { signal } = controller;
-      await callMongo(connectionId, 'mongo.runPipeline', request, { signal });
-      setOutcome({ tone: 'info', text: 'The pipeline has run and written its result.' });
-      const refresh = refreshDatabase(connectionId, database);
-      void bestEffort(refresh, 'showing what the pipeline wrote', log);
+      const result = await callMongo(connectionId, 'mongo.runPipeline', request, { signal });
+      setOutcome(
+        result.kind === 'done'
+          ? { tone: 'info', text: 'The pipeline has run and written its result.' }
+          : { tone: 'error', text: result.message }
+      );
     } catch (err) {
-      const text = errorMessage(err);
+      // A stopped operation gives no answer, whatever became of it.
       setOutcome(
         controller.signal.aborted
-          ? { tone: 'info', text: `${text} What $merge had written by then stays.` }
-          : { tone: 'error', text }
+          ? { tone: 'info', text: `Stopped. ${leftBehind(pipeline, true)}` }
+          : { tone: 'error', text: errorMessage(err) }
       );
     } finally {
       setIsRunning(false);
+      // Also after a failure or a stop: the target may be there by then.
+      const refresh = refreshDatabase(connectionId, database);
+      void bestEffort(refresh, 'showing what the pipeline wrote', log);
     }
   };
   return { isRunning, outcome, run, stop: () => running.current?.abort() };

@@ -3,7 +3,8 @@
 // that ends in `$out` or `$merge` runs only once the user confirmed it.
 // ──────────────────────────────────────────────
 
-import type { AggregationCursor, Document } from 'mongodb';
+import { MongoError, MongoServerError, type AggregationCursor, type Document } from 'mongodb';
+import { errorMessage } from '@shared/utils/errors';
 import type { DialectWorkerOps } from '@host/worker/dialect';
 import { guardMongoCommand, mongoError } from '@ext/dialect-mongodb/shared';
 import { readEjson, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
@@ -11,18 +12,22 @@ import type { MongoCommand } from '@ext/dialect-mongodb/shared/mongoScript';
 import { mongoObject, type MongoArray } from '@ext/dialect-mongodb/shared/mongoValue';
 import type { MongoCollectionTarget } from '@ext/dialect-mongodb/shared/ops';
 import {
+  leftBehind,
   planPreview,
   PREVIEW_BYTES,
   PREVIEW_DOCUMENTS,
   PREVIEW_MAX_TIME_MS,
   type MongoPipelinePreview,
-  type MongoPreviewPipelineRequest
+  type MongoPreviewOutcome,
+  type MongoPreviewPipelineRequest,
+  type MongoRunPipelineOutcome
 } from '@ext/dialect-mongodb/shared/pipelineOps';
 import { readBson } from './bsonReader';
 import type { MongoAdapter } from './MongoAdapter';
 import { pipelineStages } from './mongoArguments';
 import { assertMongoRunAllowed } from './mongoRunGuard';
 import { NO_TIME_LIMIT } from './mongoRuns';
+import { writeFailure } from './mongoWriteErrors';
 
 function readPipeline(ejson: string): MongoArray {
   const pipeline = readEjson(ejson);
@@ -39,12 +44,13 @@ const aggregateOf = (collection: string, pipeline: MongoArray): MongoCommand => 
   options: mongoObject()
 });
 
-function previewPipeline(
+async function previewPipeline(
   adapter: MongoAdapter,
   { database, collection, pipelineEjson }: MongoPreviewPipelineRequest,
   signal: AbortSignal
-): Promise<MongoPipelinePreview> {
-  return adapter.runStoppable(
+): Promise<MongoPreviewOutcome> {
+  let refusal: string | undefined;
+  const reading = adapter.runStoppable(
     async (client, run) => {
       const asked = readPipeline(pipelineEjson);
       // Whatever the window checked: nobody confirms a preview, so it is judged like a read-only connection.
@@ -61,10 +67,21 @@ function previewPipeline(
           batchSize: PREVIEW_DOCUMENTS + 1,
           readPreference: client.readPreference
         });
-      return { ...(await readPreview(cursor)), ...(limitedAt !== undefined && { limitedAt }) };
+      try {
+        return { ...(await readPreview(cursor)), ...(limitedAt !== undefined && { limitedAt }) };
+      } catch (err) {
+        if (err instanceof MongoServerError) refusal = errorMessage(err);
+        throw err;
+      }
     },
     { signal, maxTimeMs: PREVIEW_MAX_TIME_MS }
   );
+  try {
+    return { kind: 'done', preview: await reading };
+  } catch (err) {
+    if (refusal === undefined || signal.aborted) throw err;
+    return { kind: 'failed', message: refusal };
+  }
 }
 
 async function readPreview(cursor: AggregationCursor<Document>): Promise<MongoPipelinePreview> {
@@ -92,7 +109,7 @@ async function runWritingPipeline(
   { database, collection }: MongoCollectionTarget,
   pipeline: MongoArray,
   { isConfirmed, signal }: { isConfirmed: boolean; signal: AbortSignal }
-): Promise<void> {
+): Promise<MongoRunPipelineOutcome> {
   const command = aggregateOf(collection, pipeline);
   assertMongoRunAllowed([command], {
     readOnly: adapter.isReadOnly,
@@ -102,13 +119,34 @@ async function runWritingPipeline(
   if (guardMongoCommand(command).access !== 'write') {
     throw mongoError('MONGO_UNSUPPORTED', 'This pipeline writes nothing.');
   }
-  await adapter.runStoppable(
+  let failure: MongoRunPipelineOutcome | undefined;
+  const running = adapter.runStoppable(
     async (client, run) => {
       const target = client.db(database).collection(collection);
-      await target.aggregate(pipelineStages(pipeline.items), run.options()).toArray();
+      try {
+        await target.aggregate(pipelineStages(pipeline.items), run.options()).toArray();
+      } catch (err) {
+        if (err instanceof MongoError) failure = pipelineFailure(err, pipeline);
+        throw err;
+      }
     },
     { signal, maxTimeMs: NO_TIME_LIMIT }
   );
+  try {
+    await running;
+    return { kind: 'done' };
+  } catch (err) {
+    if (!failure || signal.aborted) throw err;
+    return failure;
+  }
+}
+
+function pipelineFailure(err: MongoError, pipeline: MongoArray): MongoRunPipelineOutcome {
+  const isOpen = writeFailure(err).kind === 'unknown';
+  const answer = isOpen ? 'The server did not confirm that it ran:' : 'The pipeline failed:';
+  const reason = errorMessage(err).replace(/\.?$/, '.');
+  const message = `${answer} ${reason} ${leftBehind(pipeline, isOpen)}`.trimEnd();
+  return { kind: isOpen ? 'unknown' : 'failed', message };
 }
 
 export const mongoPipelineOps = {
@@ -121,8 +159,7 @@ export const mongoPipelineOps = {
     writes: true,
     async run(adapter, { pipelineEjson, isConfirmed, ...target }, { signal }) {
       const pipeline = readPipeline(pipelineEjson);
-      await runWritingPipeline(adapter, target, pipeline, { isConfirmed, signal });
-      return { done: true };
+      return runWritingPipeline(adapter, target, pipeline, { isConfirmed, signal });
     }
   }
 } satisfies DialectWorkerOps<MongoAdapter>;

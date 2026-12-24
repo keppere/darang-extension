@@ -28,6 +28,12 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
 - `$out` and `$merge` run through `mongo.runPipeline` only, which takes no pipeline that just reads, wants `isConfirmed`, and has no time
   limit, only Stop.
 
+- Both answer with the server's error as an outcome instead of throwing it: it can hold values of documents, and the app logs what
+  an op throws.
+- A run that failed, was stopped or got no answer says what may be left behind (`leftBehind`), never that nothing was written.
+- A `$sort` in a preview gets `_id` as its last key while `_id` is still the collection's: each stage has its own preview, and ties would
+  show other documents in each.
+
 ## Results
 
 - `shared/resultRows.ts` makes one column of each top-level field, `_id` first. A cell is plain JavaScript only where nothing is
