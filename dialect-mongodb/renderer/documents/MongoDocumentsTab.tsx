@@ -197,6 +197,12 @@ function Notices({ connectionId, state, isConnected, dispatch }: ConnectedPartPr
           collection.
         </Notice>
       )}
+      {page?.isCut && (
+        <Notice testId="mongo-documents-cut" tone="info">
+          These documents are large, so this page ends after {page.documents.length}. The next page
+          goes on from there.
+        </Notice>
+      )}
       {page && !isConnected && (
         <Notice testId="mongo-documents-disconnected" tone="warning">
           Disconnected. These documents were loaded before.

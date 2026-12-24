@@ -3,7 +3,6 @@
 // ──────────────────────────────────────────────
 
 import {
-  collectionEditRefusal,
   valueAt,
   type MongoEditTarget,
   type MongoPath
@@ -52,19 +51,13 @@ export function editScope(
     capped: info.isCapped,
     shardKey: info.shardKey
   };
-  const kindRefusal = collectionEditRefusal(target);
   const partialRefusal = isPartial
     ? 'These documents were loaded with a projection, so they are not whole and cannot be edited. Clear the projection to edit them.'
     : undefined;
   return {
     target,
-    refusal: info.editRefusal ?? kindRefusal ?? partialRefusal,
-    insertRefusal:
-      info.insertRefusal ??
-      // A capped collection takes new documents, whatever else it refuses.
-      collectionEditRefusal({ ...target, capped: false }) ??
-      // Refused for no reason of the collection's own: the whole connection is read-only.
-      (kindRefusal ? undefined : info.editRefusal)
+    refusal: info.editRefusal ?? partialRefusal,
+    insertRefusal: info.insertRefusal
   };
 }
 

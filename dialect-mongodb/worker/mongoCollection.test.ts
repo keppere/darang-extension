@@ -1,13 +1,14 @@
 import { BSON, MongoServerError, ReadPreference, type MongoClient } from 'mongodb';
 import { describe, expect, it } from 'vitest';
-import type { MongoServerFacts } from './MongoAdapter.core';
+import type { MongoPlaceFacts } from './MongoAdapter.core';
 import { readCollectionFacts } from './mongoCollection';
 import type { MongoRun } from './mongoRuns';
 
-const ROUTER: MongoServerFacts = {
+const ROUTER: MongoPlaceFacts = {
   isSharded: true,
   hasTransactions: true,
-  isDirectSecondary: false
+  isDirectSecondary: false,
+  isReadOnly: false
 };
 const TARGET = { database: 'shop', collection: 'orders' };
 const RUN = { options: () => ({ comment: 'c', maxTimeMS: 1 }) } as unknown as MongoRun;
@@ -24,7 +25,7 @@ interface Server {
   readonly stats?: () => Promise<object>;
 }
 
-function facts(server: Server, about = ROUTER) {
+function facts(server: Server, about = ROUTER, target = TARGET) {
   const list =
     server.list ?? (async () => [{ name: 'orders', type: 'collection', options: {}, idIndex: {} }]);
   const client = {
@@ -38,7 +39,7 @@ function facts(server: Server, about = ROUTER) {
       command: server.stats ?? refuse(UNAUTHORIZED)
     })
   };
-  return readCollectionFacts(client as unknown as MongoClient, RUN, about, TARGET);
+  return readCollectionFacts(client as unknown as MongoClient, RUN, about, target);
 }
 
 describe('the shard key', () => {
@@ -104,6 +105,32 @@ describe('the collection', () => {
       hasIdIndex: false,
       target: { capped: true }
     });
+  });
+
+  it('takes nothing on a read-only connection or in a database of the server itself', async () => {
+    const readOnly = await facts({}, { ...REPLICA_SET, isReadOnly: true });
+    expect(readOnly.editRefusal).toBe('This connection is read-only.');
+    expect(readOnly.insertRefusal).toBe('This connection is read-only.');
+    for (const database of ['config', 'local']) {
+      const found = await facts({}, REPLICA_SET, { ...TARGET, database });
+      expect(found.editRefusal).toContain(`"${database}"`);
+      expect(found.insertRefusal).toContain(`"${database}"`);
+    }
+    const admin = await facts({}, REPLICA_SET, { ...TARGET, database: 'admin' });
+    expect(admin.editRefusal).toBeUndefined();
+  });
+
+  it('says what still takes new documents', async () => {
+    const listed = (entry: object) => async () => [{ name: 'orders', idIndex: {}, ...entry }];
+    const series = listed({ type: 'timeseries', options: {} });
+    const capped = listed({ type: 'collection', options: { capped: true } });
+    for (const list of [series, capped]) {
+      const found = await facts({ list }, REPLICA_SET);
+      expect(found.editRefusal).toBeDefined();
+      expect(found.insertRefusal).toBeUndefined();
+      const onSecondary = await facts({ list }, { ...REPLICA_SET, isDirectSecondary: true });
+      expect(onSecondary.insertRefusal).toContain('secondary');
+    }
   });
 
   it('cannot be edited on a secondary', async () => {

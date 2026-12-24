@@ -106,7 +106,7 @@ export function previewPipeline(stages: readonly PipelineStage[], stageId: strin
     options: mongoObject()
   });
   if (verdict.readOnlyRefusal === undefined) return result;
-  const message = `A preview does not run this pipeline. ${verdict.confirm.join(' ')}`;
+  const message = `A preview does not run this pipeline. ${verdict.refusal ?? verdict.confirm.join(' ')}`;
   return { ok: false, stageId, message };
 }
 

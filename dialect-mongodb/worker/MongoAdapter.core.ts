@@ -42,6 +42,11 @@ export interface MongoServerFacts {
   readonly isDirectSecondary: boolean;
 }
 
+/** The server, and what the user allows this connection to do there. */
+export interface MongoPlaceFacts extends MongoServerFacts {
+  readonly isReadOnly: boolean;
+}
+
 const UNKNOWN_SERVER: MongoServerFacts = {
   isSharded: false,
   hasTransactions: false,
@@ -235,8 +240,8 @@ export class MongoAdapterCore {
     return `All ${servers.length} servers answer.`;
   }
 
-  get server(): MongoServerFacts {
-    return this.facts;
+  get server(): MongoPlaceFacts {
+    return { ...this.facts, isReadOnly: this.isReadOnly };
   }
 
   get isReadOnly(): boolean {
