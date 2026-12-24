@@ -5,6 +5,7 @@
 
 import { RESERVED_KEYS, writeEjson } from './mongoEjson';
 import { shellKey, shellText } from './mongoShellText';
+import type { MongoPath } from './editPlan';
 import type { MongoObject, MongoValue, MongoValueKind } from './mongoValue';
 import { clipText, previewText, typeLabel } from './valueText';
 
@@ -106,6 +107,8 @@ export function documentText(document: MongoObject, format: DocumentTextFormat):
 
 export interface DocumentNode {
   readonly id: string;
+  /** Down to the value by names and places; empty for the document itself. */
+  readonly path: MongoPath;
   readonly parentId?: string;
   readonly depth: number;
   readonly name: string;
@@ -125,7 +128,7 @@ export function documentNodes(
   const nodes: DocumentNode[] = [];
   const add = (
     value: MongoValue,
-    node: Pick<DocumentNode, 'id' | 'parentId' | 'depth' | 'name'>
+    node: Pick<DocumentNode, 'id' | 'path' | 'parentId' | 'depth' | 'name'>
   ) => {
     const children = childrenOf(value);
     const open = children.length > 0 && isOpen(node.id, node.depth);
@@ -141,12 +144,13 @@ export function documentNodes(
     children.forEach((child, position) =>
       add(child.value, {
         id: `${node.id}.${position}`,
+        path: [...node.path, child.key ?? position],
         parentId: node.id,
         depth: node.depth + 1,
         name: child.key ?? String(position)
       })
     );
   };
-  add(document, { id, depth: 0, name });
+  add(document, { id, path: [], depth: 0, name });
   return nodes;
 }

@@ -4,8 +4,10 @@
 // `useMongoDocuments` runs whatever request the state holds.
 // ──────────────────────────────────────────────
 
+import { bsonByteLength } from '@ext/dialect-mongodb/shared/bsonSize';
 import type { ShownDocument } from '@ext/dialect-mongodb/shared/documentPage';
 import type { DocumentTextFormat } from '@ext/dialect-mongodb/shared/documentRows';
+import type { MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
 import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { readObjectText } from '@ext/dialect-mongodb/shared/mongoFilterText';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
@@ -16,6 +18,7 @@ import type {
   MongoFindPageRequest,
   MongoPageStart
 } from '@ext/dialect-mongodb/shared/ops';
+import { documentId } from '@ext/dialect-mongodb/shared/stagedEdits';
 
 export const QUERY_FIELDS = ['filter', 'projection', 'sort', 'collation'] as const;
 export type QueryField = (typeof QUERY_FIELDS)[number];
@@ -124,7 +127,13 @@ export type DocumentsAction =
   | { readonly type: 'readStub'; readonly at: number }
   /** `value` is absent when the document is gone. */
   | { readonly type: 'stubLoaded'; readonly id: number; readonly value?: MongoObject }
-  | { readonly type: 'stubFailed'; readonly id: number; readonly message: string };
+  | { readonly type: 'stubFailed'; readonly id: number; readonly message: string }
+  /** Newer versions of documents, by `documentId`: those that are on the page take their place. */
+  | {
+      readonly type: 'documentsWritten';
+      readonly target: MongoEditTarget;
+      readonly written: ReadonlyMap<string, MongoObject>;
+    };
 
 const EMPTY_DRAFT: QueryDraft = { filter: '', projection: '', sort: '', collation: '' };
 
@@ -204,6 +213,8 @@ export function documentsReducer(state: DocumentsState, action: DocumentsAction)
     case 'stubLoaded':
     case 'stubFailed':
       return stubReducer(state, action);
+    case 'documentsWritten':
+      return withWritten(state, action);
     default:
       return action satisfies never;
   }
@@ -358,6 +369,20 @@ function answeredStub(
 
 function withDocument(page: DocumentsPage, at: number, document: ShownDocument): DocumentsPage {
   return { ...page, documents: page.documents.map((old, i) => (i === at ? document : old)) };
+}
+
+function withWritten(
+  state: DocumentsState,
+  { target, written }: Extract<DocumentsAction, { type: 'documentsWritten' }>
+): DocumentsState {
+  const { page } = state;
+  if (!page || written.size === 0) return state;
+  const documents = page.documents.map((shown): ShownDocument => {
+    const id = shown.kind === 'document' ? documentId(target, shown.value) : undefined;
+    const value = id === undefined ? undefined : written.get(id);
+    return value ? { kind: 'document', value, byteLength: bsonByteLength(value) } : shown;
+  });
+  return { ...state, page: { ...page, documents } };
 }
 
 // ── What the pager says ──
