@@ -15,6 +15,7 @@ export const defaultSchemaCapabilities: SchemaCapabilities = {
   functionEditor: 'standard',
   fixedDatabaseName: null,
   attachedDatabasesAreSchemas: false,
+  managesOwnTables: false,
   supportsTriggerToggle: false,
   entities: {
     tables: false,
