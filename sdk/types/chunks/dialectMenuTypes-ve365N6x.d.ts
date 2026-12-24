@@ -1,6 +1,6 @@
 import { TableInfo, FunctionDefinition } from '@shared/types/query.types';
-import { M as MenuItem } from './ContextMenu-DW4G4bQB.js';
 import { QueryMode } from '@host/shared/dialects/queryExecution';
+import { M as MenuItem } from './ContextMenu-DW4G4bQB.js';
 import React__default from 'react';
 import * as zustand from 'zustand';
 import { b as TabsStore, E as EditorTab } from './tabs.types-DR1UpUmg.js';
@@ -293,6 +293,8 @@ interface OwnItemsContext {
 interface OwnMenuItems {
     /** Right after Open. */
     actions: MenuItem[];
+    /** Where the host's own Export is: the pack's import and export. */
+    transfers?: MenuItem[];
     /** Last, behind a divider: what renames or drops the object. */
     changes: MenuItem[];
 }

@@ -4,7 +4,7 @@ import { S as SectionDef } from '../../chunks/types-CQln_gRI.js';
 import { DbDraft } from './connectionDialog.js';
 import { CompletionDialectStrategy } from './sqlCompletion.js';
 import { DialectKeywordCatalog } from './sqlKeywords.js';
-import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-CqCKlgKh.js';
+import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-ve365N6x.js';
 import { DatabaseMenuContext } from './explorerMenus.js';
 import { FieldInfo } from '@shared/types/query.types';
 export { g as getConnectionCapabilities } from '../../chunks/registry-ok3KIaw2.js';

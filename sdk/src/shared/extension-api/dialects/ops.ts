@@ -104,3 +104,65 @@ export interface DialectStreamPortHandoff {
 export interface DialectStreamOpenResult {
   readonly streamId: string;
 }
+
+// ──────────────────────────────────────────────
+// Dialect jobs: long work on a file and a connection (an import or export in the pack's own format). It runs in the
+// host's job worker, with progress, warnings and Stop like every other job. A pack declares each by declaration merging,
+// from its `shared/` code:
+//
+//   declare module '@host/shared/dialects/ops' {
+//     interface DialectJobs {
+//       'sample.export': { req: SampleExport; res: SampleReport; progress: SampleProgress };
+//     }
+//   }
+//
+// Its main half implements it in `DialectMain.jobs` and starts it with
+// `ctx.dialects.startJob(connectionId, 'sample.export', req, { owner })`; the window follows it with `runDialectJob`
+// (`@host/renderer/jobs`).
+// ──────────────────────────────────────────────
+
+/** Every job a pack declared (by declaration merging): its request, result and progress, all structured-cloneable. */
+export interface DialectJobs {}
+
+export type DialectJobName = keyof DialectJobs & string;
+
+export type DialectJobRequest<K extends DialectJobName> = DialectJobs[K] extends { req: infer R }
+  ? R
+  : never;
+
+export type DialectJobResult<K extends DialectJobName> = DialectJobs[K] extends { res: infer R }
+  ? R
+  : never;
+
+export type DialectJobProgress<K extends DialectJobName> = DialectJobs[K] extends {
+  progress: infer P;
+}
+  ? P
+  : never;
+
+/** What a running job has besides its request. */
+export interface DialectJobContext<P = unknown> {
+  /** Runs one of the pack's ops on the job's connection. Aborting `options.signal` cancels that op, not the job. */
+  callOp<K extends DialectOpName>(
+    op: K,
+    req: DialectOpRequest<K>,
+    options?: DialectOpCallOptions
+  ): Promise<DialectOpResult<K>>;
+  /** Aborted by Stop. A job that returns a result all the same counts as done, so it can say how far it came. */
+  readonly signal: AbortSignal;
+  onProgress(progress: P): void;
+  onWarning(message: string): void;
+}
+
+export interface DialectJob<Req, Res, P> {
+  run(req: Req, ctx: DialectJobContext<P>): Promise<Res>;
+}
+
+/** The jobs of a pack's main half, by name. */
+export type DialectJobTable = {
+  readonly [K in DialectJobName]?: DialectJob<
+    DialectJobRequest<K>,
+    DialectJobResult<K>,
+    DialectJobProgress<K>
+  >;
+};

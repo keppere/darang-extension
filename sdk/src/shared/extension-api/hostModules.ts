@@ -48,6 +48,7 @@ export const RENDERER_HOST_MODULES = [
   { id: '@host/renderer/homeSearch', kind: 'sync' },
   { id: '@host/renderer/icons', kind: 'sync' },
   { id: '@host/renderer/ipc', kind: 'sync' },
+  { id: '@host/renderer/jobs', kind: 'sync' },
   { id: '@host/renderer/launcherApps', kind: 'sync' },
   { id: '@host/renderer/localFiles', kind: 'sync' },
   { id: '@host/renderer/log', kind: 'sync' },

@@ -158,7 +158,7 @@ function timeFieldOf({ options }: MongoCollectionFacts): string | undefined {
 }
 
 /** The driver checks each direction and knows `$meta` only in a plain object. */
-function driverSort(sort: MongoObject): Map<string, 1 | -1> {
+export function driverSort(sort: MongoObject): Map<string, 1 | -1> {
   const directions = sort.entries.map(([field, value]): [string, unknown] => [
     field,
     value.kind === 'object' ? Object.fromEntries(toBsonDocument(value).entries()) : toBson(value)

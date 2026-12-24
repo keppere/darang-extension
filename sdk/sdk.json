@@ -1,5 +1,5 @@
 {
-  "version": "2.34.0",
+  "version": "2.35.0",
   "hostModules": [
     "@host/main/ai",
     "@host/main/aiTools",
@@ -40,6 +40,7 @@
     "@host/renderer/homeSearch",
     "@host/renderer/icons",
     "@host/renderer/ipc",
+    "@host/renderer/jobs",
     "@host/renderer/kindItems",
     "@host/renderer/kindPacks",
     "@host/renderer/launcherApps",

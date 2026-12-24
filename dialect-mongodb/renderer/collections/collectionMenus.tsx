@@ -12,10 +12,14 @@ import { EditIcon, PlusIcon, TrashIcon } from '@host/renderer/icons';
 import type { MenuItem } from '@host/renderer/ui';
 import { mongoSystemDatabases } from '@ext/dialect-mongodb/shared/caps/connection';
 import { isMongoReadOnly } from '@ext/dialect-mongodb/shared/mongoConfig';
+import {
+  READ_ONLY_SUFFIX,
+  transferCollectionItems,
+  transferDatabaseItems
+} from '../transfer/menuItems';
 import { openNewCollection } from './newCollection.store';
 
 const ICON_SIZE = 14;
-const READ_ONLY_SUFFIX = ' (This connection is read-only)';
 
 const loadActions = () => import('./collectionActions');
 
@@ -68,7 +72,8 @@ export function mongoCollectionItems({
     }
   });
   // A view has no indexes of its own, and the server renames no view.
-  if (isView) return { actions, changes: [dropItem] };
+  const transfers = transferCollectionItems(ref, { isView, isReadOnly });
+  if (isView) return { actions, transfers, changes: [dropItem] };
   actions.push({
     label: 'Indexes',
     icon: <ListOrdered size={ICON_SIZE} />,
@@ -82,7 +87,7 @@ export function mongoCollectionItems({
       if (await renameCollection(ref)) await deps.refreshDatabase(database);
     }
   });
-  return { actions, changes: [renameItem, dropItem] };
+  return { actions, transfers, changes: [renameItem, dropItem] };
 }
 
 export function mongoDatabaseItems({ deps, database }: DatabaseMenuContext): MenuItem[] {
@@ -108,7 +113,8 @@ export function mongoDatabaseItems({ deps, database }: DatabaseMenuContext): Men
           database,
           onCreated: () => deps.refreshDatabase(database)
         })
-    })
+    }),
+    ...transferDatabaseItems({ connectionId, database }, isReadOnly)
   ];
   if (mongoSystemDatabases.includes(database)) return items;
   return [
