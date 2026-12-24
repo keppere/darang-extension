@@ -83,6 +83,17 @@ export type MongoCommand =
 
 export type MongoCommandKind = MongoCommand['kind'];
 
+type Single<Command, Kind> = Command extends { readonly kind: infer Own }
+  ? Kind extends Own
+    ? Command & { readonly kind: Kind }
+    : never
+  : never;
+
+/** The commands of these kinds, one member of the union for each, so that a `switch` can rule them out one by one. */
+export type MongoCommandOf<Kind extends MongoCommandKind> = Kind extends MongoCommandKind
+  ? Single<MongoCommand, Kind>
+  : never;
+
 export type MongoOptionType =
   | 'object'
   | 'objects'

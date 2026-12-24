@@ -1,0 +1,632 @@
+// ──────────────────────────────────────────────
+// mongoCommandRunner.ts: runs one parsed `MongoCommand` with driver calls. It gets data, never text, and applies no
+// policy: whoever calls it has asked the guard first.
+// ──────────────────────────────────────────────
+
+import {
+  ObjectId,
+  type AbstractCursor,
+  type AggregationCursor,
+  type ClientSession,
+  type Collection,
+  type Db,
+  type Document,
+  type MongoClient
+} from 'mongodb';
+import { isRecord } from '@shared/utils/guards';
+import { guardMongoCommand, mongoError } from '@ext/dialect-mongodb/shared';
+import { bsonByteLength } from '@ext/dialect-mongodb/shared/bsonSize';
+import {
+  COMMAND_OPTIONS,
+  type MongoCommand,
+  type MongoCommandKind,
+  type MongoCommandOf,
+  type MongoExplainableCommand
+} from '@ext/dialect-mongodb/shared/mongoScript';
+import {
+  mongoArray,
+  mongoObject,
+  mongoString,
+  objectEntry,
+  type MongoEntry,
+  type MongoObject,
+  type MongoValue
+} from '@ext/dialect-mongodb/shared/mongoValue';
+import {
+  fromDriverDocument,
+  fromDriverValue,
+  toDriverDocument,
+  toDriverValue,
+  TYPED_READ
+} from './mongoDriverValues';
+
+/** What one run adds to every driver call: how it is found again on the server, and how long it may take. */
+export interface MongoRunOptions {
+  readonly session?: ClientSession;
+  readonly comment?: string;
+  readonly maxTimeMS?: number;
+}
+
+export interface MongoCommandContext {
+  readonly client: MongoClient;
+  readonly database: string;
+  readonly run: MongoRunOptions;
+  /** Reading stops here and the cursor is closed. */
+  readonly rowCap: number;
+  /** Reading stops here too: what is read is held in memory. */
+  readonly byteCap: number;
+}
+
+export interface MongoCommandOutcome {
+  readonly documents: readonly MongoObject[];
+  readonly affectedRows?: number;
+  /** There was more to read than the caps allow. */
+  readonly truncated?: boolean;
+  readonly messages?: readonly string[];
+}
+
+/** The command's own options with JavaScript values where the driver expects them. */
+function driverOptions(command: MongoCommand): Document {
+  if (!('options' in command)) return {};
+  const types: Readonly<Record<string, string>> = COMMAND_OPTIONS[command.kind];
+  return Object.fromEntries(
+    command.options.entries.map(([name, value]) => [name, optionValue(name, types[name], value)])
+  );
+}
+
+function optionValue(name: string, type: string | undefined, value: MongoValue): unknown {
+  if (type === 'count' && 'text' in value) return Number(value.text);
+  // The driver reads these itself, so numbers in them must be JavaScript numbers.
+  if (name === 'writeConcern') return plainNumbers(value);
+  const converted = toDriverValue(value);
+  if (name === 'hint' && converted instanceof Map) {
+    throw mongoError(
+      'MONGO_UNSUPPORTED',
+      'Give the index by its name: its key pattern has a number as a field name.'
+    );
+  }
+  return converted;
+}
+
+function plainNumbers(value: MongoValue): unknown {
+  if (value.kind === 'object') {
+    return Object.fromEntries(value.entries.map(([key, child]) => [key, plainNumbers(child)]));
+  }
+  if (value.kind === 'int' || value.kind === 'long' || value.kind === 'double') {
+    return Number(value.text);
+  }
+  return toDriverValue(value);
+}
+
+export async function runMongoCommand(
+  command: MongoCommandOf<MongoCommandKind>,
+  context: MongoCommandContext
+): Promise<MongoCommandOutcome> {
+  const db = context.client.db(context.database);
+  assertEnds(command);
+  switch (command.kind) {
+    case 'find':
+    case 'aggregate':
+      return readCursor(openCursor(command, db, context), command, context);
+    case 'explain':
+      return reply(await explain(command.command, command.verbosity, db, context));
+    case 'runCommand':
+      return runServerCommand(command, db, context);
+    case 'adminCommand':
+      return runServerCommand(command, context.client.db('admin'), context);
+    case 'getCollectionNames':
+    case 'getCollectionInfos':
+    case 'dropDatabase':
+    case 'createCollection':
+    case 'createView':
+    case 'killOp':
+      return runOnDatabase(command, db, context);
+    default:
+      return runOnCollection(command, db.collection(command.collection), db, context);
+  }
+}
+
+/** A change stream waits for the next change for ever, so it has no result to show. */
+function assertEnds(command: MongoCommand): void {
+  if (command.kind !== 'aggregate') return;
+  const [first] = command.pipeline.items;
+  if (first?.kind === 'object' && objectEntry(first, '$changeStream')) {
+    throw mongoError('MONGO_UNSUPPORTED', 'A change stream never ends, so it cannot run here.');
+  }
+}
+
+// ── Reading ──
+
+function openCursor(
+  command: MongoCommandOf<'find' | 'aggregate'>,
+  db: Db,
+  context: MongoCommandContext
+): AbstractCursor<Document> {
+  const options = { ...context.run, ...driverOptions(command), ...TYPED_READ };
+  if (command.kind === 'find') {
+    const asked = Number((options as { limit?: number }).limit ?? 0);
+    // One more than the cap tells whether there was more. A limit of 0 means none.
+    const limit = asked > 0 ? Math.min(asked, context.rowCap + 1) : context.rowCap + 1;
+    return db.collection(command.collection).find(toDriverDocument(command.filter), {
+      ...options,
+      limit
+    });
+  }
+  return openAggregate(command, db, options);
+}
+
+function openAggregate(
+  command: MongoCommandOf<'aggregate'>,
+  db: Db,
+  options: Document
+): AggregationCursor<Document> {
+  const pipeline = command.pipeline.items.map(toDriverValue) as Document[];
+  return command.collection === undefined
+    ? db.aggregate(pipeline, options)
+    : db.collection(command.collection).aggregate(pipeline, options);
+}
+
+/** `$out` and `$merge` answer with no documents, which would look like an empty result. */
+function writtenTo(command: MongoCommand): string[] {
+  if (command.kind !== 'aggregate') return [];
+  const last = command.pipeline.items.at(-1);
+  const stage = last?.kind === 'object' ? last.entries[0]?.[0] : undefined;
+  return stage === '$out' || stage === '$merge' ? [`${stage} has written the result.`] : [];
+}
+
+async function readCursor(
+  cursor: AbstractCursor<Document>,
+  command: MongoCommand,
+  { rowCap, byteCap }: MongoCommandContext
+): Promise<MongoCommandOutcome> {
+  const documents: MongoObject[] = [];
+  let bytes = 0;
+  let truncated = false;
+  try {
+    for (let next = await cursor.next(); next; next = await cursor.next()) {
+      if (documents.length >= rowCap || bytes >= byteCap) {
+        truncated = true;
+        break;
+      }
+      const document = fromDriverDocument(next);
+      bytes += bsonByteLength(document);
+      documents.push(document);
+    }
+  } finally {
+    await cursor.close();
+  }
+  return {
+    documents,
+    ...(truncated ? { truncated, messages: [cutMessage(documents.length)] } : {}),
+    ...(truncated ? {} : { messages: writtenTo(command) })
+  };
+}
+
+function cutMessage(count: number): string {
+  return `Only the first ${count.toLocaleString('en-US')} documents were read. Narrow the query to see others.`;
+}
+
+function explain(
+  command: MongoExplainableCommand,
+  verbosity: string,
+  db: Db,
+  context: MongoCommandContext
+): Promise<Document> {
+  const options = { ...context.run, ...driverOptions(command), ...TYPED_READ };
+  switch (command.kind) {
+    case 'find':
+      return db
+        .collection(command.collection)
+        .find(toDriverDocument(command.filter), options)
+        .explain(verbosity);
+    case 'aggregate':
+      return openAggregate(command, db, options).explain(verbosity);
+    case 'countDocuments': {
+      const { skip, limit, ...rest } = options as Document;
+      const pipeline: Document[] = [
+        { $match: toDriverDocument(command.filter) },
+        ...(skip ? [{ $skip: skip }] : []),
+        ...(limit ? [{ $limit: limit }] : []),
+        { $group: { _id: 1, n: { $sum: 1 } } }
+      ];
+      return db.collection(command.collection).aggregate(pipeline, rest).explain(verbosity);
+    }
+    case 'distinct':
+      // With `explain` the driver answers with the plan, which its types do not say.
+      return db
+        .collection(command.collection)
+        .distinct(command.field, toDriverDocument(command.filter), {
+          ...options,
+          explain: verbosity
+        }) as Promise<Document>;
+    default:
+      return command satisfies never;
+  }
+}
+
+// ── Commands sent as a document ──
+
+/** The cluster's clock in every reply, which says nothing about the command. */
+const REPLY_NOISE: ReadonlySet<string> = new Set(['$clusterTime', 'operationTime']);
+
+function reply(document: Document): MongoCommandOutcome {
+  return fieldRows(fromDriverDocument(document).entries.filter(([name]) => !REPLY_NOISE.has(name)));
+}
+
+/** One row per entry. */
+function fieldRows(entries: readonly MongoEntry[]): MongoCommandOutcome {
+  return {
+    documents: entries.map(([name, value]) =>
+      mongoObject([
+        ['field', mongoString(name)],
+        ['value', value]
+      ])
+    )
+  };
+}
+
+async function runServerCommand(
+  command: MongoCommandOf<'runCommand' | 'adminCommand'>,
+  db: Db,
+  { client, run }: MongoCommandContext
+): Promise<MongoCommandOutcome> {
+  const isRead = guardMongoCommand(command).access === 'read';
+  const answer = await db.command(toDriverDocument(command.command), {
+    ...(run.session ? { session: run.session } : {}),
+    // The driver sends a command to the primary unless told otherwise.
+    ...(isRead ? { readPreference: client.readPreference } : {}),
+    ...TYPED_READ
+  });
+  const document = fromDriverDocument(answer);
+  const cursor = objectEntry(document, 'cursor');
+  const batch = cursor?.kind === 'object' ? objectEntry(cursor, 'firstBatch') : undefined;
+  if (cursor?.kind !== 'object' || batch?.kind !== 'array') return reply(answer);
+  const hasMore = await closeServerCursor(cursor, db, run);
+  return {
+    documents: batch.items.filter(item => item.kind === 'object'),
+    ...(hasMore
+      ? { truncated: true, messages: ['The command answers in batches. This is the first one.'] }
+      : {})
+  };
+}
+
+/** A command that opens a cursor leaves it on the server; only its first batch is shown. */
+async function closeServerCursor(
+  cursor: MongoObject,
+  db: Db,
+  { session }: MongoRunOptions
+): Promise<boolean> {
+  const id = objectEntry(cursor, 'id');
+  const namespace = objectEntry(cursor, 'ns');
+  if (id?.kind !== 'long' || id.text === '0' || namespace?.kind !== 'string') return false;
+  const collection = namespace.value.slice(namespace.value.indexOf('.') + 1);
+  await db.command(
+    { killCursors: collection, cursors: [toDriverValue(id)] },
+    { ...(session ? { session } : {}) }
+  );
+  return true;
+}
+
+// ── The database ──
+
+type DatabaseCommand = MongoCommandOf<
+  | 'getCollectionNames'
+  | 'getCollectionInfos'
+  | 'dropDatabase'
+  | 'createCollection'
+  | 'createView'
+  | 'killOp'
+>;
+
+async function runOnDatabase(
+  command: DatabaseCommand,
+  db: Db,
+  context: MongoCommandContext
+): Promise<MongoCommandOutcome> {
+  const { run } = context;
+  switch (command.kind) {
+    case 'getCollectionNames': {
+      const options = { ...run, nameOnly: true, authorizedCollections: true } as const;
+      const names = (await db.listCollections({}, options).toArray()).map(({ name }) => name);
+      return {
+        documents: names.sort().map(name => mongoObject([['name', mongoString(name)]]))
+      };
+    }
+    case 'getCollectionInfos': {
+      const filter = toDriverDocument(command.filter);
+      const options = { ...run, ...driverOptions(command), ...TYPED_READ };
+      return readCursor(db.listCollections(filter, options), command, context);
+    }
+    case 'dropDatabase':
+      await db.dropDatabase(run);
+      return done('dropped', db.databaseName);
+    case 'createCollection':
+      await db.createCollection(command.collection, { ...run, ...driverOptions(command) });
+      return done('created', command.collection);
+    case 'createView':
+      await db.createCollection(command.collection, {
+        ...run,
+        ...driverOptions(command),
+        viewOn: command.source,
+        pipeline: command.pipeline.items.map(toDriverValue) as Document[]
+      });
+      return done('created', command.collection);
+    case 'killOp': {
+      const op = toDriverValue(command.opId);
+      return reply(await db.admin().command({ killOp: 1, op }, TYPED_READ));
+    }
+    default:
+      return command satisfies never;
+  }
+}
+
+function done(what: string, name: string): MongoCommandOutcome {
+  return fieldRows([[what, mongoString(name)]]);
+}
+
+// ── Collections ──
+
+type CollectionCommand = MongoCommandOf<
+  Exclude<
+    MongoCommandKind,
+    DatabaseCommand['kind'] | 'find' | 'aggregate' | 'explain' | 'runCommand' | 'adminCommand'
+  >
+>;
+
+async function runOnCollection(
+  command: CollectionCommand,
+  collection: Collection,
+  db: Db,
+  context: MongoCommandContext
+): Promise<MongoCommandOutcome> {
+  const options = { ...context.run, ...driverOptions(command) };
+  switch (command.kind) {
+    case 'findOne': {
+      const filter = toDriverDocument(command.filter);
+      return oneDocument(await collection.findOne(filter, { ...options, ...TYPED_READ }));
+    }
+    case 'countDocuments':
+      return count(await collection.countDocuments(toDriverDocument(command.filter), options));
+    case 'estimatedDocumentCount':
+      return count(await collection.estimatedDocumentCount(options));
+    case 'distinct': {
+      const filter = toDriverDocument(command.filter);
+      const read = { ...options, ...TYPED_READ };
+      return distinctValues(await collection.distinct(command.field, filter, read), context.rowCap);
+    }
+    case 'getIndexes':
+      return readCursor(collection.listIndexes({ ...options, ...TYPED_READ }), command, context);
+    case 'createIndex':
+      return done(
+        'createdIndex',
+        await collection.createIndex(toDriverDocument(command.keys), options)
+      );
+    case 'createIndexes': {
+      // The driver takes the options of each index with its keys, and those of the call apart.
+      const own = driverOptions(command);
+      const specs = command.keys.items.map(key => ({
+        ...own,
+        key: toDriverValue(key) as Document
+      }));
+      const names = await collection.createIndexes(specs as never, context.run);
+      return fieldRows(names.map((name): MongoEntry => ['createdIndex', mongoString(name)]));
+    }
+    case 'drop':
+      return done((await collection.drop(options)) ? 'dropped' : 'notFound', command.collection);
+    case 'renameCollection':
+      await collection.rename(command.to, { ...options, dropTarget: command.dropTarget });
+      return done('renamed', command.to);
+    case 'dropIndex':
+    case 'dropIndexes':
+    case 'hideIndex':
+    case 'unhideIndex':
+      return changeIndexes(command, db, context.run);
+    default:
+      return write(command, collection, options);
+  }
+}
+
+function oneDocument(document: Document | null): MongoCommandOutcome {
+  return document
+    ? { documents: [fromDriverDocument(document)] }
+    : { documents: [], messages: ['No document matches.'] };
+}
+
+function count(value: number): MongoCommandOutcome {
+  return { documents: [mongoObject([['count', fromDriverValue(value)]])] };
+}
+
+function distinctValues(values: readonly unknown[], rowCap: number): MongoCommandOutcome {
+  const shown = values.slice(0, rowCap);
+  return {
+    documents: shown.map(value => mongoObject([['value', fromDriverValue(value)]])),
+    ...(values.length > rowCap
+      ? {
+          truncated: true,
+          messages: [`Only the first ${shown.length} of ${values.length} values are shown.`]
+        }
+      : {})
+  };
+}
+
+async function changeIndexes(
+  command: MongoCommandOf<'dropIndex' | 'dropIndexes' | 'hideIndex' | 'unhideIndex'>,
+  db: Db,
+  { session }: MongoRunOptions
+): Promise<MongoCommandOutcome> {
+  const options = { ...(session ? { session } : {}), ...TYPED_READ };
+  if (command.kind === 'dropIndex' || command.kind === 'dropIndexes') {
+    const target = command.kind === 'dropIndex' ? command.index : command.indexes;
+    if (command.kind === 'dropIndex' && target?.kind === 'string' && target.value === '*') {
+      throw mongoError('MONGO_UNSUPPORTED', 'Use dropIndexes() to drop every index.');
+    }
+    const index = target ? toDriverValue(target) : '*';
+    return reply(await db.command({ dropIndexes: command.collection, index }, options));
+  }
+  const named = command.index.kind === 'string' ? 'name' : 'keyPattern';
+  const index = { [named]: toDriverValue(command.index), hidden: command.kind === 'hideIndex' };
+  return reply(await db.command({ collMod: command.collection, index }, options));
+}
+
+// ── Writes ──
+
+type WriteCommand = MongoCommandOf<
+  Exclude<
+    CollectionCommand['kind'],
+    | 'findOne'
+    | 'countDocuments'
+    | 'estimatedDocumentCount'
+    | 'distinct'
+    | 'getIndexes'
+    | 'createIndex'
+    | 'createIndexes'
+    | 'drop'
+    | 'renameCollection'
+    | 'dropIndex'
+    | 'dropIndexes'
+    | 'hideIndex'
+    | 'unhideIndex'
+  >
+>;
+
+async function write(
+  command: WriteCommand,
+  collection: Collection,
+  options: Document
+): Promise<MongoCommandOutcome> {
+  switch (command.kind) {
+    case 'insertOne': {
+      const document = withId(command.document);
+      await collection.insertOne(toDriverDocument(document), options);
+      return writeResult({ insertedCount: 1 }, 1, [['insertedId', idOf(document)]]);
+    }
+    case 'insertMany': {
+      const documents = command.documents.items.map(item =>
+        item.kind === 'object' ? withId(item) : mongoObject()
+      );
+      const { insertedCount } = await withProgress(() =>
+        collection.insertMany(documents.map(toDriverDocument), options)
+      );
+      return writeResult({ insertedCount }, insertedCount, [
+        ['insertedIds', mongoArray(documents.map(idOf))]
+      ]);
+    }
+    case 'updateOne':
+    case 'updateMany': {
+      const filter = toDriverDocument(command.filter);
+      const update = toDriverValue(command.update) as Document;
+      return updateResult(await collection[command.kind](filter, update, options));
+    }
+    case 'replaceOne':
+      return updateResult(
+        await collection.replaceOne(
+          toDriverDocument(command.filter),
+          toDriverDocument(command.replacement),
+          options
+        )
+      );
+    case 'deleteOne':
+    case 'deleteMany': {
+      const filter = toDriverDocument(command.filter);
+      const { deletedCount } = await collection[command.kind](filter, options);
+      return writeResult({ deletedCount }, deletedCount);
+    }
+    case 'bulkWrite': {
+      const operations = command.operations.items.map(toDriverValue) as never[];
+      const result = await withProgress(() => collection.bulkWrite(operations, options));
+      const { insertedCount, matchedCount, modifiedCount, deletedCount, upsertedCount } = result;
+      return writeResult(
+        { insertedCount, matchedCount, modifiedCount, deletedCount, upsertedCount },
+        insertedCount + modifiedCount + deletedCount + upsertedCount
+      );
+    }
+    case 'findOneAndUpdate':
+    case 'findOneAndReplace':
+    case 'findOneAndDelete':
+      return findAndWrite(command, collection, { ...options, ...TYPED_READ });
+    default:
+      return command satisfies never;
+  }
+}
+
+async function findAndWrite(
+  command: MongoCommandOf<'findOneAndUpdate' | 'findOneAndReplace' | 'findOneAndDelete'>,
+  collection: Collection,
+  options: Document
+): Promise<MongoCommandOutcome> {
+  const filter = toDriverDocument(command.filter);
+  const withMetadata = { ...options, includeResultMetadata: true as const };
+  const result =
+    command.kind === 'findOneAndDelete'
+      ? await collection.findOneAndDelete(filter, withMetadata)
+      : command.kind === 'findOneAndReplace'
+        ? await collection.findOneAndReplace(
+            filter,
+            toDriverDocument(command.replacement),
+            withMetadata
+          )
+        : await collection.findOneAndUpdate(
+            filter,
+            toDriverValue(command.update) as Document,
+            withMetadata
+          );
+  const affectedRows = Number(result.lastErrorObject?.n ?? 0);
+  if (result.value) return { documents: [fromDriverDocument(result.value)], affectedRows };
+  const message = affectedRows > 0 ? 'A new document was inserted.' : 'No document matches.';
+  return { documents: [], affectedRows, messages: [message] };
+}
+
+function updateResult(result: {
+  matchedCount: number;
+  modifiedCount: number;
+  upsertedCount: number;
+  upsertedId: unknown;
+}): MongoCommandOutcome {
+  const { matchedCount, modifiedCount, upsertedCount, upsertedId } = result;
+  return writeResult(
+    { matchedCount, modifiedCount, upsertedCount },
+    modifiedCount + upsertedCount,
+    upsertedCount > 0 ? [['upsertedId', fromDriverValue(upsertedId)]] : []
+  );
+}
+
+function writeResult(
+  counts: Readonly<Record<string, number>>,
+  affectedRows: number,
+  more: readonly MongoEntry[] = []
+): MongoCommandOutcome {
+  const entries = Object.entries(counts).map(([name, value]): MongoEntry => [
+    name,
+    fromDriverValue(value)
+  ]);
+  return { ...fieldRows([...entries, ...more]), affectedRows };
+}
+
+/** With the `_id` first, as the server stores it. Made here, so that the result can name it. */
+function withId(document: MongoObject): MongoObject {
+  if (objectEntry(document, '_id')) return document;
+  const id: MongoValue = { kind: 'objectId', hex: new ObjectId().toHexString() };
+  return mongoObject([['_id', id], ...document.entries]);
+}
+
+function idOf(document: MongoObject): MongoValue {
+  return objectEntry(document, '_id') ?? { kind: 'null' };
+}
+
+/** A write of several documents that stops half way says how far it came. */
+async function withProgress<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    const result = isRecord(err) ? err.result : undefined;
+    if (!(err instanceof Error) || !isRecord(result)) throw err;
+    const parts = (['inserted', 'matched', 'modified', 'deleted', 'upserted'] as const).flatMap(
+      name => {
+        const done = result[`${name}Count`];
+        return typeof done === 'number' && done > 0 ? [`${done} ${name}`] : [];
+      }
+    );
+    err.message += ` Before that: ${parts.length > 0 ? parts.join(', ') : 'nothing was written'}.`;
+    throw err;
+  }
+}

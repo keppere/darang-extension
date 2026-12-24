@@ -44,6 +44,8 @@ export interface MongoOptions {
   tlsKeyPassphrase?: string;
   /** When true, only reads are allowed on this connection. */
   readOnly?: boolean;
+  /** Unless false, dangerous commands (`mongoGuard.ts`) ask first. */
+  confirmDangerous?: boolean;
   /** Form only, never saved: names of the options a pasted URI had and this connection leaves out. */
   ignoredUriOptions?: string[];
 }
@@ -76,6 +78,11 @@ export function mongoAddressing(config: Partial<WithMongoOptions>): NetworkAddre
 
 export function mongoAuthMechanism(config: Partial<WithMongoOptions>): string {
   return config.mongoOptions?.authMechanism ?? 'default';
+}
+
+/** Whether dangerous commands ask first on this connection; they do unless it was switched off. */
+export function asksBeforeDangerous(config?: Partial<WithMongoOptions>): boolean {
+  return config?.mongoOptions?.confirmDangerous !== false;
 }
 
 export function isMongoReadOnly(config?: Partial<WithMongoOptions>): boolean {
@@ -143,24 +150,25 @@ export function sanitizeMongoNetworkOptions(
       uriOptions: writeMongoOptions(readMongoOptions(options.uriOptions).options),
       // A passphrase is kept exactly as typed.
       tlsKeyPassphrase: options.tlsKeyPassphrase,
-      readOnly: options.readOnly === true ? true : undefined
+      readOnly: options.readOnly === true ? true : undefined,
+      confirmDangerous: options.confirmDangerous === false ? false : undefined
     })
   };
 }
 
 /**
- * What pasting a URI into an open form must not lose: a URI says nothing about the read-only switch or the key's
- * passphrase.
+ * What pasting a URI into an open form must not lose: a URI says nothing about the switches or the key's passphrase.
  */
 export function keepOwnMongoOptions(
   carried: Partial<WithMongoOptions>,
   pasted: Partial<WithMongoOptions>
 ): Partial<WithMongoOptions> {
-  const { readOnly, tlsKeyPassphrase } = carried.mongoOptions ?? {};
+  const { readOnly, confirmDangerous, tlsKeyPassphrase } = carried.mongoOptions ?? {};
   return {
     mongoOptions: {
       ...pasted.mongoOptions,
       ...(readOnly ? { readOnly } : {}),
+      ...(confirmDangerous === false ? { confirmDangerous } : {}),
       ...(tlsKeyPassphrase ? { tlsKeyPassphrase } : {})
     }
   };

@@ -2,12 +2,14 @@
 // MongoAdapter — databases, collections and views.
 // ──────────────────────────────────────────────
 
-import type { TableInfo } from '@shared/types/query.types';
+import type { ColumnInfo, TableInfo } from '@shared/types/query.types';
 import type { MongoAdapter } from './MongoAdapter';
+import { sampleFields } from './mongoFieldSample';
 
 export interface MongoAdapterSchemaMixin {
   getDatabases(): Promise<string[]>;
   getTables(database: string): Promise<TableInfo[]>;
+  getColumns(database: string, table: string): Promise<ColumnInfo[]>;
 }
 
 const byName = (a: string, b: string) => a.localeCompare(b);
@@ -33,5 +35,14 @@ export const mongoAdapterSchemaMixin: MongoAdapterSchemaMixin & ThisType<MongoAd
       .filter(({ name }) => !name.startsWith('system.'))
       .sort((a, b) => byName(a.name, b.name))
       .map(({ name, type }) => ({ name, type: type === 'view' ? 'view' : 'table' }));
+  },
+
+  async getColumns(database, table) {
+    // One collection at a time: opening a wide database must not sample all of it at once.
+    const sample = this.sampling.then(() =>
+      this.run(client => sampleFields(client.db(this.databaseFor(database)), table))
+    );
+    this.sampling = sample.catch(() => undefined);
+    return sample;
   }
 };

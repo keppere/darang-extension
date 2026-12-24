@@ -36,9 +36,16 @@ describe('mongoCore', () => {
     });
   });
 
-  it('lets nothing run as a read while no query is understood', () => {
-    expect(mongoCore.readOnlyGuard?.('db.orders.find()', 'mongo')).toMatchObject({
-      allowed: false
-    });
+  it('lets only reads run as a read, and judges no other language', () => {
+    const allowed = (query: string) => mongoCore.readOnlyGuard?.(query, 'mongo')?.allowed;
+    expect(allowed('db.orders.find()')).toBe(true);
+    expect(allowed('db.orders.drop()')).toBe(false);
+    expect(allowed('SELECT 1')).toBe(false);
+    expect(mongoCore.readOnlyGuard?.('db.orders.find()', 'sql')).toBeUndefined();
+  });
+
+  it('keeps passwords out of history and logs', () => {
+    const query = 'db.runCommand({ createUser: "b", pwd: "s3cret", roles: [] })';
+    expect(mongoCore.redactQuery?.(query, 'mongo')).not.toContain('s3cret');
   });
 });

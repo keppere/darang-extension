@@ -4,12 +4,16 @@ import { errorMessage } from '@shared/utils/errors';
 import { isRecord } from '@shared/utils/guards';
 
 export type MongoErrorCode =
+  /** The host asks the user and runs it again. */
+  | 'ECONFIRM'
   | 'MONGO_AUTH_UNSUPPORTED'
   | 'MONGO_CERTIFICATE'
   | 'MONGO_LOGIN_REQUIRED'
   | 'MONGO_LOOKUP'
   | 'MONGO_NOT_AVAILABLE'
   | 'MONGO_NOT_CONNECTED'
+  | 'MONGO_READ_ONLY'
+  | 'MONGO_SYNTAX'
   | 'MONGO_TLS_REQUIRED'
   | 'MONGO_TUNNEL'
   | 'MONGO_UNREACHABLE'

@@ -36,6 +36,8 @@ export class MongoAdapterCore {
   private session = 0;
   private version: string | null = null;
   private isDirectSecondary = false;
+  /** The field sample that is running, if any (`getColumns`). */
+  protected sampling: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly createClient: MongoClientFactory = (uri, options) =>
@@ -45,6 +47,17 @@ export class MongoAdapterCore {
   protected requireClient(): MongoClient {
     if (!this.client) throw mongoError('MONGO_NOT_CONNECTED', 'Not connected to a MongoDB server.');
     return this.client;
+  }
+
+  protected get connectionConfig(): ConnectionConfig | undefined {
+    return this.config ?? undefined;
+  }
+
+  /** The database a call works on: the one asked for, else the connection's own. */
+  protected databaseFor(asked?: string): string {
+    const name = asked?.trim() || this.config?.database?.trim();
+    if (!name) throw mongoError('MONGO_UNSUPPORTED', 'Choose a database for this tab.');
+    return name;
   }
 
   /** Runs a driver call, turning what it throws into an error whose code crosses the worker boundary. */

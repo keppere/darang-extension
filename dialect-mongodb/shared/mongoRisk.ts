@@ -1,0 +1,58 @@
+// ──────────────────────────────────────────────
+// mongoRisk.ts: the guard's verdict on a text, for the window: what to ask before a run, and how risky it is.
+// ──────────────────────────────────────────────
+
+import { guardMongoCommand } from './mongoGuard';
+import { formatMongoCommand, parseMongoScript, type MongoCommand } from './mongoScript';
+import { redactMongoQuery } from './mongoRedactor';
+
+/** `core.readOnlyGuard`: only text that is nothing but reads passes. */
+export function mongoReadOnlyVerdict(text: string): { allowed: boolean; reason?: string } {
+  const parsed = parseMongoScript(text);
+  if (!parsed.ok) return { allowed: false, reason: parsed.error.message };
+  if (parsed.statements.length === 0) return { allowed: false, reason: 'There is no statement.' };
+  for (const { command } of parsed.statements) {
+    const { readOnlyRefusal } = guardMongoCommand(command);
+    if (readOnlyRefusal !== undefined) return { allowed: false, reason: readOnlyRefusal };
+  }
+  return { allowed: true };
+}
+
+export type MongoRisk = 'read' | 'write' | 'destructive';
+
+export function assessMongoRisk(text: string): MongoRisk {
+  const parsed = parseMongoScript(text);
+  if (!parsed.ok) return 'destructive';
+  const verdicts = parsed.statements.map(({ command }) => guardMongoCommand(command));
+  if (verdicts.some(verdict => verdict.confirm.length > 0)) return 'destructive';
+  return verdicts.some(verdict => verdict.access === 'write') ? 'write' : 'read';
+}
+
+export interface MongoRunQuestion {
+  /** The commands that need a yes, as text without credentials. */
+  readonly commands: readonly string[];
+  readonly kinds: readonly MongoCommand['kind'][];
+  readonly reasons: readonly string[];
+}
+
+const SHOWN_LENGTH = 300;
+
+/** What must be confirmed before this text runs; undefined when nothing must. */
+export function mongoRunQuestion(text: string): MongoRunQuestion | undefined {
+  const parsed = parseMongoScript(text);
+  // The worker refuses it and says where the mistake is.
+  if (!parsed.ok) return undefined;
+  const asked = parsed.statements
+    .map(({ command }) => ({ command, reasons: guardMongoCommand(command).confirm }))
+    .filter(({ reasons }) => reasons.length > 0);
+  if (asked.length === 0) return undefined;
+  return {
+    commands: asked.map(({ command }) => shortText(redactMongoQuery(formatMongoCommand(command)))),
+    kinds: asked.map(({ command }) => command.kind),
+    reasons: [...new Set(asked.flatMap(({ reasons }) => reasons))]
+  };
+}
+
+function shortText(text: string): string {
+  return text.length > SHOWN_LENGTH ? `${text.slice(0, SHOWN_LENGTH)}…` : text;
+}

@@ -14,6 +14,8 @@ import { mongoSqlSyntaxCapabilities } from './caps/sqlSyntax';
 import { mongoTerminology } from './caps/terminology';
 import { keepOwnMongoOptions, sanitizeMongoNetworkOptions } from './mongoConfig';
 import { classifyMongoConnectError } from './mongoErrors';
+import { mongoReadOnlyVerdict } from './mongoRisk';
+import { redactMongoQuery } from './mongoRedactor';
 import { describeMongoUri, formatMongoUri, parseMongoUri } from './mongoUri';
 
 export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
@@ -34,11 +36,8 @@ export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
   typeKeywords: [],
   isPrimaryIndex: index => index.name === '_id_',
   classifyConnectError: classifyMongoConnectError,
-  // Nothing can run yet, so nothing is known to be a read.
-  readOnlyGuard: (_query, mode) =>
-    mode === 'mongo'
-      ? { allowed: false, reason: 'MongoDB queries are not available yet.' }
-      : undefined,
+  readOnlyGuard: (query, mode) => (mode === 'mongo' ? mongoReadOnlyVerdict(query) : undefined),
+  redactQuery: redactMongoQuery,
   parameterlessQueryModes: ['mongo'],
   // The connection test names the servers that did not answer.
   providesConnectionNote: true,
@@ -61,5 +60,7 @@ export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
 
 export * from './mongoConfig';
 export * from './mongoErrors';
+export * from './mongoGuard';
+export * from './mongoRedactor';
 export * from './mongoUri';
 export * from './mongoUriOptions';
