@@ -1,5 +1,13 @@
 import { createElement } from 'react';
-import { FileJson, ListOrdered, ListTree, Network, Workflow } from 'lucide-react';
+import {
+  Activity,
+  FileJson,
+  ListOrdered,
+  ListTree,
+  Network,
+  ScrollText,
+  Workflow
+} from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
 import {
@@ -17,6 +25,12 @@ import { forgetExplain } from './explain/explainMemory';
 import { LazyMongoExplainTab, MONGO_EXPLAIN_TAB_KIND } from './explain/explainTabKind';
 import { mongoIcon } from './icon';
 import { MongoAppEffects } from './MongoAppEffects';
+import {
+  LazyMongoInsightsTab,
+  LazyMongoLogsTab,
+  MONGO_INSIGHTS_TAB_KIND,
+  MONGO_LOGS_TAB_KIND
+} from './insights/insightsTabKinds';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
@@ -90,6 +104,22 @@ export const mongoRenderer = defineRendererExtension({
       title: 'Topology',
       component: LazyMongoTopologyTab,
       icon: () => createElement(Network, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_INSIGHTS_TAB_KIND,
+      title: 'Insights',
+      component: LazyMongoInsightsTab,
+      icon: () => createElement(Activity, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_LOGS_TAB_KIND,
+      title: 'Logs & Queries',
+      component: LazyMongoLogsTab,
+      icon: () => createElement(ScrollText, TAB_ICON),
       scope: 'session',
       persisted: true
     });

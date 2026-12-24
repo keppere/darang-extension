@@ -175,7 +175,7 @@ describe('the menu of a collection', () => {
       'Drop Collection (This connection is read-only)'
     ]);
     const enabled = databaseItems('shop', READ_ONLY).filter(item => !item.disabled);
-    expect(enabled.map(({ label }) => label)).toEqual(['Topology']);
+    expect(enabled.map(({ label }) => label)).toEqual(['Topology', 'Insights', 'Logs & Queries']);
   });
 });
 
@@ -184,7 +184,13 @@ describe('the menu of a database', () => {
     await pick(databaseItems(), 'Drop Database');
     expect(confirmAndDropDatabase).toHaveBeenCalledWith('c1', 'shop');
     const labels = databaseItems('admin').map(({ label }) => label);
-    expect(labels).toEqual(['Topology', 'New Collection…', 'Import into New Collection…']);
+    expect(labels).toEqual([
+      'Topology',
+      'Insights',
+      'Logs & Queries',
+      'New Collection…',
+      'Import into New Collection…'
+    ]);
   });
 
   it('opens the New Collection dialog, which creates and refreshes', async () => {
