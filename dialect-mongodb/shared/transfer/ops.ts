@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
-// The jobs and dialect ops of import and export, and the checks main runs on what the window asks for
-// (docs/MONGODB_INTEGRATION_PLAN.md, "Import and export jobs"). Documents cross as canonical EJSON, as in `../ops.ts`.
+// The jobs and dialect ops of import and export, and the checks main runs on what the window asks for.
+// Documents cross as canonical EJSON, as in `../ops.ts`.
 // ──────────────────────────────────────────────
 
 import {
