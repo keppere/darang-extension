@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BSON, type Collection, type Document, type MongoClient } from 'mongodb';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type {
   MongoDeleteTarget,
@@ -529,9 +529,15 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('writing to a %s', (name, port) => {
     await native.insertMany(ids.map(n => ({ _id: n, a: 'old' }) as Document));
     const edits = ids.map(n => fields(ejson({ _id: n, a: 'old' }), set(['a'], 'new')));
     const abort = new AbortController();
-    setTimeout(() => abort.abort(), 60);
     const request = { database, collection, edits, allOrNothing: false };
-    const { outcomes } = await applyEdits(adapter, request, abort.signal);
+    const saving = applyEdits(adapter, request, abort.signal);
+    // A stop before the first write would end the save without outcomes.
+    await vi.waitFor(async () => expect(await native.findOne({ a: 'new' })).not.toBeNull(), {
+      interval: 2,
+      timeout: 10_000
+    });
+    abort.abort();
+    const { outcomes } = await saving;
     const count = (kind: MongoWriteOutcome['kind']) =>
       kinds(outcomes).filter(k => k === kind).length;
     expect(outcomes).toHaveLength(300);
