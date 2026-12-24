@@ -1,10 +1,12 @@
 import type { QueryMode } from '@host/shared/dialects/queryExecution';
 import type {
   DialectQueryModeContribution,
-  QueryModeDestructiveConfirmText
+  QueryModeDestructiveConfirmText,
+  QueryModeExplainRequest
 } from '@host/renderer/dialects';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import { asksBeforeDangerous, isMongoReadOnly } from '@ext/dialect-mongodb/shared';
+import { explainedQuery } from '@ext/dialect-mongodb/shared/explainOps';
 import {
   assessMongoRisk,
   mongoRunQuestion,
@@ -60,6 +62,20 @@ function confirmText(
   };
 }
 
+async function showPlan({ text, connectionId, database }: QueryModeExplainRequest): Promise<void> {
+  const parsed = parseMongoScript(text);
+  if (!parsed.ok) throw new Error(parsed.error.message);
+  const [statement, ...others] = parsed.statements;
+  if (!statement) throw new Error('There is nothing to explain.');
+  if (others.length > 0) throw new Error('Select one statement to explain.');
+  if (!database) throw new Error('Choose the database of this query first.');
+  const explained = explainedQuery(statement.command);
+  if (!explained.ok) throw new Error(explained.reason);
+  // It reaches the stores of the window, which this module must load without.
+  const { openExplainTab } = await import('./explain/explainTabKind');
+  openExplainTab({ connectionId, database }, explained.query);
+}
+
 /** The `mongo` query mode: mongosh syntax, read by our own parser. */
 export const mongoQueryModes: Partial<Record<QueryMode, DialectQueryModeContribution>> = {
   mongo: {
@@ -89,6 +105,11 @@ export const mongoQueryModes: Partial<Record<QueryMode, DialectQueryModeContribu
     assessRisk: query => ({ risk: assessMongoRisk(query) }),
     runRefusal: (query, config) => mongoRunRefusal(query, isMongoReadOnly(config)),
     destructiveConfirm: confirmText,
+    explain: {
+      label: 'Explain Statement',
+      title: 'Show how the server would run the statement under the cursor, without running it',
+      show: showPlan
+    },
     runLabels: {
       mainTitlePrefix: 'Run the MongoDB statement under the cursor',
       currentLabel: 'Run Current Statement',

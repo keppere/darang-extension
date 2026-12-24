@@ -53,6 +53,26 @@ export const EMPTY_INDEX_FORM: IndexForm = {
   isHidden: false
 };
 
+/** What another view knows of an index the user is about to create. */
+export interface IndexFormStart {
+  readonly keys: readonly MongoNewIndexKey[];
+  readonly name?: string;
+  /** In shell syntax. */
+  readonly collation?: string;
+}
+
+export function startIndexForm(start: IndexFormStart | undefined): IndexForm {
+  if (!start) return EMPTY_INDEX_FORM;
+  const { keys, name = '', collation = '' } = start;
+  return {
+    ...EMPTY_INDEX_FORM,
+    keys: keys.map(({ field, kind }, id) => ({ id, field, kind })),
+    nextId: keys.length,
+    name,
+    collation
+  };
+}
+
 export function indexFormReducer(form: IndexForm, action: IndexFormAction): IndexForm {
   const changeKey = (id: number, change: Partial<MongoNewIndexKey>): IndexForm => ({
     ...form,

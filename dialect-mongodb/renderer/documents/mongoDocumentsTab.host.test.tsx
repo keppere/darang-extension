@@ -15,7 +15,8 @@ vi.hoisted(() => {
 vi.mock('@host/renderer/tabs', () => ({
   focusTab: vi.fn(),
   listTabs: vi.fn(() => []),
-  openTab: vi.fn(() => 'new-tab')
+  openTab: vi.fn(() => 'new-tab'),
+  updateTabPayload: vi.fn()
 }));
 const connection = vi.hoisted(() => ({ status: 'connected' }));
 vi.mock('@host/renderer/query', () => ({
@@ -269,6 +270,36 @@ describe('the filter bar', () => {
     expect(problem.querySelector('code > span')?.textContent).toBe('abc');
     expect(filterField().getAttribute('aria-invalid')).toBe('true');
     expect(callsOf('mongo.findPage')).toHaveLength(2);
+  });
+
+  it('explains what is typed, without finding it first', async () => {
+    await openTabWithDocuments();
+    fireEvent.click(screen.getByTestId('mongo-query-options'));
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: '{ total: -1 }' } });
+    fireEvent.change(filterField(), { target: { value: '{ total: 5 }' } });
+    fireEvent.click(screen.getByTestId('mongo-query-explain'));
+    expect(vi.mocked(openTab).mock.calls.at(-1)).toMatchObject([
+      'mongo-explain',
+      {
+        collection: 'orders',
+        query: {
+          kind: 'find',
+          filterEjson: '{"total":{"$numberInt":"5"}}',
+          optionsEjson: '{"sort":{"total":{"$numberInt":"-1"}}}'
+        }
+      },
+      { title: 'Explain: orders' }
+    ]);
+    expect(callsOf('mongo.findPage')).toHaveLength(2);
+  });
+
+  it('explains nothing while there is a mistake, and points at it', async () => {
+    await openTabWithDocuments();
+    vi.mocked(openTab).mockClear();
+    fireEvent.change(filterField(), { target: { value: '{ total: abc }' } });
+    fireEvent.click(screen.getByTestId('mongo-query-explain'));
+    expect(screen.getByTestId('mongo-query-problem').textContent).toContain('column 10');
+    expect(openTab).not.toHaveBeenCalled();
   });
 
   it('offers Reset when nothing matches', async () => {

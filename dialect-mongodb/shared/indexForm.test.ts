@@ -3,6 +3,7 @@ import {
   EMPTY_INDEX_FORM,
   indexFormReducer,
   readIndexForm,
+  startIndexForm,
   type IndexForm,
   type IndexFormAction
 } from './indexForm';
@@ -132,6 +133,30 @@ describe('index descriptions', () => {
       { field: 'd', kind: '2dsphere' }
     ] as const;
     expect(defaultIndexName(keys)).toBe('a_1_b.c_-1_d_2dsphere');
+  });
+});
+
+it('starts filled in, and goes on from there', () => {
+  expect(startIndexForm(undefined)).toBe(EMPTY_INDEX_FORM);
+  const start = startIndexForm({
+    keys: [
+      { field: 'status', kind: 'asc' },
+      { field: 'at', kind: 'desc' }
+    ],
+    collation: '{ locale: "en" }'
+  });
+  const added = indexFormReducer(start, { type: 'addKey' });
+  expect(new Set(added.keys.map(({ id }) => id)).size).toBe(3);
+  const result = readIndexForm(start);
+  expect(result).toMatchObject({
+    ok: true,
+    request: {
+      keys: [
+        { field: 'status', kind: 'asc' },
+        { field: 'at', kind: 'desc' }
+      ],
+      collationEjson: '{"locale":"en"}'
+    }
   });
 });
 

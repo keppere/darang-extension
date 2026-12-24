@@ -6,7 +6,8 @@
 // only if documents with the same sort value keep their places from one page to the next.
 // ──────────────────────────────────────────────
 
-import { sameMongoValue, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
+import { sameCollation } from '@ext/dialect-mongodb/shared/indexOps';
+import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import {
   mongoObject,
   objectEntry,
@@ -203,12 +204,6 @@ function givesOrder(
     else if (!pinned.has(field)) return false;
   }
   return at === sort.entries.length;
-}
-
-/** The locale alone would miss `strength`; the server fills in the options that were left out, so compare those given. */
-function sameCollation(index: MongoObject | undefined, wanted: MongoObject | undefined): boolean {
-  if (!index || !wanted) return index === wanted;
-  return wanted.entries.every(([name, value]) => sameMongoValue(objectEntry(index, name), value));
 }
 
 /**

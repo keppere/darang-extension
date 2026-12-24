@@ -21,7 +21,7 @@ vi.mock('../mongo.api', () => ({ callMongo: vi.fn() }));
 import { confirmByName, hostDialogs } from '@host/renderer/dialogs';
 import type { OwnItemsContext } from '@host/renderer/explorerMenus';
 import { confirmAndDropDatabase } from '@host/renderer/schemaObjects';
-import { dropTabs, listTabs, openTab, renameTab } from '@host/renderer/tabs';
+import { dropTabs, listTabs, openTab, renameTab, updateTabPayload } from '@host/renderer/tabs';
 import type { MenuItem } from '@host/renderer/ui';
 import { callMongo } from '../mongo.api';
 import { mongoCollectionItems, mongoDatabaseItems } from './collectionMenus';
@@ -117,7 +117,8 @@ describe('the menu of a collection', () => {
     expect(dropTabs).toHaveBeenCalledWith([
       'mongo-documents-1',
       'mongo-schema-1',
-      'mongo-indexes-1'
+      'mongo-indexes-1',
+      'mongo-explain-1'
     ]);
     expect(refreshDatabase).toHaveBeenCalledWith('shop');
   });
@@ -134,8 +135,16 @@ describe('the menu of a collection', () => {
     expect(vi.mocked(renameTab).mock.calls).toEqual([
       ['mongo-documents-1', 'sales'],
       ['mongo-schema-1', 'Schema: sales'],
-      ['mongo-indexes-1', 'Indexes: sales']
+      ['mongo-indexes-1', 'Indexes: sales'],
+      ['mongo-explain-1', 'Explain: sales']
     ]);
+    // The query of an Explain tab names the collection too.
+    const change = vi.mocked(updateTabPayload).mock.calls.at(-1)?.[2];
+    const query = { kind: 'find', collection: 'orders' };
+    expect(change?.({ collection: 'orders', query } as never)).toEqual({
+      collection: 'sales',
+      query: { kind: 'find', collection: 'sales' }
+    });
     expect(refreshDatabase).toHaveBeenCalled();
   });
 

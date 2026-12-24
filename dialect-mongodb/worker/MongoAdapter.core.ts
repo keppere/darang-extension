@@ -12,6 +12,7 @@ import type { ConnectionConfig } from '@shared/types/connection.types';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import {
+  asksBeforeDangerous,
   formatMongoNode,
   asksBeforeDangerous,
   isMongoReadOnly,

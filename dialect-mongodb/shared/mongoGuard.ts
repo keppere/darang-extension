@@ -81,7 +81,8 @@ export function guardMongoCommand(command: MongoCommand, database?: string): Mon
   const found = namesIn(commandValues(command));
   const stages = [...WRITING_STAGES.keys()].filter(stage => found.has(stage));
   const scripts = [...SERVER_JAVASCRIPT].filter(name => found.has(name));
-  const refusal = internalRefusal(found);
+  const internal = internalRefusal(found);
+  const refusal = internal ?? explainRefusal(command);
   const unread = whyNotRead(command);
   const isWrite = unread !== undefined || stages.length > 0;
 
@@ -91,7 +92,7 @@ export function guardMongoCommand(command: MongoCommand, database?: string): Mon
     ...(scripts.length > 0 ? [`It runs JavaScript on the server (${scripts.join(', ')}).`] : [])
   ];
   const readOnlyRefusal =
-    refusal ??
+    internal ??
     unread ??
     (stages.length > 0
       ? `${stages.join(' and ')} cannot run on a read-only connection.`
@@ -105,6 +106,42 @@ export function guardMongoCommand(command: MongoCommand, database?: string): Mon
     ...(refusal ? { refusal } : {}),
     ...(readOnlyRefusal ? { readOnlyRefusal } : {})
   };
+}
+
+/** The first stage in the value that writes, at any depth. */
+export function writingStageIn(value: MongoValue): string | undefined {
+  const names = namesIn([value]);
+  return [...WRITING_STAGES.keys()].find(stage => names.has(stage));
+}
+
+/**
+ * An explain is for looking, so it never gets to run something that writes: whether the server would then write differs
+ * between commands and versions. `queryPlanner` runs nothing.
+ */
+function explainRefusal(command: MongoCommand): string | undefined {
+  const stage = explainRunsWrite(command);
+  return (
+    stage &&
+    `An explain that runs the query cannot be used with ${stage}. Use the verbosity "queryPlanner", which only plans it.`
+  );
+}
+
+/** What would write if the explained command ran, unless it is only planned. */
+function explainRunsWrite(command: MongoCommand): string | undefined {
+  if (command.kind === 'explain') {
+    if (command.verbosity === 'queryPlanner') return undefined;
+    return commandValues(command.command).map(writingStageIn).find(Boolean);
+  }
+  if (command.kind !== 'runCommand' && command.kind !== 'adminCommand') return undefined;
+  if (commandName(command.command) !== 'explain') return undefined;
+  // Without a verbosity the server runs the command.
+  const verbosity = objectEntry(command.command, 'verbosity');
+  if (verbosity?.kind === 'string' && verbosity.value === 'queryPlanner') return undefined;
+  const [, explained] = command.command.entries[0];
+  if (explained.kind !== 'object') return undefined;
+  const name = commandName(explained);
+  if (name !== undefined && !EXPLAINED_READS.has(name)) return `"${name}"`;
+  return writingStageIn(explained);
 }
 
 function internalRefusal(names: ReadonlySet<string>): string | undefined {
