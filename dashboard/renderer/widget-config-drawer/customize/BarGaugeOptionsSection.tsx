@@ -1,6 +1,7 @@
 import type { DashboardWidgetOptions } from '@shared/types/query.types';
-import { Combobox, Input } from '@host/renderer/ui';
+import { Checkbox, Combobox, Input } from '@host/renderer/ui';
 import { AccordionSection } from '../AccordionSection';
+import { optionalNumber } from '../options/optionalNumber';
 
 interface BarGaugeOptionsSectionProps {
   isOpen: boolean;
@@ -48,27 +49,53 @@ export function BarGaugeOptionsSection({
           />
         </div>
 
+        <div className="flex flex-col gap-1">
+          <label className="text-text-muted text-[10px] uppercase">Bar color</label>
+          <Combobox
+            options={[
+              { value: 'palette', label: 'Palette (one color per bar)' },
+              { value: 'thresholds', label: 'Threshold step of its value' }
+            ]}
+            value={options.barGaugeColorMode ?? 'palette'}
+            onChange={val =>
+              opt(
+                'barGaugeColorMode',
+                val === 'palette' ? undefined : (val as DashboardWidgetOptions['barGaugeColorMode'])
+              )
+            }
+          />
+        </div>
+
+        <Checkbox
+          checked={options.barGaugeShowValue !== false}
+          onChange={e => opt('barGaugeShowValue', e.target.checked ? undefined : false)}
+          label="Show values"
+        />
+
         <Input
-          label="Row height (px)"
+          label="Bar thickness (px)"
           type="number"
-          min="16"
+          min="4"
           max="80"
-          value={String(options.barGaugeRowHeight ?? 28)}
-          onChange={e => opt('barGaugeRowHeight', parseInt(e.target.value) || 28)}
+          value={options.barGaugeRowHeight !== undefined ? String(options.barGaugeRowHeight) : ''}
+          placeholder="14"
+          onChange={e => opt('barGaugeRowHeight', optionalNumber(e.target.value))}
         />
 
         <div className="grid grid-cols-2 gap-2">
           <Input
             label="Min"
             type="number"
-            value={String(options.gaugeMin ?? 0)}
-            onChange={e => opt('gaugeMin', parseFloat(e.target.value) || 0)}
+            value={options.gaugeMin !== undefined ? String(options.gaugeMin) : ''}
+            placeholder="0"
+            onChange={e => opt('gaugeMin', optionalNumber(e.target.value))}
           />
           <Input
             label="Max"
             type="number"
-            value={String(options.gaugeMax ?? 100)}
-            onChange={e => opt('gaugeMax', parseFloat(e.target.value) || 100)}
+            value={options.gaugeMax !== undefined ? String(options.gaugeMax) : ''}
+            placeholder="From data"
+            onChange={e => opt('gaugeMax', optionalNumber(e.target.value))}
           />
         </div>
       </div>

@@ -1,24 +1,16 @@
 import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { columnNumbers, reduceValues } from '@ext/dashboard/renderer/utils/fieldDisplay';
 
 export function buildGaugeChartOption(ctx: ChartBuilderContext): echarts.EChartsOption {
   const { title, rows, fields, valueColumn, options, fieldConfig, chartColors, baseOption } = ctx;
 
   const valCol = valueColumn || fields[0]?.name || '';
-  const rawVal = Number(rows[0]?.[valCol]) || 0;
-  const min =
-    options?.gaugeMin !== undefined
-      ? options.gaugeMin
-      : options?.min !== undefined
-        ? options.min
-        : 0;
-  const max =
-    options?.gaugeMax !== undefined
-      ? options.gaugeMax
-      : options?.max !== undefined
-        ? options.max
-        : 100;
+  // One number from the column's rows; the first row unless a calculation is chosen (what gauges always showed).
+  const rawVal = reduceValues(columnNumbers(rows, valCol), options?.valueCalc ?? 'first') ?? 0;
+  const min = options?.gaugeMin ?? fieldConfig?.min ?? options?.min ?? 0;
+  const max = options?.gaugeMax ?? fieldConfig?.max ?? options?.max ?? 100;
 
   const unit = fieldConfig?.unit || options?.unit;
   const decimals = fieldConfig?.decimals;

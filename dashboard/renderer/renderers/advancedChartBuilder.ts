@@ -3,6 +3,31 @@ import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
+import { buildStateTimelineOption, buildStatusHistoryOption } from './timelineChartBuilder';
+
+/** The words of a column name: `openPrice`, `open_price` and `Open Price` all hold "open". */
+function nameWords(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+/**
+ * The column a candlestick reads a price from: the one the user picked, else the first whose name holds one of the
+ * words (whole words, so "flow" is not a low and "disclosed" is not a close), else the column at the fallback index.
+ */
+function candleColumn(
+  names: readonly string[],
+  picked: string | undefined,
+  words: readonly string[],
+  fallbackIndex: number
+): string {
+  if (picked && names.includes(picked)) return picked;
+  return names.find(n => nameWords(n).some(w => words.includes(w))) ?? names[fallbackIndex] ?? '';
+}
 
 // ── Heatmap color scheme presets ─────────────────────────────────────────────
 const HEATMAP_SCHEMES: Record<string, string[]> = {
@@ -226,64 +251,123 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
 
   // ── CANDLESTICK CHART ────────────────────────────────────────────────────
   if (effectiveType === 'candlestick') {
-    const xCol = xAxisColumn || (fields[0]?.name ?? '');
-    const openCol =
-      fields.find(f => f.name.toLowerCase().includes('open'))?.name || fields[1]?.name || '';
-    const closeCol =
-      fields.find(f => f.name.toLowerCase().includes('close'))?.name || fields[2]?.name || '';
-    const lowCol =
-      fields.find(f => f.name.toLowerCase().includes('low') || f.name.toLowerCase().includes('min'))
-        ?.name ||
-      fields[3]?.name ||
-      '';
-    const highCol =
-      fields.find(
-        f => f.name.toLowerCase().includes('high') || f.name.toLowerCase().includes('max')
-      )?.name ||
-      fields[4]?.name ||
-      '';
+    const names = fields.map(f => f.name);
+    const xCol = xAxisColumn || (names[0] ?? '');
+    const openCol = candleColumn(names, options?.candleOpenColumn, ['open', 'o'], 1);
+    const closeCol = candleColumn(names, options?.candleCloseColumn, ['close', 'c'], 2);
+    const lowCol = candleColumn(names, options?.candleLowColumn, ['low', 'min', 'l'], 3);
+    const highCol = candleColumn(names, options?.candleHighColumn, ['high', 'max', 'h'], 4);
+    const volumeCol = candleColumn(names, options?.candleVolumeColumn, ['volume', 'vol', 'v'], -1);
+    const showVolume = !!options?.candleShowVolume && volumeCol !== '';
 
     // ── User-configurable candle colors ──
     const upColor = options?.candleUpColor || 'var(--color-success)';
     const downColor = options?.candleDownColor || 'var(--color-error)';
     const wickColor = options?.candleWickColor || undefined; // fall back to same as body
 
+    const categories = rows.map(r => formatAxisCategoryValue(r[xCol], options?.dateFormat));
+    const ohlc = rows.map(r => [
+      toNumberOrNull(r[openCol]),
+      toNumberOrNull(r[closeCol]),
+      toNumberOrNull(r[lowCol]),
+      toNumberOrNull(r[highCol])
+    ]);
+    const axisLabel = {
+      color: options?.textColor || 'var(--color-text-muted)',
+      fontSize: 10
+    };
+    const priceFormatter = (val: number) => {
+      if (unit && unit !== 'none') return formatValue(val, unit, decimals);
+      if (decimals !== undefined) return val.toFixed(decimals);
+      return val.toLocaleString();
+    };
+    const baseGrid = (baseOption.grid ?? {}) as Record<string, unknown>;
+
+    const candleSeries: echarts.SeriesOption = {
+      name: title || 'Price',
+      type: 'candlestick' as const,
+      itemStyle: {
+        color: upColor,
+        color0: downColor,
+        borderColor: wickColor || upColor,
+        borderColor0: wickColor || downColor
+      },
+      data: ohlc
+    };
+
+    if (!showVolume) {
+      return {
+        ...baseOption,
+        xAxis: {
+          type: 'category' as const,
+          data: categories,
+          axisLabel,
+          splitLine: { show: options?.showGrid !== false }
+        },
+        yAxis: {
+          type: 'value' as const,
+          scale: true,
+          axisLabel: { ...axisLabel, formatter: priceFormatter },
+          splitLine: { show: options?.showGrid !== false }
+        },
+        series: [candleSeries]
+      };
+    }
+
+    // ── Volume: a second grid under the candles, bars colored by the candle's direction ──
     return {
       ...baseOption,
-      xAxis: {
-        type: 'category' as const,
-        data: rows.map(r => formatAxisCategoryValue(r[xCol], options?.dateFormat)),
-        axisLabel: {
-          color: options?.textColor || 'var(--color-text-muted)',
-          fontSize: 10
-        },
-        splitLine: { show: options?.showGrid !== false }
-      },
-      yAxis: {
-        type: 'value' as const,
-        scale: true,
-        axisLabel: {
-          color: options?.textColor || 'var(--color-text-muted)',
-          fontSize: 10
-        },
-        splitLine: { show: options?.showGrid !== false }
-      },
-      series: [
+      grid: [
+        { ...baseGrid, bottom: '30%' },
+        { ...baseGrid, top: '74%' }
+      ],
+      xAxis: [
         {
-          name: title,
-          type: 'candlestick' as const,
-          itemStyle: {
-            color: upColor,
-            color0: downColor,
-            borderColor: wickColor || upColor,
-            borderColor0: wickColor || downColor
+          type: 'category' as const,
+          data: categories,
+          axisLabel: { show: false },
+          splitLine: { show: options?.showGrid !== false }
+        },
+        {
+          type: 'category' as const,
+          gridIndex: 1,
+          data: categories,
+          axisLabel
+        }
+      ],
+      yAxis: [
+        {
+          type: 'value' as const,
+          scale: true,
+          axisLabel: { ...axisLabel, formatter: priceFormatter },
+          splitLine: { show: options?.showGrid !== false }
+        },
+        {
+          type: 'value' as const,
+          gridIndex: 1,
+          splitNumber: 2,
+          axisLabel: {
+            ...axisLabel,
+            formatter: (v: number) => formatValue(v, 'short', 1)
           },
-          data: rows.map(r => [
-            Number(r[openCol]) || 0,
-            Number(r[closeCol]) || 0,
-            Number(r[lowCol]) || 0,
-            Number(r[highCol]) || 0
-          ])
+          splitLine: { show: false }
+        }
+      ],
+      series: [
+        candleSeries,
+        {
+          name: volumeCol,
+          type: 'bar' as const,
+          xAxisIndex: 1,
+          yAxisIndex: 1,
+          data: rows.map((r, i) => {
+            const [open, close] = ohlc[i];
+            const rising = (close ?? 0) >= (open ?? 0);
+            return {
+              value: toNumberOrNull(r[volumeCol]),
+              itemStyle: { color: rising ? upColor : downColor, opacity: 0.5 }
+            };
+          })
         }
       ]
     };
@@ -577,45 +661,9 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
     };
   }
 
-  // ── STATE TIMELINE ───────────────────────────────────────────────────────
-  if (effectiveType === 'statetimeline') {
-    const xCol = xAxisColumn || fields[0]?.name || '';
-    const stateCol = valueColumn || fields[1]?.name || fields[0]?.name || '';
-
-    const states = Array.from(new Set(rows.map(r => String(r[stateCol] || ''))));
-    const xData = rows.map(r => formatAxisCategoryValue(r[xCol], options?.dateFormat));
-
-    const series = states.map((stateVal, idx) => ({
-      name: stateVal,
-      type: 'bar' as const,
-      stack: 'timeline',
-      data: rows.map(r => (String(r[stateCol] || '') === stateVal ? 1 : 0)),
-      itemStyle: {
-        color: getSeriesColor(stateVal, idx)
-      }
-    }));
-
-    return {
-      ...baseOption,
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' }
-      },
-      xAxis: {
-        type: 'category' as const,
-        data: xData,
-        axisLabel: {
-          color: options?.textColor || 'var(--color-text-muted)',
-          fontSize: 10
-        }
-      },
-      yAxis: {
-        type: 'value' as const,
-        show: false
-      },
-      series
-    };
-  }
+  // ── STATE TIMELINE / STATUS HISTORY ──────────────────────────────────────
+  if (effectiveType === 'statetimeline') return buildStateTimelineOption(ctx);
+  if (effectiveType === 'statushistory') return buildStatusHistoryOption(ctx);
 
   return null;
 }

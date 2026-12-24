@@ -3,6 +3,8 @@ import type { ChartBuilderContext, ChartDataValue } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue, formatDateAxisLabel } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
+import { withThresholds } from './thresholdSeries';
 
 export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsOption {
   const {
@@ -41,7 +43,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
         ? ('start' as const)
         : undefined,
       stack:
-        ['stackedarea', 'stackedarea100', 'steppedarea', 'stackedsteppedarea100'].includes(
+        ['stackedarea', 'stackedarea100', 'stackedsteppedarea', 'stackedsteppedarea100'].includes(
           effectiveType
         ) || options?.stacked
           ? 'total'
@@ -81,11 +83,11 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
         }
       },
       data: rows.map(r => {
-        const yVal = Number(r[col]);
-        let finalY = isNaN(yVal) ? 0 : yVal;
+        // An empty or non-numeric cell is a gap in the line (joined or not by plotNullValues), never a zero.
+        let finalY = toNumberOrNull(r[col]);
 
-        if (is100Percent) {
-          const rowSum = yCols.reduce((sum, c) => sum + Math.abs(Number(r[c]) || 0), 0);
+        if (is100Percent && finalY !== null) {
+          const rowSum = yCols.reduce((sum, c) => sum + Math.abs(toNumberOrNull(r[c]) ?? 0), 0);
           finalY = rowSum === 0 ? 0 : (finalY / rowSum) * 100;
         }
 
@@ -96,6 +98,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
       })
     };
   });
+  const seriesWithThresholds = withThresholds(series, ctx, 'yAxis', yCols, is100Percent);
 
   return {
     ...baseOption,
@@ -177,7 +180,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
         }
       }
     },
-    series
+    series: seriesWithThresholds
   };
 }
 
@@ -209,10 +212,7 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
       name: col,
       type: comboType,
       smooth: !!options?.smooth,
-      data: rows.map(r => {
-        const yVal = Number(r[col]);
-        return isNaN(yVal) ? 0 : yVal;
-      }),
+      data: rows.map(r => toNumberOrNull(r[col])),
       showSymbol: comboType === 'line' ? options?.showPoints !== false : undefined,
       symbolSize:
         comboType === 'line'
@@ -279,6 +279,6 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
         }
       }
     },
-    series
+    series: withThresholds(series, ctx, 'yAxis', yCols)
   };
 }

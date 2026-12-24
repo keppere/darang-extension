@@ -1,5 +1,11 @@
 import React from 'react';
-import type { DashboardWidgetOptions } from '@shared/types/query.types';
+import type { DashboardWidgetOptions, FieldConfig, ValueMapping } from '@shared/types/query.types';
+import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import {
+  applyValueMappings,
+  thresholdColorFor,
+  toNumberOrNull
+} from '@ext/dashboard/renderer/utils/fieldDisplay';
 import type { DashboardWidgetField } from './types';
 
 function getContainerStyle(options?: DashboardWidgetOptions): React.CSSProperties {
@@ -33,163 +39,194 @@ interface BarGaugeProps {
   labelColumn?: string;
   valueColumn?: string;
   options?: DashboardWidgetOptions;
-  chartColors: string[];
+  fieldConfig?: FieldConfig;
+  /** Palette color of the n-th bar (an explicit series color for its label wins). */
+  getSeriesColor: (key: string, index: number) => string;
 }
 
-export function BarGaugeRenderer({
+interface BarGaugeItem {
+  name: string;
+  /** Share of the track filled, 0 to 100. */
+  pct: number;
+  text: string;
+  color: string;
+}
+
+/** Each row as a bar: its label, how full it is, its value's text and its color. */
+function barGaugeItems({
   rows,
   fields,
   labelColumn,
   valueColumn,
   options,
-  chartColors
-}: BarGaugeProps) {
+  fieldConfig,
+  getSeriesColor
+}: BarGaugeProps): BarGaugeItem[] {
   const labelCol = labelColumn || fields[0]?.name || '';
   const valCol =
     valueColumn || fields.find(f => f.name !== labelCol)?.name || fields[0]?.name || '';
-
-  const minVal =
-    options?.gaugeMin !== undefined
-      ? options.gaugeMin
-      : options?.min !== undefined
-        ? options.min
-        : 0;
-  const maxVal =
-    options?.gaugeMax !== undefined
-      ? options.gaugeMax
-      : options?.max !== undefined
-        ? options.max
-        : Math.max(...rows.map(r => Number(r[valCol]) || 0), 1) * 1.1;
+  const values = rows.map(r => toNumberOrNull(r[valCol]));
+  const dataMax = Math.max(...values.map(v => v ?? 0), 1) * 1.1;
+  const minVal = options?.gaugeMin ?? fieldConfig?.min ?? options?.min ?? 0;
+  const maxVal = options?.gaugeMax ?? fieldConfig?.max ?? options?.max ?? dataMax;
   const range = maxVal - minVal || 1;
+  const unit = fieldConfig?.unit || options?.unit;
+  const decimals = fieldConfig?.decimals;
+  const byThresholds = options?.barGaugeColorMode === 'thresholds';
 
-  // ── barGaugeOrientation: 'horizontal' (default) or 'vertical' ──
+  return rows.map((r, i) => {
+    const name = String(r[labelCol] ?? '') || `Row ${i + 1}`;
+    const val = values[i];
+    const mapped = applyValueMappings(r[valCol], fieldConfig?.mappings);
+    const formatted =
+      val === null
+        ? '-'
+        : unit && unit !== 'none'
+          ? formatValue(val, unit, decimals)
+          : decimals !== undefined && !Number.isInteger(val)
+            ? val.toFixed(decimals)
+            : val.toLocaleString();
+    const color =
+      mapped?.color ??
+      (byThresholds && val !== null
+        ? thresholdColorFor(val, fieldConfig?.thresholds, minVal, maxVal)
+        : undefined) ??
+      getSeriesColor(name, i);
+    return {
+      name,
+      pct: val === null ? 0 : Math.min(Math.max(((val - minVal) / range) * 100, 0), 100),
+      text: mapped?.text ?? formatted,
+      color
+    };
+  });
+}
+
+const LCD_SEGMENTS = 20;
+
+function LcdSegments({ pct, color, vertical }: { pct: number; color: string; vertical: boolean }) {
+  return (
+    <div
+      className={`flex h-full w-full gap-px overflow-hidden rounded ${vertical ? 'flex-col-reverse' : ''}`}
+    >
+      {Array.from({ length: LCD_SEGMENTS }).map((_, seg) => {
+        const segPct = ((seg + 1) / LCD_SEGMENTS) * 100;
+        const lit = segPct <= pct;
+        return (
+          <div
+            key={seg}
+            className="flex-1 rounded-sm"
+            style={{
+              backgroundColor: lit ? color : 'var(--color-bg-base)',
+              opacity: lit ? 0.5 + (segPct / 100) * 0.5 : 0.2
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+export function BarGaugeRenderer(props: BarGaugeProps) {
+  const { options } = props;
+  const items = barGaugeItems(props);
   const isVertical = options?.barGaugeOrientation === 'vertical';
-  // ── barGaugeRowHeight: height of each bar track in px (default 14) ──
+  // ── barGaugeRowHeight: thickness of each bar track in px ──
   const trackHeight = options?.barGaugeRowHeight ?? 14;
   // ── barGaugeMode: 'basic' | 'lcd' | 'gradient' ──
   const gaugeMode = options?.barGaugeMode ?? 'basic';
-
+  const showValue = options?.barGaugeShowValue !== false;
   const containerStyle = getContainerStyle(options);
 
+  const fillStyle = (item: BarGaugeItem): React.CSSProperties =>
+    gaugeMode === 'gradient'
+      ? {
+          background: `linear-gradient(${isVertical ? 'to top' : 'to right'}, var(--color-bg-base), ${item.color})`
+        }
+      : { backgroundColor: item.color };
+
   if (isVertical) {
-    // Vertical layout: bars go column-by-column
     return (
       <div
-        className="bg-bg-panel flex h-full w-full flex-row items-end gap-3 overflow-x-auto rounded p-4 text-xs transition-all"
+        className="bg-bg-panel flex h-full w-full flex-row items-stretch gap-3 overflow-x-auto rounded p-4 text-xs transition-all"
         style={containerStyle}
       >
-        {rows.map((r, i) => {
-          const name = String(r[labelCol] || `Row ${i + 1}`);
-          const val = Number(r[valCol]) || 0;
-          const pct = Math.min(Math.max(((val - minVal) / range) * 100, 0), 100);
-          const color = chartColors[i % chartColors.length];
-          const barBg =
-            gaugeMode === 'gradient'
-              ? `linear-gradient(to top, ${color}, var(--color-bg-base))`
-              : color;
-
-          return (
+        {items.map((item, i) => (
+          <div
+            key={i}
+            className="flex flex-1 flex-col items-center gap-1"
+            style={{ minWidth: Math.max(32, trackHeight) }}
+          >
+            {showValue && (
+              <span
+                className="font-mono text-[10px]"
+                style={{ color: options?.textColor || item.color }}
+              >
+                {item.text}
+              </span>
+            )}
             <div
-              key={i}
-              className="flex flex-1 flex-col items-center gap-1"
-              style={{ minWidth: Math.max(32, trackHeight) }}
+              className="bg-bg-base relative min-h-[60px] flex-1 overflow-hidden rounded-sm"
+              style={{ width: `${trackHeight}px` }}
             >
-              <span
-                className="text-text-muted font-mono text-[10px]"
-                style={{ color: options?.textColor }}
-              >
-                {val.toLocaleString()}
-              </span>
-              <div
-                className="bg-bg-base w-full flex-1 overflow-hidden rounded-sm"
-                style={{ minHeight: '80px', width: `${trackHeight}px` }}
-              >
+              {gaugeMode === 'lcd' ? (
+                <LcdSegments pct={item.pct} color={item.color} vertical />
+              ) : (
                 <div
-                  className="w-full rounded-sm transition-all duration-300"
-                  style={{
-                    height: `${pct}%`,
-                    marginTop: `${100 - pct}%`,
-                    background: barBg
-                  }}
+                  className="absolute inset-x-0 bottom-0 rounded-sm transition-all duration-300"
+                  style={{ height: `${item.pct}%`, ...fillStyle(item) }}
                 />
-              </div>
-              <span
-                className="text-text-primary text-center text-[10px] leading-tight font-medium"
-                style={{ color: options?.textColor, maxWidth: 60 }}
-              >
-                {name}
-              </span>
+              )}
             </div>
-          );
-        })}
+            <span
+              className="text-text-primary text-center text-[10px] leading-tight font-medium"
+              style={{ color: options?.textColor, maxWidth: 80 }}
+            >
+              {item.name}
+            </span>
+          </div>
+        ))}
       </div>
     );
   }
 
-  // Horizontal layout (default)
   return (
     <div
       className="bg-bg-panel flex h-full w-full flex-col gap-2 overflow-y-auto rounded p-4 text-xs transition-all"
       style={containerStyle}
     >
-      {rows.map((r, i) => {
-        const name = String(r[labelCol] || `Row ${i + 1}`);
-        const val = Number(r[valCol]) || 0;
-        const pct = Math.min(Math.max(((val - minVal) / range) * 100, 0), 100);
-        const color = chartColors[i % chartColors.length];
-
-        // ── lcd mode: segmented bar ──
-        const isLcd = gaugeMode === 'lcd';
-        // ── gradient mode: fade from color to dim ──
-        const isGradient = gaugeMode === 'gradient';
-        const barStyle: React.CSSProperties = isGradient
-          ? {
-              width: `${pct}%`,
-              background: `linear-gradient(to right, ${color}, var(--color-bg-base))`
-            }
-          : { width: `${pct}%`, backgroundColor: color };
-
-        return (
-          <div key={i} className="flex flex-col gap-1">
-            <div className="flex justify-between text-xs">
-              <span className="text-text-primary font-medium" style={{ color: options?.textColor }}>
-                {name}
-              </span>
-              <span className="text-text-muted font-mono" style={{ color: options?.textColor }}>
-                {val.toLocaleString()}
-              </span>
-            </div>
-            {isLcd ? (
-              // LCD: render segmented blocks
-              <div
-                className="flex w-full gap-px overflow-hidden rounded"
-                style={{ height: trackHeight }}
+      {items.map((item, i) => (
+        <div key={i} className="flex flex-col gap-1">
+          <div className="flex justify-between gap-2 text-xs">
+            <span
+              className="text-text-primary truncate font-medium"
+              style={{ color: options?.textColor }}
+            >
+              {item.name}
+            </span>
+            {showValue && (
+              <span
+                className="shrink-0 font-mono"
+                style={{ color: options?.textColor || item.color }}
               >
-                {Array.from({ length: 20 }).map((_, seg) => {
-                  const segPct = ((seg + 1) / 20) * 100;
-                  return (
-                    <div
-                      key={seg}
-                      className="flex-1 rounded-sm"
-                      style={{
-                        backgroundColor: segPct <= pct ? color : 'var(--color-bg-base)',
-                        opacity: segPct <= pct ? 0.5 + (segPct / 100) * 0.5 : 0.2
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            ) : (
-              <div
-                className="bg-bg-base w-full overflow-hidden rounded-full"
-                style={{ height: trackHeight }}
-              >
-                <div className="h-full rounded-full transition-all duration-300" style={barStyle} />
-              </div>
+                {item.text}
+              </span>
             )}
           </div>
-        );
-      })}
+          <div
+            className="bg-bg-base w-full overflow-hidden rounded-full"
+            style={{ height: trackHeight }}
+          >
+            {gaugeMode === 'lcd' ? (
+              <LcdSegments pct={item.pct} color={item.color} vertical={false} />
+            ) : (
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{ width: `${item.pct}%`, ...fillStyle(item) }}
+              />
+            )}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -305,9 +342,11 @@ interface TableRendererProps {
   rows: Record<string, unknown>[];
   fields: DashboardWidgetField[];
   options?: DashboardWidgetOptions;
+  /** Value mappings: a matched cell shows the mapping's text and is tinted with its color. */
+  mappings?: ValueMapping[];
 }
 
-export function TableRenderer({ rows, fields, options }: TableRendererProps) {
+export function TableRenderer({ rows, fields, options, mappings }: TableRendererProps) {
   const containerStyle = getContainerStyle(options);
 
   // ── tableStriped: alternate row shading ──
@@ -348,6 +387,27 @@ export function TableRenderer({ rows, fields, options }: TableRendererProps) {
                     // If this is the color column, show a colored badge
                     const isCellColorCol = f.name === colorCol;
                     const cellColor = isCellColorCol ? String(r[f.name] || '') : undefined;
+                    const mapped = isCellColorCol ? null : applyValueMappings(r[f.name], mappings);
+
+                    if (mapped) {
+                      return (
+                        <td
+                          key={f.name}
+                          className="px-3 py-1.5 font-medium whitespace-nowrap"
+                          style={{
+                            color: mapped.color || options?.textColor,
+                            backgroundColor: mapped.color
+                              ? `color-mix(in srgb, ${mapped.color} 14%, transparent)`
+                              : undefined
+                          }}
+                        >
+                          {mapped.text ??
+                            (r[f.name] === null || r[f.name] === undefined
+                              ? ''
+                              : String(r[f.name]))}
+                        </td>
+                      );
+                    }
 
                     return (
                       <td

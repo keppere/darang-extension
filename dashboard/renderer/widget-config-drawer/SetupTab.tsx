@@ -15,6 +15,8 @@ import {
   MaxRowsOption
 } from './options';
 import { TransformationEditor } from './TransformationEditor';
+import { mappingFieldsFor, type MappingSlot } from './dataMappings';
+import { detectWidgetType } from '@ext/dashboard/renderer/utils/dashboard';
 
 interface SetupTabProps {
   type: DashboardWidgetType;
@@ -70,8 +72,8 @@ export function SetupTab({
   valueColumn,
   setValueColumn,
   availableColumns,
-  options: _options,
-  setOptions: _setOptions,
+  options,
+  setOptions,
   timeRange,
   setTimeRange,
   refreshInterval,
@@ -97,6 +99,54 @@ export function SetupTab({
     getConnectionCapabilities(selected.dialect).nativeReadOnlyMode === 'none';
   const selectedOffersQueryModes =
     offersQueryModes ?? (selected !== undefined && offersQueryModeChoice(selected.dialect));
+
+  // Auto-detect maps columns for the type it would draw.
+  const effectiveType = type === 'auto' ? detectWidgetType(output || null) : type;
+  const mappingFields = mappingFieldsFor(effectiveType);
+
+  const optionKey: Partial<Record<MappingSlot, keyof DashboardWidgetOptions>> = {
+    group: 'timelineGroupColumn',
+    open: 'candleOpenColumn',
+    high: 'candleHighColumn',
+    low: 'candleLowColumn',
+    close: 'candleCloseColumn',
+    volume: 'candleVolumeColumn'
+  };
+
+  const mappingValue = (slot: MappingSlot): string => {
+    switch (slot) {
+      case 'x':
+        return xAxisColumn;
+      case 'y':
+        return yAxisColumns[0] ?? '';
+      case 'label':
+        return labelColumn;
+      case 'value':
+        return valueColumn;
+      default: {
+        const key = optionKey[slot];
+        const v = key ? options?.[key] : undefined;
+        return typeof v === 'string' ? v : '';
+      }
+    }
+  };
+
+  const setMappingValue = (slot: MappingSlot, col: string) => {
+    switch (slot) {
+      case 'x':
+        return setXAxisColumn(col);
+      case 'y':
+        return setYAxisColumns(col ? [col] : []);
+      case 'label':
+        return setLabelColumn(col);
+      case 'value':
+        return setValueColumn(col);
+      default: {
+        const key = optionKey[slot];
+        if (key && setOptions) setOptions({ ...(options ?? {}), [key]: col || undefined });
+      }
+    }
+  };
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -135,62 +185,48 @@ export function SetupTab({
         <ChartTypeOption type={type} setType={setType} output={output} />
       </div>
 
-      {/* 3. Data Mappings (for non-stat charts) */}
-      {type !== 'stat' && (
+      {/* 3. Data mappings: only the columns this chart type reads, named for what they do */}
+      {mappingFields.length > 0 && (
         <div className="border-border bg-bg-surface flex flex-col gap-3 rounded border p-3">
-          <span className="text-text-secondary text-xs font-semibold">Data Mappings</span>
-
-          <div className="flex flex-col gap-1">
-            <label className="text-text-muted text-[10px] uppercase">
-              X-Axis (Category / Time)
-            </label>
-            <Combobox
-              options={[
-                { value: '', label: '-- Choose column --' },
-                ...availableColumns.map(col => ({ value: col, label: col }))
-              ]}
-              value={xAxisColumn}
-              onChange={setXAxisColumn}
-            />
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-text-secondary text-xs font-semibold">Data Mappings</span>
+            {availableColumns.length === 0 && (
+              <span className="text-text-muted text-[10px]">Run the query to list its columns</span>
+            )}
           </div>
 
-          <div className="flex flex-col gap-1">
-            <label className="text-text-muted text-[10px] uppercase">Y-Axis (Value Series)</label>
-            <MultiSelectCombobox
-              options={availableColumns.map(col => ({ value: col, label: col }))}
-              selectedValues={yAxisColumns}
-              onChange={setYAxisColumns}
-              placeholder="Choose series columns..."
-            />
-          </div>
-
-          {['pie', 'doughnut', 'pie3d', 'funnel', 'treemap'].includes(type) && (
-            <>
-              <div className="flex flex-col gap-1">
-                <label className="text-text-muted text-[10px] uppercase">Label Column</label>
+          {mappingFields.map(field => (
+            <div key={field.slot} className="flex flex-col gap-1">
+              <label className="text-text-muted text-[10px] uppercase">{field.label}</label>
+              {field.slot === 'series' ? (
+                <MultiSelectCombobox
+                  options={availableColumns.map(col => ({
+                    value: col,
+                    label: col
+                  }))}
+                  selectedValues={yAxisColumns}
+                  onChange={setYAxisColumns}
+                  placeholder="Choose columns..."
+                />
+              ) : (
                 <Combobox
                   options={[
-                    { value: '', label: '-- Choose column --' },
-                    ...availableColumns.map(col => ({ value: col, label: col }))
+                    {
+                      value: '',
+                      label: field.optional ? '(Automatic)' : '-- Choose column --'
+                    },
+                    ...availableColumns.map(col => ({
+                      value: col,
+                      label: col
+                    }))
                   ]}
-                  value={labelColumn}
-                  onChange={setLabelColumn}
+                  value={mappingValue(field.slot)}
+                  onChange={val => setMappingValue(field.slot, val)}
                 />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label className="text-text-muted text-[10px] uppercase">Value Column</label>
-                <Combobox
-                  options={[
-                    { value: '', label: '-- Choose column --' },
-                    ...availableColumns.map(col => ({ value: col, label: col }))
-                  ]}
-                  value={valueColumn}
-                  onChange={setValueColumn}
-                />
-              </div>
-            </>
-          )}
+              )}
+              {field.hint && <span className="text-text-muted text-[10px]">{field.hint}</span>}
+            </div>
+          ))}
         </div>
       )}
 

@@ -7,7 +7,8 @@ import type {
   DashboardVariable,
   DataTransformation,
   ThresholdStep,
-  DashboardWidgetOptions
+  DashboardWidgetOptions,
+  ValueMapping
 } from '@shared/types/query.types';
 import type { DialectId } from '@shared/types/connection.types';
 import {
@@ -135,6 +136,10 @@ export function useWidgetDraft({
       { color: 'green', value: null },
       { color: 'red', value: 80 }
     ]
+  );
+
+  const [mappings, setMappings] = useState<ValueMapping[]>(
+    widget.fieldConfig?.defaults?.mappings || []
   );
 
   const [legendShow, setLegendShow] = useState<boolean>(
@@ -279,7 +284,9 @@ export function useWidgetDraft({
           thresholds: {
             mode: thresholdMode,
             steps: thresholdSteps
-          }
+          },
+          // Absent rather than empty, so a widget saved before value mappings existed is not an edit.
+          ...(mappings.length > 0 ? { mappings } : {})
         }
       },
       transformations: transformations ?? [],
@@ -312,6 +319,7 @@ export function useWidgetDraft({
     decimals,
     thresholdMode,
     thresholdSteps,
+    mappings,
     transformations,
     timeRange,
     refreshInterval,
@@ -544,7 +552,8 @@ export function useWidgetDraft({
         thresholds: {
           mode: thresholdMode,
           steps: thresholdSteps
-        }
+        },
+        ...(mappings.length > 0 ? { mappings } : {})
       }
     },
     transformations,
@@ -602,6 +611,8 @@ export function useWidgetDraft({
     setThresholdMode,
     thresholdSteps,
     setThresholdSteps,
+    mappings,
+    setMappings,
     legendShow,
     setLegendShow,
     legendMode,

@@ -3,6 +3,7 @@ import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { withThresholds } from './thresholdSeries';
 
 export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOption | null {
   const {
@@ -210,6 +211,6 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
     ...baseOption,
     xAxis,
     yAxis,
-    series
+    series: withThresholds(series, ctx, isColumnLike ? 'yAxis' : 'xAxis', yCols, is100Percent)
   };
 }

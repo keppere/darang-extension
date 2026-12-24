@@ -34,6 +34,21 @@ interface Props {
 
 const log = rootLog.child('dashboard:chart');
 
+const ITEM_TOOLTIP_TYPES = new Set([
+  'pie',
+  'doughnut',
+  'pie3d',
+  'heatmap',
+  'funnel',
+  'treemap',
+  'radar',
+  'gauge',
+  'scatter',
+  'xy',
+  'statetimeline',
+  'statushistory'
+]);
+
 type EChartsModule = typeof echarts;
 let echartsPromise: Promise<EChartsModule> | undefined;
 
@@ -128,6 +143,7 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
     'heatmap',
     'histogram',
     'statetimeline',
+    'statushistory',
     'scatter',
     'xy',
     'gauge',
@@ -201,7 +217,8 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
       backgroundColor: bg,
       textStyle: font ? { fontFamily: font } : undefined,
       tooltip: {
-        trigger: ['pie', 'heatmap'].includes(effectiveType) ? 'item' : 'axis',
+        // Charts without a category axis show the hovered item; 'axis' would show nothing on them.
+        trigger: ITEM_TOOLTIP_TYPES.has(effectiveType) ? 'item' : 'axis',
         axisPointer: options?.compareMode ? { type: 'cross' } : undefined,
         backgroundColor: 'var(--color-bg-elevated)',
         borderColor: 'var(--color-border)',
@@ -407,7 +424,8 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
   }
 
   // ── STAT CARD ─────────────────────────────────────────────────
-  if (effectiveType === 'stat') {
+  // 'metric' is an older name a saved widget may carry for the same card.
+  if (effectiveType === 'stat' || effectiveType === 'metric') {
     return (
       <StatCardRenderer
         title={title}
@@ -416,6 +434,7 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
         valueColumn={valueColumn}
         options={options}
         thresholdSteps={widget.fieldConfig?.defaults?.thresholds?.steps}
+        mappings={widget.fieldConfig?.defaults?.mappings}
         thresholdMode={widget.fieldConfig?.defaults?.thresholds?.mode}
         chartColors={chartColors}
         theme={theme}
@@ -432,7 +451,8 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
         labelColumn={labelColumn}
         valueColumn={valueColumn}
         options={options}
-        chartColors={chartColors}
+        fieldConfig={widget.fieldConfig?.defaults}
+        getSeriesColor={getSeriesColor}
       />
     );
   }
@@ -449,7 +469,14 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
 
   // ── DATA TABLE ────────────────────────────────────────────────
   if (effectiveType === 'table') {
-    return <TableRenderer rows={rows} fields={fields} options={options} />;
+    return (
+      <TableRenderer
+        rows={rows}
+        fields={fields}
+        options={options}
+        mappings={widget.fieldConfig?.defaults?.mappings}
+      />
+    );
   }
 
   const borderColorStyle =

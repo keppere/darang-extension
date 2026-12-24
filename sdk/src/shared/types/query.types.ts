@@ -581,6 +581,7 @@ export type DashboardWidgetType =
   | 'heatmap'
   | 'histogram'
   | 'statetimeline'
+  | 'statushistory'
   | 'scatter'
   | 'xy'
   | 'metric'
@@ -607,6 +608,29 @@ export interface ThresholdConfig {
   steps: ThresholdStep[];
 }
 
+/**
+ * Value mapping: turns a raw value into display text and/or a color. The first mapping that matches wins.
+ * `value` matches the exact text of the value, `range` a number in [from, to] (either end open when absent), `regex` the
+ * text against a pattern, and `special` null, NaN, empty text, true or false.
+ */
+export interface ValueMapping {
+  type: 'value' | 'range' | 'regex' | 'special';
+  /** For `value`: the exact value to match, compared as text. */
+  value?: string;
+  /** For `range`: inclusive lower bound. */
+  from?: number;
+  /** For `range`: inclusive upper bound. */
+  to?: number;
+  /** For `regex`: the pattern the value's text must match. */
+  pattern?: string;
+  /** For `special`: which kind of value matches. */
+  match?: 'null' | 'nan' | 'empty' | 'true' | 'false';
+  /** Text shown instead of the value (the value itself when absent). */
+  text?: string;
+  /** Color for the value (cell, state, stat or bar), any CSS color. */
+  color?: string;
+}
+
 export interface FieldConfig {
   unit?: string;
   decimals?: number;
@@ -614,6 +638,8 @@ export interface FieldConfig {
   max?: number;
   color?: string;
   thresholds?: ThresholdConfig;
+  /** Value mappings, tried in order (stat, table, bar gauge, state timeline, status history). */
+  mappings?: ValueMapping[];
   custom?: Record<string, unknown>;
 }
 
@@ -723,6 +749,13 @@ export interface DashboardWidgetOptions {
   markdownText?: string;
   legend?: LegendOptions;
   tooltipMode?: 'single' | 'multi' | 'none';
+  /**
+   * How threshold steps are drawn on axis charts (line, area, bar): not at all (default), as lines, as dashed lines, as
+   * filled regions, or as both lines and regions.
+   */
+  thresholdsStyle?: 'off' | 'line' | 'dashed' | 'area' | 'line+area';
+  /** Reduce the rows of the value column to one number (gauge). Default 'last'. */
+  valueCalc?: 'last' | 'first' | 'mean' | 'min' | 'max' | 'sum' | 'count';
 
   // ── Scatter / XY chart options ─────────────────────────────
   /** Show a linear regression trend line on scatter charts */
@@ -777,6 +810,16 @@ export interface DashboardWidgetOptions {
   candleWickColor?: string;
   /** Show volume bars as a secondary series */
   candleShowVolume?: boolean;
+  /** Column holding the open price (guessed from the column names when absent) */
+  candleOpenColumn?: string;
+  /** Column holding the high price */
+  candleHighColumn?: string;
+  /** Column holding the low price */
+  candleLowColumn?: string;
+  /** Column holding the close price */
+  candleCloseColumn?: string;
+  /** Column holding the traded volume, drawn when candleShowVolume is on */
+  candleVolumeColumn?: string;
 
   // ── Histogram options ───────────────────────────────────────
   /** Number of bins to divide data into (default 10) */
@@ -849,6 +892,24 @@ export interface DashboardWidgetOptions {
   barGaugeMode?: 'basic' | 'lcd' | 'gradient';
   /** Height per bar item in pixels */
   barGaugeRowHeight?: number;
+  /** Bar color: one palette color per bar (default) or the threshold step of its value */
+  barGaugeColorMode?: 'palette' | 'thresholds';
+  /** Show the value next to each bar (default true) */
+  barGaugeShowValue?: boolean;
+
+  // ── State timeline / status history options ────────────────
+  /** Share of each row's height that the bars fill, 0.1 to 1 (default 0.9) */
+  timelineRowHeight?: number;
+  /** Write the value on each region or cell: when it fits (default), always, or never */
+  timelineShowValues?: 'auto' | 'always' | 'never';
+  /** State timeline: join consecutive equal values into one region (default true) */
+  timelineMergeValues?: boolean;
+  /** Color of a value with no mapping: by threshold step (numbers) or by palette per distinct value (default) */
+  timelineColorMode?: 'palette' | 'thresholds';
+  /** Column that names each row in long data (time, name, value); each value column is a row when absent */
+  timelineGroupColumn?: string;
+  /** Status history: share of each column's width the cells fill, 0.1 to 1 (default 0.9) */
+  statusColumnWidth?: number;
 
   // ── Pie / Doughnut options ──────────────────────────────────
   /** Always show data labels on pie slices (not just on hover) */

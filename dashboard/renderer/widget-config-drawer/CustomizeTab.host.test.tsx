@@ -12,7 +12,11 @@ vi.hoisted(() => {
 });
 
 import { render, screen, cleanup } from '@testing-library/react';
-import type { DashboardWidgetType, DashboardWidgetOptions } from '@shared/types/query.types';
+import type {
+  DashboardWidgetType,
+  DashboardWidgetOptions,
+  DashboardWidgetOutput
+} from '@shared/types/query.types';
 import { CustomizeTab } from './CustomizeTab';
 import {
   ChartStyleSection,
@@ -34,7 +38,10 @@ import {
   LegendSection,
   HorizontalAxisSection,
   VerticalAxisSection,
-  GridlinesSection
+  GridlinesSection,
+  ThresholdsSection,
+  ValueMappingsSection,
+  TimelineOptionsSection
 } from './customize';
 
 const mockSwatches = [
@@ -53,7 +60,7 @@ afterEach(() => {
   cleanup();
 });
 
-function renderCustomizeTab(type: DashboardWidgetType) {
+function renderCustomizeTab(type: DashboardWidgetType, output?: DashboardWidgetOutput) {
   const openAll: Record<string, boolean> = {
     chartStyle: true,
     titles: true,
@@ -74,12 +81,17 @@ function renderCustomizeTab(type: DashboardWidgetType) {
     legend: true,
     hAxis: true,
     vAxis: true,
-    gridlines: true
+    gridlines: true,
+    timelineOptions: true,
+    standardOptions: true,
+    thresholds: true,
+    valueMappings: true
   };
 
   return render(
     <CustomizeTab
       type={type}
+      output={output}
       title="Test Widget"
       setTitle={vi.fn()}
       options={defaultOptions}
@@ -98,6 +110,8 @@ function renderCustomizeTab(type: DashboardWidgetType) {
       setThresholdMode={vi.fn()}
       thresholdSteps={[]}
       setThresholdSteps={vi.fn()}
+      mappings={[]}
+      setMappings={vi.fn()}
       legendShow={true}
       setLegendShow={vi.fn()}
       legendMode="list"
@@ -128,6 +142,7 @@ describe('CustomizeTab - section titles gating per widget type', () => {
       'Chart style',
       'Chart & axis titles',
       'Line & area',
+      'Thresholds',
       'Series',
       'Legend',
       'Horizontal axis',
@@ -142,6 +157,7 @@ describe('CustomizeTab - section titles gating per widget type', () => {
       'Chart style',
       'Chart & axis titles',
       'Bar options',
+      'Thresholds',
       'Series',
       'Legend',
       'Horizontal axis',
@@ -169,6 +185,7 @@ describe('CustomizeTab - section titles gating per widget type', () => {
       'Chart style',
       'Chart & axis titles',
       'Pie & doughnut',
+      'Standard options',
       'Series',
       'Legend'
     ]);
@@ -180,7 +197,8 @@ describe('CustomizeTab - section titles gating per widget type', () => {
       'Chart style',
       'Chart & axis titles',
       'Gauge',
-      'Legend'
+      'Standard options',
+      'Thresholds'
     ]);
   });
 
@@ -189,7 +207,10 @@ describe('CustomizeTab - section titles gating per widget type', () => {
     expect(getRenderedSectionTitles(container)).toEqual([
       'Chart style',
       'Chart & axis titles',
-      'Bar gauge'
+      'Bar gauge',
+      'Standard options',
+      'Thresholds',
+      'Value mappings'
     ]);
   });
 
@@ -199,6 +220,7 @@ describe('CustomizeTab - section titles gating per widget type', () => {
       'Chart style',
       'Chart & axis titles',
       'Heatmap',
+      'Standard options',
       'Legend',
       'Horizontal axis',
       'Gridlines'
@@ -210,7 +232,8 @@ describe('CustomizeTab - section titles gating per widget type', () => {
     expect(getRenderedSectionTitles(container)).toEqual([
       'Chart style',
       'Chart & axis titles',
-      'Table'
+      'Table',
+      'Value mappings'
     ]);
   });
 
@@ -230,8 +253,54 @@ describe('CustomizeTab - section titles gating per widget type', () => {
       'Key value',
       'Color mode',
       'Delta indicator',
-      'Sparkline'
+      'Sparkline',
+      'Value mappings'
     ]);
+  });
+
+  it.each([
+    ['statetimeline', 'State timeline'],
+    ['statushistory', 'Status history']
+  ] as const)('renders correct sections for %s widgets', (type, title) => {
+    const { container } = renderCustomizeTab(type);
+    expect(getRenderedSectionTitles(container)).toEqual([
+      'Chart style',
+      'Chart & axis titles',
+      title,
+      'Standard options',
+      'Thresholds',
+      'Value mappings',
+      'Legend'
+    ]);
+  });
+
+  it('renders correct sections for candlestick widgets', () => {
+    const { container } = renderCustomizeTab('candlestick');
+    expect(getRenderedSectionTitles(container)).toEqual([
+      'Chart style',
+      'Chart & axis titles',
+      'Candlestick',
+      'Standard options',
+      'Legend'
+    ]);
+  });
+
+  it('customizes an auto-detected widget as the chart it draws', () => {
+    const { container } = renderCustomizeTab('auto', {
+      fields: [
+        { name: 'cat', type: 'TEXT', nullable: false },
+        { name: 'val', type: 'INT', nullable: false }
+      ],
+      rows: [
+        { cat: 'a', val: 1 },
+        { cat: 'b', val: 2 },
+        { cat: 'c', val: 3 }
+      ],
+      executionTimeMs: 1
+    });
+    const titles = getRenderedSectionTitles(container);
+    expect(titles.length).toBeGreaterThan(2);
+    expect(titles.slice(0, 2)).toEqual(['Chart style', 'Chart & axis titles']);
   });
 });
 
@@ -416,7 +485,8 @@ describe('Extracted customize accordion sections structural tests', () => {
         setOptions={vi.fn()}
       />
     );
-    expect(screen.getByText('Candlestick colors')).toBeDefined();
+    expect(screen.getByText('Candlestick')).toBeDefined();
+    expect(screen.getByText('Show volume under the candles')).toBeDefined();
     expect(screen.getByText('Bull (up) color')).toBeDefined();
     expect(screen.getByText('Bear (down) color')).toBeDefined();
   });
@@ -535,10 +605,6 @@ describe('Extracted customize accordion sections structural tests', () => {
         setMinBound={vi.fn()}
         maxBound=""
         setMaxBound={vi.fn()}
-        thresholdMode="absolute"
-        setThresholdMode={vi.fn()}
-        thresholdSteps={[]}
-        setThresholdSteps={vi.fn()}
         options={defaultOptions}
         setOptions={vi.fn()}
       />
@@ -562,5 +628,97 @@ describe('Extracted customize accordion sections structural tests', () => {
     expect(screen.getByText('Gridlines')).toBeDefined();
     expect(screen.getByText('Show gridlines')).toBeDefined();
     expect(screen.getByText('Major gridline count')).toBeDefined();
+  });
+
+  it('ThresholdsSection adds a step above the highest and offers the display on axis charts', () => {
+    const setSteps = vi.fn();
+    render(
+      <ThresholdsSection
+        isOpen={true}
+        onToggle={vi.fn()}
+        thresholdMode="absolute"
+        setThresholdMode={vi.fn()}
+        thresholdSteps={[
+          { value: 80, color: 'red' },
+          { value: null, color: 'green' }
+        ]}
+        setThresholdSteps={setSteps}
+        offersDisplay={true}
+        options={defaultOptions}
+        setOptions={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Show thresholds')).toBeDefined();
+    screen.getByText('Add threshold').click();
+    const steps = setSteps.mock.calls[0][0] as { value: number | null }[];
+    expect(steps.map(st => st.value)).toEqual([null, 80, 90]);
+  });
+
+  it('ThresholdsSection removes a step', () => {
+    const setSteps = vi.fn();
+    render(
+      <ThresholdsSection
+        isOpen={true}
+        onToggle={vi.fn()}
+        thresholdMode="absolute"
+        setThresholdMode={vi.fn()}
+        thresholdSteps={[
+          { value: null, color: 'green' },
+          { value: 80, color: 'red' }
+        ]}
+        setThresholdSteps={setSteps}
+        offersDisplay={false}
+        options={defaultOptions}
+        setOptions={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('Show thresholds')).toBeNull();
+    screen.getByLabelText('Remove step').click();
+    expect(setSteps).toHaveBeenCalledWith([{ value: null, color: 'green' }]);
+  });
+
+  it('ValueMappingsSection adds a mapping', () => {
+    const setMappings = vi.fn();
+    render(
+      <ValueMappingsSection
+        isOpen={true}
+        onToggle={vi.fn()}
+        mappings={[{ type: 'value', value: '0', text: 'Down' }]}
+        setMappings={setMappings}
+      />
+    );
+    expect(screen.getByText('Value mappings (1)')).toBeDefined();
+    expect(screen.getAllByTestId('value-mapping-row')).toHaveLength(1);
+    screen.getByText('Add value mapping').click();
+    expect(setMappings).toHaveBeenCalledWith([
+      { type: 'value', value: '0', text: 'Down' },
+      { type: 'value', value: '' }
+    ]);
+  });
+
+  it('TimelineOptionsSection offers merging on a state timeline and column width on a status history', () => {
+    const { unmount } = render(
+      <TimelineOptionsSection
+        isOpen={true}
+        onToggle={vi.fn()}
+        type="statetimeline"
+        options={defaultOptions}
+        setOptions={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Merge equal consecutive values')).toBeDefined();
+    expect(screen.queryByText('Column width (%)')).toBeNull();
+    unmount();
+    render(
+      <TimelineOptionsSection
+        isOpen={true}
+        onToggle={vi.fn()}
+        type="statushistory"
+        options={defaultOptions}
+        setOptions={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Column width (%)')).toBeDefined();
+    expect(screen.queryByText('Merge equal consecutive values')).toBeNull();
   });
 });

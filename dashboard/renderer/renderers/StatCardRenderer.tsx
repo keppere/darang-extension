@@ -1,6 +1,11 @@
 import React, { useMemo } from 'react';
-import type { DashboardWidgetOptions, ThresholdStep } from '@shared/types/query.types';
+import type {
+  DashboardWidgetOptions,
+  ThresholdStep,
+  ValueMapping
+} from '@shared/types/query.types';
 import { getThresholdColor } from '@ext/dashboard/renderer/utils/dashboard';
+import { applyValueMappings } from '@ext/dashboard/renderer/utils/fieldDisplay';
 import { resolveCssColorHex } from '@host/renderer/themeColors';
 import type { DashboardWidgetField } from './types';
 
@@ -119,6 +124,8 @@ export interface StatCardProps {
   options?: DashboardWidgetOptions;
   thresholdSteps?: ThresholdStep[];
   thresholdMode?: 'absolute' | 'percentage';
+  /** Value mappings: a matched value shows the mapping's text and color instead. */
+  mappings?: ValueMapping[];
   chartColors?: string[];
   theme?: 'dark' | 'light';
 }
@@ -130,6 +137,7 @@ export function StatCardRenderer({
   options,
   thresholdSteps,
   thresholdMode,
+  mappings,
   chartColors
 }: StatCardProps) {
   const valCol = valueColumn || fields[0]?.name || '';
@@ -253,7 +261,13 @@ export function StatCardRenderer({
   // 'threshold' is treated identically to 'value' — both drive the value text
   // color from the same threshold-steps evaluation, they only differ historically.
   const colorMode = options?.statColorMode || 'none';
+  const mapped = useMemo(
+    () => applyValueMappings(calculatedValue, mappings),
+    [calculatedValue, mappings]
+  );
   const thresholdColor = useMemo(() => {
+    // A mapped color wins over the threshold steps.
+    if (mapped?.color) return mapped.color;
     if (colorMode === 'none' || !isNumeric || typeof calculatedValue !== 'number') {
       return undefined;
     }
@@ -262,7 +276,7 @@ export function StatCardRenderer({
       { mode: thresholdMode, steps: thresholdSteps },
       options?.max ?? 100
     );
-  }, [colorMode, isNumeric, calculatedValue, thresholdMode, thresholdSteps, options?.max]);
+  }, [mapped, colorMode, isNumeric, calculatedValue, thresholdMode, thresholdSteps, options?.max]);
 
   // ── Delta vs. previous row ─────────────────────────────────
   const delta = useMemo(() => {
@@ -313,7 +327,10 @@ export function StatCardRenderer({
   }
 
   const rawValueColor =
-    (colorMode === 'value' || colorMode === 'threshold') && thresholdColor
+    (colorMode === 'value' ||
+      colorMode === 'threshold' ||
+      (colorMode === 'none' && mapped?.color)) &&
+    thresholdColor
       ? thresholdColor
       : options?.textColor || undefined;
   const valueColor =
@@ -359,9 +376,15 @@ export function StatCardRenderer({
             fontStyle: options?.statValueItalic ? 'italic' : 'normal'
           }}
         >
-          {prefix && <span>{prefix}</span>}
-          <span>{formattedValue}</span>
-          {suffix && <span className="ml-1">{suffix}</span>}
+          {mapped?.text !== undefined ? (
+            <span>{mapped.text}</span>
+          ) : (
+            <>
+              {prefix && <span>{prefix}</span>}
+              <span>{formattedValue}</span>
+              {suffix && <span className="ml-1">{suffix}</span>}
+            </>
+          )}
         </div>
 
         {delta && (

@@ -112,3 +112,141 @@ describe('ChartRenderer StrictMode lifecycle', () => {
     expect(mockInit).not.toHaveBeenCalled();
   });
 });
+
+describe('ChartRenderer options', () => {
+  beforeEach(() => {
+    mockInstances.length = 0;
+    mockInit.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  async function renderedOption(widget: DashboardWidget): Promise<Record<string, unknown>> {
+    render(<ChartRenderer widget={widget} theme="dark" />);
+    await waitFor(() => expect(mockInstances[0]?.setOption).toHaveBeenCalled());
+    const calls = mockInstances[0].setOption.mock.calls;
+    return calls[calls.length - 1][0] as Record<string, unknown>;
+  }
+
+  const fields = (...names: string[]) =>
+    names.map(name => ({ name, type: 'TEXT', nullable: true }));
+
+  it('shows the hovered item on charts without a category axis', async () => {
+    const option = await renderedOption({
+      ...makeChartWidget(),
+      type: 'funnel',
+      labelColumn: 'day',
+      valueColumn: 'total'
+    });
+    expect((option.tooltip as { trigger: string }).trigger).toBe('item');
+  });
+
+  it('plots an empty cell as a gap, not a zero', async () => {
+    const widget = makeChartWidget();
+    widget.output = {
+      ...widget.output!,
+      rows: [
+        { day: 'Mon', total: 10 },
+        { day: 'Tue', total: null },
+        { day: 'Wed', total: 30 }
+      ]
+    };
+    const option = await renderedOption(widget);
+    const series = option.series as { data: unknown[] }[];
+    expect(series[0].data).toEqual([10, null, 30]);
+  });
+
+  it('draws the threshold steps as lines when asked', async () => {
+    const option = await renderedOption({
+      ...makeChartWidget(),
+      options: { thresholdsStyle: 'dashed' },
+      fieldConfig: {
+        defaults: {
+          thresholds: {
+            mode: 'absolute',
+            steps: [
+              { value: null, color: '#00ff00' },
+              { value: 20, color: '#ff0000' }
+            ]
+          }
+        }
+      }
+    });
+    const series = option.series as {
+      markLine?: { data: Record<string, unknown>[] };
+    }[];
+    expect(series[0].markLine?.data).toEqual([
+      {
+        yAxis: 20,
+        lineStyle: { color: '#ff0000', type: 'dashed', width: 1.5 }
+      }
+    ]);
+  });
+
+  it('draws a state timeline as regions on a time axis, one lane per column', async () => {
+    const option = await renderedOption({
+      ...makeChartWidget(),
+      type: 'statetimeline',
+      xAxisColumn: 't',
+      yAxisColumns: ['api', 'db'],
+      output: {
+        fields: fields('t', 'api', 'db'),
+        rows: [
+          { t: '2026-01-01T00:00:00Z', api: 'up', db: 'up' },
+          { t: '2026-01-01T00:05:00Z', api: 'down', db: 'up' }
+        ],
+        executionTimeMs: 1
+      }
+    });
+    expect((option.xAxis as { type: string }).type).toBe('time');
+    expect((option.yAxis as { data: string[] }).data).toEqual(['api', 'db']);
+    const [states, ...legend] = option.series as {
+      type: string;
+      data: unknown[];
+      name: string;
+    }[];
+    expect(states.type).toBe('custom');
+    // db stays up the whole time, so its two rows are one region.
+    expect(states.data).toHaveLength(3);
+    expect(legend.map(s => s.name)).toEqual(['up', 'down']);
+  });
+
+  it('draws a status history as a grid of cells', async () => {
+    const option = await renderedOption({
+      ...makeChartWidget(),
+      type: 'statushistory',
+      xAxisColumn: 't',
+      yAxisColumns: ['api'],
+      output: {
+        fields: fields('t', 'api'),
+        rows: [
+          { t: 'Mon', api: 'ok' },
+          { t: 'Tue', api: 'ok' }
+        ],
+        executionTimeMs: 1
+      }
+    });
+    expect((option.xAxis as { data: string[] }).data).toEqual(['Mon', 'Tue']);
+    expect((option.series as { data: unknown[] }[])[0].data).toHaveLength(2);
+  });
+
+  it('adds volume bars under a candlestick when asked', async () => {
+    const option = await renderedOption({
+      ...makeChartWidget(),
+      type: 'candlestick',
+      xAxisColumn: 'day',
+      options: { candleShowVolume: true },
+      output: {
+        fields: fields('day', 'o', 'h', 'l', 'c', 'vol'),
+        rows: [{ day: 'Mon', o: 1, h: 4, l: 0.5, c: 3, vol: 1000 }],
+        executionTimeMs: 1
+      }
+    });
+    const series = option.series as { type: string; data: unknown[] }[];
+    expect(series.map(s => s.type)).toEqual(['candlestick', 'bar']);
+    expect(series[0].data).toEqual([[1, 3, 0.5, 4]]);
+    expect((option.grid as unknown[]).length).toBe(2);
+  });
+});
