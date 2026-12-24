@@ -6,6 +6,7 @@
 // ──────────────────────────────────────────────
 
 import { isRecord } from '@shared/utils/guards';
+import { parseExportQuery } from './transfer/ops';
 
 export interface MongoCollectionTarget {
   readonly database: string;
@@ -349,7 +350,9 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.collectionInfo': parseCollectionTarget,
   'mongo.applyEdits': parseApplyEdits,
   'mongo.insertDocuments': parseInsertDocuments,
-  'mongo.deleteDocuments': parseDeleteDocuments
+  'mongo.deleteDocuments': parseDeleteDocuments,
+  // Called late, because that module uses the checks above.
+  'mongo.exportSample': (value: unknown) => parseExportQuery(value)
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;

@@ -11,6 +11,7 @@ import { mongoIcon } from './icon';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
+import { TransferDialogs } from './transfer/TransferDialogs';
 import { mongoUi } from './ui';
 
 export const mongoRenderer = defineRendererExtension({
@@ -24,6 +25,7 @@ export const mongoRenderer = defineRendererExtension({
   icon: mongoIcon,
   telemetry: new MongoTelemetryProvider(),
   activate(ctx) {
+    ctx.appEffects.register(TransferDialogs);
     ctx.tabKinds.register({
       id: MONGO_DOCUMENTS_TAB_KIND,
       title: 'Documents',

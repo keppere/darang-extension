@@ -1,7 +1,8 @@
 import { extensionInvoke } from '@host/renderer/ipc';
-import type { DialectOps } from '@host/shared/dialects/ops';
-import type { MongoCallRequest } from '@ext/dialect-mongodb/shared/ipc';
+import type { DialectJobRequest, DialectOps } from '@host/shared/dialects/ops';
+import type { MongoCallRequest, MongoStartJobRequest } from '@ext/dialect-mongodb/shared/ipc';
 import type { MongoOpId } from '@ext/dialect-mongodb/shared/ops';
+import type { MongoJobId } from '@ext/dialect-mongodb/shared/transfer/ops';
 
 let lastRequest = 0;
 
@@ -26,4 +27,13 @@ export async function callMongo<Op extends MongoOpId>(
   } finally {
     signal?.removeEventListener('abort', cancel);
   }
+}
+
+/** Starts a job on an open connection. `runDialectJob` follows it to its end. */
+export function startMongoJob<Job extends MongoJobId>(
+  connectionId: string,
+  job: Job,
+  req: DialectJobRequest<Job>
+): Promise<{ jobId: string }> {
+  return extensionInvoke('mongodb:start-job', { connectionId, job, req } as MongoStartJobRequest);
 }

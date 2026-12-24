@@ -1,4 +1,9 @@
-import { unusedCallOp, unusedCloseStream, unusedOpenStream } from '@host/main/testing/dialectOps';
+import {
+  unusedCallOp,
+  unusedCloseStream,
+  unusedOpenStream,
+  unusedStartJob
+} from '@host/main/testing/dialectOps';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainContext } from '@host/main/lifecycle';
 import { createLogger } from '@shared/utils/logger';
@@ -21,7 +26,8 @@ describe('dashboardMain', () => {
         register: noop,
         callOp: unusedCallOp,
         openStream: unusedOpenStream,
-        closeStream: unusedCloseStream
+        closeStream: unusedCloseStream,
+        startJob: unusedStartJob
       },
       kinds: { register: noop },
       shared: { register: registerSharedContribution },

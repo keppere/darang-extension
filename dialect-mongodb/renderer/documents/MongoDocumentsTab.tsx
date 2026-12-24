@@ -4,11 +4,12 @@
 // ──────────────────────────────────────────────
 
 import type { Dispatch, KeyboardEvent } from 'react';
-import { FileJson, Lock, Plus } from 'lucide-react';
+import { FileDown, FileJson, FileUp, Lock, Plus } from 'lucide-react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { Badge, Button, LogoLoader, SegmentedControl } from '@host/renderer/ui';
 import type { DocumentTextFormat } from '@ext/dialect-mongodb/shared/documentRows';
 import type { MongoCollectionInfo } from '@ext/dialect-mongodb/shared/ops';
+import { openExportDialog, openImportDialog } from '../transfer/transferDialog.store';
 import { CentredMessage, ConnectButton, Notice } from './DocumentsNotices';
 import { DocumentsJson } from './DocumentsJson';
 import { DocumentsPager } from './DocumentsPager';
@@ -63,10 +64,15 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
   return (
     <div data-testid="mongo-documents-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
       <Header
-        name={`${database}.${collection}`}
+        database={database}
+        collection={collection}
         state={state}
         dispatch={dispatch}
         onAdd={editing.addDocument}
+        onImport={() =>
+          openImportDialog({ ...payload, onWritten: () => dispatch({ type: 'refresh' }) })
+        }
+        onExport={() => openExportDialog({ ...payload, query: state.query })}
       />
       <MongoFilterBar
         state={state}
@@ -121,23 +127,59 @@ interface PartProps {
 }
 
 function Header({
-  name,
+  database,
+  collection,
   state,
   dispatch,
-  onAdd
-}: PartProps & { readonly name: string; readonly onAdd: () => void }) {
+  onAdd,
+  onImport,
+  onExport
+}: PartProps & {
+  readonly database: string;
+  readonly collection: string;
+  readonly onAdd: () => void;
+  readonly onImport: () => void;
+  readonly onExport: () => void;
+}) {
   const { view, format, info } = state;
+  const importRefusal = info.kind === 'known' ? info.info.insertRefusal : undefined;
   return (
     <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-1.5">
       <FileJson size={14} className="text-accent shrink-0" aria-hidden="true" />
-      <h2 className="text-text-primary m-0 min-w-0 truncate font-mono text-sm font-semibold">
-        {name}
+      <h2
+        className="text-text-primary m-0 flex min-w-0 font-mono text-sm font-semibold"
+        title={`${database}.${collection}`}
+      >
+        {/* Where there is no room for both, the database is cut before the collection. */}
+        <span className="min-w-0 truncate">{database}</span>
+        <span className="max-w-full shrink-0 truncate">.{collection}</span>
       </h2>
       {info.kind === 'known' && <InfoBadges info={info.info} />}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <Button variant="secondary" size="sm" data-testid="mongo-document-add" onClick={onAdd}>
           <Plus size={13} aria-hidden="true" />
           Add Document
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="mongo-documents-import"
+          disabled={importRefusal !== undefined}
+          title={importRefusal ?? 'Import documents from a file'}
+          onClick={onImport}
+        >
+          <FileUp size={13} aria-hidden="true" />
+          Import
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="mongo-documents-export"
+          title="Export these documents to a file"
+          onClick={onExport}
+        >
+          <FileDown size={13} aria-hidden="true" />
+          Export
         </Button>
         {view === 'json' && (
           <SegmentedControl

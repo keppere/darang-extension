@@ -6,13 +6,15 @@ import {
   type DialectMain
 } from '@host/main/dialects';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
-import { registerMongoHandlers } from './handlers';
+import { registerMongoHandlers, stopMongoJobs } from './handlers';
+import { mongoJobs } from './transfer';
 
 // SQL dumps, backup and SQL files are off by capability, so the host never asks these strategies for MongoDB objects.
 export const mongoMain: DialectMain = {
   exportDialect: commonExportStrategy,
   exportSelect: selectAllExportRows,
   runFileDbOps: defaultRunFileDbOps,
+  jobs: mongoJobs,
   aiProfile: {
     label: 'MongoDB (documents, not SQL)',
     rules: [
@@ -26,7 +28,8 @@ export const mongoMainExtension = defineMainExtension({
   kind: 'dialect',
   core: mongoCore,
   main: mongoMain,
-  activate: registerMongoHandlers
+  activate: registerMongoHandlers,
+  deactivate: stopMongoJobs
 });
 
 export const mongoMainPack = mongoMainExtension.pack;
