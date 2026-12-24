@@ -1,5 +1,6 @@
 import { ColumnInfo, EnumTypeInfo } from '@shared/types/query.types';
-export { C as CompletionDialectStrategy, D as DialectRuntimeContext, S as SchemaEntry, T as TableSchema } from '../../chunks/types-BD99eyCS.js';
+export { C as CompletionDialectStrategy, D as DialectRuntimeContext, S as SchemaEntry } from '../../chunks/types-Ba9nuIxV.js';
+export { T as TableSchema } from '../../chunks/schema.queries-CG57mtBQ.js';
 import '@shared/types/connection.types';
 
 /** Prewarm step for dialects whose enum values are already inline in the column type. */
