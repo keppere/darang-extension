@@ -791,6 +791,71 @@ describe('MSSQLAdapter Schema', () => {
       expect(querySpy).toHaveBeenCalledWith('DROP DATABASE [my_db];', [], 'master');
     });
 
+    describe('dropDatabase on an open database', () => {
+      it('moves an idle query tab out of the database first, and leaves the other tabs alone', async () => {
+        adapter.sessions.set('tab-1', tabSession('My_DB'));
+        adapter.sessions.set('tab-2', { ...tabSession('other_db'), sessionKey: 'tab-2' });
+        querySpy.mockImplementation(async () => {
+          expect(adapter.getOrCreateSession.mock.calls).toEqual([['tab-1', 'master']]);
+          return fakeQueryResult([]);
+        });
+
+        await adapter.dropDatabase('my_db');
+
+        expect(querySpy).toHaveBeenCalledWith('DROP DATABASE [my_db];', [], 'master');
+      });
+
+      it.each([{ busy: true }, { inTransaction: true }])(
+        'refuses while a query tab is in use: %o',
+        async state => {
+          adapter.sessions.set('tab-1', tabSession('my_db', state));
+          querySpy.mockResolvedValue(fakeQueryResult([]));
+
+          await expect(adapter.dropDatabase('my_db')).rejects.toThrow(
+            /still running a query or a transaction/
+          );
+          expect(querySpy).not.toHaveBeenCalled();
+        }
+      );
+
+      it('refuses to drop master, instead of waiting for itself', async () => {
+        await expect(adapter.dropDatabase('Master')).rejects.toThrow(/^Cannot change "Master"/);
+        expect(querySpy).not.toHaveBeenCalled();
+      });
+
+      it('runs overlapping drops one after the other', async () => {
+        let running = 0;
+        querySpy.mockImplementation(async () => {
+          expect(++running).toBe(1);
+          await new Promise(resolve => setTimeout(resolve, 0));
+          running--;
+          return fakeQueryResult([]);
+        });
+
+        await Promise.all(['a', 'b', 'c'].map(name => adapter.dropDatabase(name)));
+
+        expect(querySpy).toHaveBeenCalledTimes(3);
+      });
+
+      it('holds calls for the database until the drop is over', async () => {
+        let answer: () => void = () => {};
+        querySpy.mockImplementation(
+          () => new Promise(resolve => (answer = () => resolve(fakeQueryResult([]))))
+        );
+        const drop = adapter.dropDatabase('my_db');
+        await vi.waitFor(() => expect(querySpy).toHaveBeenCalled());
+        const settled = vi.fn();
+        const held = adapter.databaseAfterChange('My_DB::app').finally(settled);
+        expect(await adapter.databaseAfterChange('master')).toBe('master');
+        expect(settled).not.toHaveBeenCalled();
+
+        answer();
+        await Promise.all([drop, held]);
+        // The server says that it is gone.
+        expect(await held).toBe('my_db::app');
+      });
+    });
+
     describe('editDatabase on an open database', () => {
       it.each([
         ['rename', 'new_db', undefined],
@@ -831,6 +896,13 @@ describe('MSSQLAdapter Schema', () => {
           expect(adapter.getOrCreateSession).not.toHaveBeenCalled();
         }
       );
+
+      it('refuses to rename master, instead of waiting for itself', async () => {
+        await expect(adapter.editDatabase('master', 'new_db')).rejects.toThrow(
+          /^Cannot change "master"/
+        );
+        expect(querySpy).not.toHaveBeenCalled();
+      });
 
       it('refuses while an internal transaction is open in the database', async () => {
         adapter.internalTxDatabase = 'old_db';

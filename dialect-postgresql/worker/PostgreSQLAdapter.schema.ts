@@ -18,7 +18,7 @@ import { log as rootLog } from '@host/worker/log';
 
 const log = rootLog.child('postgresql');
 
-/** How long a rename waits for Darang's own running queries on the database before it gives up. */
+/** How long a rename or a drop waits for Darang's own running queries on the database before it gives up. */
 const OWN_QUERIES_TIMEOUT_MS = 5_000;
 const OWN_QUERIES_POLL_MS = 50;
 
@@ -29,25 +29,78 @@ function adminDatabaseFor(adapter: PostgreSQLAdapter, name: string): string {
   return known ?? 'postgres';
 }
 
+type ExclusiveAction = 'rename' | 'drop';
+type RunOnAdminDb = (sql: string, params?: unknown[]) => Promise<unknown>;
+
 /**
  * Closes Darang's own connections to `name`. `pool.end()` would wait for a checked-out client without a limit, so it is
- * called only once they are all idle; a pool that stays busy is left as it was.
+ * called only once they are all idle; a pool that stays busy is left as it was. Its clients must not be terminated from
+ * the server instead: a checked-out client has no error listener, so that would crash the worker.
  */
-async function closeOwnPool(adapter: PostgreSQLAdapter, name: string): Promise<void> {
+async function closeOwnPool(
+  adapter: PostgreSQLAdapter,
+  name: string,
+  action: ExclusiveAction
+): Promise<void> {
   const pool = adapter.pools.get(name);
   if (!pool) return;
   const deadline = Date.now() + OWN_QUERIES_TIMEOUT_MS;
   while (pool.waitingCount > 0 || pool.totalCount > pool.idleCount) {
     if (Date.now() >= deadline) {
       throw new Error(
-        `Cannot rename "${name}": Darang is still running a query or a transaction in it. ` +
-          'Wait for it to finish or cancel it, then rename the database again.'
+        `Cannot ${action} "${name}": Darang is still running a query or a transaction in it. ` +
+          `Wait for it to finish or cancel it, then ${action} the database again.`
       );
     }
     await sleep(OWN_QUERIES_POLL_MS);
   }
   adapter.pools.delete(name);
-  await bestEffort(pool.end(), 'close pool of the renamed database', log);
+  await bestEffort(pool.end(), `close pool before the ${action}`, log);
+}
+
+/**
+ * Runs `change` with Darang's own connections to `name` closed. It returns the name the database has afterwards, none
+ * if it was dropped. Calls for that database wait until it is over.
+ */
+async function withExclusiveDatabase(
+  adapter: PostgreSQLAdapter,
+  name: string,
+  action: ExclusiveAction,
+  change: (run: RunOnAdminDb) => Promise<string | undefined>
+): Promise<void> {
+  while (adapter.exclusiveChange) await adapter.exclusiveChange.done;
+  if (adapter.activeTransaction) {
+    throw new Error(
+      `Cannot ${action} "${name}": a transaction is open on this connection. Commit it or roll it back first.`
+    );
+  }
+  const adminDb = adminDatabaseFor(adapter, name);
+  if (adminDb === name) {
+    throw new Error(
+      `Cannot ${action} "${name}": there is no other database to connect to while it is changed.`
+    );
+  }
+  // In the background: a transaction that begins on another database meanwhile must not receive the statement.
+  const run: RunOnAdminDb = (sql, params = []) =>
+    adapter.query(sql, params, adminDb, undefined, undefined, undefined, undefined, {
+      background: true
+    });
+  const previousDb = adapter.currentDatabase;
+  const { promise: done, resolve: finish } = Promise.withResolvers<string | undefined>();
+  adapter.exclusiveChange = { database: name, done };
+  let currentName: string | undefined = name;
+  if (previousDb === name) adapter.currentDatabase = adminDb;
+  try {
+    await closeOwnPool(adapter, name, action);
+    currentName = await change(run);
+  } finally {
+    // Still on the admin database, unless a query for another one ran meanwhile.
+    if (adapter.currentDatabase === adminDb) {
+      adapter.currentDatabase = previousDb === name ? (currentName ?? adminDb) : previousDb;
+    }
+    adapter.exclusiveChange = undefined;
+    finish(currentName);
+  }
 }
 
 /** PostgreSQL's 55006 (object_in_use) says who is in the way but not what to do about it. */
@@ -114,31 +167,19 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
   },
 
   async dropDatabase(this: PostgreSQLAdapter, name: string): Promise<void> {
-    const adminDb = adminDatabaseFor(this, name);
-
-    if (this.currentDatabase === name) {
-      this.currentDatabase = adminDb;
-    }
-
-    const pool = this.pools.get(name);
-    if (pool) {
-      await bestEffort(pool.end(), 'close pool of the dropped database', log);
-      this.pools.delete(name);
-    }
-
-    await bestEffort(
-      this.query(
-        'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
-        [name],
-        adminDb
-      ),
-      'terminate other sessions before dropping the database',
-      log
-    );
-
-    const dbName = this.quoteIdentifier(name);
-    await this.query(`DROP DATABASE ${dbName}`, [], adminDb);
-    this.physicalDatabases.delete(name);
+    await withExclusiveDatabase(this, name, 'drop', async run => {
+      await bestEffort(
+        run(
+          'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+          [name]
+        ),
+        'terminate other sessions before dropping the database',
+        log
+      );
+      await run(`DROP DATABASE ${this.quoteIdentifier(name)}`);
+      this.physicalDatabases.delete(name);
+      return undefined;
+    });
   },
 
   async editDatabase(
@@ -148,36 +189,18 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
     _collation?: string
   ): Promise<void> {
     if (oldName === newName) return;
-    if (this.renaming) await this.renaming.done;
-    if (this.activeTransaction) {
-      throw new Error(
-        `Cannot rename "${oldName}": a transaction is open on this connection. Commit it or roll it back first.`
-      );
-    }
-    const adminDb = adminDatabaseFor(this, oldName);
-    const previousDb = this.currentDatabase;
     const oldDb = this.quoteIdentifier(oldName);
     const newDb = this.quoteIdentifier(newName);
-    const { promise: done, resolve: finish } = Promise.withResolvers<string>();
-    this.renaming = { database: oldName, done };
-    let currentName = oldName;
-    if (previousDb === oldName) this.currentDatabase = adminDb;
     try {
-      await closeOwnPool(this, oldName);
-      await this.query(`ALTER DATABASE ${oldDb} RENAME TO ${newDb}`, [], adminDb);
-      currentName = newName;
-      this.physicalDatabases.delete(oldName);
-      this.physicalDatabases.add(newName);
-      if (this.config?.database === oldName) this.config = { ...this.config, database: newName };
+      await withExclusiveDatabase(this, oldName, 'rename', async run => {
+        await run(`ALTER DATABASE ${oldDb} RENAME TO ${newDb}`);
+        this.physicalDatabases.delete(oldName);
+        this.physicalDatabases.add(newName);
+        if (this.config?.database === oldName) this.config = { ...this.config, database: newName };
+        return newName;
+      });
     } catch (err) {
       throw explainRenameFailure(err, oldName);
-    } finally {
-      // Still on the admin database, unless a query for another one ran meanwhile.
-      if (this.currentDatabase === adminDb) {
-        this.currentDatabase = previousDb === oldName ? currentName : previousDb;
-      }
-      this.renaming = undefined;
-      finish(currentName);
     }
   },
 

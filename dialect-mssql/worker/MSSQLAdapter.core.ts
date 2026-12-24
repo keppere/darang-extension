@@ -134,7 +134,7 @@ export class MSSQLAdapterCore {
   /** Interval timer for reaping abandoned sessions and idle transactions. */
   protected idleCleanupTimer: NodeJS.Timeout | null = null;
 
-  /** A rename or collation change under way; `done` resolves to the name the database has when it is over. */
+  /** A rename, collation change or drop under way; `done` resolves to the name the database has when it is over. */
   protected exclusiveChange: { database: string; done: Promise<string> } | undefined = undefined;
 
   /** Active requests across all connections, tracked for termination/cancellation. */
@@ -302,10 +302,10 @@ export class MSSQLAdapterCore {
   }
 
   /**
-   * Takes every connection of this adapter out of `database`, so that an ALTER DATABASE that needs it exclusively (a
-   * rename, a new collation; Msg 5030) is not blocked by Darang itself. Query tabs move to `master` and keep their
-   * temp tables (not on Azure, which has no USE: they get a new connection); their next query names its database and
-   * moves them back. Throws when something is still running there, and leaves that alone.
+   * Takes every connection of this adapter out of `database`, so that a statement that needs it exclusively (a rename
+   * or a new collation, Msg 5030; a drop, Msg 3702) is not blocked by Darang itself. Query tabs move to `master` and
+   * keep their temp tables (not on Azure, which has no USE: they get a new connection); their next query names its
+   * database and moves them back. Throws when something is still running there, and leaves that alone.
    */
   async vacateDatabase(database: string): Promise<void> {
     const isTarget = (name: string | null) => name?.toLowerCase() === database.toLowerCase();
@@ -337,11 +337,16 @@ export class MSSQLAdapterCore {
   }
 
   /**
-   * Runs `change`, which needs `database` to itself and returns the name it has afterwards. Calls for that database wait
-   * until it is over, since a connection they open would make the server refuse the change.
+   * Runs `change`, which needs `database` to itself and returns the name it has afterwards (a dropped one keeps its
+   * name: the server then says that it is gone). Calls for that database wait until it is over, since a connection they
+   * open would make the server refuse the change.
    */
   async withExclusiveDatabase(database: string, change: () => Promise<string>): Promise<void> {
-    if (this.exclusiveChange) await this.exclusiveChange.done;
+    // The change itself runs from master, so it would wait for its own end.
+    if (database.toLowerCase() === 'master') {
+      throw new Error(`Cannot change "${database}": it is a system database.`);
+    }
+    while (this.exclusiveChange) await this.exclusiveChange.done;
     const { promise: done, resolve: finish } = Promise.withResolvers<string>();
     this.exclusiveChange = { database, done };
     let currentName = database;
@@ -354,11 +359,18 @@ export class MSSQLAdapterCore {
     }
   }
 
-  /** Where a call for `database` goes once a change that needs its database exclusively is over. */
-  protected async databaseAfterChange(database?: string): Promise<string | undefined> {
-    const change = this.exclusiveChange;
+  /** The change that a call for `database` has to wait for: one that needs its database exclusively. */
+  protected changeHolding(database?: string): MSSQLAdapterCore['exclusiveChange'] {
     const target = database ? resolvePhysicalDatabase(database) : this.defaultDatabase;
-    if (!change || target.toLowerCase() !== change.database.toLowerCase()) return database;
+    const changing = this.exclusiveChange?.database;
+    return target.toLowerCase() === changing?.toLowerCase() ? this.exclusiveChange : undefined;
+  }
+
+  /** Where a call for `database` goes once that change is over. Another one may have begun by then: check again. */
+  protected async databaseAfterChange(database?: string): Promise<string | undefined> {
+    const change = this.changeHolding(database);
+    if (!change) return database;
+    const target = database ? resolvePhysicalDatabase(database) : this.defaultDatabase;
     const currentName = await change.done;
     return database && currentName + database.slice(target.length);
   }
@@ -939,7 +951,7 @@ export class MSSQLAdapterCore {
     _targetIndex?: string,
     opts?: QueryExecOptions
   ): Promise<QueryResult<T>> {
-    if (this.exclusiveChange) database = await this.databaseAfterChange(database);
+    while (this.changeHolding(database)) database = await this.databaseAfterChange(database);
     if (!this.config) throw new Error('Database adapter is not connected.');
 
     this.lastQuerySql = sql;
@@ -1549,7 +1561,7 @@ export class MSSQLAdapterCore {
   // ── Internal Transaction Controls ──────────────────────────
 
   async beginTransaction(database?: string): Promise<void> {
-    if (this.exclusiveChange) database = await this.databaseAfterChange(database);
+    while (this.changeHolding(database)) database = await this.databaseAfterChange(database);
     if (this.internalTxConn) {
       throw new Error('A transaction is already open.');
     }

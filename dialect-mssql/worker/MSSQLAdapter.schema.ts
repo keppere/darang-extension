@@ -682,9 +682,10 @@ export const mssqlAdapterSchemaMixin: MSSQLAdapterSchemaMixin = {
 
   async dropDatabase(this: MSSQLAdapter, name: string): Promise<void> {
     const dbName = resolvePhysicalDatabase(name);
-    await this.evictMetadataPool(dbName);
-    const qName = this.quoteIdentifier(dbName);
-    await this.query(`DROP DATABASE ${qName};`, [], 'master');
+    await this.withExclusiveDatabase(dbName, async () => {
+      await this.query(`DROP DATABASE ${this.quoteIdentifier(dbName)};`, [], 'master');
+      return dbName;
+    });
   },
 
   async editDatabase(

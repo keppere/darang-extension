@@ -263,8 +263,8 @@ export class PostgreSQLAdapterCore {
   password = '';
   currentDatabase = '';
   physicalDatabases = new Set<string>();
-  /** A rename under way; `done` resolves to the name the database has when it is over. */
-  renaming: { database: string; done: Promise<string> } | undefined = undefined;
+  /** A rename or drop under way; `done` resolves to the name the database has when it is over, none if it was dropped. */
+  exclusiveChange: { database: string; done: Promise<string | undefined> } | undefined = undefined;
   /** Dedicated connections of a database backup (see PostgreSQLAdapter.session.ts); never pooled again. */
   snapshotSessions = new Map<string, BackupSession>();
   writeSessions = new Map<string, BackupSession>();
@@ -658,7 +658,7 @@ export class PostgreSQLAdapterCore {
     opts?: QueryExecOptions
   ): Promise<QueryResult<T>> {
     const cleanedSql = commentOutPostgreSqlCliCommands(sql);
-    if (this.renaming) database = await this.databaseAfterRename(database);
+    while (this.changeHolding(database)) database = await this.databaseAfterChange(database);
     this.ensurePool();
     const start = Date.now();
 
@@ -1033,7 +1033,7 @@ export class PostgreSQLAdapterCore {
   // ── Transactions ──────────────────────────
 
   async beginTransaction(database?: string): Promise<void> {
-    if (this.renaming) database = await this.databaseAfterRename(database);
+    while (this.changeHolding(database)) database = await this.databaseAfterChange(database);
     this.ensurePool();
     let schemaName = '';
     if (database && database.includes('::')) {
@@ -1119,15 +1119,23 @@ export class PostgreSQLAdapterCore {
   // ── Private helpers ────────────────────────
 
   /**
-   * Where a call for `database` goes while a rename is under way. One for the renamed database, or for none, waits: it
-   * would reopen the old name, which makes the server refuse the rename, or run in the admin database.
+   * The rename or drop that a call for `database` has to wait for. A call for the changing database, or for none, would
+   * reopen it, which makes the server refuse the change, or run in the admin database.
    */
-  async databaseAfterRename(database?: string): Promise<string | undefined> {
-    const rename = this.renaming;
+  changeHolding(database?: string): PostgreSQLAdapterCore['exclusiveChange'] {
+    const name = database?.split('::')[0];
+    return !name || name === this.exclusiveChange?.database ? this.exclusiveChange : undefined;
+  }
+
+  /** Where a call for `database` goes once that change is over. Another one may have begun by then: check again. */
+  async databaseAfterChange(database?: string): Promise<string | undefined> {
+    const change = this.changeHolding(database);
+    if (!change) return database;
     const [name, schema] = database?.split('::') ?? [];
-    if (!rename || (name && name !== rename.database)) return database;
-    const currentName = await rename.done;
+    const currentName = await change.done;
     if (!name) return database;
+    // The pool router sends a call for a database it does not know to the current one.
+    if (currentName === undefined) throw new Error(`database "${name}" does not exist`);
     return schema === undefined ? currentName : `${currentName}::${schema}`;
   }
 

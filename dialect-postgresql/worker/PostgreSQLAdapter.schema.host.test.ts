@@ -1,11 +1,25 @@
-import { describe, it, expect, vi, beforeEach, type MockInstance } from 'vitest';
-import type { Pool } from 'pg';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
+import type { Pool, PoolClient } from 'pg';
 import { PostgreSQLAdapter } from './PostgreSQLAdapter';
 import type { ViewDefinition, TriggerDefinition } from '@shared/types/query.types';
 
 /** A pool stand-in that only ends; one assertion turns it into the `Pool` the adapter keeps. */
 function asPool(fake: { end: (...args: never[]) => unknown }): Pool {
   return fake as Pool;
+}
+
+/** The arguments of a statement run on the admin database, outside any transaction. */
+function adminCall(sql: string, params: unknown[], database: string) {
+  return [
+    sql,
+    params,
+    database,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { background: true }
+  ] as const;
 }
 
 describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
@@ -635,16 +649,160 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
 
       // Verify pg_terminate_backend query was executed with postgres context
       expect(querySpy).toHaveBeenCalledWith(
-        expect.stringContaining('pg_terminate_backend'),
-        ['mydb'],
-        'postgres'
+        ...adminCall(expect.stringContaining('pg_terminate_backend'), ['mydb'], 'postgres')
       );
 
       // Verify DROP DATABASE was executed with postgres context
-      expect(querySpy).toHaveBeenCalledWith('DROP DATABASE "mydb"', [], 'postgres');
+      expect(querySpy).toHaveBeenCalledWith(...adminCall('DROP DATABASE "mydb"', [], 'postgres'));
 
       // Verify physical databases deleted target
       expect(adapter.physicalDatabases.has('mydb')).toBe(false);
+    });
+
+    describe('dropDatabase while Darang itself is using the database', () => {
+      /** A pool of one connection, checked out until `release` is called. */
+      function openBusyPool() {
+        const pool = {
+          totalCount: 1,
+          idleCount: 0,
+          waitingCount: 0,
+          // As the real pool: `end` waits for the clients that are checked out.
+          end: vi.fn(() =>
+            pool.idleCount === pool.totalCount ? Promise.resolve() : new Promise<void>(() => {})
+          )
+        };
+        adapter.pools.set('mydb', asPool(pool));
+        adapter.physicalDatabases = new Set(['mydb', 'postgres']);
+        adapter.currentDatabase = 'mydb';
+        querySpy.mockResolvedValue(fakeQueryResult([]));
+        return { pool, release: () => (pool.idleCount = 1) };
+      }
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('gives up when its own query does not finish, ends nobody, and keeps the pool', async () => {
+        const { pool } = openBusyPool();
+        const failure = vi.fn();
+
+        void adapter.dropDatabase('mydb').catch(failure);
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        expect(failure).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringMatching(/^Cannot drop "mydb": Darang is still running a query/)
+          })
+        );
+        expect(querySpy).not.toHaveBeenCalled();
+        expect(pool.end).not.toHaveBeenCalled();
+        expect(adapter.pools.has('mydb')).toBe(true);
+        expect(adapter.currentDatabase).toBe('mydb');
+      });
+
+      it('drops the database when its own query finishes in time', async () => {
+        const { release } = openBusyPool();
+        setTimeout(release, 1_000);
+
+        const drop = adapter.dropDatabase('mydb');
+        await vi.advanceTimersByTimeAsync(30_000);
+        await drop;
+
+        expect(querySpy).toHaveBeenLastCalledWith(
+          ...adminCall('DROP DATABASE "mydb"', [], 'postgres')
+        );
+        expect(adapter.pools.has('mydb')).toBe(false);
+      });
+
+      it('refuses at once while a transaction is open, which would receive the DROP', async () => {
+        openBusyPool();
+        adapter.activeTransaction = {} as PoolClient;
+
+        await expect(adapter.dropDatabase('mydb')).rejects.toThrow(
+          /^Cannot drop "mydb": a transaction is open/
+        );
+        expect(querySpy).not.toHaveBeenCalled();
+      });
+
+      it('holds calls for the database until the drop is over, then refuses them', async () => {
+        const { release } = openBusyPool();
+        release();
+        let answer: () => void = () => {};
+        querySpy.mockImplementation(
+          () => new Promise(resolve => (answer = () => resolve(fakeQueryResult([]))))
+        );
+        const drop = adapter.dropDatabase('mydb');
+        await vi.waitFor(() => expect(querySpy).toHaveBeenCalledTimes(1));
+        const held = vi.fn();
+        // Without the refusal the router would send it to the current database, a different one.
+        const refused = expect(
+          adapter.databaseAfterChange('mydb::public').finally(held)
+        ).rejects.toThrow(/^database "mydb" does not exist/);
+        const unnamed = adapter.databaseAfterChange(undefined).finally(held);
+
+        answer(); // pg_terminate_backend
+        await vi.waitFor(() => expect(querySpy).toHaveBeenCalledTimes(2));
+        expect(held).not.toHaveBeenCalled();
+        answer(); // DROP DATABASE
+        await Promise.all([drop, refused]);
+
+        expect(await unnamed).toBeUndefined();
+        expect(adapter.currentDatabase).toBe('postgres');
+      });
+
+      it('refuses to drop the only database it knows, instead of waiting for itself', async () => {
+        const { release } = openBusyPool();
+        release();
+        adapter.physicalDatabases = new Set(['postgres']);
+        adapter.currentDatabase = 'postgres';
+
+        await expect(adapter.dropDatabase('postgres')).rejects.toThrow(
+          /^Cannot drop "postgres": there is no other database/
+        );
+        expect(adapter.exclusiveChange).toBeUndefined();
+      });
+
+      it('holds a call again when a queued drop is for the new name of its database', async () => {
+        const { release } = openBusyPool();
+        release();
+        const connect = vi.spyOn(adapter, 'getPoolForDatabase');
+        querySpy.mockRestore();
+        const { query } = adapter;
+        vi.spyOn(adapter, 'query').mockImplementation((sql, ...rest) =>
+          sql.includes('late')
+            ? query.call(adapter, sql, ...rest)
+            : Promise.resolve(fakeQueryResult([]))
+        );
+
+        const changes = [adapter.editDatabase('mydb', 'renamed'), adapter.dropDatabase('renamed')];
+        const late = expect(adapter.query('SELECT 1 AS late', [], 'mydb')).rejects.toThrow(
+          /^database "renamed" does not exist/
+        );
+        await Promise.all([...changes, late]);
+
+        expect(connect).not.toHaveBeenCalled();
+      });
+
+      it('sends held calls on, and stays on the database, when the server refuses the drop', async () => {
+        const { release } = openBusyPool();
+        release();
+        querySpy.mockImplementation(async sql => {
+          if (sql.startsWith('DROP')) throw new Error('must be owner of database mydb');
+          return fakeQueryResult([]);
+        });
+
+        const drop = expect(adapter.dropDatabase('mydb')).rejects.toThrow(/must be owner/);
+        const held = adapter.databaseAfterChange('mydb::public');
+        await drop;
+
+        expect(await held).toBe('mydb::public');
+        expect(adapter.currentDatabase).toBe('mydb');
+        expect(adapter.physicalDatabases.has('mydb')).toBe(true);
+      });
     });
 
     describe('editDatabase', () => {
@@ -683,7 +841,7 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
 
         await adapter.editDatabase('old_db', 'new_db');
 
-        expect(querySpy.mock.calls).toEqual([[RENAME, [], 'postgres']]);
+        expect(querySpy.mock.calls).toEqual([adminCall(RENAME, [], 'postgres')]);
         expect(adapter.physicalDatabases.has('old_db')).toBe(false);
         expect(adapter.physicalDatabases.has('new_db')).toBe(true);
       });
@@ -704,7 +862,7 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
 
         await adapter.editDatabase('old_db', 'new_db');
 
-        expect(querySpy).toHaveBeenCalledWith(RENAME, [], 'main_db');
+        expect(querySpy).toHaveBeenCalledWith(...adminCall(RENAME, [], 'main_db'));
         expect(adapter.currentDatabase).toBe('third_db');
         expect(adapter.config?.database).toBe('main_db');
       });
@@ -715,10 +873,20 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
         await adapter.editDatabase('postgres', 'new_db');
 
         expect(querySpy).toHaveBeenCalledWith(
-          'ALTER DATABASE "postgres" RENAME TO "new_db"',
-          [],
-          'old_db'
+          ...adminCall('ALTER DATABASE "postgres" RENAME TO "new_db"', [], 'old_db')
         );
+      });
+
+      it('refuses to rename the only database it knows, instead of waiting for itself', async () => {
+        openOldDb('postgres');
+        adapter.physicalDatabases = new Set(['postgres']);
+        adapter.currentDatabase = 'postgres';
+
+        await expect(adapter.editDatabase('postgres', 'new_db')).rejects.toThrow(
+          /^Cannot rename "postgres": there is no other database/
+        );
+        expect(querySpy).not.toHaveBeenCalled();
+        expect(adapter.exclusiveChange).toBeUndefined();
       });
 
       it('says that other sessions are in the way, never ends them, and keeps the old name', async () => {
@@ -787,10 +955,10 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
 
           const settled: (string | undefined)[] = [];
           const waiting = ['old_db', 'old_db::app', undefined].map(async database => {
-            const target = await adapter.databaseAfterRename(database);
+            const target = await adapter.databaseAfterChange(database);
             settled.push(target ?? adapter.currentDatabase);
           });
-          expect(await adapter.databaseAfterRename('postgres::public')).toBe('postgres::public');
+          expect(await adapter.databaseAfterChange('postgres::public')).toBe('postgres::public');
           expect(settled).toEqual([]);
 
           answer();
