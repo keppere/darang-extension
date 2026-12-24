@@ -99,6 +99,20 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
   };
 }
 
+/**
+ * Why a value may not be stored on the server as a view's pipeline or an index's partial filter; absent when it may.
+ * What is stored runs again with every later read, where nobody is asked, so nothing here can be confirmed.
+ */
+export function storedValueRefusal(value: MongoValue): string | undefined {
+  const names = namesIn([value]);
+  const forbidden = [...WRITING_STAGES.keys(), ...SERVER_JAVASCRIPT].filter(name =>
+    names.has(name)
+  );
+  return forbidden.length > 0
+    ? `${forbidden.join(' and ')} cannot be used here: it would run with every later read.`
+    : undefined;
+}
+
 /** Why the command itself, whatever its pipelines hold, is not a known read. */
 function whyNotRead(command: MongoCommand): string | undefined {
   if (command.kind === 'runCommand' || command.kind === 'adminCommand') {

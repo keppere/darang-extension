@@ -19,6 +19,7 @@ describe('mongoCore', () => {
     expect(exports.supportsSchemaExport).toBe(false);
     expect(exports.supportsBackup).toBe(false);
     expect(exports.supportsDatabaseCreate).toBe(false);
+    expect(exports.supportsDatabaseDrop).toBe(true);
     expect(connection.supportsServerStats).toBe(false);
     expect(queryExecution).toMatchObject({
       rowModel: 'none',

@@ -50,6 +50,7 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
     <div data-testid="mongo-documents-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
       <Header name={`${database}.${collection}`} state={state} dispatch={dispatch} />
       <MongoFilterBar
+        target={payload}
         state={state}
         isLoading={isLoading}
         isConnected={isConnected}
