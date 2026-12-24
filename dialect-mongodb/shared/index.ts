@@ -18,6 +18,7 @@ import {
   validateMongoNetwork
 } from './mongoConfig';
 import { classifyMongoConnectError } from './mongoErrors';
+import { checkMongoReadOnlyQuery } from './mongoReadOnly';
 import { describeMongoUri, formatMongoUri, parseMongoUri } from './mongoUri';
 
 export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
@@ -38,11 +39,7 @@ export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
   typeKeywords: [],
   isPrimaryIndex: index => index.name === '_id_',
   classifyConnectError: classifyMongoConnectError,
-  // Nothing can run yet, so nothing is known to be a read.
-  readOnlyGuard: (_query, mode) =>
-    mode === 'mongo'
-      ? { allowed: false, reason: 'MongoDB queries are not available yet.' }
-      : undefined,
+  readOnlyGuard: (query, mode) => (mode === 'mongo' ? checkMongoReadOnlyQuery(query) : undefined),
   parameterlessQueryModes: ['mongo'],
   // The connection test names the servers that did not answer.
   providesConnectionNote: true,
