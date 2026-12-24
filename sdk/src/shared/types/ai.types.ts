@@ -636,7 +636,7 @@ export const AI_UI_TARGETS = [
   { id: 'launcher-button', label: 'The launcher search bar in the top bar (Alt+L)' },
   { id: 'run-button', label: 'The Run button of the query editor toolbar' },
   { id: 'results-grid', label: 'The results grid under the editor' },
-  { id: 'settings-button', label: 'The account button in the top bar (its menu opens Settings)' },
+  { id: 'settings-button', label: 'The Settings button at the bottom right of the left sidebar' },
   { id: 'ai-panel', label: 'The AI assistant panel on the right' },
   { id: 'connection-dialog', label: 'The new / edit connection dialog' },
   { id: 'sql-editor', label: 'The SQL editor of the active query tab' },
