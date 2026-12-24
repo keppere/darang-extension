@@ -32,6 +32,7 @@ describe('completionPlace', () => {
     ['db.orders.updateOne({ a: 1 }, { $set: { ', 'key', 'updateOne', 1, ['$set']],
     ['db.orders.aggregate([{ ', 'key', 'aggregate', 0, []],
     ['db.orders.aggregate([{ $match: { a: 1 } }, { $group: { ', 'key', 'aggregate', 0, ['$group']],
+    ['db.orders.aggregate([{ $group: { _id: "$ci', 'value', 'aggregate', 0, ['$group', '_id']],
     ['db.orders.aggregate([{ $facet: { x: [{ ', 'key', 'aggregate', 0, ['$facet', 'x']]
   ])('inside a call: %j', (text, kind, method, argument, path) => {
     expect(completionPlace(text)).toEqual({ kind, collection: 'orders', method, argument, path });

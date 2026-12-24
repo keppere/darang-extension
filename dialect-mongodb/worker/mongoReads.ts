@@ -46,7 +46,11 @@ import type { MongoAdapter } from './MongoAdapter';
 import { readBson, readBsonFields } from './bsonReader';
 import { collationOption, toBson, toBsonDocument } from './bsonWriter';
 import { sortArgument } from './mongoArguments';
-import { readCollectionFacts, type MongoCollectionFacts } from './mongoCollection';
+import {
+  missingCollection,
+  readCollectionFacts,
+  type MongoCollectionFacts
+} from './mongoCollection';
 import { explainCommand, replyEntries } from './mongoCommandRunner';
 import {
   idKey,
@@ -287,11 +291,14 @@ export function findPage(
         facts.target,
         direction !== undefined
       );
+      const missing =
+        documents.length === 0 ? await missingCollection(client, run, req, facts) : undefined;
       return {
         documents,
         next: next?.kind === 'skip' && source.hint ? { ...next, index: source.hint } : next,
         sortsInMemory: source.sortsInMemory,
-        ...(source.hasNewOrder ? { isFirstPageAgain: true } : {})
+        ...(source.hasNewOrder ? { isFirstPageAgain: true } : {}),
+        ...(missing === undefined ? {} : { missing })
       };
     },
     { signal, maxTimeMs: req.maxTimeMs }

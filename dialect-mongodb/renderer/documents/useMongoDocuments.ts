@@ -79,8 +79,7 @@ export function useMongoDocuments(
       const request = { ...target, ...query, limit: pageSize, start: trail.at(-1)?.start };
       const page = await callMongo(connectionId, 'mongo.findPage', request, { signal });
       const documents = page.documents.map(shownDocument);
-      const { next, sortsInMemory, isFirstPageAgain } = page;
-      return { type: 'pageLoaded', id, documents, next, sortsInMemory, isFirstPageAgain };
+      return { ...page, type: 'pageLoaded', id, documents };
     },
     (id, message) => ({ type: 'pageFailed', id, message }),
     dispatch

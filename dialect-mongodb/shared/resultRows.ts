@@ -4,7 +4,15 @@
 // ──────────────────────────────────────────────
 
 import type { FieldInfo } from '@shared/types/query.types';
-import { isoDateText } from './mongoScalars';
+import { readValueText } from './mongoFilterText';
+import {
+  dateValue,
+  decimalValue,
+  doubleFromText,
+  doubleValue,
+  isoDateText,
+  longValue
+} from './mongoScalars';
 import { shellText } from './mongoShellText';
 import type { MongoObject, MongoValue, MongoValueKind } from './mongoValue';
 
@@ -121,7 +129,7 @@ function rowOf(
   const cells = new Map<string, unknown>();
   for (const [name, value] of document.entries) {
     const column = byName.get(name);
-    if (column) cells.set(name, cellOf(value, column.type === 'mixed'));
+    if (column) cells.set(name, cellOf(value, column.type));
   }
   return Object.fromEntries(cells);
 }
@@ -132,11 +140,13 @@ function instantText(ms: string): string | undefined {
 }
 
 /** In a mixed column nothing but the cell itself tells its type, so only values that cannot be misread stay plain. */
-function cellOf(value: MongoValue, isMixed: boolean): unknown {
+function cellOf(value: MongoValue, columnType: ColumnType | undefined): unknown {
+  const isMixed = columnType === 'mixed';
   switch (value.kind) {
     case 'null':
       return null;
     case 'string':
+      return isMixed && resultCellValue(value.value, 'mixed') ? shellText(value) : value.value;
     case 'bool':
       return value.value;
     case 'int':
@@ -149,11 +159,64 @@ function cellOf(value: MongoValue, isMixed: boolean): unknown {
       if (Number.isSafeInteger(number)) return number;
       return isMixed ? shellText(value) : value.text;
     }
-    case 'decimal':
-      return isMixed ? shellText(value) : value.text;
+    case 'decimal': {
+      const isPlain =
+        !isMixed &&
+        (columnType !== 'number' || resultCellValue(value.text, 'number')?.kind === 'decimal');
+      return isPlain ? value.text : shellText(value);
+    }
     case 'date':
       return (isMixed ? undefined : instantText(value.ms)) ?? shellText(value);
     default:
       return shellText(value);
   }
+}
+
+// ── Back to the value ──
+
+/**
+ * The value a cell of a column of type `type` stands for, or undefined for one that is plain JavaScript already. Where a
+ * column holds several types, a whole number does not tell an int from a long or a double.
+ */
+export function resultCellValue(cell: unknown, type: string): MongoValue | undefined {
+  if (typeof cell === 'number') {
+    if (type === 'long') return longValue(String(cell));
+    return type === 'double' ? doubleValue(cell) : undefined;
+  }
+  if (typeof cell !== 'string') return undefined;
+  switch (type) {
+    case 'string':
+      return undefined;
+    case 'long':
+      return longValue(cell);
+    case 'double':
+      return doubleFromText(cell);
+    case 'decimal':
+      return decimalValue(cell);
+    case 'number':
+      return doubleText(cell) ?? longValue(cell) ?? decimalValue(cell) ?? shellValue(cell);
+    case 'date':
+      return dateValue(String(Date.parse(cell))) ?? shellValue(cell);
+    case 'mixed':
+      return doubleText(cell) ?? mixedValue(cell);
+    default:
+      return shellValue(cell);
+  }
+}
+
+/** The doubles that are no JavaScript number in a cell. */
+function doubleText(text: string): MongoValue | undefined {
+  return /^(?:NaN|-?Infinity|-0\.0)$/.test(text) ? doubleFromText(text) : undefined;
+}
+
+/** How the shell text of anything but a plain number, true, false or null begins. */
+const SHELL_TEXT_RE = /^(?:["{[/]|undefined$|new Date\(|[A-Za-z]+\()/;
+
+function mixedValue(text: string): MongoValue | undefined {
+  return SHELL_TEXT_RE.test(text) ? shellValue(text) : undefined;
+}
+
+function shellValue(text: string): MongoValue | undefined {
+  const read = readValueText(text);
+  return read.ok ? read.value : undefined;
 }

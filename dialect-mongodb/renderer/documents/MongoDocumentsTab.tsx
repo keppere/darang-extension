@@ -366,6 +366,15 @@ function PageView({
 
 function EmptyPage({ page, state, dispatch }: PartProps & { readonly page: DocumentsPage }) {
   const { info } = state;
+  const kind = KIND_NAMES[info.kind === 'known' ? info.info.kind : 'collection'];
+  if (page.missing) {
+    const { source } = page.missing;
+    const title =
+      source === undefined
+        ? `This ${kind} is no longer there`
+        : `This view reads "${source}", which is no longer there`;
+    return <CentredMessage testId="mongo-documents-missing" title={title} />;
+  }
   if (pageOffset(page) > 0) {
     return (
       <CentredMessage testId="mongo-documents-empty" title="There are no more documents">
@@ -384,6 +393,5 @@ function EmptyPage({ page, state, dispatch }: PartProps & { readonly page: Docum
       </CentredMessage>
     );
   }
-  const kind = KIND_NAMES[info.kind === 'known' ? info.info.kind : 'collection'];
   return <CentredMessage testId="mongo-documents-empty" title={`This ${kind} has no documents`} />;
 }

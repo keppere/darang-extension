@@ -35,6 +35,13 @@ describe('mongoRunQuestion', () => {
     });
   });
 
+  it('knows when everything it asks about only reads', () => {
+    const reads = 'db.a.find({ $where: "this.a > 1" })';
+    expect(mongoRunQuestion(reads)?.onlyReads).toBe(true);
+    expect(mongoRunQuestion(`${reads}; db.a.drop()`)?.onlyReads).toBe(false);
+    expect(mongoRunQuestion('db.a.drop()')?.onlyReads).toBe(false);
+  });
+
   it('names the database that would be deleted', () => {
     expect(mongoRunQuestion('db.dropDatabase()', 'shop')?.reasons).toEqual([
       'It deletes the whole database "shop".'

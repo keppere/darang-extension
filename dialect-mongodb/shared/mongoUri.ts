@@ -15,6 +15,9 @@ import {
 } from './mongoConfig';
 import { readMongoOptions, writeMongoOptions } from './mongoUriOptions';
 
+/** `mongosh "mongodb://…" --username app`, as the server's documentation shows it. */
+const SHELL_COMMAND = /^mongo(?:sh)?\s+(?:"([^"]*)"|'([^']*)'|(\S+))/i;
+
 const MONGO_URI = /^mongodb(\+srv)?:\/\/([^/?#]*)(?:\/([^?#]*))?(?:\?([^#]*))?(#.*)?/is;
 
 /** Mechanisms whose users live outside MongoDB, so the URI's database is never where they are defined. */
@@ -41,6 +44,14 @@ function decode(text: string): string {
   } catch {
     return text;
   }
+}
+
+/** TLS that takes any certificate, which is the form's "Require". */
+function skipsCertificateChecks([name, value]: readonly [string, string]): boolean {
+  const isOption = ['tlsallowinvalidcertificates', 'tlsinsecure'].includes(
+    name.trim().toLowerCase()
+  );
+  return isOption && value.trim().toLowerCase() === 'true';
 }
 
 /** Takes the options that fill the form's own fields out of `params`, matching names without case. */
@@ -76,12 +87,14 @@ function readHosts(text: string, isSrv: boolean): MongoNode[] | null {
 
 /**
  * Parses `mongodb://` and `mongodb+srv://` URIs into the form's fields. The password goes to the sealed `password`
- * field. TLS is on with full checks when the URI turns it on, and for an SRV name unless the URI turns it off. What
- * the connection leaves out is named in `mongoOptions.ignoredUriOptions`. A URI that says nothing about TLS leaves the
- * form's own setting alone. One that cannot be read comes back with its `problem` only.
+ * field. TLS follows the URI, is on for an SRV name that does not say, and checks certificates unless the URI turns
+ * that off. What the connection leaves out is named in `mongoOptions.ignoredUriOptions`. A URI that says nothing about
+ * TLS leaves the form's own setting alone. One that cannot be read comes back with its `problem` only.
  */
 export function parseMongoUri(raw: string): ParsedConnectionInfo | null {
-  const match = MONGO_URI.exec(raw.trim());
+  const text = raw.trim();
+  const [, ...quoted] = SHELL_COMMAND.exec(text) ?? [];
+  const match = MONGO_URI.exec(quoted.find(uri => uri !== undefined) ?? text);
   if (!match) return null;
   const [, srv, authority, path = '', query = '', fragment = ''] = match;
   if (!authority) return null;
@@ -108,7 +121,12 @@ export function parseMongoUri(raw: string): ParsedConnectionInfo | null {
   const [first, ...others] = nodes;
 
   const { taken, rest } = takeFormOptions(new URLSearchParams(query));
-  const { options, ignored } = readMongoOptions(rest);
+  const tls = taken.get('tls') ?? taken.get('ssl');
+  const isTlsOn = tls ? tls.toLowerCase() === 'true' : isSrv;
+  const isUnchecked = isTlsOn && rest.some(skipsCertificateChecks);
+  const { options, ignored } = readMongoOptions(
+    isUnchecked ? rest.filter(option => !skipsCertificateChecks(option)) : rest
+  );
   const { mechanism, ignored: ignoredMechanism } = readMechanism(taken.get('authmechanism'));
   if (ignoredMechanism) ignored.push(ignoredMechanism);
 
@@ -125,10 +143,10 @@ export function parseMongoUri(raw: string): ParsedConnectionInfo | null {
   const database = decode(path).trim();
   if (database) info.database = database;
 
-  const tls = taken.get('tls') ?? taken.get('ssl');
   if (tls || isSrv) {
-    info.ssl = tls ? tls.toLowerCase() === 'true' : true;
-    info.sslMode = info.ssl ? 'verify-full' : 'disable';
+    info.ssl = isTlsOn;
+    const securedMode = isUnchecked ? 'require' : 'verify-full';
+    info.sslMode = isTlsOn ? securedMode : 'disable';
   }
 
   const timeoutMs = Number(taken.get('connecttimeoutms'));

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode, Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@host/renderer/tabs', () => ({
   dropTabs: vi.fn(),
@@ -26,7 +26,7 @@ import type { MenuItem } from '@host/renderer/ui';
 import { callMongo } from '../mongo.api';
 import { mongoCollectionItems, mongoDatabaseItems } from './collectionMenus';
 import { NewCollectionHost } from './NewCollectionHost';
-import { closeNewCollection } from './newCollection.store';
+import { closeNewCollection, openNewCollection } from './newCollection.store';
 
 const refreshDatabase = vi.fn(() => Promise.resolve());
 
@@ -258,5 +258,44 @@ describe('the menu of a database', () => {
       }
     ]);
     expect(refreshDatabase).toHaveBeenCalledWith('shop');
+  });
+
+  it('offers only the fields of a view for a pipeline that is saved as one', async () => {
+    render(
+      <Suspense fallback={null}>
+        <NewCollectionHost />
+      </Suspense>
+    );
+    act(() =>
+      openNewCollection({
+        connectionId: 'c1',
+        database: 'shop',
+        view: { source: 'orders', pipeline: '[{ $match: {} }]' },
+        onCreated: () => Promise.resolve()
+      })
+    );
+    const dialog = within(await screen.findByRole('dialog', undefined, { timeout: 10_000 }));
+    expect(dialog.getByText('Save as View in shop')).toBeTruthy();
+    expect(dialog.queryAllByRole('radio')).toEqual([]);
+    expect(dialog.queryByText(/^For a new database/)).toBeNull();
+    expect(dialog.getByTestId<HTMLInputElement>('mongo-collection-source').value).toBe('orders');
+    expect(dialog.getByTestId('mongo-collection-pipeline')).toBeTruthy();
+  });
+
+  it('says how to start a new database, and keeps a long error inside the dialog', async () => {
+    render(
+      <Suspense fallback={null}>
+        <NewCollectionHost />
+      </Suspense>
+    );
+    await pick(databaseItems(), 'New Collection…');
+    const dialog = within(await screen.findByRole('dialog', undefined, { timeout: 10_000 }));
+    expect(dialog.getByText(/^For a new database, name it in the connection/)).toBeTruthy();
+
+    const name = 'n'.repeat(300);
+    vi.mocked(callMongo).mockRejectedValueOnce(new Error(`Invalid collection name: ${name}`));
+    fireEvent.change(dialog.getByTestId('mongo-collection-name'), { target: { value: name } });
+    fireEvent.click(dialog.getByTestId('mongo-collection-create'));
+    expect((await dialog.findByRole('alert')).className).toContain('wrap-anywhere');
   });
 });

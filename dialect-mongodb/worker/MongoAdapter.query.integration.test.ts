@@ -22,7 +22,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
 
   const own = (text: string) =>
     text.replace(
-      /\bdb\.(orders|writes|partial|many|refused|doomed|unparsed|slow|halfway|batches|numbered|changed|texts)\b/g,
+      /\bdb\.(orders|writes|partial|many|refused|doomed|unparsed|slow|halfway|batches|numbered|changed|texts|told)\b/g,
       `db.${PREFIX}$1`
     );
   const run = (text: string, opts?: QueryExecOptions): Promise<QueryResult> =>
@@ -154,6 +154,40 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
       { _id: 1, a: 2 },
       { _id: 9 }
     ]);
+  });
+
+  it('answers a write with one row and says what it did', async () => {
+    const write = (text: string) => run(`db.told.${text}`);
+    expect(await write('insertMany([{ _id: 1 }, { _id: 2 }])')).toMatchObject({
+      rows: [{ insertedCount: 2, insertedIds: '[1, 2]' }],
+      messages: ['2 inserted']
+    });
+    expect(await write('updateOne({ _id: 1 }, { $set: { a: 1 } })')).toMatchObject({
+      rows: [{ matchedCount: 1, modifiedCount: 1, upsertedCount: 0 }],
+      messages: ['1 matched, 1 modified']
+    });
+    const texts = async (text: string) => (await write(text)).messages;
+    expect(await texts('updateOne({ _id: 1 }, { $set: { a: 1 } })')).toEqual([
+      '1 matched, 0 modified'
+    ]);
+    expect(await texts('updateOne({ _id: 9 }, { $set: { a: 1 } })')).toEqual(['Nothing matched.']);
+    expect(await texts('updateOne({ _id: 3 }, { $set: { a: 1 } }, { upsert: true })')).toEqual([
+      '1 upserted'
+    ]);
+    expect(await texts('deleteOne({ _id: 3 })')).toEqual(['1 deleted']);
+  });
+
+  it('says why a result is empty', async () => {
+    const texts = async (text: string) => (await run(text)).messages;
+    const missing = [expect.stringMatching(/^There is no collection ".*ordres" in lab\.$/)];
+    expect(await texts('db.ordres.find()')).toEqual(missing);
+    expect(await texts('db.ordres.findOne()')).toEqual(missing);
+    expect(await texts('db.ordres.aggregate([{ $match: {} }])')).toEqual(missing);
+    expect(await texts('db.orders.find({ _id: 99 })')).toEqual(['No document matches.']);
+    expect(await texts('db.orders.aggregate([{ $match: { _id: 99 } }])')).toEqual([
+      'The pipeline gave no documents.'
+    ]);
+    expect(await texts('db.orders.find({ _id: 1 })')).toBeUndefined();
   });
 
   it('counts what a find-and-change has done', async () => {

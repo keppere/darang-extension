@@ -44,8 +44,16 @@ interface Chain {
   method?: string;
 }
 
+/** A field path that is being written: its quote is open. */
+const OPEN_PATH_RE = /["']\$[\w$.]*$/;
+
+export function openFieldPath(textBefore: string): string | undefined {
+  return OPEN_PATH_RE.exec(textBefore)?.[0];
+}
+
 export function completionPlace(textBefore: string): CompletionPlace | undefined {
-  const tokens = readTokens(textBefore.replace(/[$\w]+$/, ''));
+  const word = openFieldPath(textBefore) ?? /[$\w]*$/.exec(textBefore)?.[0] ?? '';
+  const tokens = readTokens(textBefore.slice(0, textBefore.length - word.length));
   if (!tokens) return undefined;
   const frames: Frame[] = [];
   let chain: Chain = { names: [] };

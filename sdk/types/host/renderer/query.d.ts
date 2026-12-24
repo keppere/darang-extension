@@ -1,9 +1,9 @@
 import { QueryResult, FieldInfo } from '@shared/types/query.types';
 import { QueryMode } from '@host/shared/dialects/queryExecution';
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
-import '../../chunks/core-I6fLUjnD.js';
+import '../../chunks/core-CeT0ajQV.js';
 import { D as DisplayedTemporal } from '../../chunks/temporalDisplay-CBDMHVcW.js';
-import '../../chunks/tabs.types-DR1UpUmg.js';
+import '../../chunks/tabs.types-B7_XyxD7.js';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';
 import '@host/renderer/tabKinds';

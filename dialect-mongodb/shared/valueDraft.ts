@@ -6,7 +6,6 @@
 import type { MongoScriptProblem } from './mongoScript';
 import { readValueText } from './mongoFilterText';
 import {
-  dateValue,
   decimalValue,
   doubleFromText,
   doubleValue,
@@ -119,6 +118,8 @@ export function readDraft({ kind, syntax, text }: ValueDraft): ValueDraftResult 
     const value = plainValue(kind, text);
     return value ? { ok: true, value } : { ok: false, message: plainProblem(kind) };
   }
+  const isoDate = kind === 'date' ? isoDateDraft(text) : undefined;
+  if (isoDate) return isoDate;
   const read = readValueText(text);
   if (!read.ok) return { ok: false, message: read.error.message, problem: read.error };
   if (read.value.kind !== kind) {
@@ -131,6 +132,24 @@ export function readDraft({ kind, syntax, text }: ValueDraft): ValueDraftResult 
   return isEncrypted(read.value)
     ? { ok: false, message: 'Encrypted values cannot be written here.' }
     : { ok: true, value: read.value };
+}
+
+const DATE_HINT = 'Write a date as 2026-01-31T10:00:00Z or ISODate("2026-01-31T10:00:00Z").';
+
+/** A date without its constructor, in quotes or not. Undefined for text that calls one, or that holds another value. */
+function isoDateDraft(text: string): ValueDraftResult | undefined {
+  const trimmed = text.trim();
+  const [, , iso] = /^(["']?)(.*)\1$/s.exec(trimmed) ?? [];
+  const value = iso === undefined ? undefined : isoDate(iso);
+  if (value) return { ok: true, value };
+  const isOther = trimmed.includes('(') || (readValueText(trimmed).ok && iso === trimmed);
+  return isOther ? undefined : { ok: false, message: DATE_HINT };
+}
+
+/** ISO 8601 text as `ISODate` reads it: in UTC, unless it names a zone. */
+function isoDate(text: string): MongoValue | undefined {
+  const read = readValueText(`ISODate(${JSON.stringify(text)})`);
+  return read.ok ? read.value : undefined;
 }
 
 function isEncrypted(value: MongoValue): boolean {
@@ -210,9 +229,6 @@ function textOf(value: MongoValue): string {
   }
 }
 
-const ISO_DATE_RE =
-  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
-
 function convertedText(text: string, kind: MongoValueKind): MongoValue | undefined {
   switch (kind) {
     case 'string':
@@ -224,10 +240,8 @@ function convertedText(text: string, kind: MongoValueKind): MongoValue | undefin
       return plainValue(kind, text);
     case 'objectId':
       return objectIdValue(text);
-    case 'date': {
-      const ms = ISO_DATE_RE.test(text) ? Date.parse(text) : NaN;
-      return Number.isNaN(ms) ? undefined : dateValue(String(ms));
-    }
+    case 'date':
+      return isoDate(text);
     default:
       return undefined;
   }

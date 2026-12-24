@@ -53,12 +53,13 @@ function confirmText(
   if (!asksBeforeDangerous(config)) return null;
   const question = mongoRunQuestion(query, database);
   if (!question) return null;
-  const { commands, kinds, reasons } = question;
+  const { commands, kinds, reasons, onlyReads } = question;
   return {
     title: kinds.length === 1 ? `Run ${kinds[0]}?` : `Run ${kinds.length} dangerous statements?`,
     productionTitle: 'Dangerous MongoDB Command on Production',
     scope: commands.join('\n'),
-    body: reasons.join('\n')
+    body: reasons.join('\n'),
+    ...(onlyReads ? { changesNothing: true } : {})
   };
 }
 

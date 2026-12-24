@@ -1,6 +1,6 @@
 import { CloudDocument, CloudDocumentType, DocumentKind, FolderTreeData } from '@shared/types/document.types';
 import { DocumentConflictEvent } from '@shared/types/ipc.events';
-import { E as EditorTab } from '../../chunks/tabs.types-DR1UpUmg.js';
+import { E as EditorTab } from '../../chunks/tabs.types-B7_XyxD7.js';
 import { ExtensionTabState, ExtensionTabKind, TabPayloads } from '@host/renderer/tabKinds';
 import '@shared/types/query.types';
 import '@shared/types/connection.types';

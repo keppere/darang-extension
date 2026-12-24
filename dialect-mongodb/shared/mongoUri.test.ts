@@ -47,6 +47,23 @@ describe('parseMongoUri', () => {
     expect(parseMongoUri('mongodb+srv://a.example.net/?tls=false')).toMatchObject({ ssl: false });
   });
 
+  it.each(['tlsAllowInvalidCertificates', 'tlsInsecure'])('takes %s for "Require"', option => {
+    const info = parseMongoUri(`mongodb://h/?tls=true&${option}=true`);
+    expect(info).toMatchObject({ ssl: true, sslMode: 'require', mongoOptions: {} });
+    expect(info?.mongoOptions?.ignoredUriOptions).toBeUndefined();
+    expect(parseMongoUri(`mongodb://h/?tls=true&${option}=false`)?.sslMode).toBe('verify-full');
+    expect(parseMongoUri(`mongodb+srv://h.example.net/?${option}=true`)?.sslMode).toBe('require');
+  });
+
+  it.each([
+    'mongosh "mongodb://app:x@h:27018/shop?w=1"',
+    "mongosh 'mongodb://app:x@h:27018/shop?w=1' --quiet",
+    'mongosh mongodb://app:x@h:27018/shop?w=1 --username other',
+    'mongo "mongodb://app:x@h:27018/shop?w=1"'
+  ])('takes the URI out of a shell command: %s', text => {
+    expect(parseMongoUri(text)).toEqual(parseMongoUri('mongodb://app:x@h:27018/shop?w=1'));
+  });
+
   it('names what it leaves out, never the values', () => {
     const info = parseMongoUri(
       'mongodb://h/?tlsAllowInvalidCertificates=true&proxyPassword=hunter2&compressors=snappy,zlib&w=majority'

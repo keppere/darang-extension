@@ -21,6 +21,7 @@ import {
 import { COMMAND_OPTIONS } from '@ext/dialect-mongodb/shared/mongoScript';
 import {
   completionPlace,
+  openFieldPath,
   type CompletionPlace
 } from '@ext/dialect-mongodb/shared/mongoScript/completionContext';
 import {
@@ -100,6 +101,10 @@ export function mongoSuggestions(
   names: MongoNames
 ): readonly MongoSuggestion[] {
   const place = completionPlace(textBefore);
+  if (openFieldPath(textBefore) !== undefined) {
+    const isValue = place?.kind === 'value' && place.method === 'aggregate';
+    return isValue ? fieldPaths(names, place.collection) : [];
+  }
   switch (place?.kind) {
     case undefined:
       return [];
@@ -230,12 +235,15 @@ export function createMongoCompletionProviders(ctx: QueryModeCompletionContext):
             ? place.collection
             : undefined;
         const names = await namesFor(ctx, collection);
-        const word = /[$\w]*$/.exec(textBefore)?.[0] ?? '';
+        const openPath = openFieldPath(textBefore);
+        const word = openPath ?? /[$\w]*$/.exec(textBefore)?.[0] ?? '';
+        // The editor has closed the quote already.
+        const isClosed = openPath !== undefined && text[offset] === openPath[0];
         const range: monaco.IRange = {
           startLineNumber: position.lineNumber,
           endLineNumber: position.lineNumber,
           startColumn: position.column - word.length,
-          endColumn: position.column
+          endColumn: position.column + (isClosed ? 1 : 0)
         };
         return {
           suggestions: mongoSuggestions(textBefore, names).map(

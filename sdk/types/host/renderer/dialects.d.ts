@@ -1,27 +1,27 @@
 import { JSX, ComponentType } from 'react';
+import { FieldInfo } from '@shared/types/query.types';
 import { MenuItem } from './ui.js';
 import { S as SectionDef } from '../../chunks/types-CQln_gRI.js';
 import { DbDraft } from './connectionDialog.js';
 import { CompletionDialectStrategy } from './sqlCompletion.js';
 import { DialectKeywordCatalog } from './sqlKeywords.js';
-import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-ve365N6x.js';
+import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-I7B7himx.js';
 import { DatabaseMenuContext } from './explorerMenus.js';
-import { FieldInfo } from '@shared/types/query.types';
 export { g as getConnectionCapabilities } from '../../chunks/registry-ok3KIaw2.js';
 import { DialectId } from '@shared/types/connection.types';
 import { SqlSyntaxCapabilities } from '@host/shared/dialects/sqlSyntax';
-export { D as DialectQueryModeContribution, Q as QueryModeCompletionContext, a as QueryModeDestructiveConfirmText, b as QueryModeEditorProps, c as QueryModeExplainRequest, e as QueryModeTranslationViewProps } from '../../chunks/queryModes-CZ7VFuc3.js';
+export { D as DialectQueryModeContribution, Q as QueryModeCompletionContext, a as QueryModeDestructiveConfirmText, b as QueryModeEditorProps, c as QueryModeExplainRequest, e as QueryModeTranslationViewProps } from '../../chunks/queryModes-BNqAVJ1D.js';
 import 'lucide-react';
 import '@host/shared/kinds/core';
 import '@shared/types/connectionTest.types';
 import '../../chunks/schema.queries-CG57mtBQ.js';
 import '@host/shared/dialects/queryExecution';
 import 'zustand';
-import '../../chunks/tabs.types-DR1UpUmg.js';
+import '../../chunks/tabs.types-B7_XyxD7.js';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';
 import '@host/renderer/tabKinds';
-import '../../chunks/core-I6fLUjnD.js';
+import '../../chunks/core-CeT0ajQV.js';
 import '@shared/types/ipc.types';
 import '../../chunks/dialog.store-DGLxmLPr.js';
 import '@host/shared/dialects/connection';
@@ -156,6 +156,12 @@ interface DialectResultsUi {
     readonly planUi: PlanUi;
     readonly planView?: DialectPlanView;
     readonly insertScript: InsertScriptStrategy;
+    /**
+     * The JSON of a cell whose text stands for a structured or typed value, for the JSON view and the JSON exports. Over
+     * several lines when `indent` is given, which is what the cell's line starts with. Undefined for a cell the app writes
+     * as it is.
+     */
+    readonly cellJson?: (value: unknown, field: FieldInfo, indent?: string) => string | undefined;
 }
 
 export { GENERIC_INSERT_SCRIPT, getSqlSyntaxCapabilities, offersQueryModeChoice };

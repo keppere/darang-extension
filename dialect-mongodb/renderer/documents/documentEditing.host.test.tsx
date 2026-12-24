@@ -247,6 +247,30 @@ describe('whole documents', () => {
     expect(edits[0].change).toMatchObject({ kind: 'replace' });
   });
 
+  it('asks before typed text is lost, and only then', async () => {
+    await openTab();
+    click('mongo-document-add');
+    const text = await screen.findByTestId<HTMLTextAreaElement>('mongo-document-text');
+    fireEvent.change(text, { target: { value: '{ status: "typed" }' } });
+
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(screen.getByTestId<HTMLTextAreaElement>('mongo-document-text').value).toBe(
+      '{ status: "typed" }'
+    );
+    fireEvent.keyDown(text, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('mongo-document-dialog')).toBeNull());
+    expect(hostDialogs.confirm).toHaveBeenCalledTimes(2);
+
+    click('mongo-document-add');
+    await screen.findByTestId('mongo-document-text');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('mongo-document-dialog')).toBeNull());
+    expect(hostDialogs.confirm).toHaveBeenCalledTimes(2);
+  });
+
   it('adds one, and duplicates one under a new _id', async () => {
     await openTab();
     click('mongo-document-add');

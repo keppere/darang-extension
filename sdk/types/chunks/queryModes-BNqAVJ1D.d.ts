@@ -47,6 +47,8 @@ interface QueryModeDestructiveConfirmText {
     readonly productionTitle: string;
     readonly scope: string;
     readonly body: string;
+    /** What is asked about only reads, so the question does not say that it cannot be undone. */
+    readonly changesNothing?: boolean;
 }
 /** The selected text, or the statement at the cursor, to explain. */
 interface QueryModeExplainRequest {

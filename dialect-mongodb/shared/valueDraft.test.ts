@@ -63,6 +63,30 @@ describe('a draft', () => {
     expect(two).toMatchObject({ ok: false, message: 'Nothing can follow the value' });
   });
 
+  it.each([
+    ['2024-03-01', '2024-03-01T00:00:00Z'],
+    ['"2024-03-01"', '2024-03-01T00:00:00Z'],
+    [' 2024-03-01T10:00:00Z ', '2024-03-01T10:00:00Z'],
+    ['2024-03-01T10:00', '2024-03-01T10:00:00Z'],
+    ["'2024-03-01T10:00:00.5+02:00'", '2024-03-01T08:00:00.500Z']
+  ])('takes %s for a date', (text, expected) => {
+    expect(readDraft({ kind: 'date', syntax: 'shell', text })).toEqual({
+      ok: true,
+      value: value(`ISODate("${expected}")`)
+    });
+  });
+
+  it.each(['', '"soon"', 'tomorrow', '2024-13-01', '01/03/2024'])(
+    'says how to write a date instead of %s',
+    text => {
+      const read = readDraft({ kind: 'date', syntax: 'shell', text });
+      expect(read).toEqual({
+        ok: false,
+        message: 'Write a date as 2026-01-31T10:00:00Z or ISODate("2026-01-31T10:00:00Z").'
+      });
+    }
+  );
+
   it('does not write encrypted values', () => {
     const draft = { kind: 'binary' as const, syntax: 'shell' as const, text: 'BinData(6, "aGk=")' };
     expect(readDraft(draft)).toMatchObject({ ok: false });

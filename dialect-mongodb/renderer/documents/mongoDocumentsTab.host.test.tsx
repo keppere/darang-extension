@@ -418,6 +418,15 @@ describe('what kind of collection it is', () => {
   });
 
   it.each([
+    [{}, 'This collection is no longer there'],
+    [{ source: 'people' }, 'This view reads "people", which is no longer there']
+  ])('says that the collection is gone: %j', async (missing, title) => {
+    answers['mongo.findPage'] = () => ({ ...pageOf(), missing });
+    render(tab());
+    expect((await screen.findByTestId('mongo-documents-missing')).textContent).toBe(title);
+  });
+
+  it.each([
     ['view', 'view', 'A view is read-only.'],
     ['timeseries', 'time series collection', 'Documents of a time series collection cannot be …']
   ] as const)(
