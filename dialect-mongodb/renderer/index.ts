@@ -3,6 +3,7 @@ import { FileJson } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
 import { mongoConnectionUi } from './connection';
+import { forgetSettings } from './documents/documentsMemory';
 import { LazyMongoDocumentsTab, MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
 import { mongoEditorUi } from './editor';
 import { mongoIcon } from './icon';
@@ -28,7 +29,8 @@ export const mongoRenderer = defineRendererExtension({
       component: LazyMongoDocumentsTab,
       icon: () => createElement(FileJson, { size: 14, className: 'text-accent' }),
       scope: 'session',
-      persisted: true
+      persisted: true,
+      onClosed: (_payload, tabId) => forgetSettings(tabId)
     });
   }
 });
