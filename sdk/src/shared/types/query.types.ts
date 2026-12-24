@@ -596,7 +596,7 @@ export type DashboardWidgetType =
   | 'treemap'
   | 'candlestick';
 
-// ── Grafana-like Panel Options & Field Configurations ───────────
+// ── Panel Options & Field Configurations ────────────────────────
 
 export interface ThresholdStep {
   value: number | null; // null for base/default step
