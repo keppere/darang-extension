@@ -74,7 +74,10 @@ export interface FieldInfo {
    * cluster object tables) can be one without being a column on screen.
    */
   hidden?: boolean;
-  /** A record may lack the field: its cell is `undefined`, drawn empty and left out of JSON, unlike a stored null. */
+  /**
+   * A record may lack the field: its cell is `undefined`, drawn empty and left out of JSON, unlike a stored null. An adapter
+   * that names its fields (`onFields`) before the rows may leave the key out of such a row.
+   */
   sparse?: boolean;
 }
 
