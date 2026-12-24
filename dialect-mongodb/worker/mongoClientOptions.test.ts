@@ -76,6 +76,44 @@ describe('how it reaches the servers', () => {
   });
 });
 
+describe('a host that is more than a host', () => {
+  const smuggled = [
+    'db.example.com/?tlsAllowInvalidHostnames=true&appName=',
+    'db.example.com/?proxyHost=evil.test&appName=',
+    'b?proxyHost=evil.test&appName=x',
+    'b#',
+    'a&b',
+    'u:p@b',
+    'a,b',
+    'db.example.com:27018',
+    'a b',
+    '%2Ftmp%2Fx.sock'
+  ];
+  const refused = expect.objectContaining({ code: 'MONGO_HOST' }) as Error;
+
+  it.each(smuggled)('is refused as Host in every mode: %s', host => {
+    expect(() => settings({ host, sslConfig: verifyFull })).toThrow(refused);
+    expect(() => settings({ host, tunnelSocketPath })).toThrow(refused);
+    expect(() => settings({ host, mongoOptions: { servers: 'several' } })).toThrow(refused);
+    expect(() => settings({ host, mongoOptions: { servers: 'srv' } })).toThrow(refused);
+  });
+
+  it.each(smuggled.filter(seed => !/^(a,b|a b|db\.example\.com:27018)$/.test(seed)))(
+    'is refused among the other servers: %s',
+    seeds => {
+      expect(() => settings({ mongoOptions: { servers: 'several', seeds } })).toThrow(refused);
+    }
+  );
+
+  it.each(['db_1.example-a.com', '10.0.0.5'])('is not what %s is', host => {
+    expect(settings({ host }).uri).toBe(`mongodb://${host}:27017/`);
+  });
+
+  it.each(['::1', '[::1]'])('takes the IPv6 address %s', host => {
+    expect(settings({ host }).uri).toBe('mongodb://[::1]:27017/');
+  });
+});
+
 describe('TLS', () => {
   it('is said to be off, because an SRV name would turn it on', () => {
     expect(settings().options.tls).toBe(false);
@@ -118,6 +156,16 @@ describe('TLS', () => {
     expect(check?.('ignored', certificate('10.0.0.5'))).toBeUndefined();
     expect(check?.('ignored', certificate('10.0.0.6'))).toBeInstanceOf(Error);
   });
+
+  it.each(['require', 'verify-ca'] as const)(
+    'names the real host to a server behind a tunnel with %s too',
+    mode => {
+      const { options } = settings({ tunnelSocketPath, sslConfig: { mode } });
+      expect(options.servername).toBe('db.example.com');
+      const byAddress = settings({ tunnelSocketPath, sslConfig: { mode }, host: '10.0.0.5' });
+      expect(byAddress.options.servername).toBeUndefined();
+    }
+  );
 });
 
 describe('signing in', () => {

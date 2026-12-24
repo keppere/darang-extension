@@ -12,7 +12,11 @@ import { mongoQueryExecution } from './caps/queryExecution';
 import { mongoSchemaCapabilities } from './caps/schema';
 import { mongoSqlSyntaxCapabilities } from './caps/sqlSyntax';
 import { mongoTerminology } from './caps/terminology';
-import { keepOwnMongoOptions, sanitizeMongoNetworkOptions } from './mongoConfig';
+import {
+  keepOwnMongoOptions,
+  sanitizeMongoNetworkOptions,
+  validateMongoNetwork
+} from './mongoConfig';
 import { classifyMongoConnectError } from './mongoErrors';
 import { describeMongoUri, formatMongoUri, parseMongoUri } from './mongoUri';
 
@@ -55,6 +59,7 @@ export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
     extractParsedOptions: info => (info.mongoOptions ? { mongoOptions: info.mongoOptions } : {}),
     mergePrefill: keepOwnMongoOptions,
     sanitizeNetworkOptions: sanitizeMongoNetworkOptions,
+    validateNetwork: validateMongoNetwork,
     describeDetected: describeMongoUri
   }
 });

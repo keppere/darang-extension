@@ -5,7 +5,8 @@ import {
   mongoAddressing,
   mongoSeeds,
   parseMongoNode,
-  sanitizeMongoNetworkOptions
+  sanitizeMongoNetworkOptions,
+  validateMongoNetwork
 } from './mongoConfig';
 
 describe('parseMongoNode', () => {
@@ -17,7 +18,18 @@ describe('parseMongoNode', () => {
     expect(parseMongoNode(text)).toEqual(node);
   });
 
-  it.each(['', 'db:0', 'db:70000', '/tmp/mongo.sock', 'a@b', 'fe80::1'])('refuses "%s"', text => {
+  it.each([
+    '',
+    'db:0',
+    'db:70000',
+    '/tmp/mongo.sock',
+    'a@b',
+    'fe80::1',
+    'b?w=1',
+    'b&c',
+    'b#',
+    'b=c'
+  ])('refuses "%s"', text => {
     expect(() => parseMongoNode(text)).toThrow('is not a server');
   });
 });
@@ -38,6 +50,21 @@ describe('servers', () => {
     expect(mongoSeeds({ host: '[::1]', port: 0, mongoOptions: { seeds: 'b:2' } })).toEqual([
       { host: '::1', port: 27017 }
     ]);
+  });
+});
+
+describe('validateMongoNetwork', () => {
+  it('says what is wrong with Host and the other servers, and nothing when they are fine', () => {
+    expect(validateMongoNetwork({ host: 'db.example.com:27018' })).toEqual({
+      host: expect.stringContaining('Port') as string
+    });
+    expect(validateMongoNetwork({ host: 'db/?proxyHost=x' })).toHaveProperty('host');
+    expect(
+      validateMongoNetwork({ host: 'a', mongoOptions: { servers: 'several', seeds: 'b?w=1' } })
+    ).toHaveProperty('seeds');
+    expect(validateMongoNetwork({ host: '::1', mongoOptions: { seeds: 'b?w=1' } })).toEqual({});
+    // An empty Host is the form's own error.
+    expect(validateMongoNetwork({ host: ' ' })).toEqual({});
   });
 });
 

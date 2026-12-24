@@ -2,10 +2,10 @@ import type { ConnectionConfig } from '@shared/types/connection.types';
 import type { ParsedConnectionInfo } from '@host/shared/dialects/core';
 import {
   DEFAULT_MONGO_PORT,
+  checkedMongoHost,
   formatMongoNode,
   MONGO_AUTH_MECHANISMS,
   mongoAuthMechanism,
-  mongoHost,
   mongoSeeds,
   mongoServers,
   parseMongoNode,
@@ -15,7 +15,7 @@ import {
 } from './mongoConfig';
 import { readMongoOptions, writeMongoOptions } from './mongoUriOptions';
 
-const MONGO_URI = /^mongodb(\+srv)?:\/\/([^/?#]*)(?:\/([^?#]*))?(?:\?([^#]*))?/i;
+const MONGO_URI = /^mongodb(\+srv)?:\/\/([^/?#]*)(?:\/([^?#]*))?(?:\?([^#]*))?(#.*)?/is;
 
 /** Mechanisms whose users live outside MongoDB, so the URI's database is never where they are defined. */
 const EXTERNAL_AUTH: ReadonlySet<string> = new Set([
@@ -25,6 +25,14 @@ const EXTERNAL_AUTH: ReadonlySet<string> = new Set([
   'MONGODB-AWS',
   'MONGODB-OIDC'
 ]);
+
+/**
+ * An `@` after the hosts means a login that was cut short: its password holds a character that ends the hosts. An `@` in
+ * an option's value (`appName=a@b`) is fine.
+ */
+function hasCutLogin(path: string, query: string, fragment: string): boolean {
+  return path.includes('@') || /^[^=]*@/.test(query) || fragment.includes('@');
+}
 
 /** Percent-decoded, or as written when it is not valid (a password with a bare `%`). */
 function decode(text: string): string {
@@ -69,18 +77,34 @@ function readHosts(text: string, isSrv: boolean): MongoNode[] | null {
 /**
  * Parses `mongodb://` and `mongodb+srv://` URIs into the form's fields. The password goes to the sealed `password`
  * field. TLS is on with full checks when the URI turns it on, and for an SRV name unless the URI turns it off. What
- * the connection leaves out is named in `mongoOptions.ignoredUriOptions`.
+ * the connection leaves out is named in `mongoOptions.ignoredUriOptions`. A URI that says nothing about TLS leaves the
+ * form's own setting alone. One that cannot be read comes back with its `problem` only.
  */
 export function parseMongoUri(raw: string): ParsedConnectionInfo | null {
   const match = MONGO_URI.exec(raw.trim());
   if (!match) return null;
-  const [, srv, authority, path = '', query = ''] = match;
+  const [, srv, authority, path = '', query = '', fragment = ''] = match;
+  if (!authority) return null;
   const isSrv = !!srv;
+  if (hasCutLogin(path, query, fragment)) {
+    return {
+      dialect: 'mongodb',
+      problem:
+        'The password seems to hold a "/", "?" or "#". Write it percent-encoded: %2F, %3F or %23.'
+    };
+  }
 
   // The last `@`: people paste passwords that hold an unescaped one.
   const at = authority.lastIndexOf('@');
   const nodes = readHosts(authority.slice(at + 1), isSrv);
-  if (!nodes) return null;
+  if (!nodes) {
+    return {
+      dialect: 'mongodb',
+      problem: isSrv
+        ? 'A mongodb+srv:// URI names one DNS name, without a port.'
+        : 'The servers of this URI are not written as host:port.'
+    };
+  }
   const [first, ...others] = nodes;
 
   const { taken, rest } = takeFormOptions(new URLSearchParams(query));
@@ -102,8 +126,10 @@ export function parseMongoUri(raw: string): ParsedConnectionInfo | null {
   if (database) info.database = database;
 
   const tls = taken.get('tls') ?? taken.get('ssl');
-  info.ssl = tls ? tls.toLowerCase() === 'true' : isSrv;
-  info.sslMode = info.ssl ? 'verify-full' : 'disable';
+  if (tls || isSrv) {
+    info.ssl = tls ? tls.toLowerCase() === 'true' : true;
+    info.sslMode = info.ssl ? 'verify-full' : 'disable';
+  }
 
   const timeoutMs = Number(taken.get('connecttimeoutms'));
   if (timeoutMs > 0) info.connectTimeoutSec = Math.ceil(timeoutMs / 1000);
@@ -135,7 +161,9 @@ export function formatMongoUri(config: Partial<ConnectionConfig>): string {
   const login = user
     ? `${encodeURIComponent(user)}${config.password ? `:${encodeURIComponent(config.password)}` : ''}@`
     : '';
-  const hosts = isSrv ? mongoHost(config) : mongoSeeds(config).map(formatMongoNode).join(',');
+  const hosts = isSrv
+    ? checkedMongoHost(config)
+    : mongoSeeds(config).map(formatMongoNode).join(',');
   const database = config.database?.trim();
   const tlsOn = config.sslConfig ? config.sslConfig.mode !== 'disable' : !!config.ssl;
 

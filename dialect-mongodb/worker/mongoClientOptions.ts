@@ -4,6 +4,7 @@ import { checkServerIdentity } from 'node:tls';
 import type { MongoClientOptions } from 'mongodb';
 import type { ConnectionConfig, SslConfig } from '@shared/types/connection.types';
 import {
+  checkedMongoHost,
   formatMongoNode,
   hasMongoOption,
   mongoAuthMechanism,
@@ -30,6 +31,7 @@ function tlsMode(config: ConnectionConfig): SslConfig['mode'] {
 
 /** Refuses what cannot work, before anything is dialled. */
 function assertSupported(config: ConnectionConfig): void {
+  checkedMongoHost(config);
   if (config.tunnelSocketPath && mongoServers(config) !== 'one') {
     throw mongoError(
       'MONGO_TUNNEL',
@@ -75,14 +77,13 @@ function tlsOptions(
     const passphrase = config.mongoOptions?.tlsKeyPassphrase;
     if (passphrase) options.passphrase = passphrase;
   }
-  if (mode === 'verify-ca') {
-    options.checkServerIdentity = () => undefined;
-  } else if (config.tunnelSocketPath) {
-    // The driver dials a socket, which has no name of its own to check the certificate against.
+  if (config.tunnelSocketPath) {
+    // The driver dials a socket, which has no name of its own to ask for or to check the certificate against.
     const host = config.tlsServername?.trim() || mongoHost(config);
     if (isIP(host) === 0) options.servername = host;
     else options.checkServerIdentity = (_socketHost, cert) => checkServerIdentity(host, cert);
   }
+  if (mode === 'verify-ca') options.checkServerIdentity = () => undefined;
   return options;
 }
 
@@ -132,7 +133,7 @@ function connectsDirectly(config: ConnectionConfig, options: readonly MongoUriOp
 
 function hostList(config: ConnectionConfig): string {
   if (config.tunnelSocketPath) return encodeURIComponent(config.tunnelSocketPath);
-  if (mongoServers(config) === 'srv') return mongoHost(config);
+  if (mongoServers(config) === 'srv') return checkedMongoHost(config);
   return mongoSeeds(config).map(formatMongoNode).join(',');
 }
 

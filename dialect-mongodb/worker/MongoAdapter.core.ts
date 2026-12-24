@@ -2,7 +2,12 @@
 // MongoAdapterCore — one MongoClient per connection: connect, sign in, what the server is, close.
 // ──────────────────────────────────────────────
 
-import { MongoClient, type MongoClientOptions } from 'mongodb';
+import {
+  MongoClient,
+  type Document,
+  type ListDatabasesResult,
+  type MongoClientOptions
+} from 'mongodb';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
@@ -23,6 +28,23 @@ const PROBE_TIMEOUT_MS = 2_000;
 interface HelloReply {
   setName?: string;
   secondary?: boolean;
+}
+
+/**
+ * A read command that goes where the connection reads. The driver sends `db.command()` and `listDatabases()` to the
+ * primary otherwise, so a replica set without one could not even be opened.
+ */
+function adminCommand(client: MongoClient, command: Document): Promise<Document> {
+  return client.db('admin').command(command, { readPreference: client.readPreference });
+}
+
+/** `authorizedDatabases` lets a user without the `listDatabases` privilege see the ones they can use. */
+export function listDatabases(client: MongoClient): Promise<ListDatabasesResult> {
+  return client.db('admin').admin().listDatabases({
+    nameOnly: true,
+    authorizedDatabases: true,
+    readPreference: client.readPreference
+  });
 }
 
 export type MongoClientFactory = (uri: string, options: MongoClientOptions) => MongoClient;
@@ -65,8 +87,8 @@ export class MongoAdapterCore {
     try {
       client = this.createClient(uri, options);
       await this.open(client);
-      const hello = (await client.db('admin').command({ hello: 1 })) as HelloReply;
-      const { version } = await client.db('admin').command({ buildInfo: 1 });
+      const hello = (await adminCommand(client, { hello: 1 })) as HelloReply;
+      const { version } = await adminCommand(client, { buildInfo: 1 });
       if (session !== this.session) {
         throw mongoError('MONGO_NOT_CONNECTED', 'The connection was closed while connecting.');
       }
@@ -93,7 +115,7 @@ export class MongoAdapterCore {
   /** A server with sign-in on lets anyone connect and refuses the first command. Say so now, not in the tree. */
   private async assertOpenWithoutLogin(client: MongoClient): Promise<void> {
     try {
-      await client.db('admin').admin().listDatabases({ nameOnly: true, authorizedDatabases: true });
+      await listDatabases(client);
     } catch (err) {
       const failure = normalizeMongoError(err);
       if ((failure as { code?: unknown }).code !== 'Unauthorized') throw failure;
@@ -124,7 +146,7 @@ export class MongoAdapterCore {
   }
 
   async ping(): Promise<boolean> {
-    await this.run(client => client.db('admin').command({ ping: 1 }));
+    await this.run(client => adminCommand(client, { ping: 1 }));
     return true;
   }
 

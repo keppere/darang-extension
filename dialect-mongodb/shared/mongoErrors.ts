@@ -6,6 +6,7 @@ import { isRecord } from '@shared/utils/guards';
 export type MongoErrorCode =
   | 'MONGO_AUTH_UNSUPPORTED'
   | 'MONGO_CERTIFICATE'
+  | 'MONGO_HOST'
   | 'MONGO_LOGIN_REQUIRED'
   | 'MONGO_LOOKUP'
   | 'MONGO_NOT_AVAILABLE'
@@ -73,6 +74,7 @@ export function normalizeMongoError(err: unknown): Error {
 const STEP_OF_CODE: Readonly<Record<string, TestStepId>> = {
   MONGO_TUNNEL: 'tunnel',
   MONGO_LOOKUP: 'resolve',
+  MONGO_HOST: 'connect',
   MONGO_UNREACHABLE: 'connect',
   MONGO_CERTIFICATE: 'tls',
   MONGO_TLS_REQUIRED: 'tls',
