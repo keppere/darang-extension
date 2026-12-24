@@ -3,8 +3,9 @@ import {
   REDIS_READ_STATEMENT,
   REDIS_SAMPLE_TARGET,
   redisCore,
+  redisReadResults,
   redisSampleQuery,
-  redisSampleRecords
+  refuseRedisRead
 } from '@ext/dialect-redis/shared';
 import {
   commonExportStrategy,
@@ -29,10 +30,9 @@ export const redisMain: DialectMain = {
     ],
     reads: {
       statement: REDIS_READ_STATEMENT,
-      sample: pattern => ({
-        query: redisSampleQuery(pattern),
-        records: redisSampleRecords
-      }),
+      refuse: refuseRedisRead,
+      results: redisReadResults,
+      sample: redisSampleQuery,
       sampleTarget: REDIS_SAMPLE_TARGET
     }
   }
