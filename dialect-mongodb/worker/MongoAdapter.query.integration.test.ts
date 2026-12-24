@@ -22,7 +22,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
 
   const own = (text: string) =>
     text.replace(
-      /\bdb\.(orders|writes|partial|many|refused|doomed|unparsed|slow)\b/g,
+      /\bdb\.(orders|writes|partial|many|refused|doomed|unparsed|slow|numbered)\b/g,
       `db.${PREFIX}$1`
     );
   const run = (text: string, opts?: QueryExecOptions): Promise<QueryResult> =>
@@ -253,7 +253,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
   it('keeps the order of fields that are named by numbers', async () => {
     await run('db.numbered.insertOne({ _id: 1, v: { b: 1, "2": 1, "1": 1 } })');
     const read = 'db.numbered.find({ v: { b: 1, "2": 1, "1": 1 } })';
-    const nested = '{ find: "numbered", filter: { _id: 1 } }';
+    const nested = `{ find: "${PREFIX}numbered", filter: { _id: 1 } }`;
     for (const text of [read, 'db.numbered.findOne()', `db.runCommand(${nested})`]) {
       const [row] = await rowsOf(text);
       expect(String(row.v).replace(/\s/g, '')).toBe('{b:1,"2":1,"1":1}');
