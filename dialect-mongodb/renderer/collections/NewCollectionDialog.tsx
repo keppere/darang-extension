@@ -90,7 +90,7 @@ export function NewCollectionDialog({
     <Dialog
       isOpen
       size="lg"
-      title={`New Collection in ${database}`}
+      title={`${view ? 'Save as View' : 'New Collection'} in ${database}`}
       closeOnOverlayClick={false}
       onClose={cancel}
     >
@@ -99,16 +99,22 @@ export function NewCollectionDialog({
           {...fieldProps('name')}
           label="Name"
           autoFocus
-          hint="For a new database, name it in the connection and create its first collection here."
+          hint={
+            view
+              ? undefined
+              : 'For a new database, name it in the connection and create its first collection here.'
+          }
         />
         <div className="flex flex-col gap-1.5">
-          <SegmentedControl
-            size="sm"
-            ariaLabel="Kind of collection"
-            value={form.kind}
-            options={KINDS}
-            onChange={kind => dispatch({ type: 'setKind', kind })}
-          />
+          {!view && (
+            <SegmentedControl
+              size="sm"
+              ariaLabel="Kind of collection"
+              value={form.kind}
+              options={KINDS}
+              onChange={kind => dispatch({ type: 'setKind', kind })}
+            />
+          )}
           <p className="text-text-secondary m-0 text-xs">{KIND_HINTS[form.kind]}</p>
         </div>
         <KindFields

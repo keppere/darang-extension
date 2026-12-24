@@ -1,8 +1,8 @@
 import * as React$1 from 'react';
 import { FieldInfo, CellEdit, RowDelete, PendingInsert, EditabilityContext } from '@shared/types/query.types';
 import { DialectId } from '@shared/types/connection.types';
-import { S as SelectionStats } from '../../chunks/tabs.types-DR1UpUmg.js';
-import '../../chunks/core-I6fLUjnD.js';
+import { S as SelectionStats } from '../../chunks/tabs.types-B7_XyxD7.js';
+import '../../chunks/core-CeT0ajQV.js';
 import '@host/shared/dialects/queryExecution';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';

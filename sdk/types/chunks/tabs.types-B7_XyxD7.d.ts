@@ -261,6 +261,8 @@ interface TabsStore {
     initTabResult: (id: string, fields: FieldInfo[], sql: string) => void;
     appendTabResultRows: (id: string, newRows: Record<string, unknown>[], shouldSaveCache?: boolean) => void;
     setTabError: (id: string, error: string) => void;
+    /** Takes the error off a tab and leaves its results. */
+    clearTabError: (id: string) => void;
     setTabSortConfig: (id: string, config: EditorTab['sortConfig']) => void;
     setTabQueryMode: (id: string, mode: QueryMode) => void;
     setTabTargetIndex: (id: string, index: string | undefined) => void;
