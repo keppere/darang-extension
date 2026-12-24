@@ -1,3 +1,4 @@
+import { connect } from 'node:net';
 import { MongoClient, type Collection, type Document } from 'mongodb';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import { MongoAdapter } from '../MongoAdapter';
@@ -14,6 +15,21 @@ export const TOPOLOGIES = [
   ['replica set', 27118],
   ['sharded cluster', 27120]
 ] as const;
+
+/** The optional server with MongoDB Search (`lab.sh up search`). Its set knows it by another name: connect to it directly. */
+export const SEARCH_PORT = 27121;
+
+export function isSearchLabUp(): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = connect(SEARCH_PORT, 'localhost');
+    const end = (isUp: boolean) => {
+      socket.destroy();
+      resolve(isUp);
+    };
+    socket.once('connect', () => end(true));
+    socket.once('error', () => end(false));
+  });
+}
 
 export function labConfig(
   port: number,

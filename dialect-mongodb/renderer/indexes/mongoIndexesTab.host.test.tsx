@@ -15,6 +15,7 @@ vi.mock('../mongo.api', () => ({ callMongo: vi.fn() }));
 
 import { hostDialogs } from '@host/renderer/dialogs';
 import type { MongoIndex, MongoListIndexesResult } from '@ext/dialect-mongodb/shared/indexOps';
+import type { MongoSearchIndex } from '@ext/dialect-mongodb/shared/searchIndexOps';
 import { callMongo } from '../mongo.api';
 import { MongoIndexesTab } from './MongoIndexesTab';
 
@@ -53,7 +54,10 @@ const requestsOf = (op: Op) =>
 beforeEach(() => {
   vi.clearAllMocks();
   connection.status = 'connected';
-  answers = { 'mongo.listIndexes': () => LIST };
+  answers = {
+    'mongo.listIndexes': () => LIST,
+    'mongo.listSearchIndexes': () => ({ kind: 'absent' })
+  };
   vi.mocked(callMongo).mockImplementation(
     async (_connectionId, op) => (await answers[op]?.()) as never
   );
@@ -235,5 +239,121 @@ describe('a new index', () => {
     type(dialog.getByLabelText('Field 1'), 'at');
     fireEvent.click(dialog.getByTestId('mongo-index-create'));
     expect((await screen.findByTestId('mongo-indexes-built')).textContent).toContain('at_-1');
+  });
+});
+
+describe('search indexes', () => {
+  const searchIndex = (more: Partial<MongoSearchIndex> = {}): MongoSearchIndex => ({
+    name: 'default',
+    kind: 'search',
+    status: 'READY',
+    isQueryable: true,
+    definitionEjson: '{"mappings":{"dynamic":true}}',
+    documentCount: 1200,
+    ...more
+  });
+  const listed = (indexes: MongoSearchIndex[], more = {}) => ({ kind: 'listed', indexes, ...more });
+  const listing = () => requestsOf('mongo.listSearchIndexes').length;
+
+  it('do not show on a server without Search', async () => {
+    await openTab();
+    await waitFor(() => expect(listing()).toBeGreaterThan(0));
+    expect(screen.queryByTestId('mongo-search-indexes')).toBeNull();
+    expect(screen.queryByText(/search/i)).toBeNull();
+  });
+
+  it('show their status, and why a build failed', async () => {
+    answers['mongo.listSearchIndexes'] = () =>
+      listed([
+        searchIndex(),
+        searchIndex({
+          name: 'v',
+          kind: 'vectorSearch',
+          status: 'FAILED',
+          isQueryable: false,
+          documentCount: undefined,
+          message: 'Too many.'
+        })
+      ]);
+    await openTab();
+    const [ready, failed] = (await screen.findAllByTestId('mongo-search-index')).map(
+      ({ textContent }) => textContent
+    );
+    expect(ready).toContain('ready');
+    expect(ready).toContain('1,200');
+    expect(ready).toContain('{ mappings: { dynamic: true } }');
+    expect(failed).toContain('Vector Search');
+    expect(failed).toContain('failedToo many.');
+  });
+
+  it('are read again until the build ends, and then no more', async () => {
+    let status = 'BUILDING';
+    answers['mongo.listSearchIndexes'] = () => listed([searchIndex({ status })]);
+    await openTab();
+    await screen.findByText('building');
+    expect(screen.getByText(/still use the version before/)).toBeTruthy();
+    const before = listing();
+    status = 'READY';
+    await screen.findByText('ready', undefined, { timeout: 5_000 });
+    expect(listing()).toBe(before + 1);
+    await new Promise(resolve => setTimeout(resolve, 2_500));
+    expect(listing()).toBe(before + 1);
+  }, 15_000);
+
+  it('are created, and the list is read again', async () => {
+    answers['mongo.listSearchIndexes'] = () => listed([]);
+    answers['mongo.createSearchIndex'] = () => ({ kind: 'done' });
+    await openTab();
+    fireEvent.click(await screen.findByTestId('mongo-search-index-new'));
+    const before = listing();
+    fireEvent.click(screen.getByText('Vector Search'));
+    fireEvent.click(screen.getByTestId('mongo-search-index-create'));
+    await waitFor(() => expect(listing()).toBe(before + 1));
+    expect(requestsOf('mongo.createSearchIndex')).toEqual([
+      expect.objectContaining({ ...target, index: 'vector_index', kind: 'vectorSearch' })
+    ]);
+    expect(screen.queryByTestId('mongo-search-index-create')).toBeNull();
+  });
+
+  it('keep the dialog open when the server refuses one, and close it when nobody knows', async () => {
+    answers['mongo.listSearchIndexes'] = () => listed([]);
+    answers['mongo.createSearchIndex'] = () => ({ kind: 'failed', message: 'No such analyzer' });
+    await openTab();
+    fireEvent.click(await screen.findByTestId('mongo-search-index-new'));
+    fireEvent.click(screen.getByTestId('mongo-search-index-create'));
+    const error = await screen.findByTestId('mongo-search-index-error');
+    expect(error.textContent).toBe('No such analyzer');
+
+    answers['mongo.createSearchIndex'] = () => ({ kind: 'unknown', message: 'Perhaps created.' });
+    fireEvent.click(screen.getByTestId('mongo-search-index-create'));
+    const notice = await screen.findByTestId('mongo-search-index-unknown');
+    expect(notice.textContent).toBe('Perhaps created.');
+    expect(screen.queryByTestId('mongo-search-index-create')).toBeNull();
+  });
+
+  it('are dropped only once that was confirmed', async () => {
+    answers['mongo.listSearchIndexes'] = () => listed([searchIndex()]);
+    answers['mongo.dropSearchIndex'] = () => ({ kind: 'done' });
+    await openTab();
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false);
+    fireEvent.click(await screen.findByTestId('mongo-search-index-drop'));
+    await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalledTimes(1));
+    expect(requestsOf('mongo.dropSearchIndex')).toEqual([]);
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByTestId('mongo-search-index-drop'));
+    await waitFor(() =>
+      expect(requestsOf('mongo.dropSearchIndex')).toEqual([{ ...target, index: 'default' }])
+    );
+  });
+
+  it('cannot be changed on a read-only connection', async () => {
+    answers['mongo.listSearchIndexes'] = () =>
+      listed([searchIndex()], { changeRefusal: 'Read-only.' });
+    await openTab();
+    const buttons = [
+      await screen.findByTestId<HTMLButtonElement>('mongo-search-index-new'),
+      screen.getByTestId<HTMLButtonElement>('mongo-search-index-drop')
+    ];
+    expect(buttons.map(({ disabled }) => disabled)).toEqual([true, true]);
   });
 });

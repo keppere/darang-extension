@@ -101,11 +101,13 @@ function previewText({
   documentEjsons: { length: count },
   hasMore,
   limitedAt,
-  isCutBySize
+  isCutBySize,
+  note
 }: MongoPipelinePreview): string {
-  const input = limitedAt
+  const limit = limitedAt
     ? ` ${limitedAt} got only the first ${PREVIEW_INPUT_DOCUMENTS.toLocaleString('en-US')} documents here, so the full result can differ.`
     : '';
+  const input = note ? `${limit} ${note}` : limit;
   if (isCutBySize && count === 0) return `The first document is too large to show.${input}`;
   if (count === 0) return `No documents.${input}`;
   const documents = count === 1 ? '1 document' : `${count} documents`;

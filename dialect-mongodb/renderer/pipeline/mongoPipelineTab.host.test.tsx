@@ -44,13 +44,17 @@ const PREVIEW: MongoPipelinePreview = {
 type Op = Parameters<typeof callMongo>[1];
 let answers: Partial<Record<Op, (signal?: AbortSignal) => unknown>>;
 const callsOf = (op: Op) => vi.mocked(callMongo).mock.calls.filter(([, called]) => called === op);
+const pipelineCalls = () => [...callsOf('mongo.previewPipeline'), ...callsOf('mongo.runPipeline')];
 const pipelinesOf = (op: Op) =>
   callsOf(op).map(([, , req]) => ('pipelineEjson' in req ? req.pipelineEjson : ''));
 
 beforeEach(() => {
   vi.clearAllMocks();
   connection.status = 'connected';
-  answers = { 'mongo.previewPipeline': () => ({ kind: 'done', preview: PREVIEW }) };
+  answers = {
+    'mongo.previewPipeline': () => ({ kind: 'done', preview: PREVIEW }),
+    'mongo.analyseSchema': () => new Promise(() => {})
+  };
   vi.mocked(callMongo).mockImplementation(
     async (_connectionId, op, _req, options) => (await answers[op]?.(options?.signal)) as never
   );
@@ -120,7 +124,7 @@ describe('a preview', () => {
   it('runs the stages up to its own, and again after a change', async () => {
     await openTab(TWO_STAGES);
     await pause();
-    expect(callMongo).not.toHaveBeenCalled();
+    expect(pipelineCalls()).toEqual([]);
     showPreview(0);
     await waitFor(() =>
       expect(stage(0).getByTestId('mongo-stage-preview-status').textContent).toBe('1 document.')
@@ -178,7 +182,7 @@ describe('a preview', () => {
     showPreview(0);
     expect(stage(0).getByTestId('mongo-stage-preview-refusal').textContent).toContain('off');
     await pause();
-    expect(callMongo).not.toHaveBeenCalled();
+    expect(pipelineCalls()).toEqual([]);
   });
 
   it('shows a failure, and waits for a connection', async () => {
@@ -195,7 +199,7 @@ describe('a preview', () => {
     showPreview(0);
     expect(stage(0).getByTestId('mongo-stage-preview-status').textContent).toBe('Not connected');
     await pause();
-    expect(callMongo).not.toHaveBeenCalled();
+    expect(pipelineCalls()).toEqual([]);
   });
 });
 
@@ -212,7 +216,7 @@ describe('the whole pipeline', () => {
     const question = JSON.stringify(vi.mocked(hostDialogs.confirm).mock.calls[0][0]);
     expect(question).toContain('$out replaces everything in \\"shop.copy\\".');
     expect(question).toContain('tagged PRODUCTION');
-    expect(callMongo).not.toHaveBeenCalled();
+    expect(pipelineCalls()).toEqual([]);
 
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
     answers['mongo.runPipeline'] = () => ({ kind: 'done' });
@@ -287,5 +291,58 @@ describe('the whole pipeline', () => {
     expect(vi.mocked(writeHostClipboardText).mock.calls[0][0]).toContain(
       'client["shop"]["orders"].aggregate(pipeline)'
     );
+  });
+});
+
+describe('the stages of Search', () => {
+  /** Opens the list once and leaves it open. */
+  const openList = () => fireEvent.click(screen.getByTestId('mongo-stage-add'));
+  const offered = () => screen.queryAllByRole('option').map(option => option.textContent);
+
+  it('are not offered where the server has no Search', async () => {
+    answers['mongo.listSearchIndexes'] = () => ({ kind: 'absent' });
+    await openTab();
+    await waitFor(() => expect(callsOf('mongo.listSearchIndexes').length).toBeGreaterThan(0));
+    openList();
+    expect(offered()).toContain('$match');
+    expect(offered()).not.toContain('$search');
+  });
+
+  it('are added at the front', async () => {
+    answers['mongo.listSearchIndexes'] = () => ({ kind: 'listed', indexes: [] });
+    const editor = await openTab('[{ $match: {} }]');
+    openList();
+    const option = await screen.findByRole('option', { name: '$search' });
+    fireEvent.pointerDown(option);
+    fireEvent.pointerUp(option);
+    fireEvent.click(option);
+    expect(editor.value.indexOf('$search')).toBeGreaterThan(0);
+    expect(editor.value.indexOf('$search')).toBeLessThan(editor.value.indexOf('$match'));
+    expect(screen.getAllByTestId('mongo-stage')).toHaveLength(2);
+  });
+
+  it('say so where they cannot work, and are not offered twice', async () => {
+    answers['mongo.listSearchIndexes'] = () => ({ kind: 'listed', indexes: [] });
+    await openTab('[{ $search: {} }, { $match: {} }]');
+    expect(screen.queryByTestId('mongo-stage-misplaced')).toBeNull();
+    fireEvent.click(stage(0).getByTestId('mongo-stage-down'));
+    expect(stage(1).getByTestId('mongo-stage-misplaced').textContent).toBe(
+      '$search can only be the first stage'
+    );
+    expect(button('mongo-pipeline-copy').disabled).toBe(true);
+    openList();
+    expect(offered()).toContain('$match');
+    expect(offered()).not.toContain('$vectorSearch');
+  });
+
+  it('say in the preview when their index is missing', async () => {
+    const note = 'This collection has no search index "default".';
+    answers['mongo.previewPipeline'] = () => ({
+      kind: 'done',
+      preview: { ...PREVIEW, documentEjsons: [], note }
+    });
+    await openTab('[{ $search: { exists: { path: "a" } } }]');
+    showPreview(0);
+    await screen.findByText(`No documents. ${note}`);
   });
 });

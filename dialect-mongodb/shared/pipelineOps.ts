@@ -3,6 +3,7 @@
 // ──────────────────────────────────────────────
 
 import { shellText } from './mongoShellText';
+import { isFirstOnly } from './pipelineStages';
 import {
   mongoArray,
   mongoObject,
@@ -23,6 +24,8 @@ export interface MongoPipelinePreview {
   readonly limitedAt?: string;
   /** The documents are so large that fewer are shown. */
   readonly isCutBySize: boolean;
+  /** Why a search may have found nothing. */
+  readonly note?: string;
 }
 
 /** An error of the server is an answer and not a throw: while someone types, many a preview ends in one. */
@@ -86,7 +89,15 @@ export function planPreview({ items: asked }: MongoArray): PreviewPlan {
 }
 
 /** After these, `_id` is still the one of the collection: unique, and never a list. */
-const KEEPS_ID: ReadonlySet<string> = new Set(['$limit', '$lookup', '$match', '$skip', '$sort']);
+const KEEPS_ID: ReadonlySet<string> = new Set([
+  '$limit',
+  '$lookup',
+  '$match',
+  '$search',
+  '$skip',
+  '$sort',
+  '$vectorSearch'
+]);
 const MAX_SORT_KEYS = 32;
 
 /**
@@ -132,13 +143,28 @@ function firstUnlimited(stages: readonly MongoValue[]): number {
 
 function isLowLimit(stage: MongoValue): boolean {
   const limit = stage.kind === 'object' ? stage.entries[0] : undefined;
-  if (limit?.[0] !== '$limit' && limit?.[0] !== '$sample') return false;
-  const size = limit[0] === '$sample' ? sampleSize(limit[1]) : limit[1];
+  if (!limit) return false;
+  const [operator, body] = limit;
+  const size = operator === '$limit' ? body : sizeIn(body, LIMITING_FIELDS.get(operator));
   return size !== undefined && 'text' in size && Number(size.text) <= PREVIEW_INPUT_DOCUMENTS;
 }
 
-function sampleSize(sample: MongoValue): MongoValue | undefined {
-  return sample.kind === 'object' ? sample.entries.find(([key]) => key === 'size')?.[1] : undefined;
+/** The field that says how many documents such a stage gives at most. */
+const LIMITING_FIELDS: ReadonlyMap<string, string> = new Map([
+  ['$sample', 'size'],
+  ['$vectorSearch', 'limit']
+]);
+
+function sizeIn(body: MongoValue, field: string | undefined): MongoValue | undefined {
+  return body.kind === 'object' && field !== undefined ? objectEntry(body, field) : undefined;
+}
+
+/** The search a pipeline starts with. */
+export function firstSearch({
+  items: [first]
+}: MongoArray): { readonly operator: string; readonly body: MongoValue } | undefined {
+  const [operator, body] = (first?.kind === 'object' && first.entries[0]) || [];
+  return operator !== undefined && body && isFirstOnly(operator) ? { operator, body } : undefined;
 }
 
 /** What the last stage does to which collection, in words. Undefined when it writes nothing. */

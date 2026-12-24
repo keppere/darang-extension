@@ -6,7 +6,7 @@ import {
   STAGE_DOCS
 } from './mongoCatalog';
 import { COLLECTION_METHODS, DATABASE_METHODS } from './mongoScript/methods';
-import { COMMON_STAGES } from './pipelineStages';
+import { offeredStages } from './pipelineStages';
 
 describe('the completion catalog', () => {
   it('offers every collection and database method the parser knows, and no other', () => {
@@ -24,7 +24,7 @@ describe('the completion catalog', () => {
   });
 
   it('describes every stage of the pipeline builder', () => {
-    expect(COMMON_STAGES.filter(stage => !(stage in STAGE_DOCS))).toEqual([]);
+    expect(offeredStages([], true).filter(stage => !(stage in STAGE_DOCS))).toEqual([]);
   });
 
   it('puts the cursor somewhere, or needs no argument', () => {

@@ -13,13 +13,16 @@ import { CentredMessage, ConnectButton, Notice } from '../documents/DocumentsNot
 import { callMongo } from '../mongo.api';
 import { IndexRow } from './IndexRow';
 import { NewIndexDialog } from './NewIndexDialog';
+import { SearchIndexes } from './SearchIndexes';
 import { useMongoIndexes } from './useMongoIndexes';
+import { useSearchIndexes } from './useSearchIndexes';
 
 const HEADINGS = ['Name', 'Keys', 'Options', 'Size', 'Used'];
 
-export function MongoIndexesTab({ payload }: TabViewProps<'mongo-indexes'>) {
+export function MongoIndexesTab({ payload, isActive }: TabViewProps<'mongo-indexes'>) {
   const { connectionId, database, collection } = payload;
   const { list, error, isConnected, isLoading, reload } = useMongoIndexes(payload);
+  const search = useSearchIndexes(payload, isActive);
   const [isCreating, setIsCreating] = useState(false);
   const [builtNotice, setBuiltNotice] = useState<string>();
   /** The index a change runs on. */
@@ -77,7 +80,10 @@ export function MongoIndexesTab({ payload }: TabViewProps<'mongo-indexes'>) {
             data-testid="mongo-indexes-refresh"
             loading={isLoading && list !== undefined}
             disabled={!isConnected || isLoading}
-            onClick={reload}
+            onClick={() => {
+              reload();
+              search.reload();
+            }}
           >
             <RefreshCw size={13} aria-hidden="true" />
             Refresh
@@ -163,6 +169,7 @@ export function MongoIndexesTab({ payload }: TabViewProps<'mongo-indexes'>) {
             onRetry={reload}
           />
         )}
+        {list && <SearchIndexes target={payload} isConnected={isConnected} search={search} />}
       </div>
       {isCreating && (
         <NewIndexDialog
