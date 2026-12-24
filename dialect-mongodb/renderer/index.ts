@@ -1,5 +1,14 @@
 import { createElement } from 'react';
-import { Activity, FileJson, ListOrdered, ListTree, Network } from 'lucide-react';
+import {
+  Activity,
+  FileJson,
+  ListOrdered,
+  ListTree,
+  Network,
+  Radio,
+  ScrollText,
+  Workflow
+} from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
 import { forgetChanges } from './changes/changesMemory';
@@ -16,8 +25,16 @@ import { forgetSettings } from './documents/documentsMemory';
 import { LazyMongoDocumentsTab, MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
 import { forgetStagedEdits, stagedEdits } from './documents/stagedEdits.store';
 import { mongoEditorUi } from './editor';
+import { forgetExplain } from './explain/explainMemory';
+import { LazyMongoExplainTab, MONGO_EXPLAIN_TAB_KIND } from './explain/explainTabKind';
 import { mongoIcon } from './icon';
 import { MongoAppEffects } from './MongoAppEffects';
+import {
+  LazyMongoInsightsTab,
+  LazyMongoLogsTab,
+  MONGO_INSIGHTS_TAB_KIND,
+  MONGO_LOGS_TAB_KIND
+} from './insights/insightsTabKinds';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
@@ -80,16 +97,42 @@ export const mongoRenderer = defineRendererExtension({
       id: MONGO_CHANGES_TAB_KIND,
       title: 'Changes',
       component: LazyMongoChangesTab,
-      icon: () => createElement(Activity, TAB_ICON),
+      icon: () => createElement(Radio, TAB_ICON),
       scope: 'session',
       persisted: true,
       onClosed: (_payload, tabId) => forgetChanges(tabId)
+    });
+    ctx.tabKinds.register({
+      id: MONGO_EXPLAIN_TAB_KIND,
+      title: 'Explain',
+      component: LazyMongoExplainTab,
+      icon: () => createElement(Workflow, TAB_ICON),
+      scope: 'session',
+      // Its payload is a query, whose filter can hold personal data.
+      persisted: false,
+      onClosed: (_payload, tabId) => forgetExplain(tabId)
     });
     ctx.tabKinds.register({
       id: MONGO_TOPOLOGY_TAB_KIND,
       title: 'Topology',
       component: LazyMongoTopologyTab,
       icon: () => createElement(Network, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_INSIGHTS_TAB_KIND,
+      title: 'Insights',
+      component: LazyMongoInsightsTab,
+      icon: () => createElement(Activity, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_LOGS_TAB_KIND,
+      title: 'Logs & Queries',
+      component: LazyMongoLogsTab,
+      icon: () => createElement(ScrollText, TAB_ICON),
       scope: 'session',
       persisted: true
     });

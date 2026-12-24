@@ -72,6 +72,7 @@ const FORMATTED = [
   'db.orders.findOneAndReplace({ a: 1 }, {})',
   'db.orders.findOneAndDelete({ a: 1 }, { sort: { a: 1 } })',
   'db.orders.bulkWrite([{ insertOne: { document: { a: 1 } } }, { deleteMany: { filter: {} } }])',
+  'db.orders.bulkWrite([{ updateOne: { filter: {}, update: [{ $set: { a: 1 } }], sort: { a: 1 } } }])',
   'db.orders.createIndex({ a: 1, b: -1 }, { unique: true, name: "x" })',
   'db.orders.createIndexes([{ a: 1 }, { b: "text" }])',
   'db.orders.dropIndex("a_1")',
@@ -231,6 +232,8 @@ describe('values', () => {
     ['ISODate("yesterday")', 'ISODate("yesterday")', /a date such as/],
     ['new Date("2026-01-31T10:00:00")', '"2026-01-31T10:00:00"', /time zone/],
     ['new Date(2026, 1, 1)', 'new Date(2026, 1, 1)', /one date/],
+    ['Date()', 'Date()', /without "new" is a text/],
+    ['Date("2026-01-31")', 'Date("2026-01-31")', /without "new" is a text/],
     ['new Date(Date.now() - 1)', 'new Date(Date.now() - 1)', /a date in quotes/],
     ['NumberInt(1.5)', 'NumberInt(1.5)', /whole number/],
     ['NumberLong("9223372036854775808")', 'NumberLong("9223372036854775808")', /64-bit/],
@@ -347,6 +350,25 @@ describe('errors that help', () => {
     ['db.orders.bulkWrite([{ drop: {} }])', /Each operation/],
     ['db.orders.bulkWrite([{ deleteMany: {} }])', /needs "filter"/],
     ['db.orders.bulkWrite([{ updateOne: { filter: {}, update: { a: 1 } } }])', /operators/],
+    ['db.orders.bulkWrite([{ deleteMany: { filter: 1 } }])', /"filter" of deleteMany must be/],
+    ['db.orders.bulkWrite([{ insertOne: { document: [] } }])', /"document" of insertOne must be/],
+    ['db.orders.bulkWrite([{ deleteOne: { filter: {}, colation: {} } }])', /support "colation"/],
+    [
+      'db.orders.bulkWrite([{ updateOne: { filter: {}, update: { $set: { a: 1 } }, upsert: 1 } }])',
+      /"upsert" of updateOne must be true or false/
+    ],
+    [
+      'db.orders.bulkWrite([{ updateMany: { filter: {}, update: { $set: { a: 1 } }, sort: {} } }])',
+      /updateMany does not support "sort"/
+    ],
+    [
+      'db.orders.bulkWrite([{ replaceOne: { filter: {}, replacement: { $set: { a: 1 } } } }])',
+      /plain document/
+    ],
+    ['db.orders.find({}, { a: 1 }, { projection: { b: 1 } })', /projection is there twice/],
+    ['db.orders.findOne({}, { a: 1 }, { projection: { b: 1 } })', /projection is there twice/],
+    ['db.runCommand({ find: "a", comment: "x" })', /sets the comment itself/],
+    ['db.adminCommand({ ping: 1, comment: "x" })', /sets the comment itself/],
     ['db.orders.findOneAndDelete({}, { returnDocument: "after" })', /returnDocument/],
     ['db.orders.findOneAndUpdate({}, { $inc: { a: 1 } }, { returnDocument: "x" })', /"before" or/],
     ['db.orders.updateOne({}, { $inc: { a: 1 } }, { constructor: 1 })', /option "constructor"/]
@@ -392,6 +414,13 @@ describe('limits', () => {
 
   it('reads a long chain without recursion', () => {
     expect(problem(`db${'.a'.repeat(100_000)}`).message).toMatch(/Call a method/);
+  });
+
+  it('does not compare the named groups of a pattern with each other', () => {
+    const startedAt = performance.now();
+    const groups = '(?<a>x)|'.repeat(30_000);
+    expect(problem(`db.a.find({ v: /${groups}/ })`).message).toMatch(/Duplicate capture group/);
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
   });
 
   it('refuses more than 1 MB, counted in bytes', () => {

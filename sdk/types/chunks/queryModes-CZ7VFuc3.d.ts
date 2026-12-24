@@ -48,6 +48,19 @@ interface QueryModeDestructiveConfirmText {
     readonly scope: string;
     readonly body: string;
 }
+/** The selected text, or the statement at the cursor, to explain. */
+interface QueryModeExplainRequest {
+    readonly text: string;
+    readonly connectionId: string;
+    readonly database?: string;
+}
+/** "Explain" of a query mode whose plans open in a view of the pack; the host's own plan viewer is for SQL. */
+interface QueryModeExplain {
+    readonly label: string;
+    readonly title: string;
+    /** Rejects with an `Error` that says why when the text cannot be explained. */
+    readonly show: (request: QueryModeExplainRequest) => Promise<void>;
+}
 /** Props passed to a query mode's custom lazy editor component. */
 interface QueryModeEditorProps {
     value: string;
@@ -100,11 +113,19 @@ interface DialectQueryModeContribution {
     /** The first mistake in the text, which the editor underlines. */
     readonly findProblem?: (text: string) => QueryModeProblem | undefined;
     readonly assessRisk?: (query: string, config?: ConnectionConfig) => QueryModeRiskAssessment;
-    readonly destructiveConfirm?: (query: string, config?: ConnectionConfig) => QueryModeDestructiveConfirmText | null;
+    /**
+     * Why the connection will not run this statement, whatever the user says. Asked for every statement of a run before
+     * the first one is sent; the worker still judges each for itself.
+     */
+    readonly runRefusal?: (query: string, config?: ConnectionConfig) => string | undefined;
+    readonly destructiveConfirm?: (query: string, config?: ConnectionConfig, 
+    /** The one the statement runs in, when the caller knows it. */
+    database?: string) => QueryModeDestructiveConfirmText | null;
     readonly modifySort?: (query: string, column: string, direction: 'ASC' | 'DESC') => string;
     readonly nonReadSortError?: string;
     readonly browseQuery?: (limit: number) => string;
     readonly runLabels: QueryModeRunLabels;
+    readonly explain?: QueryModeExplain;
     readonly Editor?: ComponentType<QueryModeEditorProps>;
     readonly TranslationView?: ComponentType<QueryModeTranslationViewProps>;
 }
@@ -114,4 +135,4 @@ declare module '@host/renderer/dialectPacks' {
     }
 }
 
-export type { DialectQueryModeContribution as D, QueryModeCompletionContext as Q, QueryModeDestructiveConfirmText as a, QueryModeEditorProps as b, QueryModeProblem as c, QueryModeTranslationViewProps as d };
+export type { DialectQueryModeContribution as D, QueryModeCompletionContext as Q, QueryModeDestructiveConfirmText as a, QueryModeEditorProps as b, QueryModeExplainRequest as c, QueryModeProblem as d, QueryModeTranslationViewProps as e };

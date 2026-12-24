@@ -13,22 +13,42 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
 - **Every statement runs in `runStoppable`**, and every driver call takes `run.options()`: a call without them cannot be stopped.
   Only reads get `maxTimeMS` (60 s unless the text sets its own). Writes and index builds run with `NO_TIME_LIMIT`: cut off by a
   clock they would stay half done. What the window gives no Stop for (saving, dropping, renaming) keeps the limit.
-- A stopped query rejects with the host's `ECANCEL`, one the server did not confirm with `ESTOPUNCONFIRMED`.
+- A stopped query rejects with the host's `ECANCEL`, one the server did not confirm with `ESTOPUNCONFIRMED`, and one that had
+  written something with `ESTOPPED`.
+- What a failed or stopped write says about the data comes from `mongoWriteNote.ts`: what is known to be written, or that the
+  write may or may not have been applied. Never "nothing was written" unless the server said so.
+- Every acorn call takes `ACORN_OPTIONS`: its `ecmaVersion` keeps out a check that takes quadratic time on some patterns.
+- Read documents with `RAW_DOCUMENTS`, not `RAW_READ`: with numbers left as `Int32` the driver does not know the code of an
+  error, so it neither retries a read nor notices a new primary.
+- A sort without `_id` names its index on every page (`sortSource`), or documents with the same value change places.
 - BSON is read by `bsonReader.ts` and written by `bsonWriter.ts` only. Ask the driver for raw replies (`RAW_READ`) and take them
   through `mongoReplies.ts`; counts and write results must not get those options. The writer makes a `Map` of each document,
   in which the driver finds no fields: where it looks for some itself (`$out`, `$set`, `updateOne`), use `mongoArguments.ts`. `db.command` ignores the connection's read preference unless it is passed.
+
+## Explain
+
+- An explain never writes. The guard refuses one that runs (`executionStats`, or no verbosity in `runCommand`) of anything but a
+  read, in the query mode as in `mongo.explain`; of an update or delete only the filter is explained, as a `find`.
+- The driver takes the time limit of an explain only inside its explain option, and the server answers a killed one with a plan
+  that looks normal: go through `explainCommand` (`mongoCommandRunner.ts`), which handles both.
+- `shared/indexSuggestion.ts` suggests no index rather than a wrong one. Each operator is known to be served, named as left out, or
+  a reason to suggest nothing; one that is in no list is the last. A change needs a case in `ops.explain.integration.test.ts`,
+  which creates each suggested index and checks that the server uses it.
+- An Explain tab holds a query, so it is not saved with the session. Running a query is always a click: never a mount or a reconnect.
+- `queryModes.ts` loads in plain Node: import what touches tabs or stores when it is needed.
 
 ## Results
 
 - `shared/resultRows.ts` makes one column of each top-level field, `_id` first. A cell is plain JavaScript only where nothing is
   lost; digits beyond 2^53 and decimals are text, other types shell text. A field that a document does not have is
-  `undefined` and its column `sparse`, which the grid and the exports tell from `null`.
+  left out of its row and its column is `sparse`, which the grid and the exports tell from `null`.
 
 ## Credentials and logs
 
 - `redactMongoQuery` (`core.redactQuery`) must also work on text the parser refuses, since that is logged as well. A command that
   carries a credential goes into its list.
 - The server repeats a refused command with its documents: errors go through `runFailure`, which cuts them to the command's name.
+- The message of an error is for the user and may hold values. Its `logMessage` (`mongoErrors.ts`) is what the host logs.
 - Never log filters, documents, field values, index expressions or URIs; log connection ids, command names and counts.
 
 ## Assistant reads
@@ -36,6 +56,17 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
 - `shared/mongoAssistant.ts` has the words the model is told, the sample query, the reads it is refused (what a person
   has to confirm, reads that wait, anything but a plain `find()` on `system.users`) and the masking of password hashes in what an
   open tab shows it, at every data policy.
+
+## Insights, and Logs & Queries
+
+- The pack has tabs of its own (`renderer/insights/`). The host's views ask with query texts and give the assistant what they
+  read, so `MongoTelemetryProvider` offers nothing: running commands and log lines hold document values.
+- Each part of an answer is read or refused by itself (`ServerReader.part`), with the role it needs. The server's message for a
+  refusal quotes the command: use `partProblem`, never `err.message`.
+- Command texts and log lines go through the redactor **before** they are cut; a cut one no longer parses.
+- `mongo.killOp` looks the operation up again and judges by itself what may be stopped. The question names it by id, command,
+  namespace and user, never by its filter.
+- Read again and again only with `usePolledRead`: one read at a time, and none in the background.
 
 ## Tests
 

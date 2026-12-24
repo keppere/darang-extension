@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
-// collectionTabs.ts: the Schema, Indexes and Changes tabs of a collection, and what every tab on a collection does when
-// it is renamed or dropped.
+// collectionTabs.ts: the Schema, Indexes and Changes tabs of a collection, and what every tab on a collection, Documents
+// and Explain included, does when it is renamed or dropped.
 // ──────────────────────────────────────────────
 
 import { lazy } from 'react';
@@ -13,6 +13,11 @@ import {
   updateTabPayload
 } from '@host/renderer/tabs';
 import { MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
+import {
+  explainTabTitle,
+  MONGO_EXPLAIN_TAB_KIND,
+  type MongoExplainTabPayload
+} from './explain/explainTabKind';
 
 export interface MongoCollectionRef {
   readonly connectionId: string;
@@ -44,7 +49,8 @@ const COLLECTION_TAB_KINDS = [
   MONGO_DOCUMENTS_TAB_KIND,
   MONGO_SCHEMA_TAB_KIND,
   MONGO_INDEXES_TAB_KIND,
-  MONGO_CHANGES_TAB_KIND
+  MONGO_CHANGES_TAB_KIND,
+  MONGO_EXPLAIN_TAB_KIND
 ] as const;
 
 const TITLES: Readonly<Record<TitledTabKind, (name: string) => string>> = {
@@ -53,7 +59,10 @@ const TITLES: Readonly<Record<TitledTabKind, (name: string) => string>> = {
   'mongo-changes': name => `Changes: ${name}`
 };
 
-const isSame = (a: MongoChangesTabPayload, b: MongoChangesTabPayload) =>
+const isSame = (
+  a: Pick<MongoExplainTabPayload, 'connectionId' | 'database'> & { readonly collection?: string },
+  b: MongoChangesTabPayload
+) =>
   a.connectionId === b.connectionId && a.database === b.database && a.collection === b.collection;
 
 /** Opens the tab, or focuses the one already on this collection. */
@@ -85,10 +94,23 @@ export function followCollectionRename(ref: MongoCollectionRef, newName: string)
   for (const kind of COLLECTION_TAB_KINDS) {
     for (const { tabId, payload } of listTabs(kind)) {
       if (!isSame(payload, ref)) continue;
-      updateTabPayload(tabId, kind, previous => ({ ...previous, collection: newName }));
-      renameTab(tabId, kind === MONGO_DOCUMENTS_TAB_KIND ? newName : TITLES[kind](newName));
+      if (kind === MONGO_EXPLAIN_TAB_KIND) {
+        updateTabPayload(tabId, kind, previous => ({
+          ...previous,
+          collection: newName,
+          query: { ...previous.query, collection: newName }
+        }));
+      } else {
+        updateTabPayload(tabId, kind, previous => ({ ...previous, collection: newName }));
+      }
+      renameTab(tabId, titleOf(kind, newName));
     }
   }
+}
+
+function titleOf(kind: (typeof COLLECTION_TAB_KINDS)[number], collection: string): string {
+  if (kind === MONGO_DOCUMENTS_TAB_KIND) return collection;
+  return kind === MONGO_EXPLAIN_TAB_KIND ? explainTabTitle(collection) : TITLES[kind](collection);
 }
 
 export function closeCollectionTabs(ref: MongoCollectionRef): void {

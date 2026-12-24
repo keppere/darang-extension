@@ -19,6 +19,7 @@ import {
   planDocumentLookup,
   type MongoEditTarget
 } from '@ext/dialect-mongodb/shared/editPlan';
+import { readExplainPlan } from '@ext/dialect-mongodb/shared/explainPlan';
 import { readEjson, readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { guardMongoCommand } from '@ext/dialect-mongodb/shared/mongoGuard';
 import type { MongoCommand } from '@ext/dialect-mongodb/shared/mongoScript';
@@ -44,8 +45,19 @@ import type {
 import type { MongoAdapter } from './MongoAdapter';
 import { readBson, readBsonFields } from './bsonReader';
 import { collationOption, toBson, toBsonDocument } from './bsonWriter';
+import { sortArgument } from './mongoArguments';
 import { readCollectionFacts, type MongoCollectionFacts } from './mongoCollection';
-import { idKey, idOrder, searchOf, skipSort, sortsInMemory, type ListedIndex } from './mongoPaging';
+import { explainCommand, replyEntries } from './mongoCommandRunner';
+import {
+  idKey,
+  idOrder,
+  plannedIndex,
+  skipSort,
+  sortSource,
+  type ListedIndex,
+  type PageOrder,
+  type SortSource
+} from './mongoPaging';
 import type { MongoRun } from './mongoRuns';
 
 const MEGABYTE = 1024 * 1024;
@@ -114,7 +126,9 @@ async function listIndexes(
     };
     const key = objectEntry(index, 'key');
     const collation = objectEntry(index, 'collation');
+    const name = objectEntry(index, 'name');
     return {
+      name: name?.kind === 'string' ? name.value : '',
       key: key?.kind === 'object' ? key : EMPTY,
       isHidden: isOn('hidden'),
       isSparse: isOn('sparse'),
@@ -157,20 +171,44 @@ function timeFieldOf({ options }: MongoCollectionFacts): string | undefined {
   return field?.kind === 'string' ? field.value : undefined;
 }
 
-/** The driver checks each direction and knows `$meta` only in a plain object. */
-export function driverSort(sort: MongoObject): Map<string, 1 | -1> {
-  const directions = sort.entries.map(([field, value]): [string, unknown] => [
-    field,
-    value.kind === 'object' ? Object.fromEntries(toBsonDocument(value).entries()) : toBson(value)
-  ]);
-  return new Map(directions) as Map<string, 1 | -1>;
-}
-
 /** Where to start in `_id` order: `min` takes the last document of the previous page with it, `max` does not. */
 function startBound(direction: 1 | -1, start: MongoPageStart | undefined): FindOptions {
   if (start?.kind !== 'after') return {};
   const bound = { _id: toBson(readEjson(start.idEjson)) };
   return { hint: { _id: 1 }, ...(direction === 1 ? { min: bound } : { max: bound }) };
+}
+
+async function sourceOfSort(
+  client: MongoClient,
+  run: MongoRun,
+  req: MongoFindPageRequest,
+  order: PageOrder
+): Promise<SortSource> {
+  const { filter = EMPTY, sort = EMPTY, collation } = order;
+  const indexes = await listIndexes(client, run, req);
+  const source = sortSource(indexes, order, req.start);
+  const isFirstPage = req.start?.kind !== 'skip' || source.hasNewOrder;
+  if (!source.hint || !isFirstPage || filter.entries.length === 0) return source;
+  const options = mongoObject([
+    ['sort', sort],
+    ...(collation ? [['collation', collation] as const] : []),
+    ['limit', { kind: 'int', text: String(req.limit) }]
+  ]);
+  const command = { kind: 'find', collection: req.collection, filter, options } as const;
+  const sorted = { ...source, hint: undefined, needsId: true };
+  try {
+    const reply = await explainCommand(command, 'queryPlanner', client.db(req.database), run);
+    const planned = plannedIndex(readExplainPlan(mongoObject(replyEntries(reply))));
+    if (planned === undefined) return sorted;
+    // As the next page will look for it: one that does not suit in its eyes is no use to it.
+    const { hint } = sortSource(indexes, order, { kind: 'skip', skip: 0, index: planned });
+    return hint === undefined ? sorted : { ...source, hint };
+  } catch (err) {
+    // A server that explains nothing can still sort.
+    if (!(err instanceof MongoServerError)) throw err;
+    run.options();
+    return sorted;
+  }
 }
 
 export function findPage(
@@ -200,17 +238,11 @@ export function findPage(
         throw mongoError('MONGO_REFUSED', 'This query cannot go on from a document. Start again.');
       }
       const { collectionKind } = facts.target;
-      const isSortedInMemory =
-        !direction &&
-        !!sort &&
-        collectionKind === 'collection' &&
-        (searchOf(filter) !== undefined ||
-          sortsInMemory(
-            (await listIndexes(client, run, req)) ?? [{ key: sort }],
-            filter,
-            sort,
-            ownCollation
-          ));
+      const isFromIndex = !direction && sort && collectionKind === 'collection';
+      const source: SortSource = isFromIndex
+        ? await sourceOfSort(client, run, req, { ...query, collation: ownCollation })
+        : { needsId: false, sortsInMemory: false, hasNewOrder: false };
+      const start = source.hasNewOrder ? undefined : req.start;
       const countedSort =
         direction === undefined
           ? skipSort(query, {
@@ -218,10 +250,10 @@ export function findPage(
               hasIdIndex: facts.hasIdIndex,
               isSharded: adapter.server.isSharded,
               timeField: timeFieldOf(facts),
-              sortsInMemory: isSortedInMemory
+              needsId: source.needsId
             })
           : undefined;
-      const skip = req.start?.kind === 'skip' ? req.start.skip : 0;
+      const skip = start?.kind === 'skip' ? start.skip : 0;
       // One more tells whether there is a next page, and one is the last document of the previous one.
       const wanted = req.limit + 2;
       const collectionToRead = client.db(req.database).collection(req.collection);
@@ -240,7 +272,8 @@ export function findPage(
         () =>
           find(selection, {
             ...(direction ? { sort: { _id: direction }, ...startBound(direction, req.start) } : {}),
-            ...(countedSort ? { sort: driverSort(countedSort) } : {}),
+            ...(countedSort ? { sort: sortArgument(countedSort) } : {}),
+            ...(source.hint ? { hint: source.hint } : {}),
             ...(skip > 0 ? { skip } : {})
           })
       ];
@@ -248,8 +281,18 @@ export function findPage(
       if (direction === 1 && req.start?.kind === 'after') {
         parts.push(() => find({ $and: [selection, { _id: { $eq: new MaxKey() } }] }, {}));
       }
-      const page = await readPage(inTurn(parts), req, facts.target, direction !== undefined);
-      return { ...page, sortsInMemory: isSortedInMemory };
+      const { documents, next } = await readPage(
+        inTurn(parts),
+        { ...req, start },
+        facts.target,
+        direction !== undefined
+      );
+      return {
+        documents,
+        next: next?.kind === 'skip' && source.hint ? { ...next, index: source.hint } : next,
+        sortsInMemory: source.sortsInMemory,
+        ...(source.hasNewOrder ? { isFirstPageAgain: true } : {})
+      };
     },
     { signal, maxTimeMs: req.maxTimeMs }
   );
@@ -392,6 +435,7 @@ export function collectionInfo(
         ...(facts.editRefusal ? { editRefusal: facts.editRefusal } : {}),
         ...(facts.insertRefusal ? { insertRefusal: facts.insertRefusal } : {}),
         hasTransactions: adapter.server.hasTransactions,
+        ...(adapter.asksFirst ? {} : { runsUnasked: true }),
         optionsEjson: writeEjson(facts.options)
       };
     },

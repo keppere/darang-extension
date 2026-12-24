@@ -4,7 +4,7 @@
 // ──────────────────────────────────────────────
 
 import { tokenizer, tokTypes } from 'acorn';
-import { MAX_SCRIPT_BYTES, parseMongoScript } from './parseMongoScript';
+import { ACORN_OPTIONS, MAX_SCRIPT_BYTES, parseMongoScript } from './parseMongoScript';
 import { tokenValue } from './tokenValue';
 
 export interface TextRange {
@@ -72,7 +72,7 @@ function scanFrom(text: string, from: number): { found: TextRange[]; stoppedAt?:
     depth = 0;
   };
   try {
-    const tokens = tokenizer(text.slice(from), { ecmaVersion: 'latest' });
+    const tokens = tokenizer(text.slice(from), ACORN_OPTIONS);
     for (let token = tokens.getToken(); token.type !== tokTypes.eof; token = tokens.getToken()) {
       const at = from + token.start;
       const isLineStart = /(?:^|\n)[ \t]*$/.test(text.slice(Math.max(end - 1, 0), at));

@@ -3,7 +3,7 @@
 // ──────────────────────────────────────────────
 
 import type { Dispatch, KeyboardEvent } from 'react';
-import { Activity, Eraser, Pause, Play } from 'lucide-react';
+import { Eraser, Pause, Play, Radio } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { Badge, Button, Checkbox, Input } from '@host/renderer/ui';
@@ -61,7 +61,7 @@ export function MongoChangesTab({ tabId, isActive, payload }: TabViewProps<'mong
   return (
     <div data-testid="mongo-changes-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
       <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-1.5">
-        <Activity size={14} className="text-accent shrink-0" aria-hidden="true" />
+        <Radio size={14} className="text-accent shrink-0" aria-hidden="true" />
         <h2 className="text-text-primary m-0 min-w-0 truncate font-mono text-sm font-semibold">
           {name}
         </h2>

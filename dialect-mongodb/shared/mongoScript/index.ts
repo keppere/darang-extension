@@ -8,5 +8,10 @@ export type {
   MongoExplainableCommand,
   MongoUpdate
 } from './mongoCommand';
-export { MAX_BRACKET_DEPTH, MAX_SCRIPT_BYTES, parseMongoScript } from './parseMongoScript';
+export {
+  MAX_BRACKET_DEPTH,
+  MAX_SCRIPT_BYTES,
+  parseMongoScript,
+  scriptProblemText
+} from './parseMongoScript';
 export type { MongoScriptProblem, MongoScriptResult, MongoStatement } from './parseMongoScript';

@@ -54,12 +54,20 @@ export interface MongoScriptProblem {
   readonly column: number;
 }
 
+export function scriptProblemText({ message, line, column }: MongoScriptProblem): string {
+  return `Line ${line}, column ${column}: ${message}`;
+}
+
 export type MongoScriptResult =
   | { readonly ok: true; readonly statements: readonly MongoStatement[] }
   | { readonly ok: false; readonly error: MongoScriptProblem };
 
+/**
+ * For every use of acorn on a user's text. From 2025 on a pattern may repeat the name of a group, and acorn then compares
+ * each one with all others: 1 MB of them held the thread for minutes. The server refuses such a pattern anyway.
+ */
 export const ACORN_OPTIONS: Options = {
-  ecmaVersion: 'latest',
+  ecmaVersion: 2024,
   sourceType: 'script',
   allowHashBang: false
 };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { classifyMongoConnectError, normalizeMongoError } from './mongoErrors';
+import { errorLogMessage } from '@shared/utils/errors';
+import { classifyMongoConnectError, mongoError, normalizeMongoError } from './mongoErrors';
 
 const codeOf = (err: unknown) => (normalizeMongoError(err) as { code?: string }).code;
 
@@ -11,6 +12,31 @@ describe('normalizeMongoError', () => {
     });
     expect(codeOf(err)).toBe('AuthenticationFailed');
     expect(codeOf(Object.assign(new Error('x'), { code: 59 }))).toBe('MONGO_59');
+  });
+
+  it('knows a code that the driver left as a BSON number', () => {
+    const raw = { _bsontype: 'Int32', value: 13, valueOf: () => 13 };
+    expect(codeOf(Object.assign(new Error('x'), { code: raw, codeName: 'Unauthorized' }))).toBe(
+      'Unauthorized'
+    );
+    expect(codeOf(Object.assign(new Error('x'), { code: raw }))).toBe('MONGO_13');
+  });
+
+  it('says what may be logged, which is never the message of the server', () => {
+    const logged = (err: unknown) => errorLogMessage(normalizeMongoError(err));
+    const named = (name: string, more: object) =>
+      Object.assign(new Error('dup key: { email: "a@b.com" }'), { name }, more);
+    expect(logged(named('MongoServerError', { code: 11000, codeName: 'DuplicateKey' }))).toBe(
+      'MongoServerError (DuplicateKey)'
+    );
+    expect(logged(named('MongoNetworkError', { code: 'ECONNRESET' }))).toBe(
+      'MongoNetworkError (ECONNRESET)'
+    );
+    expect(logged(named('MongoAPIError', {}))).toBe('MongoAPIError');
+    expect(logged('a@b.com')).toBe('MongoDB error (MONGO_UNKNOWN)');
+    expect(errorLogMessage(mongoError('MONGO_SYNTAX', '"a@b.com" is not'))).toBe(
+      'MongoDB error (MONGO_SYNTAX)'
+    );
   });
 
   it('says why no server could be used, not that the wait ran out', () => {

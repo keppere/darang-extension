@@ -4,6 +4,7 @@
 // ──────────────────────────────────────────────
 
 import {
+  MongoServerError,
   ObjectId,
   type AbstractCursor,
   type AggregationCursor,
@@ -13,7 +14,6 @@ import {
   type Document,
   type MongoClient
 } from 'mongodb';
-import { isRecord } from '@shared/utils/guards';
 import { guardMongoCommand, mongoError } from '@ext/dialect-mongodb/shared';
 import { bsonByteLength } from '@ext/dialect-mongodb/shared/bsonSize';
 import {
@@ -21,7 +21,8 @@ import {
   type MongoCommand,
   type MongoCommandKind,
   type MongoCommandOf,
-  type MongoExplainableCommand
+  type MongoExplainableCommand,
+  type MongoExplainVerbosity
 } from '@ext/dialect-mongodb/shared/mongoScript';
 import {
   mongoArray,
@@ -33,8 +34,21 @@ import {
   type MongoValue
 } from '@ext/dialect-mongodb/shared/mongoValue';
 import { toBson, toBsonDocument } from './bsonWriter';
-import { bulkOperation, pipelineStages, plainDocument, updateArgument } from './mongoArguments';
-import { countValue, RAW_READ, replyDocument, replyValue } from './mongoReplies';
+import {
+  bulkOperation,
+  pipelineStages,
+  plainDocument,
+  sortArgument,
+  updateArgument
+} from './mongoArguments';
+import {
+  countValue,
+  RAW_DOCUMENTS,
+  RAW_READ,
+  replyDocument,
+  replyNumber,
+  replyValue
+} from './mongoReplies';
 import type { MongoRun, MongoRunCallOptions } from './mongoRuns';
 
 export interface MongoCommandContext {
@@ -69,6 +83,7 @@ function optionValue(name: string, type: string | undefined, value: MongoValue):
   // The driver reads these itself, so numbers in them must be JavaScript numbers.
   if (name === 'writeConcern') return plainNumbers(value);
   if (name === 'hint' && value.kind === 'object') return hintDocument(value);
+  if (name === 'sort' && value.kind === 'object') return sortArgument(value);
   return toBson(value);
 }
 
@@ -104,7 +119,7 @@ export async function runMongoCommand(
     case 'aggregate':
       return readCursor(openCursor(command, db, context), command, context);
     case 'explain':
-      return reply(await explain(command.command, command.verbosity, db, context));
+      return reply(await explainCommand(command.command, command.verbosity, db, context.run));
     case 'runCommand':
       return runServerCommand(command, db, context);
     case 'adminCommand':
@@ -137,7 +152,7 @@ function openCursor(
   db: Db,
   context: MongoCommandContext
 ): AbstractCursor<Document> {
-  const options = { ...context.run.options(), ...driverOptions(command), ...RAW_READ };
+  const options = { ...context.run.options(), ...driverOptions(command), ...RAW_DOCUMENTS };
   if (command.kind === 'find') {
     const asked = Number((options as { limit?: number }).limit ?? 0);
     // One more than the cap tells whether there was more. A limit of 0 means none.
@@ -201,30 +216,59 @@ function cutMessage(count: number): string {
   return `Only the first ${count.toLocaleString('en-US')} documents were read. Narrow the query to see others.`;
 }
 
-function explain(
+export async function explainCommand(
   command: MongoExplainableCommand,
-  verbosity: string,
+  verbosity: MongoExplainVerbosity,
   db: Db,
-  context: MongoCommandContext
+  run: MongoRun
 ): Promise<Document> {
-  const options = { ...context.run.options(), ...driverOptions(command), ...RAW_READ };
+  let answer: Document;
+  try {
+    answer = await sendExplain(command, verbosity, db, run);
+  } catch (err) {
+    throw explainFailure(err);
+  }
+  // The server answers a killed explain with a plan that has failed. This throws when the run was stopped.
+  run.options();
+  return answer;
+}
+
+/** A router that gives up on its shards repeats the whole command, with its values and the shard's address. */
+function explainFailure(err: unknown): unknown {
+  if (!(err instanceof MongoServerError) || !/ timed out, deadline was /.test(err.message)) {
+    return err;
+  }
+  err.message = 'The query took longer than its time limit, so the server ended it.';
+  return err;
+}
+
+function sendExplain(
+  command: MongoExplainableCommand,
+  verbosity: MongoExplainVerbosity,
+  db: Db,
+  run: MongoRun
+): Promise<Document> {
+  const options: Document = { ...run.options(), ...driverOptions(command), ...RAW_READ };
+  // The server heeds the time limit of the explain, not that of the command in it.
+  const { maxTimeMS } = options;
+  const explain = { verbosity, ...(maxTimeMS === undefined ? {} : { maxTimeMS }) };
   switch (command.kind) {
     case 'find':
       return db
         .collection(command.collection)
         .find(toBsonDocument(command.filter), options)
-        .explain(verbosity);
+        .explain(explain);
     case 'aggregate':
-      return openAggregate(command, db, options).explain(verbosity);
+      return openAggregate(command, db, options).explain(explain);
     case 'countDocuments': {
-      const { skip, limit, ...rest } = options as Document;
+      const { skip, limit, ...rest } = options;
       const pipeline: Document[] = [
         { $match: toBsonDocument(command.filter) },
         ...(skip ? [{ $skip: skip }] : []),
         ...(limit ? [{ $limit: limit }] : []),
         { $group: { _id: 1, n: { $sum: 1 } } }
       ];
-      return db.collection(command.collection).aggregate(pipeline, rest).explain(verbosity);
+      return db.collection(command.collection).aggregate(pipeline, rest).explain(explain);
     }
     case 'distinct':
       // With `explain` the driver answers with the plan, which its types do not say.
@@ -232,7 +276,7 @@ function explain(
         .collection(command.collection)
         .distinct(command.field, toBsonDocument(command.filter), {
           ...options,
-          explain: verbosity
+          explain
         }) as Promise<Document>;
     default:
       return command satisfies never;
@@ -244,8 +288,13 @@ function explain(
 /** The cluster's clock in every reply, which says nothing about the command. */
 const REPLY_NOISE: ReadonlySet<string> = new Set(['$clusterTime', 'operationTime']);
 
+/** What the server says about the command itself. */
+export function replyEntries(document: Document): readonly MongoEntry[] {
+  return replyDocument(document).entries.filter(([name]) => !REPLY_NOISE.has(name));
+}
+
 function reply(document: Document): MongoCommandOutcome {
-  return fieldRows(replyDocument(document).entries.filter(([name]) => !REPLY_NOISE.has(name)));
+  return fieldRows(replyEntries(document));
 }
 
 /** One row per entry. */
@@ -340,7 +389,7 @@ async function runOnDatabase(
     }
     case 'getCollectionInfos': {
       const filter = toBsonDocument(command.filter);
-      const options = { ...run, ...driverOptions(command), ...RAW_READ };
+      const options = { ...run, ...driverOptions(command), ...RAW_DOCUMENTS };
       return readCursor(db.listCollections(filter, options), command, context);
     }
     case 'dropDatabase':
@@ -390,7 +439,7 @@ async function runOnCollection(
   switch (command.kind) {
     case 'findOne': {
       const filter = toBsonDocument(command.filter);
-      return oneDocument(await collection.findOne(filter, { ...options, ...RAW_READ }));
+      return oneDocument(await collection.findOne(filter, { ...options, ...RAW_DOCUMENTS }));
     }
     case 'countDocuments':
       return count(await collection.countDocuments(toBsonDocument(command.filter), options));
@@ -402,7 +451,7 @@ async function runOnCollection(
       return distinctValues(await collection.distinct(command.field, filter, read), context.rowCap);
     }
     case 'getIndexes':
-      return readCursor(collection.listIndexes({ ...options, ...RAW_READ }), command, context);
+      return readCursor(collection.listIndexes({ ...options, ...RAW_DOCUMENTS }), command, context);
     case 'createIndex':
       return done(
         'createdIndex',
@@ -511,9 +560,7 @@ async function write(
       const documents = command.documents.items.map(item =>
         item.kind === 'object' ? withId(item) : mongoObject()
       );
-      const { insertedCount } = await withProgress(() =>
-        collection.insertMany(documents.map(toBsonDocument), options)
-      );
+      const { insertedCount } = await collection.insertMany(documents.map(toBsonDocument), options);
       return writeResult({ insertedCount }, insertedCount, [
         ['insertedIds', mongoArray(documents.map(idOf))]
       ]);
@@ -540,7 +587,7 @@ async function write(
     }
     case 'bulkWrite': {
       const operations = command.operations.items.map(bulkOperation) as never[];
-      const result = await withProgress(() => collection.bulkWrite(operations, options));
+      const result = await collection.bulkWrite(operations, options);
       const { insertedCount, matchedCount, modifiedCount, deletedCount, upsertedCount } = result;
       return writeResult(
         { insertedCount, matchedCount, modifiedCount, deletedCount, upsertedCount },
@@ -573,7 +620,7 @@ async function findAndWrite(
             withMetadata
           )
         : await collection.findOneAndUpdate(filter, updateArgument(command.update), withMetadata);
-  const affectedRows = Number(result.lastErrorObject?.n ?? 0);
+  const affectedRows = replyNumber(result.lastErrorObject, 'n') ?? 0;
   if (result.value) return { documents: [replyDocument(result.value)], affectedRows };
   const message = affectedRows > 0 ? 'A new document was inserted.' : 'No document matches.';
   return { documents: [], affectedRows, messages: [message] };
@@ -614,22 +661,4 @@ function withId(document: MongoObject): MongoObject {
 
 function idOf(document: MongoObject): MongoValue {
   return objectEntry(document, '_id') ?? { kind: 'null' };
-}
-
-/** A write of several documents that stops half way says how far it came. */
-async function withProgress<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (err) {
-    const result = isRecord(err) ? err.result : undefined;
-    if (!(err instanceof Error) || !isRecord(result)) throw err;
-    const parts = (['inserted', 'matched', 'modified', 'deleted', 'upserted'] as const).flatMap(
-      name => {
-        const done = result[`${name}Count`];
-        return typeof done === 'number' && done > 0 ? [`${done} ${name}`] : [];
-      }
-    );
-    err.message += ` Before that: ${parts.length > 0 ? parts.join(', ') : 'nothing was written'}.`;
-    throw err;
-  }
 }

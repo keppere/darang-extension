@@ -17,7 +17,7 @@ import type { MongoExportBatch, MongoExportQuery } from '@ext/dialect-mongodb/sh
 import type { MongoAdapter } from '../MongoAdapter';
 import { readBson } from '../bsonReader';
 import { collationOption, toBsonDocument } from '../bsonWriter';
-import { driverSort } from '../mongoReads';
+import { sortArgument } from '../mongoArguments';
 import type { MongoRun } from '../mongoRuns';
 
 export const EXPORT_BATCH_DOCUMENTS = 1_000;
@@ -99,7 +99,7 @@ function plannedCursor(adapter: MongoAdapter, query: MongoExportQuery): OpenCurs
         // Only a sort needs the disk, and servers before 4.4 refuse the option.
         allowDiskUse: sort ? true : undefined,
         ...(projection ? { projection: toBsonDocument(projection) } : {}),
-        ...(sort ? { sort: driverSort(sort) } : {}),
+        ...(sort ? { sort: sortArgument(sort) } : {}),
         ...(collation ? { collation: collationOption(collation) } : {})
       });
 }

@@ -22,7 +22,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
 
   const own = (text: string) =>
     text.replace(
-      /\bdb\.(orders|writes|partial|many|refused|doomed|unparsed|slow|numbered)\b/g,
+      /\bdb\.(orders|writes|partial|many|refused|doomed|unparsed|slow|halfway|batches|numbered|changed|texts)\b/g,
       `db.${PREFIX}$1`
     );
   const run = (text: string, opts?: QueryExecOptions): Promise<QueryResult> =>
@@ -64,12 +64,11 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
       ['items', 'array']
     ]);
     expect(rows).toStrictEqual([
-      { _id: 1, status: 'paid', total: 10, at: '2026-01-02T03:04:05.678+00:00', items: undefined },
+      { _id: 1, status: 'paid', total: 10, at: '2026-01-02T03:04:05.678+00:00' },
       {
         _id: 3,
         status: 'paid',
         total: '9007199254740993',
-        at: undefined,
         items: '[{ sku: "a" }]'
       }
     ]);
@@ -157,6 +156,38 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
     ]);
   });
 
+  it('counts what a find-and-change has done', async () => {
+    const change = (text: string) => run(`db.changed.${text}`);
+    const upsert = await change(
+      'findOneAndUpdate({ _id: 1 }, { $set: { a: 1 } }, { upsert: true })'
+    );
+    expect(upsert).toMatchObject({ affectedRows: 1, messages: ['A new document was inserted.'] });
+    expect(await change('findOneAndReplace({ _id: 1 }, { a: 2 })')).toMatchObject({
+      affectedRows: 1
+    });
+    expect(await change('findOneAndDelete({ _id: 1 })')).toMatchObject({ affectedRows: 1 });
+    expect(await change('findOneAndDelete({ _id: 1 })')).toMatchObject({
+      affectedRows: 0,
+      messages: ['No document matches.']
+    });
+  });
+
+  it('sorts by the score of a text search', async () => {
+    await run('db.texts.insertMany([{ _id: 1, t: "tea" }, { _id: 2, t: "tea tea tea" }])');
+    await run('db.texts.createIndex({ t: "text" })');
+    const find = 'db.texts.find({ $text: { $search: "tea" } }, { _id: 1 })';
+    expect(await rowsOf(`${find}.sort({ score: { $meta: "textScore" } })`)).toEqual([
+      { _id: 2 },
+      { _id: 1 }
+    ]);
+  });
+
+  it('names an error of the server in every kind of read', async () => {
+    expect(await codeOf(run('db.orders.find({ $bad: 1 })'))).toBe('BadValue');
+    expect(await codeOf(run('db.orders.distinct("a", { $bad: 1 })'))).toBe('BadValue');
+    expect(await codeOf(run('db.runCommand({ find: "a", filter: { $bad: 1 } })'))).toBe('BadValue');
+  });
+
   it('says how far a write came that failed on the way', async () => {
     const err = await run('db.partial.insertMany([{ _id: 1 }, { _id: 2 }, { _id: 1 }])').then(
       () => undefined,
@@ -231,6 +262,12 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
     expect(await rowsOf('db.doomed.countDocuments({})')).toEqual([{ count: 0 }]);
   });
 
+  it('names the database it asks about', async () => {
+    // Not `lab`, and none the login may use: should the question ever be lost, nothing may be lost with it.
+    const question = adapter.query('db.dropDatabase()', undefined, 'no_such_database');
+    expect(await messageOf(question)).toBe('It deletes the whole database "no_such_database".');
+  });
+
   it('repeats no password or document when the server refuses a command', async () => {
     const refusal = (text: string) =>
       confirmed(text).then(
@@ -289,6 +326,25 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
     }
   });
 
+  const messageOf = (work: Promise<unknown>) => work.then(String, (err: Error) => err.message);
+
+  it('says that a write of many documents may have stopped halfway', async () => {
+    await run('db.halfway.insertMany([{ _id: 1, n: 1 }, { _id: 2, n: "text" }, { _id: 3, n: 1 }])');
+    expect(await messageOf(confirmed('db.halfway.updateMany({}, { $inc: { n: 1 } })'))).toMatch(
+      /\. The write may have stopped halfway: changes already made stay\.$/
+    );
+    expect(await rowsOf('db.halfway.countDocuments({ n: 2 })')).toEqual([{ count: 1 }]);
+  });
+
+  it('names what a batch has written before the server refused the rest', async () => {
+    await run('db.batches.insertOne({ _id: "there" })');
+    const insert = (documents: string) => messageOf(run(`db.batches.insertMany([${documents}])`));
+    expect(await insert('{ _id: "new" }, { _id: "there" }')).toMatch(
+      /E11000.*\. Changes already made stay: 1 inserted\.$/s
+    );
+    expect(await insert('{ _id: "there" }')).toMatch(/E11000.*\. Nothing was written\.$/s);
+  });
+
   describe('Stop', () => {
     const slow = JSON.stringify(SLOW_FILTER);
     const running = () =>
@@ -308,14 +364,18 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
     beforeAll(() => insertNumbered(root.db(DATABASE).collection(`${PREFIX}slow`), 3_000));
 
     it.each([
-      ['a slow read', `db.slow.find(${slow})`],
-      ['a slow write', `db.slow.updateMany(${slow}, { $set: { touched: true } })`]
-    ])('ends %s on the server and lets the next query run', async (_what, text) => {
-      const work = codeOf(run(text, { queryId: 'q1', confirmed: true }));
+      ['a slow read', `db.slow.find(${slow})`, 'Query execution cancelled.'],
+      [
+        'a slow write',
+        `db.slow.updateMany(${slow}, { $set: { touched: true } })`,
+        'Stopped. The write may have stopped halfway: changes already made stay.'
+      ]
+    ])('ends %s on the server and lets the next query run', async (_what, text, message) => {
+      const work = messageOf(run(text, { queryId: 'q1', confirmed: true }));
       await until('some');
       expect(await adapter.cancelQuery('another')).toBe(false);
       expect(await adapter.cancelQuery('q1')).toBe(true);
-      expect(await work).toBe('ECANCEL');
+      expect(await work).toBe(message);
       await until('none');
       expect(await adapter.cancelQuery('q1')).toBe(false);
 

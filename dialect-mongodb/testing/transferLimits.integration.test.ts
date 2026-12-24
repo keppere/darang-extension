@@ -10,6 +10,7 @@ import {
   labClient,
   TOPOLOGIES
 } from '@ext/dialect-mongodb/worker/testing/mongoLab';
+import { UNKNOWN_WRITE } from '@ext/dialect-mongodb/worker/mongoWriteErrors';
 import { startLossyProxy } from '@ext/dialect-mongodb/worker/testing/lossyProxy';
 import { liveMemory, runMongoJob, type JobRunOptions } from './transferLab';
 
@@ -67,7 +68,7 @@ describe.runIf(isLabUp).each(TOPOLOGIES)('a connection lost on a %s', (_name, po
           rejected: 0,
           unconfirmed: 1_000,
           unconfirmedLines: { from: 1_001, to: 2_000 },
-          message: expect.stringContaining('may or may not be')
+          message: expect.stringContaining(UNKNOWN_WRITE)
         });
         // Nothing after the lost batch was sent, and the lost one was not sent again.
         const count = () => client.db(database).collection(collection).countDocuments();

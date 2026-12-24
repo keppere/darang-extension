@@ -18,7 +18,7 @@ import {
 } from 'mongodb';
 import { errorCode, errorMessage } from '@shared/utils/errors';
 import { EjsonError } from '@ext/dialect-mongodb/shared/mongoEjson';
-import type { MongoErrorCode } from '@ext/dialect-mongodb/shared/mongoErrors';
+import { serverErrorNumber, type MongoErrorCode } from '@ext/dialect-mongodb/shared/mongoErrors';
 import type { MongoWriteOutcome } from '@ext/dialect-mongodb/shared/ops';
 import { UnwritableValueError } from './bsonWriter';
 import type { MongoRun, MongoRunCallOptions } from './mongoRuns';
@@ -56,6 +56,9 @@ export function isDisconnected(err: unknown): boolean {
   return err instanceof MongoNetworkError || err instanceof MongoServerSelectionError;
 }
 
+/** What every message says about a write whose outcome is not known. */
+export const UNKNOWN_WRITE = 'The write may or may not have been applied.';
+
 /** Another write changed the document while a transaction was changing it. */
 const WRITE_CONFLICT = 112;
 
@@ -63,18 +66,18 @@ const WRITE_CONFLICT = 112;
  * The server broke off, or was no longer the primary. An insert of several documents may have done some of them, and as
  * the answer to a second try it says nothing about the first.
  */
-const BROKEN_OFF: ReadonlySet<number> = new Set([
+export const BROKEN_OFF: ReadonlySet<number> = new Set([
   6, 7, 24, 50, 89, 91, 134, 189, 202, 237, 262, 279, 290, 9001, 10058, 10107, 11600, 11601, 11602,
   13435, 13436
 ]);
 
 /** `insertMany` wraps any error of the driver into one that looks like the server's, but without a code of its own. */
-function serverCode(err: MongoError): number | undefined {
+export function serverCode(err: MongoError): number | undefined {
   const isAnswer = err instanceof MongoServerError && !('reason' in err);
-  return isAnswer && typeof err.code === 'number' ? err.code : undefined;
+  return isAnswer ? serverErrorNumber(err) : undefined;
 }
 
-function mayBeWritten(err: MongoError, isNumbered: boolean): boolean {
+export function mayBeWritten(err: MongoError, isNumbered: boolean): boolean {
   if (err.hasErrorLabel('NoWritesPerformed')) return false;
   if (err instanceof MongoWriteConcernError) return true;
   const code = serverCode(err);
@@ -99,11 +102,13 @@ function asMongoError(err: unknown): MongoError {
   return err;
 }
 
+/** A server's message ends with a full stop, or with none. */
+export function withSentence(message: string, sentence: string): string {
+  return `${message.replace(/[.\s]+$/, '')}. ${sentence}`;
+}
+
 function unknownOutcome(err: MongoError): MongoWriteFailure {
-  return {
-    kind: 'unknown',
-    message: `The server did not confirm it, so it may or may not be saved: ${errorMessage(err)}`
-  };
+  return { kind: 'unknown', message: withSentence(errorMessage(err), UNKNOWN_WRITE) };
 }
 
 /** The outcome of a write outside a transaction. */

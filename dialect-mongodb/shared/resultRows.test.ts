@@ -21,10 +21,7 @@ describe('documentRows', () => {
 
   it('tells a missing field from a null', () => {
     const { fields, rows } = documentRows([doc({ a: nil, b: int(1) }), doc({ b: int(2) })]);
-    expect(rows).toStrictEqual([
-      { a: null, b: 1 },
-      { a: undefined, b: 2 }
-    ]);
+    expect(rows).toStrictEqual([{ a: null, b: 1 }, { b: 2 }]);
     expect(fields.map(field => field.sparse)).toEqual([true, undefined]);
   });
 
@@ -75,6 +72,25 @@ describe('documentRows', () => {
   it('takes a field named __proto__ for a field', () => {
     const { rows } = documentRows([mongoObject([['__proto__', int(1)]])]);
     expect(Object.entries(rows[0])).toEqual([['__proto__', 1]]);
+  });
+
+  it('names the fields that a document has more than once', () => {
+    const twice = mongoObject([
+      ['a', int(1)],
+      ['a', int(2)],
+      ['b', int(3)]
+    ]);
+    const { rows, fields, repeatedFields } = documentRows([twice, doc({ b: int(1) })]);
+    expect(repeatedFields).toEqual(['a']);
+    expect(rows[0]).toEqual({ a: 2, b: 3 });
+    expect(fields[0].sparse).toBe(true);
+  });
+
+  it('gives a row no more than the fields of its document, whatever the others have', () => {
+    const documents = Array.from({ length: 200 }, (_, row) => doc({ [`f${row}`]: int(row) }));
+    const { rows, fields } = documentRows(documents);
+    expect(fields).toHaveLength(200);
+    expect(rows.map(row => Object.keys(row).length)).toEqual(rows.map(() => 1));
   });
 
   it('stops at the column limit and says how many fields it left out', () => {

@@ -40,7 +40,7 @@ import { insertDocuments } from '../mongoInserts';
 import { readRaw } from '../mongoReads';
 import type { MongoRun } from '../mongoRuns';
 import { writeScope } from '../mongoSaving';
-import { writeFailure } from '../mongoWriteErrors';
+import { UNKNOWN_WRITE, withSentence, writeFailure } from '../mongoWriteErrors';
 
 /** Not allowed: the server took nothing. "Not the primary" is no such answer, since it may answer the second try. */
 const NOTHING_WRITTEN: ReadonlySet<unknown> = new Set([13, 18]);
@@ -323,7 +323,7 @@ export function replaceProblems(
   }
   const unsure = concern
     ? `Written, but not confirmed as the connection asks: ${concern.errmsg ?? err.message}`
-    : `The server did not confirm it, so it may or may not be written: ${err.message}`;
+    : withSentence(err.message, UNKNOWN_WRITE);
   return planned.map(({ at }) => {
     const reason = rejected.get(at);
     return reason === undefined

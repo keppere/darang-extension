@@ -2,7 +2,7 @@
 // collectionMenus.tsx: what the menus of the explorer and the navigator offer on a MongoDB database, collection and view.
 // ──────────────────────────────────────────────
 
-import { Activity, ListOrdered, ListTree, Network } from 'lucide-react';
+import { Activity, ListOrdered, ListTree, Network, Radio, ScrollText } from 'lucide-react';
 import type {
   DatabaseMenuContext,
   OwnItemsContext,
@@ -41,7 +41,7 @@ function changeItem(
 function watchItem(ref: MongoChangesTabPayload): MenuItem {
   return {
     label: 'Watch Changes',
-    icon: <Activity size={ICON_SIZE} />,
+    icon: <Radio size={ICON_SIZE} />,
     onClick: async () => void (await loadActions()).watchChanges(ref)
   };
 }
@@ -112,6 +112,23 @@ export function mongoDatabaseItems({ deps, database }: DatabaseMenuContext): Men
     },
     // The server refuses to watch its own databases.
     ...(isSystem ? [] : [watchItem({ connectionId, database })]),
+    {
+      label: 'Insights',
+      icon: <Activity size={ICON_SIZE} />,
+      onClick: async () => {
+        const { MONGO_INSIGHTS_TAB_KIND, openServerTab } =
+          await import('../insights/insightsTabKinds');
+        openServerTab(MONGO_INSIGHTS_TAB_KIND, connectionId, database);
+      }
+    },
+    {
+      label: 'Logs & Queries',
+      icon: <ScrollText size={ICON_SIZE} />,
+      onClick: async () => {
+        const { MONGO_LOGS_TAB_KIND, openServerTab } = await import('../insights/insightsTabKinds');
+        openServerTab(MONGO_LOGS_TAB_KIND, connectionId, database);
+      }
+    },
     changeItem(isReadOnly, {
       label: 'New Collection…',
       icon: <PlusIcon />,
