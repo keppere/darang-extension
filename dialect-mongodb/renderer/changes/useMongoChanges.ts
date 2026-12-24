@@ -28,18 +28,19 @@ export function useMongoChanges(
   const [state, dispatch] = useReducer(
     changesReducer,
     tabId,
-    id => rememberedChanges(id) ?? createChangesState()
+    id => rememberedChanges(id) ?? createChangesState(collection)
   );
+  if (state.collection !== collection) dispatch({ type: 'renamed', collection });
   const { runId } = state;
   const isOpen = isConnected && wantsStream(state);
 
   useEffect(() => rememberChanges(tabId, state), [tabId, state]);
 
   // The position moves with every change, which must not start another stream.
-  const open = useEffectEvent((watched: string | undefined) => {
+  const open = useEffectEvent(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const { query, positionEjson } = state;
-    const request = { database, collection: watched, ...query, positionEjson };
+    const request = { database, collection, ...query, positionEjson };
     const close = openChanges(connectionId, request, {
       onItems: (items, dropped) => dispatch({ type: 'received', items, dropped }),
       onEnd: failure => {
@@ -55,8 +56,8 @@ export function useMongoChanges(
   });
   useEffect(() => {
     if (!isOpen) return;
-    return open(collection);
-  }, [isOpen, runId, collection]);
+    return open();
+  }, [isOpen, runId]);
 
   return { state, dispatch, isConnected };
 }

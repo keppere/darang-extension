@@ -91,9 +91,9 @@ afterEach(async () => {
 });
 
 const payload = { connectionId: 'c1', database: 'shop', collection: 'orders' };
-const tab = () => (
+const tab = (collection = 'orders') => (
   <StrictMode>
-    <MongoChangesTab tabId="t" isActive payload={payload} />
+    <MongoChangesTab tabId="t" isActive payload={{ ...payload, collection }} />
   </StrictMode>
 );
 
@@ -157,6 +157,27 @@ describe('the Changes tab', () => {
     view.rerender(tab());
     await waitFor(() => expect(running()).toHaveLength(1));
     expect(last().req.positionEjson).toBe('after a');
+  });
+
+  it('starts afresh under the new name when the collection is renamed', async () => {
+    const view = await openTab();
+    await send(change('a'));
+    view.rerender(tab('sales'));
+    await waitFor(() => expect(last()?.req.collection).toBe('sales'));
+    await waitFor(() => expect(running()).toHaveLength(1));
+    // The server refuses a position in another collection.
+    expect(last().req.positionEjson).toBeUndefined();
+    expect(screen.getAllByTestId('mongo-change')).toHaveLength(1);
+  });
+
+  it('also does so when the stream had ended before the tab got the new name', async () => {
+    const view = await openTab();
+    await send({ kind: 'over' });
+    expect(status()).toBe('Ended');
+    await waitFor(() => expect(running()).toHaveLength(0));
+    view.rerender(tab('sales'));
+    await waitFor(() => expect(running()).toHaveLength(1));
+    expect(last().req.collection).toBe('sales');
   });
 
   it('takes the kinds and the filter to the server', async () => {

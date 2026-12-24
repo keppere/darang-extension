@@ -38,6 +38,8 @@ export type ChangesStatus =
 export type ChangesQuery = Pick<MongoChangesRequest, 'kinds' | 'filterEjson' | 'withDocuments'>;
 
 export interface ChangesState {
+  /** What `positionEjson` is a position in. Absent for a whole database. */
+  readonly collection?: string;
   readonly filterText: string;
   readonly problem?: MongoScriptProblem;
   readonly query: ChangesQuery;
@@ -63,6 +65,8 @@ export type ChangesAction =
   /** After a pause or a failure, from where the last stream ended. */
   | { readonly type: 'resume' }
   | { readonly type: 'watchFromNow' }
+  /** The collection has another name now. */
+  | { readonly type: 'renamed'; readonly collection?: string }
   | { readonly type: 'clear' }
   | {
       readonly type: 'received';
@@ -71,8 +75,9 @@ export type ChangesAction =
     }
   | { readonly type: 'failed'; readonly failure: ChangesFailure };
 
-export function createChangesState(): ChangesState {
+export function createChangesState(collection?: string): ChangesState {
   return {
+    collection,
     filterText: '',
     query: { kinds: MONGO_CHANGE_KINDS, withDocuments: true },
     status: { kind: 'starting' },
@@ -121,6 +126,11 @@ export function changesReducer(state: ChangesState, action: ChangesAction): Chan
       return start(state);
     case 'watchFromNow':
       return start({ ...state, positionEjson: undefined });
+    case 'renamed': {
+      // The server refuses a position from before the rename.
+      const moved = { ...state, collection: action.collection, positionEjson: undefined };
+      return state.status.kind === 'paused' ? moved : start(moved);
+    }
     case 'clear':
       return { ...state, entries: [], missing: 0 };
     case 'received':
