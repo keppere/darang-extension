@@ -4,6 +4,7 @@ import type { Connection } from 'tedious';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import type { QueryResult } from '@shared/types/query.types';
 import { MSSQLAdapter } from './MSSQLAdapter';
+import type { MssqlSession } from './MSSQLAdapter.core';
 import { indexCreateOptions } from './MSSQLAdapter.schema';
 
 class TestableMSSQLAdapter extends MSSQLAdapter {
@@ -11,6 +12,25 @@ class TestableMSSQLAdapter extends MSSQLAdapter {
   declare public serverVersion: string;
   declare public isAzure: boolean;
   declare public metadataPools: Map<string, Pool<Connection>>;
+  declare public defaultDatabase: string;
+  declare public sessions: Map<string, MssqlSession>;
+  declare public internalTxDatabase: string | null;
+  declare public databaseAfterChange: (database?: string) => Promise<string | undefined>;
+  public getOrCreateSession = vi.fn<(key: string, database?: string) => Promise<MssqlSession>>();
+}
+
+/** A query tab's pinned session, with only the connection state a rename looks at. */
+function tabSession(database: string, state: { busy?: boolean; inTransaction?: boolean } = {}) {
+  const session: MssqlSession = {
+    sessionKey: 'tab-1',
+    database,
+    conn: { inTransaction: state.inTransaction ?? false } as Connection,
+    busy: state.busy ?? false,
+    lastUsedAt: 0,
+    tranIdleSince: null,
+    currentRequest: null
+  };
+  return session;
 }
 
 /** A real (empty) pool with a spied `destroy`, for the tests that check a cached pool is evicted. */
@@ -709,24 +729,27 @@ describe('MSSQLAdapter Schema', () => {
       expect(querySpy).toHaveBeenCalledWith('DROP DATABASE [my_db];', [], 'master');
     });
 
-    it('editDatabase renames database and alters collation on master', async () => {
-      querySpy.mockResolvedValueOnce(fakeQueryResult([])); // rename
-      querySpy.mockResolvedValueOnce(fakeQueryResult([])); // collation
+    it('editDatabase changes the collation, then the name, on master', async () => {
+      querySpy.mockResolvedValue(fakeQueryResult([]));
 
       await adapter.editDatabase('old_db', 'new_db', 'Latin1_General_CI_AS');
 
-      expect(querySpy).toHaveBeenNthCalledWith(
-        1,
-        'ALTER DATABASE [old_db] MODIFY NAME = [new_db];',
-        [],
-        'master'
-      );
-      expect(querySpy).toHaveBeenNthCalledWith(
-        2,
-        'ALTER DATABASE [new_db] COLLATE Latin1_General_CI_AS;',
-        [],
-        'master'
-      );
+      expect(querySpy.mock.calls).toEqual([
+        ['ALTER DATABASE [old_db] COLLATE Latin1_General_CI_AS;', [], 'master'],
+        ['ALTER DATABASE [old_db] MODIFY NAME = [new_db];', [], 'master']
+      ]);
+    });
+
+    it('editDatabase does not rename when the collation is refused', async () => {
+      adapter.defaultDatabase = 'old_db';
+      querySpy.mockRejectedValueOnce(new Error('schema-bound objects depend on the collation'));
+
+      await expect(
+        adapter.editDatabase('old_db', 'new_db', 'Latin1_General_CI_AS')
+      ).rejects.toThrow(/schema-bound/);
+
+      expect(querySpy).toHaveBeenCalledTimes(1);
+      expect(adapter.defaultDatabase).toBe('old_db');
     });
 
     it('editDatabase alters only collation if oldName equals newName', async () => {
@@ -768,15 +791,137 @@ describe('MSSQLAdapter Schema', () => {
       expect(querySpy).toHaveBeenCalledWith('DROP DATABASE [my_db];', [], 'master');
     });
 
-    it('editDatabase evicts the cached metadata pool for the old name after a rename', async () => {
-      const { pool, destroy } = createPoolWithDestroySpy();
-      adapter.metadataPools.set('old_db', pool);
-      querySpy.mockResolvedValueOnce(fakeQueryResult([]));
+    describe('editDatabase on an open database', () => {
+      it.each([
+        ['rename', 'new_db', undefined],
+        ['collation change', 'old_db', 'Latin1_General_CI_AS']
+      ])('closes its own pool before a %s', async (_what, newName, collation) => {
+        const { pool, destroy } = createPoolWithDestroySpy();
+        adapter.metadataPools.set('Old_DB', pool);
+        querySpy.mockImplementation(async () => {
+          expect(destroy).toHaveBeenCalledTimes(1);
+          return fakeQueryResult([]);
+        });
 
-      await adapter.editDatabase('old_db', 'new_db');
+        await adapter.editDatabase('old_db', newName, collation);
 
-      expect(destroy).toHaveBeenCalledTimes(1);
-      expect(adapter.metadataPools.has('old_db')).toBe(false);
+        expect(querySpy).toHaveBeenCalledTimes(1);
+        expect(adapter.metadataPools.size).toBe(0);
+      });
+
+      it('moves an idle query tab out of the database, and leaves the other tabs alone', async () => {
+        adapter.sessions.set('tab-1', tabSession('old_db'));
+        adapter.sessions.set('tab-2', { ...tabSession('other_db'), sessionKey: 'tab-2' });
+        querySpy.mockResolvedValue(fakeQueryResult([]));
+
+        await adapter.editDatabase('old_db', 'new_db');
+
+        expect(adapter.getOrCreateSession.mock.calls).toEqual([['tab-1', 'master']]);
+      });
+
+      it.each([{ busy: true }, { inTransaction: true }])(
+        'refuses while a query tab is in use: %o',
+        async state => {
+          adapter.sessions.set('tab-1', tabSession('old_db', state));
+
+          await expect(adapter.editDatabase('old_db', 'new_db')).rejects.toThrow(
+            /still running a query or a transaction/
+          );
+          expect(querySpy).not.toHaveBeenCalled();
+          expect(adapter.getOrCreateSession).not.toHaveBeenCalled();
+        }
+      );
+
+      it('refuses while an internal transaction is open in the database', async () => {
+        adapter.internalTxDatabase = 'old_db';
+
+        await expect(adapter.editDatabase('old_db', 'new_db')).rejects.toThrow(
+          /still running a query or a transaction/
+        );
+        expect(querySpy).not.toHaveBeenCalled();
+      });
+
+      it('leaves a tab alone that was put to use while another one was moving', async () => {
+        const second = { ...tabSession('old_db'), sessionKey: 'tab-2' };
+        adapter.sessions.set('tab-1', tabSession('old_db'));
+        adapter.sessions.set('tab-2', second);
+        adapter.getOrCreateSession.mockImplementation(async () => {
+          second.busy = true;
+          return second;
+        });
+
+        await expect(adapter.editDatabase('old_db', 'new_db')).rejects.toThrow(
+          /still running a query or a transaction/
+        );
+        expect(adapter.getOrCreateSession.mock.calls).toEqual([['tab-1', 'master']]);
+      });
+
+      it('gives up when its own pool stays busy, and leaves that pool alone', async () => {
+        const { pool, destroy } = createPoolWithDestroySpy();
+        vi.spyOn(pool, 'numUsed').mockReturnValue(1);
+        adapter.metadataPools.set('old_db', pool);
+        vi.useFakeTimers();
+        try {
+          const rename = expect(adapter.editDatabase('old_db', 'new_db')).rejects.toThrow(
+            /still running a query or a transaction/
+          );
+          await vi.runAllTimersAsync();
+          await rename;
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(destroy).not.toHaveBeenCalled();
+        expect(adapter.metadataPools.get('old_db')).toBe(pool);
+        expect(querySpy).not.toHaveBeenCalled();
+      });
+
+      it('holds calls for the database until the rename is over, then sends them to its new name', async () => {
+        adapter.defaultDatabase = 'old_db';
+        let answer: () => void = () => {};
+        querySpy.mockImplementation(
+          () => new Promise(resolve => (answer = () => resolve(fakeQueryResult([]))))
+        );
+        const rename = adapter.editDatabase('old_db', 'new_db');
+        await vi.waitFor(() => expect(querySpy).toHaveBeenCalled());
+
+        const settled: string[] = [];
+        const waiting = ['Old_DB', 'old_db::app', undefined].map(async database => {
+          const target = await adapter.databaseAfterChange(database);
+          settled.push(target ?? adapter.defaultDatabase);
+        });
+        expect(await adapter.databaseAfterChange('master')).toBe('master');
+        expect(settled).toEqual([]);
+
+        answer();
+        await Promise.all([rename, ...waiting]);
+        expect(settled).toEqual(['new_db', 'new_db::app', 'new_db']);
+      });
+
+      it('points the default and the configured database at the new name', async () => {
+        adapter.config = { ...connectionConfigForHost('h'), database: 'old_db' };
+        adapter.defaultDatabase = 'old_db';
+        querySpy.mockResolvedValue(fakeQueryResult([]));
+
+        await adapter.editDatabase('old_db', 'new_db');
+
+        expect(adapter.defaultDatabase).toBe('new_db');
+        expect(adapter.config?.database).toBe('new_db');
+      });
+
+      it('says that other sessions are in the way and keeps the old name', async () => {
+        adapter.defaultDatabase = 'old_db';
+        querySpy.mockRejectedValue(
+          Object.assign(new Error('could not be exclusively locked'), { code: 'MSSQL_5030' })
+        );
+
+        await expect(adapter.editDatabase('old_db', 'new_db')).rejects.toMatchObject({
+          code: 'MSSQL_5030',
+          message: expect.stringMatching(
+            /^Cannot change "old_db": other sessions are connected to it/
+          )
+        });
+        expect(adapter.defaultDatabase).toBe('old_db');
+      });
     });
   });
 

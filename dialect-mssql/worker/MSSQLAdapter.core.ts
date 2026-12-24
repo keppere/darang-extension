@@ -25,7 +25,7 @@ import { enrichMssqlError, explainLoginFailure, type MssqlErrorToken } from './m
 import { exactTemporalValue, plainLargeNumber } from './mssqlValues';
 import { isEligibleForDescribeFirstResultSet } from './MSSQLAdapter.dml';
 import { resolvePhysicalDatabase } from './MSSQLAdapter.schema';
-import { bestEffort, bestEffortSync } from '@shared/utils/async';
+import { bestEffort, bestEffortSync, sleep } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import { errorMessage } from '@shared/utils/errors';
 
@@ -36,6 +36,10 @@ const log = rootLog.child('mssql');
  * default (READ_COMMITTED_SNAPSHOT OFF) database fails fast with Msg 1222 instead of hanging.
  */
 export const BACKGROUND_LOCK_TIMEOUT_MS = 3_000;
+
+/** How long {@link MSSQLAdapterCore.vacateDatabase} waits for Darang's own running queries. */
+const VACATE_TIMEOUT_MS = 5_000;
+const VACATE_POLL_MS = 50;
 
 export interface DescribeColumnInfo {
   column_ordinal: number;
@@ -129,6 +133,9 @@ export class MSSQLAdapterCore {
 
   /** Interval timer for reaping abandoned sessions and idle transactions. */
   protected idleCleanupTimer: NodeJS.Timeout | null = null;
+
+  /** A rename or collation change under way; `done` resolves to the name the database has when it is over. */
+  protected exclusiveChange: { database: string; done: Promise<string> } | undefined = undefined;
 
   /** Active requests across all connections, tracked for termination/cancellation. */
   protected activeRequests = new Set<{ conn: Connection; request: Request }>();
@@ -292,6 +299,77 @@ export class MSSQLAdapterCore {
     if (!pool) return;
     this.metadataPools.delete(database);
     await pool.destroy();
+  }
+
+  /**
+   * Takes every connection of this adapter out of `database`, so that an ALTER DATABASE that needs it exclusively (a
+   * rename, a new collation; Msg 5030) is not blocked by Darang itself. Query tabs move to `master` and keep their
+   * temp tables (not on Azure, which has no USE: they get a new connection); their next query names its database and
+   * moves them back. Throws when something is still running there, and leaves that alone.
+   */
+  async vacateDatabase(database: string): Promise<void> {
+    const isTarget = (name: string | null) => name?.toLowerCase() === database.toLowerCase();
+    const inUse = () =>
+      new Error(
+        `Cannot change "${database}": Darang is still running a query or a transaction in it. ` +
+          'Finish or cancel it, then try again.'
+      );
+    const isTabInUse = (tab: MssqlSession) => tab.busy || tab.conn.inTransaction;
+
+    const tabs = Array.from(this.sessions.values()).filter(s => isTarget(s.database));
+    if (isTarget(this.internalTxDatabase) || tabs.some(isTabInUse)) throw inUse();
+    for (const tab of tabs) {
+      // Checked again: the tab may have been used while the one before it was moving.
+      if (isTabInUse(tab)) throw inUse();
+      await this.getOrCreateSession(tab.sessionKey, 'master');
+    }
+
+    const deadline = Date.now() + VACATE_TIMEOUT_MS;
+    for (const [name, pool] of Array.from(this.metadataPools)) {
+      if (!isTarget(name)) continue;
+      // `destroy` would wait for a running query without a limit.
+      while (pool.numUsed() + pool.numPendingAcquires() + pool.numPendingCreates() > 0) {
+        if (Date.now() >= deadline) throw inUse();
+        await sleep(VACATE_POLL_MS);
+      }
+      await this.evictMetadataPool(name);
+    }
+  }
+
+  /**
+   * Runs `change`, which needs `database` to itself and returns the name it has afterwards. Calls for that database wait
+   * until it is over, since a connection they open would make the server refuse the change.
+   */
+  async withExclusiveDatabase(database: string, change: () => Promise<string>): Promise<void> {
+    if (this.exclusiveChange) await this.exclusiveChange.done;
+    const { promise: done, resolve: finish } = Promise.withResolvers<string>();
+    this.exclusiveChange = { database, done };
+    let currentName = database;
+    try {
+      await this.vacateDatabase(database);
+      currentName = await change();
+    } finally {
+      this.exclusiveChange = undefined;
+      finish(currentName);
+    }
+  }
+
+  /** Where a call for `database` goes once a change that needs its database exclusively is over. */
+  protected async databaseAfterChange(database?: string): Promise<string | undefined> {
+    const change = this.exclusiveChange;
+    const target = database ? resolvePhysicalDatabase(database) : this.defaultDatabase;
+    if (!change || target.toLowerCase() !== change.database.toLowerCase()) return database;
+    const currentName = await change.done;
+    return database && currentName + database.slice(target.length);
+  }
+
+  /** The database was renamed: calls that name no database, and later connections, go to its new name. */
+  followRename(oldName: string, newName: string): void {
+    const isOld = (name?: string) => name?.toLowerCase() === oldName.toLowerCase();
+    if (isOld(this.defaultDatabase)) this.defaultDatabase = newName;
+    if (this.config && isOld(this.config.database)) {
+      this.config = { ...this.config, database: newName };
+    }
   }
 
   async ping(): Promise<boolean> {
@@ -861,6 +939,7 @@ export class MSSQLAdapterCore {
     _targetIndex?: string,
     opts?: QueryExecOptions
   ): Promise<QueryResult<T>> {
+    if (this.exclusiveChange) database = await this.databaseAfterChange(database);
     if (!this.config) throw new Error('Database adapter is not connected.');
 
     this.lastQuerySql = sql;
@@ -1470,6 +1549,7 @@ export class MSSQLAdapterCore {
   // ── Internal Transaction Controls ──────────────────────────
 
   async beginTransaction(database?: string): Promise<void> {
+    if (this.exclusiveChange) database = await this.databaseAfterChange(database);
     if (this.internalTxConn) {
       throw new Error('A transaction is already open.');
     }

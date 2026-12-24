@@ -2,6 +2,8 @@
 // mssqlErrors.ts — format and enrich SQL Server / tedious errors.
 // ──────────────────────────────────────────────
 
+import { errorCode, errorMessage } from '@shared/utils/errors';
+
 export interface MssqlErrorToken {
   number?: number;
   class?: number;
@@ -50,7 +52,9 @@ export function enrichMssqlError(err: unknown): Error & { code?: string; lineNum
 
   // Node reports a failed multi-address connect as an AggregateError whose own message is empty;
   // the useful part (ECONNREFUSED, ETIMEDOUT…) lives in `errors`.
-  const nested = (err as { errors?: Array<{ message?: string; code?: string }> }).errors;
+  // A statement refused with several messages arrives the same way; its first number names the cause.
+  const nested = (err as { errors?: Array<{ message?: string; code?: string; number?: number }> })
+    .errors;
   if (Array.isArray(nested) && nested.length > 0 && !e.message) {
     e.message = nested
       .map(n => [n.code, n.message].filter(Boolean).join(' '))
@@ -58,6 +62,10 @@ export function enrichMssqlError(err: unknown): Error & { code?: string; lineNum
       .join('; ');
     e.code = e.code ?? nested.find(n => n.code)?.code;
   }
+
+  const nestedNumber = Array.isArray(nested)
+    ? nested.find(n => n.number !== undefined)?.number
+    : undefined;
 
   const formattedMsg = formatMssqlError({
     number: e.number,
@@ -74,6 +82,8 @@ export function enrichMssqlError(err: unknown): Error & { code?: string; lineNum
     // Prefixed so a SQL Server error number can't collide with another dialect's bare numeric
     // code crossing the same worker-boundary `err.code` channel.
     error.code = `MSSQL_${e.number}`;
+  } else if (nestedNumber !== undefined && (!e.code || e.code === 'EREQUEST')) {
+    error.code = `MSSQL_${nestedNumber}`;
   } else if (e.code) {
     error.code = String(e.code);
   }
@@ -81,6 +91,19 @@ export function enrichMssqlError(err: unknown): Error & { code?: string; lineNum
     error.lineNumber = e.lineNumber;
   }
   return error;
+}
+
+/** Msg 5030 says a database "could not be exclusively locked", not that somebody is connected to it. */
+export function explainDatabaseInUse(err: unknown, database: string): unknown {
+  if (errorCode(err) !== 'MSSQL_5030') return err;
+  return Object.assign(
+    new Error(
+      `Cannot change "${database}": other sessions are connected to it, and SQL Server needs it to itself for this. ` +
+        `Disconnect them, then try again.\n${errorMessage(err)}`,
+      { cause: err }
+    ),
+    { code: 'MSSQL_5030' }
+  );
 }
 
 /** Server messages that say why a login was refused beyond the generic "Login failed for user". */

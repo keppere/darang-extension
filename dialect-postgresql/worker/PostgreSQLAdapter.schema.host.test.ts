@@ -647,15 +647,157 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
       expect(adapter.physicalDatabases.has('mydb')).toBe(false);
     });
 
-    it('editDatabase alters database name', async () => {
-      querySpy.mockResolvedValueOnce(fakeQueryResult([]));
-      adapter.physicalDatabases.add('old_db');
+    describe('editDatabase', () => {
+      const RENAME = 'ALTER DATABASE "old_db" RENAME TO "new_db"';
+      let end: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
-      await adapter.editDatabase('old_db', 'new_db');
+      function openOldDb(configured: string) {
+        adapter.config = {
+          id: 'c',
+          name: 'c',
+          dialect: 'postgresql',
+          host: 'localhost',
+          port: 5432,
+          user: 'postgres',
+          database: configured
+        };
+        end = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+        adapter.pools.set('old_db', asPool({ end }));
+        adapter.physicalDatabases = new Set(['old_db', 'postgres', configured]);
+        adapter.currentDatabase = 'old_db';
+        querySpy.mockImplementation(async (_sql, _params, database) => {
+          // As the real `query` does: it follows the database it is asked for.
+          if (database) adapter.currentDatabase = database;
+          return fakeQueryResult([]);
+        });
+      }
 
-      expect(querySpy).toHaveBeenCalledWith('ALTER DATABASE "old_db" RENAME TO "new_db"');
-      expect(adapter.physicalDatabases.has('old_db')).toBe(false);
-      expect(adapter.physicalDatabases.has('new_db')).toBe(true);
+      it('renames the open database from another one, with its pool closed first', async () => {
+        openOldDb('old_db');
+        querySpy.mockImplementation(async () => {
+          expect(end).toHaveBeenCalledTimes(1);
+          expect(adapter.pools.has('old_db')).toBe(false);
+          expect(adapter.currentDatabase).toBe('postgres');
+          return fakeQueryResult([]);
+        });
+
+        await adapter.editDatabase('old_db', 'new_db');
+
+        expect(querySpy.mock.calls).toEqual([[RENAME, [], 'postgres']]);
+        expect(adapter.physicalDatabases.has('old_db')).toBe(false);
+        expect(adapter.physicalDatabases.has('new_db')).toBe(true);
+      });
+
+      it('points the current and the configured database at the new name', async () => {
+        openOldDb('old_db');
+
+        await adapter.editDatabase('old_db', 'new_db');
+
+        expect(adapter.currentDatabase).toBe('new_db');
+        expect(adapter.config?.database).toBe('new_db');
+      });
+
+      it('leaves a current and a configured database that are not the renamed one alone', async () => {
+        openOldDb('main_db');
+        adapter.physicalDatabases.add('third_db');
+        adapter.currentDatabase = 'third_db';
+
+        await adapter.editDatabase('old_db', 'new_db');
+
+        expect(querySpy).toHaveBeenCalledWith(RENAME, [], 'main_db');
+        expect(adapter.currentDatabase).toBe('third_db');
+        expect(adapter.config?.database).toBe('main_db');
+      });
+
+      it('renames "postgres" itself from another database', async () => {
+        openOldDb('postgres');
+
+        await adapter.editDatabase('postgres', 'new_db');
+
+        expect(querySpy).toHaveBeenCalledWith(
+          'ALTER DATABASE "postgres" RENAME TO "new_db"',
+          [],
+          'old_db'
+        );
+      });
+
+      it('says that other sessions are in the way, never ends them, and keeps the old name', async () => {
+        openOldDb('old_db');
+        querySpy.mockRejectedValue(
+          Object.assign(new Error('database "old_db" is being accessed by other users'), {
+            code: '55006'
+          })
+        );
+
+        await expect(adapter.editDatabase('old_db', 'new_db')).rejects.toMatchObject({
+          code: '55006',
+          message: expect.stringMatching(
+            /other sessions are connected to it[^]*is being accessed by other users/
+          )
+        });
+
+        expect(querySpy.mock.calls.map(call => call[0])).toEqual([RENAME]);
+        expect(adapter.currentDatabase).toBe('old_db');
+        expect(adapter.config?.database).toBe('old_db');
+        expect(adapter.physicalDatabases.has('old_db')).toBe(true);
+        expect(adapter.physicalDatabases.has('new_db')).toBe(false);
+      });
+
+      it('gives up when a query of its own keeps the database busy, and leaves that pool alone', async () => {
+        openOldDb('old_db');
+        const busyPool = Object.assign(asPool({ end }), {
+          totalCount: 1,
+          idleCount: 0,
+          waitingCount: 0
+        });
+        adapter.pools.set('old_db', busyPool);
+        vi.useFakeTimers();
+        try {
+          const rename = expect(adapter.editDatabase('old_db', 'new_db')).rejects.toThrow(
+            /still running a query or a transaction/
+          );
+          await vi.runAllTimersAsync();
+          await rename;
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(querySpy).not.toHaveBeenCalled();
+        expect(end).not.toHaveBeenCalled();
+        expect(adapter.pools.get('old_db')).toBe(busyPool);
+        expect(adapter.currentDatabase).toBe('old_db');
+      });
+
+      it.each([
+        ['succeeds', 'new_db'],
+        ['fails', 'old_db']
+      ])(
+        'holds calls for the database until a rename is over, then sends them to its name when it %s',
+        async (outcome, nameAfter) => {
+          openOldDb('old_db');
+          let answer: () => void = () => {};
+          querySpy.mockImplementation(
+            () =>
+              new Promise((resolve, reject) => {
+                answer = () =>
+                  outcome === 'fails' ? reject(new Error('refused')) : resolve(fakeQueryResult([]));
+              })
+          );
+          const rename = adapter.editDatabase('old_db', 'new_db').catch(() => undefined);
+          await vi.waitFor(() => expect(querySpy).toHaveBeenCalled());
+
+          const settled: (string | undefined)[] = [];
+          const waiting = ['old_db', 'old_db::app', undefined].map(async database => {
+            const target = await adapter.databaseAfterRename(database);
+            settled.push(target ?? adapter.currentDatabase);
+          });
+          expect(await adapter.databaseAfterRename('postgres::public')).toBe('postgres::public');
+          expect(settled).toEqual([]);
+
+          answer();
+          await Promise.all([rename, ...waiting]);
+          expect(settled).toEqual([nameAfter, `${nameAfter}::app`, nameAfter]);
+        }
+      );
     });
 
     it('getPoolForDatabase registers an error listener on the created Pool', async () => {

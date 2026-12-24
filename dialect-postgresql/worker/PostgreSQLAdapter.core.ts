@@ -263,6 +263,8 @@ export class PostgreSQLAdapterCore {
   password = '';
   currentDatabase = '';
   physicalDatabases = new Set<string>();
+  /** A rename under way; `done` resolves to the name the database has when it is over. */
+  renaming: { database: string; done: Promise<string> } | undefined = undefined;
   /** Dedicated connections of a database backup (see PostgreSQLAdapter.session.ts); never pooled again. */
   snapshotSessions = new Map<string, BackupSession>();
   writeSessions = new Map<string, BackupSession>();
@@ -656,6 +658,7 @@ export class PostgreSQLAdapterCore {
     opts?: QueryExecOptions
   ): Promise<QueryResult<T>> {
     const cleanedSql = commentOutPostgreSqlCliCommands(sql);
+    if (this.renaming) database = await this.databaseAfterRename(database);
     this.ensurePool();
     const start = Date.now();
 
@@ -1030,6 +1033,7 @@ export class PostgreSQLAdapterCore {
   // ── Transactions ──────────────────────────
 
   async beginTransaction(database?: string): Promise<void> {
+    if (this.renaming) database = await this.databaseAfterRename(database);
     this.ensurePool();
     let schemaName = '';
     if (database && database.includes('::')) {
@@ -1113,6 +1117,19 @@ export class PostgreSQLAdapterCore {
   }
 
   // ── Private helpers ────────────────────────
+
+  /**
+   * Where a call for `database` goes while a rename is under way. One for the renamed database, or for none, waits: it
+   * would reopen the old name, which makes the server refuse the rename, or run in the admin database.
+   */
+  async databaseAfterRename(database?: string): Promise<string | undefined> {
+    const rename = this.renaming;
+    const [name, schema] = database?.split('::') ?? [];
+    if (!rename || (name && name !== rename.database)) return database;
+    const currentName = await rename.done;
+    if (!name) return database;
+    return schema === undefined ? currentName : `${currentName}::${schema}`;
+  }
 
   ensurePool(): void {
     if (!this.config) throw new Error('PostgreSQL adapter not connected. Call connect() first.');

@@ -100,3 +100,24 @@ describe('explainLoginFailure', () => {
     expect(e.message).toContain("Login failed for user 'sa'");
   });
 });
+
+describe('enrichMssqlError on a statement refused with several messages', () => {
+  it('takes the code from the first server message', () => {
+    const refused = new AggregateError([
+      Object.assign(new Error('could not be exclusively locked'), {
+        code: 'EREQUEST',
+        number: 5030
+      }),
+      Object.assign(new Error('ALTER DATABASE failed.'), { code: 'EREQUEST', number: 5072 })
+    ]);
+    expect(enrichMssqlError(refused).code).toBe('MSSQL_5030');
+  });
+
+  it('keeps a code that says more than "a request failed"', () => {
+    const cancelled = Object.assign(
+      new AggregateError([Object.assign(new Error('Canceled.'), { number: 3621 })]),
+      { code: 'ECANCEL' }
+    );
+    expect(enrichMssqlError(cancelled).code).toBe('ECANCEL');
+  });
+});

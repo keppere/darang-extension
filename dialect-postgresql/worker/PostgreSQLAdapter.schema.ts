@@ -12,10 +12,56 @@ import type {
   ExclusionConstraintDefinition
 } from '@shared/types/query.types';
 import type { PostgreSQLAdapter } from './PostgreSQLAdapter';
-import { bestEffort } from '@shared/utils/async';
+import { bestEffort, sleep } from '@shared/utils/async';
+import { errorCode, errorMessage } from '@shared/utils/errors';
 import { log as rootLog } from '@host/worker/log';
 
 const log = rootLog.child('postgresql');
+
+/** How long a rename waits for Darang's own running queries on the database before it gives up. */
+const OWN_QUERIES_TIMEOUT_MS = 5_000;
+const OWN_QUERIES_POLL_MS = 50;
+
+/** A database to connect to while `name` is dropped or renamed: PostgreSQL refuses both on the current database. */
+function adminDatabaseFor(adapter: PostgreSQLAdapter, name: string): string {
+  const candidates = [adapter.config?.database, 'postgres', ...adapter.physicalDatabases];
+  const known = candidates.find(db => db && db !== name && adapter.physicalDatabases.has(db));
+  return known ?? 'postgres';
+}
+
+/**
+ * Closes Darang's own connections to `name`. `pool.end()` would wait for a checked-out client without a limit, so it is
+ * called only once they are all idle; a pool that stays busy is left as it was.
+ */
+async function closeOwnPool(adapter: PostgreSQLAdapter, name: string): Promise<void> {
+  const pool = adapter.pools.get(name);
+  if (!pool) return;
+  const deadline = Date.now() + OWN_QUERIES_TIMEOUT_MS;
+  while (pool.waitingCount > 0 || pool.totalCount > pool.idleCount) {
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `Cannot rename "${name}": Darang is still running a query or a transaction in it. ` +
+          'Wait for it to finish or cancel it, then rename the database again.'
+      );
+    }
+    await sleep(OWN_QUERIES_POLL_MS);
+  }
+  adapter.pools.delete(name);
+  await bestEffort(pool.end(), 'close pool of the renamed database', log);
+}
+
+/** PostgreSQL's 55006 (object_in_use) says who is in the way but not what to do about it. */
+function explainRenameFailure(err: unknown, name: string): unknown {
+  if (errorCode(err) !== '55006') return err;
+  return Object.assign(
+    new Error(
+      `Cannot rename "${name}": other sessions are connected to it, and PostgreSQL renames a database only when ` +
+        `nobody is using it. Disconnect them, then rename it again.\n${errorMessage(err)}`,
+      { cause: err }
+    ),
+    { code: '55006' }
+  );
+}
 
 export interface PostgreSQLAdapterSchemaMixin {
   getDatabases(): Promise<string[]>;
@@ -68,7 +114,7 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
   },
 
   async dropDatabase(this: PostgreSQLAdapter, name: string): Promise<void> {
-    const adminDb = (this.config?.database !== name ? this.config?.database : null) || 'postgres';
+    const adminDb = adminDatabaseFor(this, name);
 
     if (this.currentDatabase === name) {
       this.currentDatabase = adminDb;
@@ -102,11 +148,37 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
     _collation?: string
   ): Promise<void> {
     if (oldName === newName) return;
+    if (this.renaming) await this.renaming.done;
+    if (this.activeTransaction) {
+      throw new Error(
+        `Cannot rename "${oldName}": a transaction is open on this connection. Commit it or roll it back first.`
+      );
+    }
+    const adminDb = adminDatabaseFor(this, oldName);
+    const previousDb = this.currentDatabase;
     const oldDb = this.quoteIdentifier(oldName);
     const newDb = this.quoteIdentifier(newName);
-    await this.query(`ALTER DATABASE ${oldDb} RENAME TO ${newDb}`);
-    this.physicalDatabases.delete(oldName);
-    this.physicalDatabases.add(newName);
+    const { promise: done, resolve: finish } = Promise.withResolvers<string>();
+    this.renaming = { database: oldName, done };
+    let currentName = oldName;
+    if (previousDb === oldName) this.currentDatabase = adminDb;
+    try {
+      await closeOwnPool(this, oldName);
+      await this.query(`ALTER DATABASE ${oldDb} RENAME TO ${newDb}`, [], adminDb);
+      currentName = newName;
+      this.physicalDatabases.delete(oldName);
+      this.physicalDatabases.add(newName);
+      if (this.config?.database === oldName) this.config = { ...this.config, database: newName };
+    } catch (err) {
+      throw explainRenameFailure(err, oldName);
+    } finally {
+      // Still on the admin database, unless a query for another one ran meanwhile.
+      if (this.currentDatabase === adminDb) {
+        this.currentDatabase = previousDb === oldName ? currentName : previousDb;
+      }
+      this.renaming = undefined;
+      finish(currentName);
+    }
   },
 
   formatBytes(bytes: number): string {

@@ -12,6 +12,7 @@ import type {
   SequenceInfo
 } from '@shared/types/query.types';
 import type { MSSQLAdapter } from './MSSQLAdapter';
+import { explainDatabaseInUse } from './mssqlErrors';
 import { formatMssqlType } from './mssqlTypes';
 
 export interface MSSQLAdapterSchemaMixin {
@@ -693,21 +694,21 @@ export const mssqlAdapterSchemaMixin: MSSQLAdapterSchemaMixin = {
     collation?: string
   ): Promise<void> {
     if (collation) assertValidCollationName(collation);
-    const targetDb = oldName !== newName && newName ? newName : oldName;
-    if (oldName !== newName && newName) {
-      await this.query(
-        `ALTER DATABASE ${this.quoteIdentifier(oldName)} MODIFY NAME = ${this.quoteIdentifier(newName)};`,
-        [],
-        'master'
-      );
-      await this.evictMetadataPool(oldName);
-    }
-    if (collation) {
-      await this.query(
-        `ALTER DATABASE ${this.quoteIdentifier(targetDb)} COLLATE ${collation};`,
-        [],
-        'master'
-      );
+    const isRename = oldName !== newName && Boolean(newName);
+    if (!isRename && !collation) return;
+    const alter = (change: string) =>
+      this.query(`ALTER DATABASE ${this.quoteIdentifier(oldName)} ${change};`, [], 'master');
+    try {
+      await this.withExclusiveDatabase(oldName, async () => {
+        // First, so that a refused collation leaves the name as every caller still knows it.
+        if (collation) await alter(`COLLATE ${collation}`);
+        if (!isRename) return oldName;
+        await alter(`MODIFY NAME = ${this.quoteIdentifier(newName)}`);
+        this.followRename(oldName, newName);
+        return newName;
+      });
+    } catch (err) {
+      throw explainDatabaseInUse(err, oldName);
     }
   }
 };
