@@ -11,6 +11,7 @@ import {
   followCollectionRename,
   MONGO_INDEXES_TAB_KIND,
   MONGO_SCHEMA_TAB_KIND,
+  openChangesTab,
   openStructureTab,
   type MongoCollectionRef
 } from '../collectionTabs';
@@ -20,6 +21,8 @@ export const openSchema = (ref: MongoCollectionRef) => openStructureTab(MONGO_SC
 
 export const openIndexes = (ref: MongoCollectionRef) =>
   openStructureTab(MONGO_INDEXES_TAB_KIND, ref);
+
+export const watchChanges = openChangesTab;
 
 /** Whether it was done; a failure is shown here. */
 async function isDone(work: Promise<unknown>): Promise<boolean> {

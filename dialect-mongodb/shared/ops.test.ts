@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseChangesRequest } from './changes';
 import { isMongoOpId, MONGO_REQUEST_PARSERS as parsers } from './ops';
 
 const target = { database: 'shop', collection: 'orders' };
@@ -22,6 +23,18 @@ describe('request checks', () => {
     ['an unknown start', { ...target, limit: 1, start: { kind: 'before' } }]
   ])('refuses a page request with %s', (_what, req) => {
     expect(() => parsers['mongo.findPage'](req)).toThrow(/Invalid MongoDB request/);
+  });
+
+  it('reads what to watch, for a collection or a whole database', () => {
+    const req = { database: 'shop', kinds: ['insert', 'delete'], withDocuments: true };
+    expect(parseChangesRequest({ ...req, extra: 1 })).toEqual(req);
+    expect(parseChangesRequest({ ...req, collection: 'orders' })).toEqual({
+      ...req,
+      collection: 'orders'
+    });
+    for (const wrong of [{ kinds: ['drop'] }, { collection: '' }, { filterEjson: {} }]) {
+      expect(() => parseChangesRequest({ ...req, ...wrong })).toThrow(/Invalid MongoDB request/);
+    }
   });
 
   it('counts with the filter and the collation of the page', () => {

@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 describe('the menu of a collection', () => {
-  it('opens its schema and its indexes', async () => {
+  it('opens its schema, its indexes and its changes', async () => {
     const payload = { connectionId: 'c1', database: 'shop', collection: 'orders' };
     const at = { connectionId: 'c1', database: 'shop' };
     await pick(collectionItems(), 'Schema');
@@ -93,6 +93,11 @@ describe('the menu of a collection', () => {
     await pick(collectionItems(), 'Indexes');
     expect(openTab).toHaveBeenCalledWith('mongo-indexes', payload, {
       title: 'Indexes: orders',
+      ...at
+    });
+    await pick(collectionItems(), 'Watch Changes');
+    expect(openTab).toHaveBeenCalledWith('mongo-changes', payload, {
+      title: 'Changes: orders',
       ...at
     });
   });
@@ -117,7 +122,8 @@ describe('the menu of a collection', () => {
     expect(dropTabs).toHaveBeenCalledWith([
       'mongo-documents-1',
       'mongo-schema-1',
-      'mongo-indexes-1'
+      'mongo-indexes-1',
+      'mongo-changes-1'
     ]);
     expect(refreshDatabase).toHaveBeenCalledWith('shop');
   });
@@ -134,7 +140,8 @@ describe('the menu of a collection', () => {
     expect(vi.mocked(renameTab).mock.calls).toEqual([
       ['mongo-documents-1', 'sales'],
       ['mongo-schema-1', 'Schema: sales'],
-      ['mongo-indexes-1', 'Indexes: sales']
+      ['mongo-indexes-1', 'Indexes: sales'],
+      ['mongo-changes-1', 'Changes: sales']
     ]);
     expect(refreshDatabase).toHaveBeenCalled();
   });
@@ -165,11 +172,18 @@ describe('the menu of a collection', () => {
       'Rename Collection… (This connection is read-only)',
       'Drop Collection (This connection is read-only)'
     ]);
-    expect(databaseItems('shop', READ_ONLY).every(item => item.disabled)).toBe(true);
+    const enabled = databaseItems('shop', READ_ONLY).filter(item => !item.disabled);
+    expect(enabled.map(({ label }) => label)).toEqual(['Watch Changes']);
   });
 });
 
 describe('the menu of a database', () => {
+  it('watches the changes of all its collections', async () => {
+    await pick(databaseItems(), 'Watch Changes');
+    const at = { connectionId: 'c1', database: 'shop' };
+    expect(openTab).toHaveBeenCalledWith('mongo-changes', at, { title: 'Changes: shop', ...at });
+  });
+
   it('drops it with the question the app asks, but not one of the server', async () => {
     await pick(databaseItems(), 'Drop Database');
     expect(confirmAndDropDatabase).toHaveBeenCalledWith('c1', 'shop');

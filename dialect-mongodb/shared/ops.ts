@@ -234,7 +234,7 @@ export function requestList<T>(
   return value.map(read);
 }
 
-function requestName(value: unknown, what: string): string {
+export function requestName(value: unknown, what: string): string {
   const name = requestText(value, what, MAX_NAME_LENGTH);
   if (name === '' || name.includes('\0')) throw invalidMongoRequest(`${what} is not a valid name`);
   return name;
@@ -375,7 +375,11 @@ function optional<T>(value: unknown, read: (value: unknown) => T): T | undefined
   return value === undefined ? undefined : read(value);
 }
 
-function requestOneOf<T extends string>(value: unknown, choices: readonly T[], what: string): T {
+export function requestOneOf<T extends string>(
+  value: unknown,
+  choices: readonly T[],
+  what: string
+): T {
   const choice = choices.find(known => known === value);
   if (choice === undefined) throw invalidMongoRequest(`${what} is of no known kind`);
   return choice;

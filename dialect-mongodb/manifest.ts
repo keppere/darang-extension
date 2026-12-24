@@ -8,7 +8,7 @@ export const manifest: ExtensionManifest = {
   version: '1.0.0',
   kind: 'dialect',
   activation: ['onDialect:mongodb'],
-  ipc: { prefixes: ['mongodb:'] },
+  ipc: { prefixes: ['mongodb:'], portEvents: ['mongodb:changes-port'] },
   dialects: [
     {
       id: 'mongodb',

@@ -2,7 +2,7 @@
 // collectionMenus.tsx: what the menus of the explorer and the navigator offer on a MongoDB database, collection and view.
 // ──────────────────────────────────────────────
 
-import { ListOrdered, ListTree } from 'lucide-react';
+import { Activity, ListOrdered, ListTree } from 'lucide-react';
 import type {
   DatabaseMenuContext,
   OwnItemsContext,
@@ -12,6 +12,7 @@ import { EditIcon, PlusIcon, TrashIcon } from '@host/renderer/icons';
 import type { MenuItem } from '@host/renderer/ui';
 import { mongoSystemDatabases } from '@ext/dialect-mongodb/shared/caps/connection';
 import { isMongoReadOnly } from '@ext/dialect-mongodb/shared/mongoConfig';
+import type { MongoChangesTabPayload } from '../collectionTabs';
 import { openNewCollection } from './newCollection.store';
 
 const ICON_SIZE = 14;
@@ -30,6 +31,14 @@ function changeItem(
     disabled: isReadOnly,
     // The promise goes back to the launcher, which waits for what the action asks.
     onClick: () => (isReadOnly ? undefined : item.onClick())
+  };
+}
+
+function watchItem(ref: MongoChangesTabPayload): MenuItem {
+  return {
+    label: 'Watch Changes',
+    icon: <Activity size={ICON_SIZE} />,
+    onClick: async () => void (await loadActions()).watchChanges(ref)
   };
 }
 
@@ -69,6 +78,7 @@ export function mongoCollectionItems({
     icon: <ListOrdered size={ICON_SIZE} />,
     onClick: async () => void (await loadActions()).openIndexes(ref)
   });
+  actions.push(watchItem(ref));
   const renameItem = changeItem(isReadOnly, {
     label: 'Rename Collection…',
     icon: <EditIcon />,
@@ -98,6 +108,8 @@ export function mongoDatabaseItems({ deps, database }: DatabaseMenuContext): Men
   ];
   if (mongoSystemDatabases.includes(database)) return items;
   return [
+    { divider: true },
+    watchItem({ connectionId, database }),
     ...items,
     changeItem(isReadOnly, {
       label: 'Drop Database',

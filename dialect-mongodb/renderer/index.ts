@@ -1,10 +1,13 @@
 import { createElement } from 'react';
-import { FileJson, ListOrdered, ListTree } from 'lucide-react';
+import { Activity, FileJson, ListOrdered, ListTree } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
+import { forgetChanges } from './changes/changesMemory';
 import {
+  LazyMongoChangesTab,
   LazyMongoIndexesTab,
   LazyMongoSchemaTab,
+  MONGO_CHANGES_TAB_KIND,
   MONGO_INDEXES_TAB_KIND,
   MONGO_SCHEMA_TAB_KIND
 } from './collectionTabs';
@@ -65,6 +68,15 @@ export const mongoRenderer = defineRendererExtension({
       icon: () => createElement(ListOrdered, TAB_ICON),
       scope: 'session',
       persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_CHANGES_TAB_KIND,
+      title: 'Changes',
+      component: LazyMongoChangesTab,
+      icon: () => createElement(Activity, TAB_ICON),
+      scope: 'session',
+      persisted: true,
+      onClosed: (_payload, tabId) => forgetChanges(tabId)
     });
     ctx.appEffects.register(MongoAppEffects);
   }
