@@ -483,7 +483,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('writing to a %s', (name, port) => {
   });
 
   it('calls nothing saved when the server refuses the whole insert', async () => {
-    const outcomes = await insert('x'.repeat(250), ['{"_id":"a"}', '{"_id":"b"}']);
+    const outcomes = await insert('x'.repeat(300), ['{"_id":"a"}', '{"_id":"b"}']);
     expect(kinds(outcomes)).toEqual(['failed', 'failed']);
   });
 

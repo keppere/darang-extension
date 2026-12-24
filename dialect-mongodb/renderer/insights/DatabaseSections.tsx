@@ -144,7 +144,9 @@ function Collections({ sizes }: { readonly sizes: readonly CollectionSize[] }) {
           <td className={CELL_CLASS}>
             <LongName>{collection}</LongName>
           </td>
-          <td className={NUMBER_CELL}>{countText(documents)}</td>
+          <td className={NUMBER_CELL}>
+            {documents === undefined ? UNKNOWN : countText(documents)}
+          </td>
           <td className={NUMBER_CELL}>{formatBytesKB(dataBytes)}</td>
           <td className={NUMBER_CELL}>{formatBytesKB(storageBytes)}</td>
           <td className={NUMBER_CELL}>{formatBytesKB(indexBytes)}</td>

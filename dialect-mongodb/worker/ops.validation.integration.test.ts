@@ -13,7 +13,7 @@ import {
   type Document,
   type MongoClient
 } from 'mongodb';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { draftValidator } from '@ext/dialect-mongodb/shared/jsonSchemaDraft';
 import { readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { shellText } from '@ext/dialect-mongodb/shared/mongoShellText';
@@ -28,6 +28,7 @@ import { analyseSchema } from './schemaAnalysis';
 import {
   connectToLab,
   insertNumbered,
+  isFullLab,
   isLabUp,
   LAB_DATABASE,
   labClient,
@@ -35,6 +36,9 @@ import {
   TOPOLOGIES
 } from './testing/mongoLab';
 import { parseTestValue } from './testing/values';
+
+// Changing collections on a sharded 7.0 takes seconds when other tests run beside it.
+vi.setConfig({ testTimeout: 30_000 });
 
 const PREFIX = `m10a_${process.pid}`;
 const nameOf = (what: string) => `${PREFIX}_${what}`;
@@ -156,7 +160,8 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('validation ops on a %s', (topology, 
 
   it('saves, changes and removes rules', async () => {
     const collection = await app.db(LAB_DATABASE).createCollection(nameOf('saved'));
-    expect(await read(adapter, 'saved')).toEqual({ rules: NO_RULES, hasErrorAndLog: false });
+    const { hasErrorAndLog, ...untouched } = await read(adapter, 'saved');
+    expect(untouched).toEqual({ rules: NO_RULES });
 
     const rules: MongoValidationRules = {
       validatorEjson: ejson('{ $jsonSchema: { required: ["n"] }, "10": { $ne: 1 }, "9": 1 }'),
@@ -170,7 +175,12 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('validation ops on a %s', (topology, 
     expect(await save(admin, 'saved', rules, strict)).toEqual({ kind: 'saved', rules: strict });
     await expect(collection.insertOne({ m: 1 })).rejects.toMatchObject({ code: 121 });
 
-    expect(await save(admin, 'saved', strict, NO_RULES)).toEqual({
+    const logged = { ...strict, action: 'errorAndLog' } as const;
+    const saving = save(admin, 'saved', strict, logged);
+    if (hasErrorAndLog) expect(await saving).toEqual({ kind: 'saved', rules: logged });
+    else await expect(saving).rejects.toThrow();
+
+    expect(await save(admin, 'saved', hasErrorAndLog ? logged : strict, NO_RULES)).toEqual({
       kind: 'saved',
       rules: NO_RULES
     });
@@ -424,7 +434,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('validation ops on a %s', (topology, 
   });
 });
 
-describe.skipIf(!isLabUp)('validation on a secondary', () => {
+describe.runIf(isFullLab)('validation on a secondary', () => {
   it('reads and checks, and says why it cannot save', async () => {
     const primary = await labClient(27118);
     const secondary = await connectToLab(27119);

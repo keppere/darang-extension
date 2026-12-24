@@ -340,6 +340,16 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
     await expect(readKey('{"_id":{"$numberInt":"1"}}')).rejects.toMatchObject({
       code: 'MONGO_REFUSED'
     });
+    // Before 8.0 only a user who may read `config` can learn the shard key.
+    const limited = await connectToLab(port, { user: 'other' });
+    try {
+      const keyEjson = '{"_id":{"$numberInt":"1"}}';
+      await expect(readDocument(limited, { database, collection, keyEjson })).rejects.toMatchObject(
+        { code: 'MONGO_REFUSED' }
+      );
+    } finally {
+      await limited.disconnect();
+    }
     await native.insertOne({ _id: 'big', text: 'x'.repeat(2 * MEGABYTE) } as unknown as Document);
     const filterEjson = '{"_id":"big"}';
     const [stub] = (await pagesOf({ collection, limit: 1, filterEjson })).flat();

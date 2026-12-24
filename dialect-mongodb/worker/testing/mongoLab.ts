@@ -10,11 +10,29 @@ export const LAB_DATABASE = 'lab';
 const PASSWORD = '123456';
 export const LAB_LOGIN = { auth: { username: 'app', password: PASSWORD } };
 
-export const TOPOLOGIES = [
-  ['standalone', 27117],
-  ['replica set', 27118],
-  ['sharded cluster', 27120]
-] as const;
+export type TopologyName = 'standalone' | 'replica set' | 'sharded cluster';
+
+/** Servers of another version, as in `replica set:27170,sharded cluster:27171`. Without it the tests use the whole lab. */
+const OTHER_SERVERS = process.env.MONGO_LAB_SERVERS;
+
+/** Whether there is a standalone server with TLS and a replica set with a secondary. */
+export const isFullLab = isLabUp && !OTHER_SERVERS;
+
+export const TOPOLOGIES: readonly (readonly [name: TopologyName, port: number])[] = OTHER_SERVERS
+  ? OTHER_SERVERS.split(',').map(server => {
+      const [name, port] = server.split(':');
+      return [name as TopologyName, Number(port)] as const;
+    })
+  : [
+      ['standalone', 27117],
+      ['replica set', 27118],
+      ['sharded cluster', 27120]
+    ];
+
+const portOf = (wanted: TopologyName) => TOPOLOGIES.find(([name]) => name === wanted)?.[1] ?? 0;
+export const REPLICA_SET = portOf('replica set');
+export const SHARDED = portOf('sharded cluster');
+export const hasShardedLab = isLabUp && SHARDED !== 0;
 
 /** The optional server with MongoDB Search (`lab.sh up search`). Its set knows it by another name: connect to it directly. */
 export const SEARCH_PORT = 27121;

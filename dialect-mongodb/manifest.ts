@@ -4,7 +4,7 @@ export const manifest: ExtensionManifest = {
   id: 'dialect-mongodb',
   label: 'MongoDB',
   description:
-    'Connect to MongoDB servers, replica sets and sharded clusters, and list their collections.',
+    'Connect to MongoDB servers, replica sets and sharded clusters: browse and edit documents, query in mongosh syntax and build pipelines.',
   version: '1.0.0',
   kind: 'dialect',
   activation: ['onDialect:mongodb'],

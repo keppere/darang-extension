@@ -147,7 +147,7 @@ describe('a preview', () => {
     showPreview(0);
     const status = stage(0).getByTestId('mongo-stage-preview-status');
     await waitFor(() => expect(status.textContent).toContain('The first 20 documents.'));
-    expect(status.textContent).toContain('$sort got only the first 10,000 documents');
+    expect(status.textContent).toContain('$sort got at most the first 10,000 documents');
   });
 
   it('stops on the button, when it closes and when the tab does', async () => {

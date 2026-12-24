@@ -358,18 +358,30 @@ export async function readRaw(
   lookup: { readonly filter: MongoObject; readonly collation: MongoObject },
   readPreference: ReadPreference = client.readPreference
 ): Promise<Uint8Array | undefined> {
-  const [found] = await client
+  const [found] = await findRaw(client, run, { database, collection }, lookup, 1, readPreference);
+  return found;
+}
+
+async function findRaw(
+  client: MongoClient,
+  run: MongoRun,
+  { database, collection }: MongoCollectionTarget,
+  lookup: { readonly filter: MongoObject; readonly collation: MongoObject },
+  limit: number,
+  readPreference = client.readPreference
+): Promise<Uint8Array[]> {
+  const found = await client
     .db(database)
     .collection(collection)
     .find(toBsonDocument(lookup.filter), {
       ...run.options(),
       raw: true,
       collation: collationOption(lookup.collation),
-      limit: 1,
+      limit,
       readPreference
     })
     .toArray();
-  return found as unknown as Uint8Array | undefined;
+  return found as unknown as Uint8Array[];
 }
 
 export function readDocument(
@@ -379,10 +391,16 @@ export function readDocument(
 ): Promise<MongoReadDocumentResult> {
   return adapter.runStoppable(
     async (client, run) => {
-      const { target } = await readCollectionFacts(client, run, adapter.server, req);
+      const { target, idsMayRepeat } = await readCollectionFacts(client, run, adapter.server, req);
       const lookup = planDocumentLookup(target, readEjsonObject(req.keyEjson));
       if (lookup.kind === 'refused') throw mongoError('MONGO_REFUSED', lookup.reason);
-      const bytes = await readRaw(client, run, req, lookup);
+      const [bytes, another] = await findRaw(client, run, req, lookup, 2);
+      if (another && idsMayRepeat) {
+        throw mongoError(
+          'MONGO_REFUSED',
+          'Several shards have a document with this _id, and your user cannot see the shard key that tells them apart. Ask for read access to the database "config".'
+        );
+      }
       return bytes ? { documentEjson: writeEjson(readBson(bytes)) } : {};
     },
     { signal }

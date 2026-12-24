@@ -374,6 +374,10 @@ class ExplainReader {
       numberField(stats, 'totalKeysExamined'),
       numberField(stats, 'executionTimeMillis')
     );
+    this.addFailure(stats);
+  }
+
+  private addFailure(stats: MongoObject): void {
     const success = objectEntry(stats, 'executionSuccess');
     if (success?.kind === 'bool' && !success.value) {
       this.error ??= stringField(stats, 'errorMessage') ?? 'The query failed on the server';
@@ -412,6 +416,8 @@ class ExplainReader {
     executed: MongoObject | undefined
   ): ExplainNode {
     const ran = objectItems(executed && objectEntry(executed, 'shards'));
+    // From 9.0 on a router answers with the plan, where older ones refuse.
+    for (const stats of ran) this.addFailure(stats);
     const children = shards.map(planner => {
       const shard = stringField(planner, 'shardName') ?? '';
       const stats = ran.find(candidate => stringField(candidate, 'shardName') === shard);

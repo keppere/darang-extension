@@ -10,7 +10,7 @@ import {
   type Document,
   type MongoClient
 } from 'mongodb';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mongoValueText, parseTestValue } from './testing/values';
 import type {
   MongoCollectionDefinition,
@@ -32,6 +32,9 @@ import {
   SLOW_FILTER,
   TOPOLOGIES
 } from './testing/mongoLab';
+
+// Changing collections on a sharded 7.0 takes seconds when other tests run beside it.
+vi.setConfig({ testTimeout: 30_000 });
 
 const PREFIX = `m5_${process.pid}`;
 const nameOf = (what: string) => `${PREFIX}_${what}`;
@@ -67,11 +70,12 @@ async function profiled(
 ): Promise<Document[]> {
   const db = root.db(LAB_DATABASE);
   const since = new Date();
-  await db.command({ profile: 2 });
+  // Without the filter the other tests of this database push the records out of the small collection that holds them.
+  await db.command({ profile: 1, filter: { ns: `${LAB_DATABASE}.${collection}` } });
   try {
     await work();
   } finally {
-    await db.command({ profile: 0 });
+    await db.command({ profile: 0, filter: 'unset' });
   }
   const ns = `${LAB_DATABASE}.${collection}`;
   return db

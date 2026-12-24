@@ -105,7 +105,7 @@ function previewText({
   note
 }: MongoPipelinePreview): string {
   const limit = limitedAt
-    ? ` ${limitedAt} got only the first ${PREVIEW_INPUT_DOCUMENTS.toLocaleString('en-US')} documents here, so the full result can differ.`
+    ? ` ${limitedAt} got at most the first ${PREVIEW_INPUT_DOCUMENTS.toLocaleString('en-US')} documents here, so the full result can differ.`
     : '';
   const input = note ? `${limit} ${note}` : limit;
   if (isCutBySize && count === 0) return `The first document is too large to show.${input}`;

@@ -5,6 +5,7 @@ import type { MongoClient } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   connectToLab,
+  isFullLab,
   isLabUp,
   LAB_DATABASE as database,
   labClient,
@@ -84,7 +85,7 @@ describe.runIf(isLabUp).each(TOPOLOGIES)('a connection lost on a %s', (_name, po
   );
 });
 
-describe.runIf(isLabUp)('a collection of 200,000 documents', () => {
+describe.runIf(isFullLab)('a collection of 200,000 documents', () => {
   const documents = 200_000;
   const [original, copy] = [`${PREFIX}_large`, `${PREFIX}_large_copy`];
   let client: MongoClient;
