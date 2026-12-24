@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 describe('the menu of a collection', () => {
-  it('opens its schema and its indexes', async () => {
+  it('opens its schema, its indexes and its pipeline builder', async () => {
     const payload = { connectionId: 'c1', database: 'shop', collection: 'orders' };
     const at = { connectionId: 'c1', database: 'shop' };
     await pick(collectionItems(), 'Schema');
@@ -93,6 +93,11 @@ describe('the menu of a collection', () => {
     await pick(collectionItems(), 'Indexes');
     expect(openTab).toHaveBeenCalledWith('mongo-indexes', payload, {
       title: 'Indexes: orders',
+      ...at
+    });
+    await pick(collectionItems(), 'Pipeline');
+    expect(openTab).toHaveBeenCalledWith('mongo-pipeline', payload, {
+      title: 'Pipeline: orders',
       ...at
     });
   });
@@ -117,7 +122,8 @@ describe('the menu of a collection', () => {
     expect(dropTabs).toHaveBeenCalledWith([
       'mongo-documents-1',
       'mongo-schema-1',
-      'mongo-indexes-1'
+      'mongo-indexes-1',
+      'mongo-pipeline-1'
     ]);
     expect(refreshDatabase).toHaveBeenCalledWith('shop');
   });
@@ -134,7 +140,8 @@ describe('the menu of a collection', () => {
     expect(vi.mocked(renameTab).mock.calls).toEqual([
       ['mongo-documents-1', 'sales'],
       ['mongo-schema-1', 'Schema: sales'],
-      ['mongo-indexes-1', 'Indexes: sales']
+      ['mongo-indexes-1', 'Indexes: sales'],
+      ['mongo-pipeline-1', 'Pipeline: sales']
     ]);
     expect(refreshDatabase).toHaveBeenCalled();
   });
@@ -152,7 +159,11 @@ describe('the menu of a collection', () => {
   });
 
   it('has no indexes and no rename for a view, whose drop loses no data', async () => {
-    expect(collectionItems('view').map(({ label }) => label)).toEqual(['Schema', 'Drop View']);
+    expect(collectionItems('view').map(({ label }) => label)).toEqual([
+      'Schema',
+      'Pipeline',
+      'Drop View'
+    ]);
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
     await pick(collectionItems('view'), 'Drop View');
     expect(confirmByName).not.toHaveBeenCalled();

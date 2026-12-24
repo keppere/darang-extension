@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────
-// collectionTabs.ts: the Schema and Indexes tabs of a collection, and what every tab on a collection does when it is
+// collectionTabs.ts: the Schema, Indexes and Pipeline tabs of a collection, and what every tab on a collection does when it is
 // renamed or dropped.
 // ──────────────────────────────────────────────
 
@@ -13,6 +13,7 @@ import {
   updateTabPayload
 } from '@host/renderer/tabs';
 import { MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
+import { MONGO_PIPELINE_TAB_KIND } from './pipeline/pipelineTab';
 
 export interface MongoCollectionRef {
   readonly connectionId: string;
@@ -30,24 +31,27 @@ declare module '@host/renderer/tabKinds' {
 export const MONGO_SCHEMA_TAB_KIND = 'mongo-schema' as const;
 export const MONGO_INDEXES_TAB_KIND = 'mongo-indexes' as const;
 
-type StructureTabKind = typeof MONGO_SCHEMA_TAB_KIND | typeof MONGO_INDEXES_TAB_KIND;
+type CollectionTabKind =
+  typeof MONGO_SCHEMA_TAB_KIND | typeof MONGO_INDEXES_TAB_KIND | typeof MONGO_PIPELINE_TAB_KIND;
 
 const COLLECTION_TAB_KINDS = [
   MONGO_DOCUMENTS_TAB_KIND,
   MONGO_SCHEMA_TAB_KIND,
-  MONGO_INDEXES_TAB_KIND
+  MONGO_INDEXES_TAB_KIND,
+  MONGO_PIPELINE_TAB_KIND
 ] as const;
 
-const TITLES: Readonly<Record<StructureTabKind, (collection: string) => string>> = {
+const TITLES: Readonly<Record<CollectionTabKind, (collection: string) => string>> = {
   'mongo-schema': collection => `Schema: ${collection}`,
-  'mongo-indexes': collection => `Indexes: ${collection}`
+  'mongo-indexes': collection => `Indexes: ${collection}`,
+  'mongo-pipeline': collection => `Pipeline: ${collection}`
 };
 
 const isSame = (a: MongoCollectionRef, b: MongoCollectionRef) =>
   a.connectionId === b.connectionId && a.database === b.database && a.collection === b.collection;
 
 /** Opens the tab, or focuses the one already on this collection. */
-export function openStructureTab(kind: StructureTabKind, ref: MongoCollectionRef): string {
+export function openCollectionTab(kind: CollectionTabKind, ref: MongoCollectionRef): string {
   const existing = listTabs(kind).find(({ payload }) => isSame(payload, ref));
   if (existing) {
     focusTab(existing.tabId);

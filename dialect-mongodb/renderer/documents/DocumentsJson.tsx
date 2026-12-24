@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
 import { Button, VirtualTree } from '@host/renderer/ui';
 import { writeHostClipboardText } from '@host/renderer/uiState';
@@ -11,14 +11,13 @@ import {
 } from '@ext/dialect-mongodb/shared/documentRows';
 import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import type { DocumentRow } from '@ext/dialect-mongodb/shared/stagedRows';
+import { DocumentLineRow } from './DocumentLineRow';
 import { openDepths, useOpenNodes } from './openNodes';
 import { MarkBadge } from './StagedMark';
 import { StubRow, type StubLoading, type UnloadedDocument } from './StubRow';
 import type { DocumentEditing } from './useDocumentEditing';
-import { valueColour } from './valueColour';
 
 const COPIED_MS = 1_500;
-const INDENT_PX = 16;
 
 /** Set on a document's first line, which carries its buttons. */
 interface LineDocument {
@@ -69,68 +68,24 @@ export function DocumentsJson({ editing, format, isVisible, stubLoading }: Docum
               />
             </div>
           ) : (
-            <LineRow
+            <DocumentLineRow
               line={row.line}
-              document={row.document}
-              format={format}
-              editing={editing}
+              startsDocument={row.document !== undefined}
               onToggle={toggle}
-            />
+            >
+              {row.document && (
+                <>
+                  <DocumentButtons row={row.document.row} editing={editing} />
+                  <CopyDocument document={row.document.value} format={format} />
+                </>
+              )}
+            </DocumentLineRow>
           )
         }
         estimateRowSize={() => 20}
         isVisible={isVisible}
         className="h-full overflow-y-auto"
       />
-    </div>
-  );
-}
-
-function LineRow({
-  line,
-  document,
-  format,
-  editing,
-  onToggle
-}: {
-  readonly line: DocumentLine;
-  readonly document?: LineDocument;
-  readonly format: DocumentTextFormat;
-  readonly editing: DocumentEditing;
-  readonly onToggle: (id: string) => void;
-}) {
-  const isOpen = line.toggle === 'open';
-  return (
-    <div
-      data-testid="mongo-json-line"
-      className={`flex items-start pr-2 font-mono text-xs leading-5 ${document ? 'border-border-subtle border-t pt-1' : ''}`}
-      style={{ paddingLeft: line.depth * INDENT_PX + 4 }}
-    >
-      <span className="w-5 shrink-0">
-        {line.toggle && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-5 w-5 p-0"
-            aria-expanded={isOpen}
-            aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${line.key?.slice(0, -1) ?? 'item'}`}
-            onClick={() => onToggle(line.id)}
-          >
-            {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          </Button>
-        )}
-      </span>
-      <span className="min-w-0 flex-1 break-words whitespace-pre-wrap select-text">
-        {line.key !== undefined && <span className="text-text-primary">{line.key} </span>}
-        <span className={valueColour(line.valueKind)}>{line.text}</span>
-        {line.note && <span className="text-text-muted ml-2 italic">{line.note}</span>}
-      </span>
-      {document && (
-        <span className="flex shrink-0 items-center gap-1">
-          <DocumentButtons row={document.row} editing={editing} />
-          <CopyDocument document={document.value} format={format} />
-        </span>
-      )}
     </div>
   );
 }

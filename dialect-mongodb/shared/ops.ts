@@ -16,6 +16,11 @@ import {
   type MongoNewIndexKey,
   type MongoSetIndexHiddenRequest
 } from './indexOps';
+import type {
+  MongoPipelinePreview,
+  MongoPreviewPipelineRequest,
+  MongoRunPipelineRequest
+} from './pipelineOps';
 import {
   MAX_CAPPED_DOCUMENTS,
   TIME_SERIES_GRANULARITIES,
@@ -178,6 +183,8 @@ declare module '@host/shared/dialects/ops' {
     'mongo.createIndex': { req: MongoCreateIndexRequest; res: MongoCreateIndexResult };
     'mongo.setIndexHidden': { req: MongoSetIndexHiddenRequest; res: MongoDone };
     'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDone };
+    'mongo.previewPipeline': { req: MongoPreviewPipelineRequest; res: MongoPipelinePreview };
+    'mongo.runPipeline': { req: MongoRunPipelineRequest; res: MongoDone };
   }
 }
 
@@ -474,6 +481,21 @@ function parseSetIndexHidden(value: unknown): MongoSetIndexHiddenRequest {
   return { ...parseIndexTarget(r), isHidden: requestBoolean(r.isHidden, 'isHidden') };
 }
 
+// ── Pipelines ──
+
+function parsePreviewPipeline(value: unknown): MongoPreviewPipelineRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    pipelineEjson: requestText(r.pipelineEjson, 'pipelineEjson')
+  };
+}
+
+function parseRunPipeline(value: unknown): MongoRunPipelineRequest {
+  const r = requestRecord(value);
+  return { ...parsePreviewPipeline(r), isConfirmed: requestBoolean(r.isConfirmed, 'isConfirmed') };
+}
+
 /**
  * Every op the window may call through `mongodb:call`, with its check. A new op is added here, to `DialectOps` and to
  * the worker's table.
@@ -493,7 +515,9 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.listIndexes': parseCollectionTarget,
   'mongo.createIndex': parseCreateIndex,
   'mongo.setIndexHidden': parseSetIndexHidden,
-  'mongo.dropIndex': parseIndexTarget
+  'mongo.dropIndex': parseIndexTarget,
+  'mongo.previewPipeline': parsePreviewPipeline,
+  'mongo.runPipeline': parseRunPipeline
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;

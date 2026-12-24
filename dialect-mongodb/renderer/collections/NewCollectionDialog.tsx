@@ -50,13 +50,16 @@ interface FieldProps {
 }
 
 export function NewCollectionDialog({
-  request: { connectionId, database, onCreated },
+  request: { connectionId, database, view, onCreated },
   onClose
 }: {
   readonly request: NewCollectionRequest;
   readonly onClose: () => void;
 }) {
-  const [form, dispatch] = useReducer(collectionFormReducer, EMPTY_COLLECTION_FORM);
+  const [form, dispatch] = useReducer(collectionFormReducer, {
+    ...EMPTY_COLLECTION_FORM,
+    ...(view && { kind: 'view', ...view })
+  });
   const { isRunning, error, hasTried, submit, cancel } = useSubmit(onClose);
   const result = readCollectionForm(form);
   const problems = hasTried && !result.ok ? result.problems : {};

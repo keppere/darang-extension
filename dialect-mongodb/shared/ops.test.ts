@@ -102,3 +102,18 @@ describe('request checks', () => {
     expect(isMongoOpId('constructor')).toBe(false);
   });
 });
+
+describe('pipeline requests', () => {
+  const pipeline = { database: 'shop', collection: 'orders', pipelineEjson: '[]' };
+
+  it('keep what belongs to them', () => {
+    expect(parsers['mongo.previewPipeline']({ ...pipeline, isConfirmed: true })).toEqual(pipeline);
+    const run = { ...pipeline, isConfirmed: false };
+    expect(parsers['mongo.runPipeline']({ ...run, extra: 1 })).toEqual(run);
+  });
+
+  it('take no missing pipeline and no missing answer', () => {
+    expect(() => parsers['mongo.previewPipeline']({ ...pipeline, pipelineEjson: 1 })).toThrow();
+    expect(() => parsers['mongo.runPipeline'](pipeline)).toThrow(/isConfirmed/);
+  });
+});

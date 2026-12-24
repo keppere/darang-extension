@@ -206,6 +206,11 @@ describe('stages to text and back', () => {
 });
 
 describe('text edited by hand', () => {
+  it.each(['\u2028', '\u2029'])('reads a stage after %j, which ends a comment', end => {
+    const { stages } = read(`[{ $limit: 5 }, // note${end}{ $skip: 1 }]`);
+    expect(stages.map(({ operator }) => operator)).toEqual(['$limit', '$skip']);
+  });
+
   it('reads other layouts', () => {
     const { stages, problems } = read(`[{"$match":{a:1}},{ '$limit' : 5, },
       {

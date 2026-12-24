@@ -18,6 +18,16 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
   through `mongoReplies.ts`; counts and write results must not get those options. The writer makes a `Map` of each document,
   in which the driver finds no fields: where it looks for some itself (`$out`, `$set`, `updateOne`), use `mongoArguments.ts`. `db.command` ignores the connection's read preference unless it is passed.
 
+## Pipeline builder
+
+- One text and its stages (`shared/pipelineBuilder.ts`): a change of the text reads the stages again and keeps the text as it is
+  typed, a change of a stage writes the text again. Where writing it would drop something, the stages are locked and say why.
+- A preview (`mongo.previewPipeline`) runs for a stage only while its preview is open: 20 documents, 2 MB, 10 seconds, no disk use, and
+  at most 10,000 documents into the first stage that reads everything (`planPreview`), which the result names. The worker judges it like
+  a read-only connection, on every connection: nobody confirms a preview.
+- `$out` and `$merge` run through `mongo.runPipeline` only, which takes no pipeline that just reads, wants `isConfirmed`, and has no time
+  limit, only Stop.
+
 ## Results
 
 - `shared/resultRows.ts` makes one column of each top-level field, `_id` first. A cell is plain JavaScript only where nothing is

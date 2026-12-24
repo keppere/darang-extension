@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { FileJson, ListOrdered, ListTree } from 'lucide-react';
+import { FileJson, ListOrdered, ListTree, Workflow } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
 import {
@@ -15,6 +15,7 @@ import { forgetStagedEdits, stagedEdits } from './documents/stagedEdits.store';
 import { mongoEditorUi } from './editor';
 import { mongoIcon } from './icon';
 import { MongoAppEffects } from './MongoAppEffects';
+import { LazyMongoPipelineTab, MONGO_PIPELINE_TAB_KIND } from './pipeline/pipelineTab';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
@@ -63,6 +64,14 @@ export const mongoRenderer = defineRendererExtension({
       title: 'Indexes',
       component: LazyMongoIndexesTab,
       icon: () => createElement(ListOrdered, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_PIPELINE_TAB_KIND,
+      title: 'Pipeline',
+      component: LazyMongoPipelineTab,
+      icon: () => createElement(Workflow, TAB_ICON),
       scope: 'session',
       persisted: true
     });
