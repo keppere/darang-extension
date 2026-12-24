@@ -1,8 +1,22 @@
-import { DialectOpName, DialectOpRequest, DialectOpCallOptions, DialectOpResult, DialectStreamName, DialectStreamRequest, DialectStreamOpenResult } from '@host/shared/dialects';
-import { MessagePortMain } from 'electron';
+import { DialectOpName, DialectOpRequest, DialectOpCallOptions, DialectOpResult, DialectJobName, DialectJobRequest, DialectStreamName, DialectStreamRequest, DialectStreamOpenResult } from '@host/shared/dialects';
+import { WebContents, MessagePortMain } from 'electron';
 import { IpcEvent } from '@shared/types/ipc.events';
 
 type CallDialectOp = <K extends DialectOpName>(connectionId: string, op: K, req: DialectOpRequest<K>, options?: DialectOpCallOptions) => Promise<DialectOpResult<K>>;
+
+/** The window a job belongs to: it gets the progress, and the job stops when it is closed or loaded again. */
+type DialectJobOwner = Pick<WebContents, 'isDestroyed' | 'postMessage' | 'send' | 'on' | 'once' | 'removeListener'>;
+interface StartDialectJobOptions {
+    readonly owner: DialectJobOwner;
+    /** Aborting it stops the job, as when the pack is deactivated. */
+    readonly signal?: AbortSignal;
+}
+interface StartedDialectJob {
+    readonly jobId: string;
+    /** Resolves when the job is over, however it ended; the window gets the outcome. */
+    readonly settled: Promise<void>;
+}
+type StartDialectJob = <K extends DialectJobName>(connectionId: string, job: K, req: DialectJobRequest<K>, options: StartDialectJobOptions) => Promise<StartedDialectJob>;
 
 /** Minimal `WebContents` view needed to deliver a stream port and watch window lifecycle. */
 interface DialectStreamOwner {
@@ -27,4 +41,4 @@ interface OpenDialectStreamOptions {
 type OpenDialectStream = <K extends DialectStreamName>(connectionId: string, op: K, req: DialectStreamRequest<K>, options: OpenDialectStreamOptions) => Promise<DialectStreamOpenResult>;
 type CloseDialectStream = (streamId: string) => Promise<void>;
 
-export type { CallDialectOp as C, OpenDialectStream as O, CloseDialectStream as a };
+export type { CallDialectOp as C, OpenDialectStream as O, StartDialectJob as S, CloseDialectStream as a };

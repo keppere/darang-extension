@@ -1,4 +1,5 @@
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
+import { DialectJobTable } from '@host/shared/dialects';
 import { D as DatabaseAdapter } from '../../chunks/types-DxEh3oGC.js';
 import { EventDefinition, QueryResult } from '@shared/types/query.types';
 import { BackupDialect } from './backup.js';
@@ -34,6 +35,7 @@ declare function formatSqlValue(val: unknown, dialect?: DialectId, columnType?: 
  * Respects SQL Server's hard 1000-row limit and driver bind-parameter capacity.
  */
 declare function calculateInsertChunkSize(columnsCount: number, maxBindParameters?: number, maxRowsPerInsert?: number): number;
+declare function escapeCsvCell(val: unknown, delimiter: string): string;
 /**
  * Strips trailing `GO` batch separator (and any trailing comments/whitespace) from a T-SQL batch statement.
  */
@@ -353,10 +355,12 @@ interface DialectMain {
     /** Database backup (a mirror between two servers of this engine), for the dialects that support it. */
     readonly backup?: BackupDialect;
     readonly validateBeforeTest?: (config: ConnectionConfig, fileExists: (path: string) => boolean) => void;
+    /** Imports and exports in the pack's own formats. They run in the job worker (`ctx.dialects.startJob`). */
+    readonly jobs?: DialectJobTable;
 }
 
 /** The server version string a connection reported when it connected, or undefined while it is not connected. */
 declare function connectionServerVersion(connectionId: string): string | undefined;
 
-export { CREATE_PROCEDURE_RE, DatabaseAdapter, calculateInsertChunkSize, chunkRowsByByteBudget, commonStrategy as commonExportStrategy, connectionServerVersion, defaultRunFileDbOps, estimateRowBytes, fkKey, formatSqlValue, quoteBacktick, quoteBracket, quoteDouble, selectAllExportRows, sequenceKey, stripGo, topoSortTables };
+export { CREATE_PROCEDURE_RE, DatabaseAdapter, calculateInsertChunkSize, chunkRowsByByteBudget, commonStrategy as commonExportStrategy, connectionServerVersion, defaultRunFileDbOps, escapeCsvCell, estimateRowBytes, fkKey, formatSqlValue, quoteBacktick, quoteBracket, quoteDouble, selectAllExportRows, sequenceKey, stripGo, topoSortTables };
 export type { DialectMain, DialectProfile, ExportCustomType, ExportDialectStrategy, ExportObjectRef, ExportRoutine, ExportSelectContext, ExportSelectPlan, ExportSelectStrategy, ExportSequence, ExportView, FileInsertStyle, RunFileDbOps, SequencePositionStatement, TableDdlBuilder, WarnFn };

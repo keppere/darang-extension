@@ -185,7 +185,7 @@ describe('opening a collection', () => {
 describe('loading', () => {
   it('shows the first page as a table, and aborts what the first of two mounts asked', async () => {
     await openTabWithDocuments();
-    expect(screen.getByText('shop.orders')).toBeTruthy();
+    expect(screen.getByTitle('shop.orders')).toBeTruthy();
     expect(screen.getByText('open')).toBeTruthy();
     expect(screen.getByText('{ sku: "a" }', { exact: false })).toBeTruthy();
     expect(screen.getByTestId('mongo-documents-range').textContent).toBe('1 to 1 of 1');

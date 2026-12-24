@@ -6,6 +6,7 @@
 // ──────────────────────────────────────────────
 
 import { isRecord } from '@shared/utils/guards';
+import { parseExportQuery } from './transfer/ops';
 import {
   INDEX_KEY_KINDS,
   MAX_EXPIRE_SECONDS,
@@ -558,6 +559,8 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.applyEdits': parseApplyEdits,
   'mongo.insertDocuments': parseInsertDocuments,
   'mongo.deleteDocuments': parseDeleteDocuments,
+  // Called late, because that module uses the checks above.
+  'mongo.exportSample': (value: unknown) => parseExportQuery(value),
   'mongo.analyseSchema': parseAnalyseSchema,
   'mongo.createCollection': parseCreateCollection,
   'mongo.renameCollection': parseRenameCollection,
