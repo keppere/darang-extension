@@ -8,6 +8,7 @@ import { openChanges } from './mongoChanges';
 import { applyEdits, deleteDocuments } from './mongoEdits';
 import { insertDocuments } from './mongoInserts';
 import { collectionInfo, countDocuments, findPage, readDocument } from './mongoReads';
+import { mongoTransferOps } from './transfer/ops';
 
 export const mongoWorkerOps = {
   'mongo.findPage': {
@@ -37,7 +38,8 @@ export const mongoWorkerOps = {
   'mongo.deleteDocuments': {
     writes: true,
     run: (adapter, req, { signal }) => deleteDocuments(adapter, req, signal)
-  }
+  },
+  ...mongoTransferOps
 } satisfies DialectWorkerOps<MongoAdapter>;
 
 export const mongoWorkerStreams: DialectWorkerStreams<MongoAdapter> = {

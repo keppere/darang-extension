@@ -16,7 +16,13 @@ export const JOB_PORT_EVENT = 'job:port';
 export const JOB_PORT_WINDOW_MESSAGE = 'darang:job-port';
 
 export type JobKind =
-  'import-tabular' | 'import-sql-file' | 'scan-sql-file' | 'export' | 'backup' | 'backup-check';
+  | 'import-tabular'
+  | 'import-sql-file'
+  | 'scan-sql-file'
+  | 'export'
+  | 'backup'
+  | 'backup-check'
+  | 'dialect';
 
 /** What main sends alongside the transferred window end of a job progress port. */
 export interface JobPortHandoff {
@@ -51,7 +57,9 @@ export type JobProgressPayload =
   | { kind: 'import-tabular'; progress: ImportTabularProgress }
   | { kind: 'import-sql-file'; progress: ExecuteFileProgress }
   | { kind: 'export'; progress: ExportProgress }
-  | { kind: 'backup'; progress: BackupProgressEvent };
+  | { kind: 'backup'; progress: BackupProgressEvent }
+  /** A pack's own job; `runDialectJob` gives its progress the type the pack declared. */
+  | { kind: 'dialect'; progress: unknown };
 
 /** Job worker → window messages over the direct job progress port. */
 export type JobPortMessage =

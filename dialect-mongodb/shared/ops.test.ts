@@ -110,6 +110,14 @@ describe('request checks', () => {
     expect(drop).toThrow(/Invalid MongoDB request/);
   });
 
+  it('takes nothing for the topology, and a limited list of collections to measure', () => {
+    expect(parsers['mongo.topology']({ command: 'shutdown' })).toEqual({});
+    const measure = (count: number) =>
+      parsers['mongo.shardData']({ collections: Array.from({ length: count }, () => target) });
+    expect(measure(2)).toEqual({ collections: [target, target] });
+    expect(() => measure(101)).toThrow(/at most 100/);
+  });
+
   it('knows its ops by name only', () => {
     expect(isMongoOpId('mongo.count')).toBe(true);
     expect(isMongoOpId('constructor')).toBe(false);

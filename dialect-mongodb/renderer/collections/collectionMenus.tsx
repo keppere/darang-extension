@@ -2,7 +2,7 @@
 // collectionMenus.tsx: what the menus of the explorer and the navigator offer on a MongoDB database, collection and view.
 // ──────────────────────────────────────────────
 
-import { Activity, ListOrdered, ListTree } from 'lucide-react';
+import { Activity, ListOrdered, ListTree, Network } from 'lucide-react';
 import type {
   DatabaseMenuContext,
   OwnItemsContext,
@@ -13,10 +13,14 @@ import type { MenuItem } from '@host/renderer/ui';
 import { mongoSystemDatabases } from '@ext/dialect-mongodb/shared/caps/connection';
 import { isMongoReadOnly } from '@ext/dialect-mongodb/shared/mongoConfig';
 import type { MongoChangesTabPayload } from '../collectionTabs';
+import {
+  READ_ONLY_SUFFIX,
+  transferCollectionItems,
+  transferDatabaseItems
+} from '../transfer/menuItems';
 import { openNewCollection } from './newCollection.store';
 
 const ICON_SIZE = 14;
-const READ_ONLY_SUFFIX = ' (This connection is read-only)';
 
 const loadActions = () => import('./collectionActions');
 
@@ -72,7 +76,8 @@ export function mongoCollectionItems({
     }
   });
   // A view has no indexes of its own, and the server renames no view.
-  if (isView) return { actions, changes: [dropItem] };
+  const transfers = transferCollectionItems(ref, { isView, isReadOnly });
+  if (isView) return { actions, transfers, changes: [dropItem] };
   actions.push({
     label: 'Indexes',
     icon: <ListOrdered size={ICON_SIZE} />,
@@ -87,14 +92,26 @@ export function mongoCollectionItems({
       if (await renameCollection(ref)) await deps.refreshDatabase(database);
     }
   });
-  return { actions, changes: [renameItem, dropItem] };
+  return { actions, transfers, changes: [renameItem, dropItem] };
 }
 
 export function mongoDatabaseItems({ deps, database }: DatabaseMenuContext): MenuItem[] {
   const { connectionId, config } = deps;
   const isReadOnly = isMongoReadOnly(config);
+  const isSystem = mongoSystemDatabases.includes(database);
   const items: MenuItem[] = [
     { divider: true },
+    {
+      // Of the whole connection: the host has no menu of a pack's own there.
+      label: 'Topology',
+      icon: <Network size={ICON_SIZE} />,
+      onClick: async () => {
+        const { openTopologyTab } = await import('../topology/topologyTabKind');
+        openTopologyTab(connectionId, database);
+      }
+    },
+    // The server refuses to watch its own databases.
+    ...(isSystem ? [] : [watchItem({ connectionId, database })]),
     changeItem(isReadOnly, {
       label: 'New Collection…',
       icon: <PlusIcon />,
@@ -104,12 +121,11 @@ export function mongoDatabaseItems({ deps, database }: DatabaseMenuContext): Men
           database,
           onCreated: () => deps.refreshDatabase(database)
         })
-    })
+    }),
+    ...transferDatabaseItems({ connectionId, database }, isReadOnly)
   ];
-  if (mongoSystemDatabases.includes(database)) return items;
+  if (isSystem) return items;
   return [
-    { divider: true },
-    watchItem({ connectionId, database }),
     ...items,
     changeItem(isReadOnly, {
       label: 'Drop Database',

@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { Activity, FileJson, ListOrdered, ListTree } from 'lucide-react';
+import { Activity, FileJson, ListOrdered, ListTree, Network } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
 import { forgetChanges } from './changes/changesMemory';
@@ -21,6 +21,7 @@ import { MongoAppEffects } from './MongoAppEffects';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
+import { LazyMongoTopologyTab, MONGO_TOPOLOGY_TAB_KIND } from './topology/topologyTabKind';
 import { mongoUi } from './ui';
 import { forgetValidationDraft, hasUnsavedRules } from './validation/validationDrafts.store';
 
@@ -83,6 +84,14 @@ export const mongoRenderer = defineRendererExtension({
       scope: 'session',
       persisted: true,
       onClosed: (_payload, tabId) => forgetChanges(tabId)
+    });
+    ctx.tabKinds.register({
+      id: MONGO_TOPOLOGY_TAB_KIND,
+      title: 'Topology',
+      component: LazyMongoTopologyTab,
+      icon: () => createElement(Network, TAB_ICON),
+      scope: 'session',
+      persisted: true
     });
     ctx.appEffects.register(MongoAppEffects);
   }

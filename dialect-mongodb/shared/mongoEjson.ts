@@ -39,7 +39,7 @@ import {
   type MongoValue
 } from './mongoValue';
 
-const ESCAPE_KEY = '$darangObject';
+export const ESCAPE_KEY = '$darangObject';
 
 export const RESERVED_KEYS: ReadonlySet<string> = new Set([
   ESCAPE_KEY,
@@ -66,10 +66,11 @@ const MAX_JSON_DEPTH = 1000;
 
 export class EjsonError extends Error {
   constructor(
-    message: string,
+    /** The message without the place. */
+    readonly problem: string,
     readonly offset: number
   ) {
-    super(`${message} (at ${offset})`);
+    super(`${problem} (at ${offset})`);
     this.name = 'EjsonError';
   }
 }
@@ -155,7 +156,7 @@ export function sameMongoValue(
 
 // ── Reading JSON text, keeping order, repeated keys and number text (`JSON.parse` keeps none of them) ──
 
-type JsonNode = { readonly at: number } & (
+export type JsonNode = { readonly at: number } & (
   | { readonly type: 'object'; readonly entries: readonly (readonly [string, JsonNode])[] }
   | { readonly type: 'array'; readonly items: readonly JsonNode[] }
   | { readonly type: 'string' | 'number'; readonly text: string }
@@ -266,8 +267,14 @@ class JsonReader {
 
 // ── Reading values ──
 
-export function readEjson(text: string): MongoValue {
-  return toValue(new JsonReader(text).read());
+/**
+ * Reads what this format does not have: a bare number, or an object with a reserved key that is none of the wrappers.
+ * Undefined makes it an error, as it is when no reader is given.
+ */
+export type ForeignEjsonReader = (node: JsonNode) => MongoValue | undefined;
+
+export function readEjson(text: string, foreign?: ForeignEjsonReader): MongoValue {
+  return toValue(new JsonReader(text).read(), foreign);
 }
 
 /** Reads text that must hold a document. */
@@ -277,20 +284,25 @@ export function readEjsonObject(text: string): MongoObject {
   return value;
 }
 
-function toValue(node: JsonNode): MongoValue {
+function toValue(node: JsonNode, foreign?: ForeignEjsonReader): MongoValue {
   switch (node.type) {
     case 'array':
-      return mongoArray(node.items.map(toValue));
+      return mongoArray(node.items.map(item => toValue(item, foreign)));
     case 'string':
       return mongoString(node.text);
     case 'literal':
       return node.value === null ? MONGO_NULL : mongoBool(node.value);
-    case 'number':
+    case 'number': {
+      const value = foreign?.(node);
+      if (value) return value;
       throw new EjsonError('A number needs its type, such as {"$numberInt":"1"}', node.at);
+    }
     case 'object': {
       const wrapped = node.entries.some(([key]) => RESERVED_KEYS.has(key));
-      if (!wrapped) return mongoObject(node.entries.map(([key, value]) => [key, toValue(value)]));
-      const value = readWrapper(node.entries);
+      if (!wrapped) {
+        return mongoObject(node.entries.map(([key, value]) => [key, toValue(value, foreign)]));
+      }
+      const value = readWrapper(node.entries, foreign) ?? foreign?.(node);
       if (!value) throw new EjsonError('Malformed Extended JSON value', node.at);
       return value;
     }
@@ -300,7 +312,7 @@ function toValue(node: JsonNode): MongoValue {
 }
 
 /** The values of exactly these keys, in this order, or undefined when the object has others. */
-function fieldsOf(
+export function fieldsOf(
   entries: readonly (readonly [string, JsonNode])[],
   keys: readonly string[]
 ): JsonNode[] | undefined {
@@ -309,7 +321,7 @@ function fieldsOf(
   return values.length === keys.length ? values : undefined;
 }
 
-function textOf(node: JsonNode | undefined): string | undefined {
+export function textOf(node: JsonNode | undefined): string | undefined {
   return node?.type === 'string' ? node.text : undefined;
 }
 
@@ -330,11 +342,14 @@ const TEXT_WRAPPERS: ReadonlyMap<string, (text: string) => MongoValue | undefine
   ['$symbol', (value: string): MongoValue => ({ kind: 'symbol', value })]
 ]);
 
-function readWrapper(entries: readonly (readonly [string, JsonNode])[]): MongoValue | undefined {
+function readWrapper(
+  entries: readonly (readonly [string, JsonNode])[],
+  foreign: ForeignEjsonReader | undefined
+): MongoValue | undefined {
   const codeWithScope = fieldsOf(entries, ['$code', '$scope']);
   if (codeWithScope) {
     const code = textOf(codeWithScope[0]);
-    const scope = toValue(codeWithScope[1]);
+    const scope = toValue(codeWithScope[1], foreign);
     return code !== undefined && scope.kind === 'object'
       ? { kind: 'code', code, scope }
       : undefined;
@@ -345,7 +360,7 @@ function readWrapper(entries: readonly (readonly [string, JsonNode])[]): MongoVa
   if (text !== undefined) return TEXT_WRAPPERS.get(key)?.(text);
   switch (key) {
     case ESCAPE_KEY:
-      return readEscaped(content);
+      return readEscaped(content, foreign);
     case '$undefined':
       return content.type === 'literal' && content.value === true
         ? { kind: 'undefined' }
@@ -376,14 +391,17 @@ function readWrapper(entries: readonly (readonly [string, JsonNode])[]): MongoVa
   }
 }
 
-function readEscaped(content: JsonNode): MongoValue | undefined {
+function readEscaped(
+  content: JsonNode,
+  foreign: ForeignEjsonReader | undefined
+): MongoValue | undefined {
   if (content.type !== 'array') return undefined;
   const entries: MongoEntry[] = [];
   for (const pair of content.items) {
     if (pair.type !== 'array' || pair.items.length !== 2) return undefined;
     const key = textOf(pair.items[0]);
     if (key === undefined) return undefined;
-    entries.push([key, toValue(pair.items[1])]);
+    entries.push([key, toValue(pair.items[1], foreign)]);
   }
   return mongoObject(entries);
 }

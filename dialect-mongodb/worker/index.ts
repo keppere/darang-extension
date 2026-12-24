@@ -6,6 +6,7 @@ import { mongoWorkerOps, mongoWorkerStreams } from './ops';
 import { mongoIndexOps } from './ops.indexes';
 import { mongoSchemaOps } from './ops.schema';
 import { mongoValidationOps } from './ops.validation';
+import { mongoTopologyOps } from './ops.topology';
 
 export const { core, createAdapter, ops, streams, isReadOnly } =
   defineWorkerExtension<MongoAdapter>({
@@ -16,7 +17,8 @@ export const { core, createAdapter, ops, streams, isReadOnly } =
       ...mongoWorkerOps,
       ...mongoSchemaOps,
       ...mongoIndexOps,
-      ...mongoValidationOps
+      ...mongoValidationOps,
+      ...mongoTopologyOps
     } satisfies Record<MongoOpId, unknown>,
     streams: mongoWorkerStreams,
     isReadOnly: config => isMongoReadOnly(config)
