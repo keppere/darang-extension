@@ -156,13 +156,17 @@ export class ArgumentReader {
   replacement(): MongoObject {
     const node = this.objectNode('the new document');
     const replacement = readObject(node);
-    if (replacement.entries.some(([key]) => key.startsWith('$'))) {
-      refuse(
-        node,
-        'A replacement is a plain document. To use operators such as $set, use updateOne.'
-      );
-    }
+    if (hasOperator(replacement)) refuse(node, REPLACEMENT_REFUSAL);
     return replacement;
+  }
+
+  /** The document of `runCommand`. */
+  command(): MongoObject {
+    const node = this.objectNode('the command');
+    const command = readObject(node);
+    const comment = command.entries.findIndex(([name]) => name === 'comment');
+    if (comment >= 0) refuse(node.properties[comment], COMMENT_REFUSAL);
+    return command;
   }
 
   bulkOperations(): MongoArray {
@@ -234,13 +238,52 @@ function bulkOperationProblem(operation: MongoValue): string | undefined {
     return `Each operation is an object with one of ${[...BULK_OPERATIONS.keys()].join(', ')}`;
   }
   const [name, body] = entry;
-  const fields = new Map(body.kind === 'object' ? body.entries : []);
-  const missing = required.find(field => !fields.has(field));
+  const fields = body.kind === 'object' ? body.entries : [];
+  const missing = required.find(field => !fields.some(([given]) => given === field));
   if (missing) return `${name} needs "${missing}"`;
-  if (required.includes('update') && !isOperatorUpdate(fields.get('update'))) {
-    return `The update of ${name} needs operators such as $set`;
+  for (const [field, value] of fields) {
+    const problem = required.includes(field)
+      ? requiredFieldProblem(name, field, value)
+      : bulkOptionProblem(name, field, value);
+    if (problem) return problem;
   }
   return undefined;
+}
+
+function requiredFieldProblem(name: string, field: string, value: MongoValue): string | undefined {
+  if (field === 'update') {
+    return isOperatorUpdate(value)
+      ? undefined
+      : `The update of ${name} needs operators such as $set`;
+  }
+  if (value.kind !== 'object') return `"${field}" of ${name} must be an object`;
+  return field === 'replacement' && hasOperator(value) ? REPLACEMENT_REFUSAL : undefined;
+}
+
+/** What the methods of the same name take that belongs to the whole `bulkWrite` there. */
+const OPTIONS_OF_ALL: ReadonlySet<string> = new Set([
+  'let',
+  'writeConcern',
+  'bypassDocumentValidation'
+]);
+
+/** The driver drops a name it does not know, so a misspelled one would change what is written. */
+function bulkOptionProblem(name: string, field: string, value: MongoValue): string | undefined {
+  const commands: Readonly<Record<string, MongoOptionTypes>> = COMMAND_OPTIONS;
+  const types = commands[name];
+  if (OPTIONS_OF_ALL.has(field) || !Object.hasOwn(types, field)) {
+    return `${name} does not support "${field}" in bulkWrite`;
+  }
+  return isOptionValue(types[field], value)
+    ? undefined
+    : `"${field}" of ${name} must be ${OPTION_WORDS[types[field]]}`;
+}
+
+const REPLACEMENT_REFUSAL =
+  'A replacement is a plain document. To use operators such as $set, use updateOne.';
+
+function hasOperator(document: MongoObject): boolean {
+  return document.entries.some(([key]) => key.startsWith('$'));
 }
 
 /**

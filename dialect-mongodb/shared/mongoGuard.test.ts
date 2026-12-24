@@ -74,6 +74,13 @@ describe('writes that ask first', () => {
     ['db.a.deleteMany({})', /deletes every document/],
     ['db.a.deleteMany({ $comment: "x" })', /deletes every document/],
     ['db.a.deleteMany({ $and: [{}, { $and: [{}] }] })', /deletes every document/],
+    ['db.a.deleteMany({ $or: [{ a: 1 }, {}] })', /deletes every document/],
+    ['db.a.deleteMany({ $expr: true })', /deletes every document/],
+    ['db.a.deleteMany({ $expr: {} })', /deletes every document/],
+    ['db.a.deleteMany({ $expr: { $literal: 1 } })', /deletes every document/],
+    ['db.a.deleteMany({ $alwaysTrue: 1 })', /deletes every document/],
+    ['db.a.deleteMany({ $nor: [{ $alwaysFalse: 1 }] })', /deletes every document/],
+    ['db.a.deleteMany({ _id: { $exists: true } })', /deletes every document/],
     ['db.a.updateMany({}, { $set: { a: 1 } })', /updates every document/],
     ['db.a.bulkWrite([{ deleteMany: { filter: {} } }])', /deletes every document/],
     [

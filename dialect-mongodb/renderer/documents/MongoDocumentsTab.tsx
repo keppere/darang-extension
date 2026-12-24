@@ -191,6 +191,12 @@ function Notices({ connectionId, state, isConnected, dispatch }: ConnectedPartPr
           The details of this collection could not be read: {info.message}
         </Notice>
       )}
+      {page?.isFirstPageAgain && (
+        <Notice testId="mongo-documents-first-page-again" tone="warning">
+          The order of the documents changed, because the index it came from is gone. This is the
+          first page again.
+        </Notice>
+      )}
       {page?.sortsInMemory && (
         <Notice testId="mongo-documents-memory-sort" tone="warning">
           No index gives this order, so the server sorts in memory. That can be slow on a large

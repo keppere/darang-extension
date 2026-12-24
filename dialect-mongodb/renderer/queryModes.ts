@@ -4,8 +4,12 @@ import type {
   QueryModeDestructiveConfirmText
 } from '@host/renderer/dialects';
 import type { ConnectionConfig } from '@shared/types/connection.types';
-import { asksBeforeDangerous } from '@ext/dialect-mongodb/shared';
-import { assessMongoRisk, mongoRunQuestion } from '@ext/dialect-mongodb/shared/mongoRisk';
+import { asksBeforeDangerous, isMongoReadOnly } from '@ext/dialect-mongodb/shared';
+import {
+  assessMongoRisk,
+  mongoRunQuestion,
+  mongoRunRefusal
+} from '@ext/dialect-mongodb/shared/mongoRisk';
 import { parseMongoScript } from '@ext/dialect-mongodb/shared/mongoScript';
 import { formatMongoText } from '@ext/dialect-mongodb/shared/mongoScript/formatMongoText';
 import {
@@ -41,10 +45,11 @@ function parseBlocks(text: string) {
 
 function confirmText(
   query: string,
-  config?: ConnectionConfig
+  config?: ConnectionConfig,
+  database?: string
 ): QueryModeDestructiveConfirmText | null {
   if (!asksBeforeDangerous(config)) return null;
-  const question = mongoRunQuestion(query);
+  const question = mongoRunQuestion(query, database);
   if (!question) return null;
   const { commands, kinds, reasons } = question;
   return {
@@ -82,6 +87,7 @@ export const mongoQueryModes: Partial<Record<QueryMode, DialectQueryModeContribu
       return parsed.ok ? undefined : parsed.error;
     },
     assessRisk: query => ({ risk: assessMongoRisk(query) }),
+    runRefusal: (query, config) => mongoRunRefusal(query, isMongoReadOnly(config)),
     destructiveConfirm: confirmText,
     runLabels: {
       mainTitlePrefix: 'Run the MongoDB statement under the cursor',

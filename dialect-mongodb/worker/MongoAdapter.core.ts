@@ -13,6 +13,7 @@ import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import {
   formatMongoNode,
+  asksBeforeDangerous,
   isMongoReadOnly,
   mongoError,
   mongoHost,
@@ -258,6 +259,10 @@ export class MongoAdapterCore {
 
   get isReadOnly(): boolean {
     return isMongoReadOnly(this.config ?? undefined);
+  }
+
+  get asksFirst(): boolean {
+    return asksBeforeDangerous(this.config ?? undefined);
   }
 
   quoteIdentifier(name: string): string {

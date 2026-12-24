@@ -19,7 +19,8 @@ describe('request checks', () => {
     ['a filter that is not text', { ...target, limit: 1, filterEjson: { $where: '1' } }],
     ['no limit', target],
     ['a limit too high', { ...target, limit: 5_000 }],
-    ['an unknown start', { ...target, limit: 1, start: { kind: 'before' } }]
+    ['an unknown start', { ...target, limit: 1, start: { kind: 'before' } }],
+    ['no index name', { ...target, limit: 1, start: { kind: 'skip', skip: 1, index: {} } }]
   ])('refuses a page request with %s', (_what, req) => {
     expect(() => parsers['mongo.findPage'](req)).toThrow(/Invalid MongoDB request/);
   });

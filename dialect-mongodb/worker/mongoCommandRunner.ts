@@ -13,7 +13,6 @@ import {
   type Document,
   type MongoClient
 } from 'mongodb';
-import { isRecord } from '@shared/utils/guards';
 import { guardMongoCommand, mongoError } from '@ext/dialect-mongodb/shared';
 import { bsonByteLength } from '@ext/dialect-mongodb/shared/bsonSize';
 import {
@@ -33,8 +32,21 @@ import {
   type MongoValue
 } from '@ext/dialect-mongodb/shared/mongoValue';
 import { toBson, toBsonDocument } from './bsonWriter';
-import { bulkOperation, pipelineStages, plainDocument, updateArgument } from './mongoArguments';
-import { countValue, RAW_READ, replyDocument, replyValue } from './mongoReplies';
+import {
+  bulkOperation,
+  pipelineStages,
+  plainDocument,
+  sortArgument,
+  updateArgument
+} from './mongoArguments';
+import {
+  countValue,
+  RAW_DOCUMENTS,
+  RAW_READ,
+  replyDocument,
+  replyNumber,
+  replyValue
+} from './mongoReplies';
 import type { MongoRun, MongoRunCallOptions } from './mongoRuns';
 
 export interface MongoCommandContext {
@@ -69,6 +81,7 @@ function optionValue(name: string, type: string | undefined, value: MongoValue):
   // The driver reads these itself, so numbers in them must be JavaScript numbers.
   if (name === 'writeConcern') return plainNumbers(value);
   if (name === 'hint' && value.kind === 'object') return hintDocument(value);
+  if (name === 'sort' && value.kind === 'object') return sortArgument(value);
   return toBson(value);
 }
 
@@ -137,7 +150,7 @@ function openCursor(
   db: Db,
   context: MongoCommandContext
 ): AbstractCursor<Document> {
-  const options = { ...context.run.options(), ...driverOptions(command), ...RAW_READ };
+  const options = { ...context.run.options(), ...driverOptions(command), ...RAW_DOCUMENTS };
   if (command.kind === 'find') {
     const asked = Number((options as { limit?: number }).limit ?? 0);
     // One more than the cap tells whether there was more. A limit of 0 means none.
@@ -340,7 +353,7 @@ async function runOnDatabase(
     }
     case 'getCollectionInfos': {
       const filter = toBsonDocument(command.filter);
-      const options = { ...run, ...driverOptions(command), ...RAW_READ };
+      const options = { ...run, ...driverOptions(command), ...RAW_DOCUMENTS };
       return readCursor(db.listCollections(filter, options), command, context);
     }
     case 'dropDatabase':
@@ -390,7 +403,7 @@ async function runOnCollection(
   switch (command.kind) {
     case 'findOne': {
       const filter = toBsonDocument(command.filter);
-      return oneDocument(await collection.findOne(filter, { ...options, ...RAW_READ }));
+      return oneDocument(await collection.findOne(filter, { ...options, ...RAW_DOCUMENTS }));
     }
     case 'countDocuments':
       return count(await collection.countDocuments(toBsonDocument(command.filter), options));
@@ -402,7 +415,7 @@ async function runOnCollection(
       return distinctValues(await collection.distinct(command.field, filter, read), context.rowCap);
     }
     case 'getIndexes':
-      return readCursor(collection.listIndexes({ ...options, ...RAW_READ }), command, context);
+      return readCursor(collection.listIndexes({ ...options, ...RAW_DOCUMENTS }), command, context);
     case 'createIndex':
       return done(
         'createdIndex',
@@ -511,9 +524,7 @@ async function write(
       const documents = command.documents.items.map(item =>
         item.kind === 'object' ? withId(item) : mongoObject()
       );
-      const { insertedCount } = await withProgress(() =>
-        collection.insertMany(documents.map(toBsonDocument), options)
-      );
+      const { insertedCount } = await collection.insertMany(documents.map(toBsonDocument), options);
       return writeResult({ insertedCount }, insertedCount, [
         ['insertedIds', mongoArray(documents.map(idOf))]
       ]);
@@ -540,7 +551,7 @@ async function write(
     }
     case 'bulkWrite': {
       const operations = command.operations.items.map(bulkOperation) as never[];
-      const result = await withProgress(() => collection.bulkWrite(operations, options));
+      const result = await collection.bulkWrite(operations, options);
       const { insertedCount, matchedCount, modifiedCount, deletedCount, upsertedCount } = result;
       return writeResult(
         { insertedCount, matchedCount, modifiedCount, deletedCount, upsertedCount },
@@ -573,7 +584,7 @@ async function findAndWrite(
             withMetadata
           )
         : await collection.findOneAndUpdate(filter, updateArgument(command.update), withMetadata);
-  const affectedRows = Number(result.lastErrorObject?.n ?? 0);
+  const affectedRows = replyNumber(result.lastErrorObject, 'n') ?? 0;
   if (result.value) return { documents: [replyDocument(result.value)], affectedRows };
   const message = affectedRows > 0 ? 'A new document was inserted.' : 'No document matches.';
   return { documents: [], affectedRows, messages: [message] };
@@ -614,22 +625,4 @@ function withId(document: MongoObject): MongoObject {
 
 function idOf(document: MongoObject): MongoValue {
   return objectEntry(document, '_id') ?? { kind: 'null' };
-}
-
-/** A write of several documents that stops half way says how far it came. */
-async function withProgress<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (err) {
-    const result = isRecord(err) ? err.result : undefined;
-    if (!(err instanceof Error) || !isRecord(result)) throw err;
-    const parts = (['inserted', 'matched', 'modified', 'deleted', 'upserted'] as const).flatMap(
-      name => {
-        const done = result[`${name}Count`];
-        return typeof done === 'number' && done > 0 ? [`${done} ${name}`] : [];
-      }
-    );
-    err.message += ` Before that: ${parts.length > 0 ? parts.join(', ') : 'nothing was written'}.`;
-    throw err;
-  }
 }

@@ -3,7 +3,12 @@
 // ──────────────────────────────────────────────
 
 import { guardMongoCommand } from './mongoGuard';
-import { formatMongoCommand, parseMongoScript, type MongoCommand } from './mongoScript';
+import {
+  formatMongoCommand,
+  parseMongoScript,
+  scriptProblemText,
+  type MongoCommand
+} from './mongoScript';
 import { redactMongoQuery } from './mongoRedactor';
 
 export type MongoRisk = 'read' | 'write' | 'destructive';
@@ -25,13 +30,23 @@ export interface MongoRunQuestion {
 
 const SHOWN_LENGTH = 300;
 
-/** What must be confirmed before this text runs; undefined when nothing must. */
-export function mongoRunQuestion(text: string): MongoRunQuestion | undefined {
+/** Why this text does not run on the connection, whatever the user says; the worker refuses it for the same reasons. */
+export function mongoRunRefusal(text: string, isReadOnly: boolean): string | undefined {
+  const parsed = parseMongoScript(text);
+  if (!parsed.ok) return scriptProblemText(parsed.error);
+  const verdicts = parsed.statements.map(({ command }) => guardMongoCommand(command));
+  const refusal = verdicts.find(verdict => verdict.refusal)?.refusal;
+  if (refusal || !isReadOnly) return refusal;
+  return verdicts.find(verdict => verdict.readOnlyRefusal)?.readOnlyRefusal;
+}
+
+/** What must be confirmed before this text runs in `database`; undefined when nothing must. */
+export function mongoRunQuestion(text: string, database?: string): MongoRunQuestion | undefined {
   const parsed = parseMongoScript(text);
   // The worker refuses it and says where the mistake is.
   if (!parsed.ok) return undefined;
   const asked = parsed.statements
-    .map(({ command }) => ({ command, reasons: guardMongoCommand(command).confirm }))
+    .map(({ command }) => ({ command, reasons: guardMongoCommand(command, database).confirm }))
     .filter(({ reasons }) => reasons.length > 0);
   if (asked.length === 0) return undefined;
   return {

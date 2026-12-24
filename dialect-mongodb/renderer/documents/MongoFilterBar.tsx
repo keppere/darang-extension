@@ -103,7 +103,7 @@ function QueryText({
 
 export interface MongoFilterBarProps {
   readonly target: MongoCollectionRef;
-  readonly state: Pick<DocumentsState, 'draft' | 'problems' | 'showsOptions'>;
+  readonly state: Pick<DocumentsState, 'draft' | 'problems' | 'showsOptions' | 'info'>;
   readonly isLoading: boolean;
   readonly isConnected: boolean;
   readonly dispatch: Dispatch<DocumentsAction>;
@@ -116,7 +116,7 @@ export function MongoFilterBar({
   isConnected,
   dispatch
 }: MongoFilterBarProps) {
-  const { draft, problems, showsOptions } = state;
+  const { draft, problems, showsOptions, info } = state;
   // The names of the fields are read when someone starts to write a query, not for every collection that opens.
   const [hasBeenUsed, setHasBeenUsed] = useState(false);
   const { analysis } = useCollectionSchema(target, 'small', hasBeenUsed);
@@ -125,7 +125,8 @@ export function MongoFilterBar({
   const isBlank = optionsInUse === 0 && draft.filter === '';
   const run = async () => {
     if (!isConnected) return;
-    const reasons = confirmationsOf(draft);
+    const runsUnasked = info.kind === 'known' && info.info.runsUnasked;
+    const reasons = runsUnasked ? [] : confirmationsOf(draft);
     const mayRun =
       reasons.length === 0 ||
       (await hostDialogs.confirm({

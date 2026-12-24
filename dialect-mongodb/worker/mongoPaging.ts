@@ -14,6 +14,7 @@ import {
   type MongoObject,
   type MongoValue
 } from '@ext/dialect-mongodb/shared/mongoValue';
+import type { MongoPageStart } from '@ext/dialect-mongodb/shared/ops';
 
 export type SortDirection = 1 | -1;
 
@@ -164,6 +165,7 @@ export function idKey(id: MongoValue): string {
 }
 
 export interface ListedIndex {
+  readonly name: string;
   readonly key: MongoObject;
   readonly isHidden?: boolean;
   readonly isSparse?: boolean;
@@ -210,18 +212,16 @@ function sameCollation(index: MongoObject | undefined, wanted: MongoObject | und
 }
 
 /**
- * Whether the server has to sort in memory: no index has the order, forwards or backwards. Judged from the index list, not
- * from a plan, so an index on an array field or a very selective filter can prove it wrong.
+ * The indexes that have the order, forwards or backwards. Judged from the index list, not from a plan, so an index on an
+ * array field can prove it wrong.
  */
-export function sortsInMemory(
+function indexesInOrder(
   indexes: readonly ListedIndex[],
-  filter: MongoObject,
-  sort: MongoObject | undefined,
-  collation: MongoObject | undefined
-): boolean {
-  if (!sort || sort.entries.length === 0 || sort.entries[0][0] === '$natural') return false;
-  const pinned = pinnedFields(filter);
-  return !indexes.some(
+  sort: MongoObject,
+  { filter, collation }: PageOrder
+): ListedIndex[] {
+  const pinned = pinnedFields(filter ?? mongoObject());
+  return indexes.filter(
     index =>
       !index.isHidden &&
       !index.isSparse &&
@@ -229,4 +229,39 @@ export function sortsInMemory(
       sameCollation(index.collation, collation) &&
       ([1, -1] as const).some(flip => givesOrder(index, sort, pinned, flip))
   );
+}
+
+export interface SortSource {
+  /**
+   * The index every page of this sort must read from. Documents with the same sort value stand in the order of the index
+   * they come from, and the server may choose another one for each page.
+   */
+  readonly hint?: string;
+  readonly sortsInMemory: boolean;
+  /** The index the earlier pages came from is gone: what they counted says nothing about this order. */
+  readonly hasNewOrder: boolean;
+}
+
+/** Where the order of a sorted page comes from. `indexes` is undefined when they could not be listed. */
+export function sortSource(
+  indexes: readonly ListedIndex[] | undefined,
+  order: PageOrder,
+  start: MongoPageStart | undefined
+): SortSource {
+  const { filter, sort } = order;
+  const inPlace: SortSource = { sortsInMemory: false, hasNewOrder: false };
+  const inMemory: SortSource = { sortsInMemory: true, hasNewOrder: false };
+  if (!sort?.entries.length || sort.entries[0][0] === '$natural') return inPlace;
+  if (searchOf(filter)) return inMemory;
+  const suited = indexesInOrder(indexes ?? [], sort, order);
+  if (sort.entries.some(([field]) => field === '_id')) {
+    return indexes && suited.length === 0 ? inMemory : inPlace;
+  }
+  const isLaterPage = start?.kind === 'skip';
+  const earlier = isLaterPage ? start.index : undefined;
+  const kept = suited.find(({ name }) => name === earlier);
+  const hasNewOrder = earlier !== undefined && !kept;
+  // The pages before this one were sorted with `_id`, also when an index has been made since.
+  const chosen = isLaterPage && !hasNewOrder ? kept : suited[0];
+  return { ...(chosen ? { hint: chosen.name } : {}), sortsInMemory: !chosen, hasNewOrder };
 }

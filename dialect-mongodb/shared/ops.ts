@@ -54,7 +54,8 @@ export interface MongoCollectionTarget {
 /** Where a page starts: after a document in `_id` order, or past a number of documents in any other order. */
 export type MongoPageStart =
   | { readonly kind: 'after'; readonly idEjson: string }
-  | { readonly kind: 'skip'; readonly skip: number };
+  /** `index` is the one the pages before this one came from; without it they were in an exact order. */
+  | { readonly kind: 'skip'; readonly skip: number; readonly index?: string };
 
 export interface MongoFindPageRequest extends MongoCollectionTarget {
   readonly filterEjson?: string;
@@ -77,6 +78,8 @@ export interface MongoFindPageResult {
   readonly next?: MongoPageStart;
   /** True when no index gives the requested order, so the server sorts in memory. */
   readonly sortsInMemory: boolean;
+  /** The index of the earlier pages is gone and the order with it, so this is the first page, not the one asked for. */
+  readonly isFirstPageAgain?: boolean;
 }
 
 export interface MongoReadDocumentRequest extends MongoCollectionTarget {
@@ -112,6 +115,8 @@ export interface MongoCollectionInfo {
   readonly insertRefusal?: string;
   /** Whether several edits can be saved all or nothing: a replica set or a sharded cluster. */
   readonly hasTransactions: boolean;
+  /** The connection turned off the question before a dangerous query. The window does not know its options. */
+  readonly runsUnasked?: boolean;
   /** `validator`, `collation`, `viewOn`, `pipeline` and the rest, as the server lists them. */
   readonly optionsEjson: string;
 }
@@ -279,7 +284,12 @@ function parsePageStart(value: unknown): MongoPageStart {
   const r = requestRecord(value, 'start');
   if (r.kind === 'after') return { kind: 'after', idEjson: requestText(r.idEjson, 'idEjson') };
   if (r.kind === 'skip') {
-    return { kind: 'skip', skip: requestInteger(r.skip, 0, Number.MAX_SAFE_INTEGER, 'skip') };
+    const index = optionalText(r.index, 'index');
+    return {
+      kind: 'skip',
+      skip: requestInteger(r.skip, 0, Number.MAX_SAFE_INTEGER, 'skip'),
+      ...(index !== undefined && { index })
+    };
   }
   throw invalidMongoRequest('start is of no known kind');
 }

@@ -55,6 +55,8 @@ export interface DocumentsPage {
   readonly trail: PageTrail;
   readonly next?: MongoPageStart;
   readonly sortsInMemory: boolean;
+  /** Another page was asked for, but the order had changed. */
+  readonly isFirstPageAgain?: boolean;
   /** It holds fewer documents than asked for, because they are large. */
   readonly isCut: boolean;
 }
@@ -119,6 +121,7 @@ export type DocumentsAction =
       readonly documents: readonly ShownDocument[];
       readonly next?: MongoPageStart;
       readonly sortsInMemory: boolean;
+      readonly isFirstPageAgain?: boolean;
     }
   | { readonly type: 'pageFailed'; readonly id: number; readonly message: string }
   | { readonly type: 'countExactly' }
@@ -303,7 +306,7 @@ function pageAnswered(
     const { message } = action;
     return withoutStalePage({ ...state, load: { kind: 'failed', trail: load.trail, message } });
   }
-  const { id, documents, next, sortsInMemory } = action;
+  const { id, documents, next, sortsInMemory, isFirstPageAgain } = action;
   return {
     ...state,
     load: { kind: 'idle' },
@@ -313,8 +316,9 @@ function pageAnswered(
       documents,
       next,
       sortsInMemory,
+      isFirstPageAgain,
       isCut: next !== undefined && documents.length < state.pageSize,
-      trail: load.trail
+      trail: isFirstPageAgain ? FIRST_PAGE : load.trail
     },
     stubRead: undefined
   };

@@ -201,6 +201,62 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
     made.reverse();
   }, 30_000);
 
+  describe('a sort that several indexes could serve', () => {
+    const count = 5_000;
+    const query = {
+      filterEjson: ejson({ b: new Int32(1) }),
+      sortEjson: ejson({ a: new Int32(1) }),
+      limit: 50
+    };
+    let collection: string;
+
+    beforeAll(async () => {
+      const made = newCollection();
+      collection = made.collection;
+      if (isSharded) await shardCollection(root, collection, { _id: 'hashed' });
+      await made.native.insertMany(
+        Array.from(
+          { length: count },
+          (_, n) =>
+            ({
+              _id: n,
+              a: n % 2,
+              b: n % 25 === 1 || n % 25 === 12 ? 1 : n + 10,
+              pad: 'x'.repeat(200)
+            }) as Document
+        )
+      );
+      await made.native.createIndexes([{ key: { a: 1 } }, { key: { b: 1 } }]);
+    }, 30_000);
+
+    it('reads every page in the same order', async () => {
+      const ids = (await pagesOf({ collection, ...query })).flat().map(idOf);
+      expect(ids).toHaveLength(400);
+      expect(new Set(ids).size).toBe(400);
+    });
+
+    it('starts again, and says so, when the index is dropped between two pages', async () => {
+      const read = (start?: MongoFindPageRequest['start']) =>
+        findPage(adapter, { database, collection, ...query, start });
+      const first = await read();
+      expect(first).toMatchObject({ next: { index: 'a_1' }, sortsInMemory: false });
+      await client.db(database).collection(collection).dropIndex('a_1');
+      const again = await read(first.next);
+      expect(again).toMatchObject({ isFirstPageAgain: true, sortsInMemory: true });
+      expect(again.next).toEqual({ kind: 'skip', skip: 50 });
+      const ids = again.documents.map(idOf);
+      let { next } = again;
+      while (next) {
+        const page = await read(next);
+        expect(page.isFirstPageAgain).toBeUndefined();
+        ids.push(...page.documents.map(idOf));
+        next = page.next;
+      }
+      expect(new Set(ids).size).toBe(400);
+      expect(ids).toHaveLength(400);
+    });
+  });
+
   it('goes on past documents that show only a part of their _id', async () => {
     const { collection, native } = newCollection();
     const ids = Array.from({ length: 10 }, (_, n) => ({ x: n, y: n % 2 }));
@@ -358,6 +414,14 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
     expect(JSON.parse(info.optionsEjson)).toMatchObject({ validator });
     const missing = await collectionInfo(adapter, { database, collection: `${collection}_no` });
     expect(missing).toMatchObject({ kind: 'collection', optionsEjson: '{}' });
+    expect(missing.runsUnasked).toBeUndefined();
+    const unasked = await connectToLab(port, { mongoOptions: { confirmDangerous: false } });
+    try {
+      const { runsUnasked } = await collectionInfo(unasked, { database, collection });
+      expect(runsUnasked).toBe(true);
+    } finally {
+      await unasked.disconnect();
+    }
   });
 
   it('refuses JavaScript for the server on a read-only connection only', async () => {

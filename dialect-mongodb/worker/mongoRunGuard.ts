@@ -11,14 +11,16 @@ export interface MongoRunPolicy {
   /** The connection asks before dangerous commands. */
   readonly asksFirst: boolean;
   readonly confirmed: boolean;
+  /** Where the commands run, for the question. */
+  readonly database?: string;
 }
 
 /** Throws before anything runs, so a refused statement never leaves the ones before it half done. */
 export function assertMongoRunAllowed(
   commands: readonly MongoCommand[],
-  { readOnly, asksFirst, confirmed }: MongoRunPolicy
+  { readOnly, asksFirst, confirmed, database }: MongoRunPolicy
 ): void {
-  const verdicts = commands.map(guardMongoCommand);
+  const verdicts = commands.map(command => guardMongoCommand(command, database));
   const refused = verdicts.find(verdict => verdict.refusal)?.refusal;
   if (refused) throw mongoError('MONGO_REFUSED', refused);
   const refusal = readOnly && verdicts.find(verdict => verdict.readOnlyRefusal)?.readOnlyRefusal;

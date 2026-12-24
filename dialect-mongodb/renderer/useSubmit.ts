@@ -21,7 +21,13 @@ export function useSubmit(onClose: () => void): Submit {
   const [error, setError] = useState<string>();
   const [hasTried, setHasTried] = useState(false);
   const running = useRef<AbortController>(undefined);
-  useEffect(() => () => running.current?.abort(), []);
+  useEffect(
+    () => () => {
+      running.current?.abort();
+      running.current = undefined;
+    },
+    []
+  );
 
   const start = async <T>(
     run: (signal: AbortSignal) => Promise<T>,
@@ -33,7 +39,8 @@ export function useSubmit(onClose: () => void): Submit {
     setError(undefined);
     try {
       const result = await run(controller.signal);
-      if (!controller.signal.aborted) onDone(result);
+      // Also after a stop that came too late: the server did it.
+      if (running.current === controller) onDone(result);
     } catch (err) {
       if (!controller.signal.aborted) setError(errorMessage(err));
     } finally {

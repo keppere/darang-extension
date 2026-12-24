@@ -96,6 +96,36 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('a lost connection to a %s', (name, p
       expect(await native.findOne()).toMatchObject({ a: 'new' });
     }));
 
+  it.each([
+    ['insertMany', '[{ _id: "a" }, { _id: "b" }]', 'insert', 3],
+    ['bulkWrite', '[{ insertOne: { document: { _id: "a" } } }]', 'insert', 2],
+    ['updateMany', '{ a: "old" }, { $set: { b: 1 } }', 'update', 1]
+  ])('does not claim to know what a query did when the answer to %s is lost', (...args) =>
+    throughProxy(async (adapter, proxy, collection, native) => {
+      const [method, values, command, count] = args;
+      proxy.loseNext(command, 'after', true);
+      const work = adapter.query(`db.${collection}.${method}(${values})`, undefined, database);
+      await expect(work).rejects.toMatchObject({
+        message: expect.stringMatching(/\. The write may or may not have been applied\.$/)
+      });
+      expect(await native.countDocuments()).toBe(count);
+    })
+  );
+
+  it('names what the batches of a query before the lost one have written', () =>
+    throughProxy(async (adapter, proxy, collection) => {
+      proxy.loseNext('delete', 'before', true);
+      const text = `db.${collection}.bulkWrite([
+        { insertOne: { document: { _id: "a" } } },
+        { deleteOne: { filter: { _id: "x" } } }
+      ])`;
+      await expect(adapter.query(text, undefined, database)).rejects.toMatchObject({
+        message: expect.stringMatching(
+          /\. Changes already made stay: 1 inserted, and possibly more\.$/
+        )
+      });
+    }));
+
   it.skipIf(isStandalone)('does not call a transaction failed that was committed', () =>
     throughProxy(async (adapter, proxy, collection, native) => {
       proxy.loseNext('commitTransaction', 'after', true);

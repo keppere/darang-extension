@@ -214,7 +214,14 @@ const decimal = fromText(decimalValue, 'a decimal number of at most 34 digits, i
 const CONSTRUCTORS: ReadonlyMap<string, Constructor> = new Map<string, Constructor>([
   ['ObjectId', fromText(objectIdValue, '24 hexadecimal characters in quotes', false)],
   ['ISODate', call => readDate(call, true)],
-  ['Date', call => readDate(call, false)],
+  [
+    'Date',
+    call =>
+      call.node.type === 'NewExpression'
+        ? readDate(call, false)
+        : // JavaScript, and so mongosh, makes a text of the current time of it, whatever its arguments.
+          refuse(call.node, 'Date(…) without "new" is a text. Write new Date(…) or ISODate("…").')
+  ],
   ['NumberInt', int32],
   ['Int32', int32],
   ['NumberLong', long],

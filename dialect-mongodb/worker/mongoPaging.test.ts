@@ -5,7 +5,7 @@ import {
   idKey,
   idOrder,
   skipSort,
-  sortsInMemory,
+  sortSource,
   type ListedIndex,
   type PageOrder,
   type SkipOrder
@@ -122,12 +122,50 @@ describe('idKey', () => {
   });
 });
 
-describe('sortsInMemory', () => {
+describe('sortSource', () => {
   const index = (key: object, extra: Partial<ListedIndex> = {}): ListedIndex => ({
+    name: Object.keys(key).join('_'),
     key: doc(key),
     ...extra
   });
-  const none = doc({});
+  const byA = { sort: doc({ a: 1 }) };
+  const inMemory = { sortsInMemory: true, hasNewOrder: false };
+  const from = (hint: string) => ({ hint, sortsInMemory: false, hasNewOrder: false });
+
+  it('keeps every page on the index the first one came from', () => {
+    const both = [index({ a: 1, b: 1 }), index({ a: 1 })];
+    expect(sortSource(both, byA, undefined)).toEqual(from('a_b'));
+    const later = { kind: 'skip', skip: 50, index: 'a' } as const;
+    expect(sortSource(both, byA, later)).toEqual(from('a'));
+  });
+
+  it('says that the order is new when that index is gone, hidden or another one', () => {
+    const later = { kind: 'skip', skip: 50, index: 'a' } as const;
+    expect(sortSource([index({ a: 1, b: 1 })], byA, later)).toEqual({
+      ...from('a_b'),
+      hasNewOrder: true
+    });
+    const isNew = { sortsInMemory: true, hasNewOrder: true };
+    expect(sortSource([], byA, later)).toEqual(isNew);
+    expect(sortSource([index({ a: 1 }, { isHidden: true })], byA, later)).toEqual(isNew);
+    expect(sortSource([index({ b: 1 }, { name: 'a' })], byA, later)).toEqual(isNew);
+  });
+
+  it('goes on in the exact order when an index was made meanwhile', () => {
+    expect(sortSource([index({ a: 1 })], byA, { kind: 'skip', skip: 50 })).toEqual(inMemory);
+  });
+
+  it('sorts exactly when the indexes cannot be listed', () => {
+    expect(sortSource(undefined, byA, undefined)).toEqual(inMemory);
+  });
+
+  it('gives no hint with a search, or when _id makes the order exact', () => {
+    const near = { filter: doc({ at: { $near: [1, 2] } }), ...byA };
+    expect(sortSource([index({ a: 1 })], near, undefined)).toEqual(inMemory);
+    const exact = { sort: doc({ a: 1, _id: 1 }) };
+    const inPlace = { sortsInMemory: false, hasNewOrder: false };
+    expect(sortSource([index({ a: 1, _id: 1 })], exact, undefined)).toEqual(inPlace);
+  });
 
   it.each<[string, ListedIndex[], object, object, boolean]>([
     ['no index', [index({ _id: 1 })], {}, { a: 1 }, true],
@@ -147,16 +185,18 @@ describe('sortsInMemory', () => {
     ['a text score', [index({ a: 1 })], {}, { a: { $meta: 'textScore' } }, true],
     ['the natural order', [], {}, { $natural: -1 }, false],
     ['no sort', [], {}, {}, false]
-  ])('%s', (_name, indexes, filter, sort, expected) => {
-    expect(sortsInMemory(indexes, doc(filter), doc(sort), undefined)).toBe(expected);
+  ])('knows whether it sorts in memory: %s', (_name, indexes, filter, sort, expected) => {
+    const order = { filter: doc(filter), sort: doc(sort) };
+    expect(sortSource(indexes, order, undefined).sortsInMemory).toBe(expected);
   });
 
   it('needs an index of the same collation', () => {
     const english = doc({ locale: 'en', strength: 2 });
     const full = doc({ locale: 'en', strength: 2, caseLevel: false });
-    const sort = doc({ a: 1 });
-    expect(sortsInMemory([index({ a: 1 })], none, sort, english)).toBe(true);
-    expect(sortsInMemory([index({ a: 1 }, { collation: full })], none, sort, english)).toBe(false);
-    expect(sortsInMemory([index({ a: 1 }, { collation: full })], none, sort, undefined)).toBe(true);
+    const inEnglish = { ...byA, collation: english };
+    const englishIndex = index({ a: 1 }, { collation: full });
+    expect(sortSource([index({ a: 1 })], inEnglish, undefined)).toEqual(inMemory);
+    expect(sortSource([englishIndex], inEnglish, undefined)).toEqual(from('a'));
+    expect(sortSource([englishIndex], byA, undefined)).toEqual(inMemory);
   });
 });

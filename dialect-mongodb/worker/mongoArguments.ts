@@ -16,6 +16,15 @@ export function pipelineStages(stages: readonly MongoValue[]): Document[] {
   return stages.map(stage => plainArgument(stage) as Document);
 }
 
+/** The driver checks each direction and knows `$meta` only in a plain object. */
+export function sortArgument(sort: MongoObject): Map<string, 1 | -1> {
+  const directions = sort.entries.map(([field, value]): [string, unknown] => [
+    field,
+    value.kind === 'object' ? plainDocument(value) : toBson(value)
+  ]);
+  return new Map(directions) as Map<string, 1 | -1>;
+}
+
 /** An update: a document of operators, or a pipeline. */
 export function updateArgument(update: MongoValue): Document {
   return plainArgument(update) as Document;
@@ -36,9 +45,12 @@ export function bulkOperation(operation: MongoValue): unknown {
         ? {
             ...plainDocument(value),
             ...Object.fromEntries(
-              value.entries.flatMap(([name, part]) =>
-                name === 'update' ? [[name, updateArgument(part)]] : []
-              )
+              value.entries.flatMap(([name, part]): [string, unknown][] => {
+                if (name === 'update') return [[name, updateArgument(part)]];
+                return name === 'sort' && part.kind === 'object'
+                  ? [[name, sortArgument(part)]]
+                  : [];
+              })
             )
           }
         : toBson(value)
