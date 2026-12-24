@@ -12,8 +12,11 @@ import type { ConnectionConfig } from '@shared/types/connection.types';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import {
+  formatMongoNode,
   isMongoReadOnly,
   mongoError,
+  mongoHost,
+  mongoSeeds,
   mongoServers,
   normalizeMongoError
 } from '@ext/dialect-mongodb/shared';
@@ -223,6 +226,15 @@ export class MongoAdapterCore {
 
   get server(): MongoServerFacts {
     return this.facts;
+  }
+
+  /** The server as the connection names it: through a tunnel, the driver knows a socket only. */
+  get connectedTo(): { readonly version: string; readonly address: string } {
+    const { config, version } = this;
+    if (!config) return { version: '', address: '' };
+    const address =
+      mongoServers(config) === 'srv' ? mongoHost(config) : formatMongoNode(mongoSeeds(config)[0]);
+    return { version: version ?? '', address };
   }
 
   get isReadOnly(): boolean {

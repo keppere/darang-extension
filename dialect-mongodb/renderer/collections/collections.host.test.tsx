@@ -165,7 +165,8 @@ describe('the menu of a collection', () => {
       'Rename Collection… (This connection is read-only)',
       'Drop Collection (This connection is read-only)'
     ]);
-    expect(databaseItems('shop', READ_ONLY).every(item => item.disabled)).toBe(true);
+    const enabled = databaseItems('shop', READ_ONLY).filter(item => !item.disabled);
+    expect(enabled.map(({ label }) => label)).toEqual(['Topology']);
   });
 });
 
@@ -173,7 +174,8 @@ describe('the menu of a database', () => {
   it('drops it with the question the app asks, but not one of the server', async () => {
     await pick(databaseItems(), 'Drop Database');
     expect(confirmAndDropDatabase).toHaveBeenCalledWith('c1', 'shop');
-    expect(databaseItems('admin').map(({ label }) => label)).toEqual(['New Collection…']);
+    const labels = databaseItems('admin').map(({ label }) => label);
+    expect(labels).toEqual(['Topology', 'New Collection…']);
   });
 
   it('opens the New Collection dialog, which creates and refreshes', async () => {

@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { FileJson, ListOrdered, ListTree } from 'lucide-react';
+import { FileJson, ListOrdered, ListTree, Network } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import { mongoCore } from '@ext/dialect-mongodb/shared';
 import {
@@ -18,6 +18,7 @@ import { MongoAppEffects } from './MongoAppEffects';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
+import { LazyMongoTopologyTab, MONGO_TOPOLOGY_TAB_KIND } from './topology/topologyTabKind';
 import { mongoUi } from './ui';
 
 const TAB_ICON = { size: 14, className: 'text-accent' };
@@ -63,6 +64,14 @@ export const mongoRenderer = defineRendererExtension({
       title: 'Indexes',
       component: LazyMongoIndexesTab,
       icon: () => createElement(ListOrdered, TAB_ICON),
+      scope: 'session',
+      persisted: true
+    });
+    ctx.tabKinds.register({
+      id: MONGO_TOPOLOGY_TAB_KIND,
+      title: 'Topology',
+      component: LazyMongoTopologyTab,
+      icon: () => createElement(Network, TAB_ICON),
       scope: 'session',
       persisted: true
     });

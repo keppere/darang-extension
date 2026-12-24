@@ -26,6 +26,13 @@ import {
   type MongoRenameCollectionRequest,
   type MongoSchemaAnalysis
 } from './schemaOps';
+import {
+  TOPOLOGY_LIST_MAX,
+  type MongoShardDataRequest,
+  type MongoShardDataResult,
+  type MongoTopology,
+  type MongoTopologyRequest
+} from './topologyOps';
 
 export interface MongoCollectionTarget {
   readonly database: string;
@@ -178,6 +185,8 @@ declare module '@host/shared/dialects/ops' {
     'mongo.createIndex': { req: MongoCreateIndexRequest; res: MongoCreateIndexResult };
     'mongo.setIndexHidden': { req: MongoSetIndexHiddenRequest; res: MongoDone };
     'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDone };
+    'mongo.topology': { req: MongoTopologyRequest; res: MongoTopology };
+    'mongo.shardData': { req: MongoShardDataRequest; res: MongoShardDataResult };
   }
 }
 
@@ -474,6 +483,20 @@ function parseSetIndexHidden(value: unknown): MongoSetIndexHiddenRequest {
   return { ...parseIndexTarget(r), isHidden: requestBoolean(r.isHidden, 'isHidden') };
 }
 
+// ── Topology ──
+
+function parseTopology(value: unknown): MongoTopologyRequest {
+  requestRecord(value);
+  return {};
+}
+
+function parseShardData(value: unknown): MongoShardDataRequest {
+  const { collections } = requestRecord(value);
+  return {
+    collections: requestList(collections, 'collections', TOPOLOGY_LIST_MAX, parseCollectionTarget)
+  };
+}
+
 /**
  * Every op the window may call through `mongodb:call`, with its check. A new op is added here, to `DialectOps` and to
  * the worker's table.
@@ -493,7 +516,9 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.listIndexes': parseCollectionTarget,
   'mongo.createIndex': parseCreateIndex,
   'mongo.setIndexHidden': parseSetIndexHidden,
-  'mongo.dropIndex': parseIndexTarget
+  'mongo.dropIndex': parseIndexTarget,
+  'mongo.topology': parseTopology,
+  'mongo.shardData': parseShardData
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;
