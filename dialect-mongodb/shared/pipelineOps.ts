@@ -25,17 +25,18 @@ export interface MongoPipelinePreview {
   readonly isCutBySize: boolean;
 }
 
-/**
- * What the server made of it. Its error is an answer and not a throw: it can hold values of documents, and the app logs
- * what an operation throws.
- */
+/** An error of the server is an answer and not a throw: while someone types, many a preview ends in one. */
 export type MongoPreviewOutcome =
   | { readonly kind: 'done'; readonly preview: MongoPipelinePreview }
   | { readonly kind: 'failed'; readonly message: string };
 
-/** `unknown`: the answer never came, or it leaves open whether the pipeline was carried out. */
+/**
+ * `unknown`: the answer never came, or it leaves open whether the pipeline was carried out. `done` also after a Stop that
+ * came too late.
+ */
 export type MongoRunPipelineOutcome =
-  { readonly kind: 'done' } | { readonly kind: 'failed' | 'unknown'; readonly message: string };
+  | { readonly kind: 'done' }
+  | { readonly kind: 'failed' | 'stopped' | 'unknown'; readonly message: string };
 
 /** A pipeline that ends in `$out` or `$merge`. */
 export interface MongoRunPipelineRequest extends MongoCollectionTarget {

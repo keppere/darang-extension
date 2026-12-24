@@ -4,10 +4,11 @@
 // ──────────────────────────────────────────────
 
 import { MongoError, MongoServerError, type AggregationCursor, type Document } from 'mongodb';
-import { errorMessage } from '@shared/utils/errors';
+import { errorCode, errorMessage } from '@shared/utils/errors';
 import type { DialectWorkerOps } from '@host/worker/dialect';
 import { guardMongoCommand, mongoError } from '@ext/dialect-mongodb/shared';
 import { readEjson, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
+import type { MongoErrorCode } from '@ext/dialect-mongodb/shared/mongoErrors';
 import type { MongoCommand } from '@ext/dialect-mongodb/shared/mongoScript';
 import { mongoObject, type MongoArray } from '@ext/dialect-mongodb/shared/mongoValue';
 import type { MongoCollectionTarget } from '@ext/dialect-mongodb/shared/ops';
@@ -27,7 +28,7 @@ import type { MongoAdapter } from './MongoAdapter';
 import { pipelineStages } from './mongoArguments';
 import { assertMongoRunAllowed } from './mongoRunGuard';
 import { NO_TIME_LIMIT } from './mongoRuns';
-import { writeFailure } from './mongoWriteErrors';
+import { isStopped, withSentence, writeFailure } from './mongoWriteErrors';
 
 function readPipeline(ejson: string): MongoArray {
   const pipeline = readEjson(ejson);
@@ -136,16 +137,26 @@ async function runWritingPipeline(
     await running;
     return { kind: 'done' };
   } catch (err) {
-    if (!failure || signal.aborted) throw err;
+    const stopped = stopOutcome(err, pipeline);
+    if (stopped) return stopped;
+    if (!failure) throw err;
     return failure;
   }
+}
+
+/** Undefined when it did not end because of a Stop. */
+function stopOutcome(err: unknown, pipeline: MongoArray): MongoRunPipelineOutcome | undefined {
+  const isUnconfirmed = errorCode(err) === ('MONGO_STOP_UNCONFIRMED' satisfies MongoErrorCode);
+  if (!isUnconfirmed && !isStopped(err)) return undefined;
+  const message = withSentence(errorMessage(err), leftBehind(pipeline, isUnconfirmed)).trimEnd();
+  return { kind: 'stopped', message };
 }
 
 function pipelineFailure(err: MongoError, pipeline: MongoArray): MongoRunPipelineOutcome {
   const isOpen = writeFailure(err).kind === 'unknown';
   const answer = isOpen ? 'The server did not confirm that it ran:' : 'The pipeline failed:';
-  const reason = errorMessage(err).replace(/\.?$/, '.');
-  const message = `${answer} ${reason} ${leftBehind(pipeline, isOpen)}`.trimEnd();
+  const reason = withSentence(errorMessage(err), leftBehind(pipeline, isOpen));
+  const message = `${answer} ${reason}`.trimEnd();
   return { kind: isOpen ? 'unknown' : 'failed', message };
 }
 

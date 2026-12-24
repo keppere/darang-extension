@@ -3,7 +3,7 @@
 // ──────────────────────────────────────────────
 
 import { useEffect, useMemo, useReducer, useState, type Dispatch } from 'react';
-import { Copy, Play, Save, Square, Workflow } from 'lucide-react';
+import { Copy, Layers, Play, Save, Square } from 'lucide-react';
 import { useHostConnectionStatuses } from '@host/renderer/query';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { updateTabPayload } from '@host/renderer/tabs';
@@ -166,7 +166,7 @@ function PipelineHeader({
   return (
     <>
       <div className="border-border-subtle flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
-        <Workflow size={14} className="text-accent shrink-0" aria-hidden="true" />
+        <Layers size={14} className="text-accent shrink-0" aria-hidden="true" />
         <h2 className="text-text-primary m-0 min-w-0 truncate font-mono text-sm font-semibold">
           {database}.{collection}
         </h2>

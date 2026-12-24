@@ -208,7 +208,19 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('pipeline ops on a %s', (_topology, p
       signal: stop.signal
     });
     setTimeout(() => stop.abort(), 200);
-    await expect(slow).rejects.toMatchObject({ code: 'MONGO_STOPPED' });
+    expect(await slow).toEqual({ kind: 'stopped', message: 'Stopped.' });
     expect(await has('stopped')).toBe(false);
+  });
+
+  it('says that a stopped $merge keeps what it had changed', async () => {
+    const stop = new AbortController();
+    const slow = runWith(adapter, `[${SLOW}, { $merge: "${nameOf('merged')}" }]`, {
+      signal: stop.signal
+    });
+    setTimeout(() => stop.abort(), 200);
+    expect(await slow).toEqual({
+      kind: 'stopped',
+      message: 'Stopped. Documents that $merge had already changed stay changed.'
+    });
   });
 });

@@ -231,6 +231,21 @@ describe('the whole pipeline', () => {
   it('can be stopped, and says so', async () => {
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
     answers['mongo.runPipeline'] = signal =>
+      new Promise(resolve => {
+        const answer = { kind: 'stopped', message: 'Stopped. What is there stays.' };
+        signal?.addEventListener('abort', () => resolve(answer));
+      });
+    await openTab(OUT);
+    fireEvent.click(button('mongo-pipeline-run'));
+    fireEvent.click(await screen.findByTestId('mongo-pipeline-stop'));
+    const outcome = await screen.findByTestId('mongo-pipeline-outcome');
+    expect(outcome.textContent).toBe('Stopped. What is there stays.');
+    expect(outcome.getAttribute('role')).toBe('status');
+  });
+
+  it('leaves open what happened when a stopped run gives no answer', async () => {
+    vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
+    answers['mongo.runPipeline'] = signal =>
       new Promise((_resolve, reject) => {
         signal?.addEventListener('abort', () => reject(new Error('Canceled.')));
       });

@@ -74,10 +74,10 @@ export function useRunPipeline({
       setOutcome(
         result.kind === 'done'
           ? { tone: 'info', text: 'The pipeline has run and written its result.' }
-          : { tone: 'error', text: result.message }
+          : { tone: result.kind === 'stopped' ? 'info' : 'error', text: result.message }
       );
     } catch (err) {
-      // A stopped operation gives no answer, whatever became of it.
+      // A Stop can also cut the way to the answer.
       setOutcome(
         controller.signal.aborted
           ? { tone: 'info', text: `Stopped. ${leftBehind(pipeline, true)}` }
