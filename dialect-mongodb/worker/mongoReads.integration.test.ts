@@ -219,6 +219,17 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
     });
   });
 
+  it('counts by the collation asked for, as a page does', async () => {
+    const { collection, native } = newCollection();
+    await native.insertMany([{ a: 'Red' }, { a: 'red' }, { a: 'blue' }]);
+    const query = { database, collection, filterEjson: '{"a":"red"}' };
+    expect(await countDocuments(adapter, query)).toMatchObject({ count: 1 });
+    const collationEjson = '{"locale":"en","strength":{"$numberInt":"2"}}';
+    expect(await countDocuments(adapter, { ...query, collationEjson })).toMatchObject({ count: 2 });
+    const page = await findPage(adapter, { ...query, collationEjson, limit: 10 });
+    expect(page.documents).toHaveLength(2);
+  });
+
   it('stops a page that takes long, and honours its time limit', async () => {
     const { collection, native } = newCollection();
     await insertNumbered(native, 2_000);
