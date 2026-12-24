@@ -54,6 +54,7 @@ export interface MongoReadDocumentResult {
 export interface MongoCountRequest extends MongoCollectionTarget {
   /** Absent: the collection's own estimate, which is instant. */
   readonly filterEjson?: string;
+  /** For a count with a filter: the one the page was read with, or the numbers could differ. */
   readonly collationEjson?: string;
   readonly maxTimeMs?: number;
 }
@@ -68,8 +69,10 @@ export interface MongoCollectionInfo {
   readonly isCapped: boolean;
   /** Field names of the shard key, on a sharded collection. */
   readonly shardKey?: readonly string[];
-  /** Why its documents cannot be edited here; absent when they can. */
+  /** Why its documents cannot be edited here, a read-only connection included; absent when they can. */
   readonly editRefusal?: string;
+  /** Why no document can be added; absent when one can, as in a capped collection. */
+  readonly insertRefusal?: string;
   /** Whether several edits can be saved all or nothing: a replica set or a sharded cluster. */
   readonly hasTransactions: boolean;
   /** `validator`, `collation`, `viewOn`, `pipeline` and the rest, as the server lists them. */

@@ -5,6 +5,7 @@ import { mongoCore } from '@ext/dialect-mongodb/shared';
 import { mongoConnectionUi } from './connection';
 import { forgetSettings } from './documents/documentsMemory';
 import { LazyMongoDocumentsTab, MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
+import { forgetStagedEdits, stagedEdits } from './documents/stagedEdits.store';
 import { mongoEditorUi } from './editor';
 import { mongoIcon } from './icon';
 import { mongoQueryModes } from './queryModes';
@@ -30,7 +31,15 @@ export const mongoRenderer = defineRendererExtension({
       icon: () => createElement(FileJson, { size: 14, className: 'text-accent' }),
       scope: 'session',
       persisted: true,
-      onClosed: (_payload, tabId) => forgetSettings(tabId)
+      unsavedEdits: {
+        count: tabId => stagedEdits(tabId).documents.length,
+        describe: count =>
+          `${count} document${count === 1 ? '' : 's'} with changes that were never saved`
+      },
+      onClosed: (_payload, tabId) => {
+        forgetSettings(tabId);
+        forgetStagedEdits(tabId);
+      }
     });
   }
 });

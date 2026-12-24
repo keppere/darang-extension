@@ -24,12 +24,10 @@ describe('request checks', () => {
     expect(() => parsers['mongo.findPage'](req)).toThrow(/Invalid MongoDB request/);
   });
 
-  it('keeps the filter and the collation of a count', () => {
-    const req = { ...target, filterEjson: '{"a":"red"}', collationEjson: '{"locale":"en"}' };
+  it('counts with the filter and the collation of the page', () => {
+    const req = { ...target, filterEjson: '{}', collationEjson: '{"locale":"en"}' };
     expect(parsers['mongo.count'](req)).toEqual(req);
-    expect(() => parsers['mongo.count']({ ...req, collationEjson: 1 })).toThrow(
-      /Invalid MongoDB request/
-    );
+    expect(() => parsers['mongo.count']({ ...req, collationEjson: 1 })).toThrow(/collationEjson/);
   });
 
   it('reads both kinds of change', () => {

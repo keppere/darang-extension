@@ -76,6 +76,7 @@ describe('documentNodes', () => {
       ['0.1.1', '0.1', '1', 'object', '0 fields'],
       ['0.2', '0', 'at', 'ISODate', 'ISODate("1970-01-01T00:00:00.000Z")']
     ]);
+    expect(nodes[4].path).toEqual(['lines', 1]);
     expect(nodes.map(node => node.toggle)).toEqual([
       'open',
       undefined,
