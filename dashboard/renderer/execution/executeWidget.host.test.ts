@@ -223,7 +223,8 @@ describe('executeWidget.runWidget', () => {
           affectedRows: 0,
           executionTimeMs: 42,
           truncated: true,
-          totalRows: 150
+          totalRows: 150,
+          sql: expect.any(String)
         }
       }
     ]);

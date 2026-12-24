@@ -1,5 +1,5 @@
 {
-  "version": "2.29.0",
+  "version": "2.30.0",
   "hostModules": [
     "@host/main/ai",
     "@host/main/aiTools",
@@ -149,11 +149,14 @@
     "core/dialects/ansi/caps/terminology.ts",
     "core/dialects/connection/registry.ts",
     "core/dialects/connection/types.ts",
+    "core/dialects/query-execution/registry.ts",
+    "core/dialects/query-execution/types.ts",
     "core/dialects/sql-syntax/parameterForms.ts",
     "core/dialects/sql-syntax/registry.ts",
     "core/dialects/sql-syntax/types.ts",
     "core/sql/cliHelpers.ts",
     "core/sql/columnType.ts",
+    "core/sql/dialectReadGuard.ts",
     "core/sql/explainStatement.ts",
     "core/sql/index.ts",
     "core/sql/quoteIdentifier.ts",

@@ -147,7 +147,7 @@ export async function runWidget(
     });
 
     // 8. Outcome:
-    // ok -> setOutput({ rows, fields, affectedRows, executionTimeMs, truncated, totalRows });
+    // ok -> setOutput({ rows, fields, affectedRows, executionTimeMs, truncated, totalRows, sql });
     // error -> setError(error.message);
     // timeout -> setError("Timed out after N s. The server may still be running the query.")
     // superseded -> do nothing (a newer run owns the state).
@@ -159,7 +159,8 @@ export async function runWidget(
           affectedRows: outcome.value.affectedRows,
           executionTimeMs: outcome.value.executionTimeMs,
           truncated: outcome.value.truncated,
-          totalRows: outcome.value.totalRows
+          totalRows: outcome.value.totalRows,
+          sql: expanded
         });
         return outcome;
       }

@@ -129,7 +129,8 @@ export interface DialectCore<D extends string = DialectId> {
   readonly nativeImportEmptyFileErrorCode?: string;
   /**
    * Mode-specific read-only guard for non-SQL query modes in read-only contexts (widgets, AI).
-   * Returns undefined to fall back to the host's SQL read-only guard.
+   * Undefined means no verdict: a dialect that has an `sql` query mode is then judged by the host's SQL read-only
+   * guard, and one that has none is refused.
    */
   readonly readOnlyGuard?: (query: string, mode: QueryMode) => ReadOnlyGuardVerdict | undefined;
   /** Redacts secret arguments from a query string before history, logs or assistant context. */
