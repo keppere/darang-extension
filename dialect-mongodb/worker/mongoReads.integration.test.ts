@@ -235,15 +235,32 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
       expect(new Set(ids).size).toBe(400);
     });
 
+    it('leaves the choice to the server where a filter finds few documents', async () => {
+      const sortEjson = query.sortEjson;
+      const first = (filter: object, limit: number) =>
+        findPage(adapter, { database, collection, sortEjson, limit, filterEjson: ejson(filter) });
+      const few = await first({ _id: { $in: [4_997, 4_998, 4_999].map(n => new Int32(n)) } }, 1);
+      expect(few).toMatchObject({ next: { kind: 'skip', skip: 1 }, sortsInMemory: false });
+      expect(few.next).not.toHaveProperty('index');
+      const many = await first({ pad: { $gt: 'a' } }, 50);
+      expect(many).toMatchObject({ next: { index: 'a_1' }, sortsInMemory: false });
+    });
+
     it('starts again, and says so, when the index is dropped between two pages', async () => {
       const read = (start?: MongoFindPageRequest['start']) =>
-        findPage(adapter, { database, collection, ...query, start });
+        findPage(adapter, {
+          database,
+          collection,
+          sortEjson: query.sortEjson,
+          limit: 1_000,
+          start
+        });
       const first = await read();
       expect(first).toMatchObject({ next: { index: 'a_1' }, sortsInMemory: false });
       await client.db(database).collection(collection).dropIndex('a_1');
       const again = await read(first.next);
       expect(again).toMatchObject({ isFirstPageAgain: true, sortsInMemory: true });
-      expect(again.next).toEqual({ kind: 'skip', skip: 50 });
+      expect(again.next).toEqual({ kind: 'skip', skip: 1_000 });
       const ids = again.documents.map(idOf);
       let { next } = again;
       while (next) {
@@ -252,8 +269,8 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
         ids.push(...page.documents.map(idOf));
         next = page.next;
       }
-      expect(new Set(ids).size).toBe(400);
-      expect(ids).toHaveLength(400);
+      expect(new Set(ids).size).toBe(count);
+      expect(ids).toHaveLength(count);
     });
   });
 

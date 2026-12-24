@@ -1,3 +1,4 @@
+import type { ExplainNode } from '@ext/dialect-mongodb/shared/explainPlan';
 import { describe, expect, it } from 'vitest';
 import { readEjsonObject } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
@@ -5,6 +6,7 @@ import {
   idKey,
   idOrder,
   skipSort,
+  plannedIndex,
   sortSource,
   type ListedIndex,
   type PageOrder,
@@ -50,7 +52,7 @@ describe('skipSort', () => {
     kind: 'collection',
     hasIdIndex: true,
     isSharded: false,
-    sortsInMemory: false
+    needsId: false
   };
   const VIEW: SkipOrder = { ...COLLECTION, kind: 'view', hasIdIndex: false };
   const SERIES: SkipOrder = { ...VIEW, kind: 'timeseries', timeField: 'at' };
@@ -76,7 +78,7 @@ describe('skipSort', () => {
     [
       'a sort in memory',
       { sort: doc({ a: -1 }) },
-      { ...COLLECTION, sortsInMemory: true },
+      { ...COLLECTION, needsId: true },
       { a: -1, _id: 1 }
     ],
     ['a sorted view', { sort: doc({ a: 1 }) }, VIEW, { a: 1, _id: 1 }],
@@ -122,6 +124,36 @@ describe('idKey', () => {
   });
 });
 
+describe('plannedIndex', () => {
+  const node = (stage: string, more: Partial<ExplainNode> = {}): ExplainNode => ({
+    stage,
+    facts: [],
+    indexBounds: [],
+    flags: [],
+    children: [],
+    ...more
+  });
+  const planOf = (root: ExplainNode) => ({ root, executed: false, flags: [], rejectedPlans: [] });
+  const scan = (indexName: string) => node('FETCH', { children: [node('IXSCAN', { indexName })] });
+
+  it('is the one index that the documents come from in order', () => {
+    expect(plannedIndex(planOf(node('LIMIT', { children: [scan('a_1')] })))).toBe('a_1');
+    const shards = node('SHARD_MERGE_SORT', { children: [scan('a_1'), scan('a_1')] });
+    expect(plannedIndex(planOf(shards))).toBe('a_1');
+  });
+
+  it('is nothing when the server sorts, reads no index, or not the same one on every shard', () => {
+    expect(plannedIndex(planOf(node('SORT', { children: [scan('b_1')] })))).toBeUndefined();
+    expect(plannedIndex(planOf(node('COLLSCAN')))).toBeUndefined();
+    const oneSorts = node('SHARD_MERGE_SORT', {
+      children: [scan('a_1'), node('SORT', { children: [scan('b_1')] })]
+    });
+    expect(plannedIndex(planOf(oneSorts))).toBeUndefined();
+    const shards = node('SHARD_MERGE_SORT', { children: [scan('a_1'), scan('a_1_b_1')] });
+    expect(plannedIndex(planOf(shards))).toBeUndefined();
+  });
+});
+
 describe('sortSource', () => {
   const index = (key: object, extra: Partial<ListedIndex> = {}): ListedIndex => ({
     name: Object.keys(key).join('_'),
@@ -129,8 +161,13 @@ describe('sortSource', () => {
     ...extra
   });
   const byA = { sort: doc({ a: 1 }) };
-  const inMemory = { sortsInMemory: true, hasNewOrder: false };
-  const from = (hint: string) => ({ hint, sortsInMemory: false, hasNewOrder: false });
+  const inMemory = { needsId: true, sortsInMemory: true, hasNewOrder: false };
+  const from = (hint: string) => ({
+    hint,
+    needsId: false,
+    sortsInMemory: false,
+    hasNewOrder: false
+  });
 
   it('keeps every page on the index the first one came from', () => {
     const both = [index({ a: 1, b: 1 }), index({ a: 1 })];
@@ -145,14 +182,17 @@ describe('sortSource', () => {
       ...from('a_b'),
       hasNewOrder: true
     });
-    const isNew = { sortsInMemory: true, hasNewOrder: true };
+    const isNew = { needsId: true, sortsInMemory: true, hasNewOrder: true };
     expect(sortSource([], byA, later)).toEqual(isNew);
     expect(sortSource([index({ a: 1 }, { isHidden: true })], byA, later)).toEqual(isNew);
     expect(sortSource([index({ b: 1 }, { name: 'a' })], byA, later)).toEqual(isNew);
   });
 
   it('goes on in the exact order when an index was made meanwhile', () => {
-    expect(sortSource([index({ a: 1 })], byA, { kind: 'skip', skip: 50 })).toEqual(inMemory);
+    expect(sortSource([index({ a: 1 })], byA, { kind: 'skip', skip: 50 })).toEqual({
+      ...inMemory,
+      sortsInMemory: false
+    });
   });
 
   it('sorts exactly when the indexes cannot be listed', () => {
@@ -163,7 +203,7 @@ describe('sortSource', () => {
     const near = { filter: doc({ at: { $near: [1, 2] } }), ...byA };
     expect(sortSource([index({ a: 1 })], near, undefined)).toEqual(inMemory);
     const exact = { sort: doc({ a: 1, _id: 1 }) };
-    const inPlace = { sortsInMemory: false, hasNewOrder: false };
+    const inPlace = { needsId: false, sortsInMemory: false, hasNewOrder: false };
     expect(sortSource([index({ a: 1, _id: 1 })], exact, undefined)).toEqual(inPlace);
   });
 

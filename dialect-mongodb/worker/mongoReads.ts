@@ -19,6 +19,7 @@ import {
   planDocumentLookup,
   type MongoEditTarget
 } from '@ext/dialect-mongodb/shared/editPlan';
+import { readExplainPlan } from '@ext/dialect-mongodb/shared/explainPlan';
 import { readEjson, readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { guardMongoCommand } from '@ext/dialect-mongodb/shared/mongoGuard';
 import type { MongoCommand } from '@ext/dialect-mongodb/shared/mongoScript';
@@ -46,12 +47,15 @@ import { readBson, readBsonFields } from './bsonReader';
 import { collationOption, toBson, toBsonDocument } from './bsonWriter';
 import { sortArgument } from './mongoArguments';
 import { readCollectionFacts, type MongoCollectionFacts } from './mongoCollection';
+import { explainCommand, replyEntries } from './mongoCommandRunner';
 import {
   idKey,
   idOrder,
+  plannedIndex,
   skipSort,
   sortSource,
   type ListedIndex,
+  type PageOrder,
   type SortSource
 } from './mongoPaging';
 import type { MongoRun } from './mongoRuns';
@@ -174,6 +178,39 @@ function startBound(direction: 1 | -1, start: MongoPageStart | undefined): FindO
   return { hint: { _id: 1 }, ...(direction === 1 ? { min: bound } : { max: bound }) };
 }
 
+async function sourceOfSort(
+  client: MongoClient,
+  run: MongoRun,
+  req: MongoFindPageRequest,
+  order: PageOrder
+): Promise<SortSource> {
+  const { filter = EMPTY, sort = EMPTY, collation } = order;
+  const indexes = await listIndexes(client, run, req);
+  const source = sortSource(indexes, order, req.start);
+  const isFirstPage = req.start?.kind !== 'skip' || source.hasNewOrder;
+  if (!source.hint || !isFirstPage || filter.entries.length === 0) return source;
+  const options = mongoObject([
+    ['sort', sort],
+    ...(collation ? [['collation', collation] as const] : []),
+    ['limit', { kind: 'int', text: String(req.limit) }]
+  ]);
+  const command = { kind: 'find', collection: req.collection, filter, options } as const;
+  const sorted = { ...source, hint: undefined, needsId: true };
+  try {
+    const reply = await explainCommand(command, 'queryPlanner', client.db(req.database), run);
+    const planned = plannedIndex(readExplainPlan(mongoObject(replyEntries(reply))));
+    if (planned === undefined) return sorted;
+    // As the next page will look for it: one that does not suit in its eyes is no use to it.
+    const { hint } = sortSource(indexes, order, { kind: 'skip', skip: 0, index: planned });
+    return hint === undefined ? sorted : { ...source, hint };
+  } catch (err) {
+    // A server that explains nothing can still sort.
+    if (!(err instanceof MongoServerError)) throw err;
+    run.options();
+    return sorted;
+  }
+}
+
 export function findPage(
   adapter: MongoAdapter,
   req: MongoFindPageRequest,
@@ -203,12 +240,8 @@ export function findPage(
       const { collectionKind } = facts.target;
       const isFromIndex = !direction && sort && collectionKind === 'collection';
       const source: SortSource = isFromIndex
-        ? sortSource(
-            await listIndexes(client, run, req),
-            { ...query, collation: ownCollation },
-            req.start
-          )
-        : { sortsInMemory: false, hasNewOrder: false };
+        ? await sourceOfSort(client, run, req, { ...query, collation: ownCollation })
+        : { needsId: false, sortsInMemory: false, hasNewOrder: false };
       const start = source.hasNewOrder ? undefined : req.start;
       const countedSort =
         direction === undefined
@@ -217,7 +250,7 @@ export function findPage(
               hasIdIndex: facts.hasIdIndex,
               isSharded: adapter.server.isSharded,
               timeField: timeFieldOf(facts),
-              sortsInMemory: source.sortsInMemory
+              needsId: source.needsId
             })
           : undefined;
       const skip = start?.kind === 'skip' ? start.skip : 0;

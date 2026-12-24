@@ -15,6 +15,7 @@ import {
   type MongoObject,
   type MongoValue
 } from '@ext/dialect-mongodb/shared/mongoValue';
+import type { ExplainPlan } from '@ext/dialect-mongodb/shared/explainPlan';
 import type { MongoPageStart } from '@ext/dialect-mongodb/shared/ops';
 
 export type SortDirection = 1 | -1;
@@ -85,14 +86,14 @@ export interface SkipOrder {
   readonly isSharded: boolean;
   /** Of a time series. */
   readonly timeField?: string;
-  /** No index gives the order asked for, so one more key to sort by costs nothing. */
-  readonly sortsInMemory: boolean;
+  /** The server sorts by itself, so one more key costs nothing and makes the order exact. */
+  readonly needsId: boolean;
 }
 
 /** The sort for pages that count what to skip: the one asked for, made exact by `_id` where that takes no index away. */
 export function skipSort(
   { filter, sort, collation }: PageOrder,
-  { kind, hasIdIndex, isSharded, timeField, sortsInMemory }: SkipOrder
+  { kind, hasIdIndex, isSharded, timeField, needsId }: SkipOrder
 ): MongoObject | undefined {
   const search = searchOf(filter);
   // The server keeps a time series in the order of time.
@@ -109,7 +110,7 @@ export function skipSort(
   }
   if (wanted.some(([field]) => field === '_id' || field === '$natural')) return sort;
   const isExtraKeyFree =
-    sortsInMemory || kind === 'view' || (kind === 'timeseries' && !isInTimeOrder(wanted[0][0]));
+    needsId || kind === 'view' || (kind === 'timeseries' && !isInTimeOrder(wanted[0][0]));
   return mongoObject(isExtraKeyFree ? [...wanted, ['_id', ASCENDING]] : wanted);
 }
 
@@ -232,9 +233,27 @@ export interface SortSource {
    * they come from, and the server may choose another one for each page.
    */
   readonly hint?: string;
+  /** Without such an index, `_id` as the last key keeps documents with the same sort value in place. */
+  readonly needsId: boolean;
+  /** No index has the order. */
   readonly sortsInMemory: boolean;
   /** The index the earlier pages came from is gone: what they counted says nothing about this order. */
   readonly hasNewOrder: boolean;
+}
+
+/**
+ * The index that the server itself reads the order from, or undefined when it sorts. With a filter it often sorts although
+ * an index has the order: another one finds the few documents, where this one would read the whole collection.
+ */
+export function plannedIndex({ root }: ExplainPlan): string | undefined {
+  const names = new Set<string>();
+  const pending = [root];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (node.stage === 'SORT' || node.flags.includes('inMemorySort')) return undefined;
+    if (node.indexName !== undefined) names.add(node.indexName);
+    pending.push(...node.children);
+  }
+  return names.size === 1 ? [...names][0] : undefined;
 }
 
 /** Where the order of a sorted page comes from. `indexes` is undefined when they could not be listed. */
@@ -244,13 +263,13 @@ export function sortSource(
   start: MongoPageStart | undefined
 ): SortSource {
   const { filter, sort } = order;
-  const inPlace: SortSource = { sortsInMemory: false, hasNewOrder: false };
-  const inMemory: SortSource = { sortsInMemory: true, hasNewOrder: false };
-  if (!sort?.entries.length || sort.entries[0][0] === '$natural') return inPlace;
+  const none = { needsId: false, sortsInMemory: false, hasNewOrder: false };
+  const inMemory = { ...none, needsId: true, sortsInMemory: true };
+  if (!sort?.entries.length || sort.entries[0][0] === '$natural') return none;
   if (searchOf(filter)) return inMemory;
   const suited = indexesInOrder(indexes ?? [], sort, order);
   if (sort.entries.some(([field]) => field === '_id')) {
-    return indexes && suited.length === 0 ? inMemory : inPlace;
+    return indexes && suited.length === 0 ? inMemory : none;
   }
   const isLaterPage = start?.kind === 'skip';
   const earlier = isLaterPage ? start.index : undefined;
@@ -258,5 +277,10 @@ export function sortSource(
   const hasNewOrder = earlier !== undefined && !kept;
   // The pages before this one were sorted with `_id`, also when an index has been made since.
   const chosen = isLaterPage && !hasNewOrder ? kept : suited[0];
-  return { ...(chosen ? { hint: chosen.name } : {}), sortsInMemory: !chosen, hasNewOrder };
+  return {
+    ...(chosen ? { hint: chosen.name } : {}),
+    needsId: !chosen,
+    sortsInMemory: suited.length === 0,
+    hasNewOrder
+  };
 }
