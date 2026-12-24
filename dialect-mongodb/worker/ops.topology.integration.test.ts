@@ -10,14 +10,19 @@ import type { MongoAdapter } from './MongoAdapter';
 import { mongoTopologyOps } from './ops.topology';
 import {
   connectToLab,
+  hasShardedLab,
   insertNumbered,
+  isFullLab,
   isLabUp,
   LAB_DATABASE,
   labClient,
-  shardCollection
+  REPLICA_SET,
+  SHARDED,
+  shardCollection,
+  TOPOLOGIES
 } from './testing/mongoLab';
 
-const [SOLO, REPLICA_SET, SHARDED] = [27117, 27118, 27120];
+const [SOLO, SECONDARY] = [27117, 27119];
 const PREFIX = `m13_${process.pid}`;
 const HASHED = `${PREFIX}_hashed`;
 const RANGED = `${PREFIX}_ranged`;
@@ -70,7 +75,7 @@ async function createUser(root: MongoClient, name: string, roles: Document[]): P
   await root.db('admin').command({ createUser: name, pwd: '123456', roles });
 }
 
-describe.skipIf(!isLabUp)('the topology of a standalone server', () => {
+describe.runIf(isFullLab)('the topology of a standalone server', () => {
   it('says what it is, to any user', async () => {
     expect(await as(SOLO, 'app', topologyOf)).toEqual({
       kind: 'standalone',
@@ -81,7 +86,7 @@ describe.skipIf(!isLabUp)('the topology of a standalone server', () => {
 });
 
 describe.skipIf(!isLabUp)('the topology of a replica set', () => {
-  it('has each member with its state, settings and lag', async () => {
+  it.runIf(isFullLab)('has each member with its state, settings and lag', async () => {
     const { name, members, hasPrimary, election, oplog, ...rest } = await replicaSetAs('root');
     expect(name).toBe('rs0');
     expect(hasPrimary).toBe(true);
@@ -115,37 +120,45 @@ describe.skipIf(!isLabUp)('the topology of a replica set', () => {
     expect(election?.reason).toEqual(expect.any(String));
     const window = read(oplog);
     expect(window?.lastMs).toBeGreaterThanOrEqual(window?.firstMs ?? Infinity);
-    expect(window?.maxBytes).toBeGreaterThan(window?.usedBytes ?? Infinity);
+    // The oplog may grow a little past its size before the server cuts it.
+    expect(window?.maxBytes).toBeGreaterThan(0);
+    expect(window?.usedBytes).toBeGreaterThan(0);
   });
 
-  it('is the same seen from a secondary, which does not know why the primary was elected', async () => {
-    const { members, election } = await replicaSetAs('root', 27119);
-    expect(members.map(({ state, isSelf }) => [state, isSelf])).toEqual([
-      ['PRIMARY', false],
-      ['SECONDARY', true]
-    ]);
-    expect(election).toEqual({ atMs: expect.any(Number) as number });
-  });
+  it.runIf(isFullLab)(
+    'is the same seen from a secondary, which does not know why the primary was elected',
+    async () => {
+      const { members, election } = await replicaSetAs('root', SECONDARY);
+      expect(members.map(({ state, isSelf }) => [state, isSelf])).toEqual([
+        ['PRIMARY', false],
+        ['SECONDARY', true]
+      ]);
+      expect(election).toEqual({ atMs: expect.any(Number) as number });
+    }
+  );
 
-  it('names what a user without clusterMonitor cannot see, and shows the members they may know', async () => {
-    const topology = await replicaSetAs('app');
-    expect(topology.members).toEqual([
-      {
-        host: 'localhost:27118',
-        state: 'PRIMARY',
-        isReachable: true,
-        isSelf: true,
-        isHidden: false
-      },
-      { host: 'localhost:27119', isReachable: true, isSelf: false, isHidden: false }
-    ]);
-    expect(topology.statusProblem).toContain('no access to replSetGetStatus');
-    expect(topology.configProblem).toContain('"clusterMonitor"');
-    expect(topology.oplog).toEqual({
-      kind: 'refused',
-      problem: 'Your user has no access to the oplog. It needs the role "clusterMonitor".'
-    });
-  });
+  it.runIf(isFullLab)(
+    'names what a user without clusterMonitor cannot see, and shows the members they may know',
+    async () => {
+      const topology = await replicaSetAs('app');
+      expect(topology.members).toEqual([
+        {
+          host: 'localhost:27118',
+          state: 'PRIMARY',
+          isReachable: true,
+          isSelf: true,
+          isHidden: false
+        },
+        { host: 'localhost:27119', isReachable: true, isSelf: false, isHidden: false }
+      ]);
+      expect(topology.statusProblem).toContain('no access to replSetGetStatus');
+      expect(topology.configProblem).toContain('"clusterMonitor"');
+      expect(topology.oplog).toEqual({
+        kind: 'refused',
+        problem: 'Your user has no access to the oplog. It needs the role "clusterMonitor".'
+      });
+    }
+  );
 
   it('is complete for a user with clusterMonitor and nothing else', async () => {
     const root = await labClient(REPLICA_SET, 'root');
@@ -163,7 +176,7 @@ describe.skipIf(!isLabUp)('the topology of a replica set', () => {
   });
 });
 
-describe.skipIf(!isLabUp)('the topology of a sharded cluster', () => {
+describe.runIf(hasShardedLab)('the topology of a sharded cluster', () => {
   let root: MongoClient;
   const users = {
     monitor: `${PREFIX}_monitor`,
@@ -192,7 +205,7 @@ describe.skipIf(!isLabUp)('the topology of a sharded cluster', () => {
     const topology = await shardedAs(who === 'root' ? 'root' : users[who]);
     const routers = read(topology.routers);
     expect(routers.items[0]).toMatchObject({ isAlive: true, version: topology.version });
-    expect(routers.items[0].host).toMatch(/:27120$/);
+    expect(routers.items[0].host).toMatch(new RegExp(`:${SHARDED}$`));
     expect(read(topology.shards)).toEqual([
       { name: 's1', replicaSet: 's1', hosts: ['localhost:27202'], zones: [], isDraining: false },
       { name: 's2', replicaSet: 's2', hosts: ['localhost:27203'], zones: [], isDraining: false }
@@ -235,7 +248,7 @@ describe.skipIf(!isLabUp)('the topology of a sharded cluster', () => {
   });
 
   it('names the privilege for each part a user cannot see', async () => {
-    const topology = await shardedAs('app');
+    const topology = await shardedAs('other');
     const { routers, shards, balancer, collections, zones, databases } = topology;
     for (const part of [routers, shards, balancer, collections, zones, databases]) {
       expect(part).toMatchObject({
@@ -269,13 +282,13 @@ describe.skipIf(!isLabUp)('failures of the whole tab', () => {
   it('can be stopped', async () => {
     const stop = new AbortController();
     stop.abort();
-    await expect(as(SHARDED, 'root', adapter => topologyOf(adapter, stop.signal))).rejects.toThrow(
-      'Stopped.'
-    );
+    await expect(
+      as(TOPOLOGIES[0][1], 'root', adapter => topologyOf(adapter, stop.signal))
+    ).rejects.toThrow('Stopped.');
   });
 
   it('name no host once the connection is closed', async () => {
-    const adapter = await connectToLab(SOLO);
+    const adapter = await connectToLab(TOPOLOGIES[0][1]);
     await adapter.disconnect();
     await expect(topologyOf(adapter)).rejects.toMatchObject({ code: 'MONGO_NOT_CONNECTED' });
   });

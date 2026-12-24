@@ -14,12 +14,14 @@ import {
   LAB_DATABASE,
   labClient,
   labConfig,
+  SHARDED,
   shardCollection,
   SLOW_FILTER,
   TOPOLOGIES
 } from './testing/mongoLab';
 
-const [SOLO, REPLICA_SET, SHARDED] = [27117, 27118, 27120];
+/** No router: that one has no profiler. */
+const SERVER = TOPOLOGIES[0][1];
 const PREFIX = `m8b_${process.pid}`;
 /** A database of this run alone: the profiler and its records belong to a database. */
 const PROFILED = `${PREFIX}_profiled`;
@@ -134,7 +136,9 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('on a %s', (topology, port) => {
     await as(port, 'root', async adapter => {
       const { kind, totals, collections, indexes } = await run.database(adapter);
       expect(kind).toBe(
-        { [SOLO]: 'standalone', [REPLICA_SET]: 'replicaSet', [SHARDED]: 'sharded' }[port]
+        { standalone: 'standalone', 'replica set': 'replicaSet', 'sharded cluster': 'sharded' }[
+          topology
+        ]
       );
       expect(read(totals).documents).toBeGreaterThanOrEqual(2_000);
       const size = read(collections).items.find(item => item.collection === collection);
@@ -333,7 +337,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('on a %s', (topology, port) => {
 describe.skipIf(!isLabUp)('the profiler', () => {
   let root: MongoClient;
   beforeAll(async () => {
-    root = await labClient(SOLO, 'root');
+    root = await labClient(SERVER, 'root');
   });
   afterAll(async () => {
     await root.db(PROFILED).command({ profile: 0, slowms: 100 });
@@ -343,7 +347,7 @@ describe.skipIf(!isLabUp)('the profiler', () => {
 
   it('is off until the user turns it on, and then shows slow operations', async () => {
     await insertNumbered(root.db(PROFILED).collection('items'), 200);
-    await as(SOLO, 'root', async adapter => {
+    await as(SERVER, 'root', async adapter => {
       const state = async () => {
         const slow = await run.slow(adapter, PROFILED);
         if (slow.kind === 'router') throw new Error('Not a router');
@@ -389,7 +393,7 @@ describe.skipIf(!isLabUp)('a read-only connection', () => {
   const overrides = { mongoOptions: { readOnly: true } };
 
   it('is told why nothing can be stopped or changed, and the host refuses both', async () => {
-    const adapter = await connectToLab(SOLO, { user: 'root', ...overrides });
+    const adapter = await connectToLab(SERVER, { user: 'root', ...overrides });
     try {
       expect((await run.operations(adapter)).stopRefusal).toBe('This connection is read-only.');
       expect(await run.slow(adapter)).toMatchObject({
@@ -399,7 +403,7 @@ describe.skipIf(!isLabUp)('a read-only connection', () => {
       await adapter.disconnect();
     }
     // The worker host refuses an op with `writes` where the pack says that the connection only reads.
-    expect(isReadOnly?.(labConfig(SOLO, overrides))).toBe(true);
+    expect(isReadOnly?.(labConfig(SERVER, overrides))).toBe(true);
     const writing = Object.entries(ops ?? {}).filter(([, op]) => op?.writes);
     expect(writing.map(([name]) => name)).toEqual(
       expect.arrayContaining(['mongo.killOp', 'mongo.setProfiling'])

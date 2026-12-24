@@ -23,6 +23,9 @@ import {
   TOPOLOGIES
 } from './testing/mongoLab';
 
+// Changing collections on a sharded 7.0 takes seconds when other tests run beside it.
+vi.setConfig({ testTimeout: 30_000 });
+
 const PREFIX = `m8a_${process.pid}`;
 const ORDERS = `${PREFIX}_orders`;
 const CUSTOMERS = `${PREFIX}_customers`;

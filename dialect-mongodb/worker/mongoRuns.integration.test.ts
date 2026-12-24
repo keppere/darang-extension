@@ -7,6 +7,7 @@ import { MongoRuns, type MongoRunCallOptions } from './mongoRuns';
 import {
   connectToLab,
   insertNumbered,
+  isFullLab,
   isLabUp,
   LAB_DATABASE,
   LAB_LOGIN,
@@ -180,7 +181,7 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('Stop on a %s', (name, port) => {
   }, 20_000);
 });
 
-describe.skipIf(!isLabUp)('Stop on a replica set that reads from its secondary', () => {
+describe.runIf(isFullLab)('Stop on a replica set that reads from its secondary', () => {
   it('reaches the member the operation runs on', async () => {
     const primary = await labClient(27118, 'root');
     const secondary = await labClient(27119, 'root');

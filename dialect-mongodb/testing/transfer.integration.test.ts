@@ -15,9 +15,11 @@ import { readBson } from '@ext/dialect-mongodb/worker/bsonReader';
 import type { MongoAdapter } from '@ext/dialect-mongodb/worker/MongoAdapter';
 import {
   connectToLab,
+  hasShardedLab,
   isLabUp,
   LAB_DATABASE as database,
   labClient,
+  SHARDED,
   shardCollection,
   SLOW_FILTER,
   TOPOLOGIES
@@ -368,13 +370,13 @@ describe.runIf(isLabUp).each(TOPOLOGIES)('import and export on a %s', (_name, po
   });
 });
 
-describe.runIf(isLabUp)('import into a collection sharded by another field', () => {
-  it('finds the documents to replace by _id and shard key', async () => {
+describe.runIf(hasShardedLab)('import into a collection sharded by another field', () => {
+  it('finds the documents to replace by _id and shard key', { timeout: 30_000 }, async () => {
     const collection = `${PREFIX}_sharded`;
     const [adapter, client, root] = await Promise.all([
-      connectToLab(27120),
-      labClient(27120),
-      labClient(27120, 'root')
+      connectToLab(SHARDED),
+      labClient(SHARDED),
+      labClient(SHARDED, 'root')
     ]);
     try {
       await shardCollection(root, collection, { region: 1 });

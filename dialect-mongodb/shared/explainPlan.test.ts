@@ -227,6 +227,15 @@ describe('shapes built by hand', () => {
     expect(plan.error).toBe('operation exceeded time limit');
   });
 
+  it('says why the query failed on a shard, which a router tells nowhere else', () => {
+    const plan = planOf(`{ queryPlanner: { winningPlan: { stage: "SINGLE_SHARD",
+      shards: [{ shardName: "s1", winningPlan: { stage: "COLLSCAN" } }] } },
+      executionStats: { nReturned: 7, executionStages: { stage: "SINGLE_SHARD", shards: [
+        { shardName: "s1", executionSuccess: false, errorMessage: "operation exceeded time limit",
+          executionStages: { stage: "COLLSCAN" } }] } } }`);
+    expect(plan.error).toBe('operation exceeded time limit');
+  });
+
   it('does not take a projected field called "stage" for a stage', () => {
     const plan = planOf(`{ queryPlanner: { winningPlan: { stage: "PROJECTION_DEFAULT",
       transformBy: { stage: "$phase" }, inputStage: { stage: "COLLSCAN" } } } }`);

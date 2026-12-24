@@ -9,6 +9,7 @@ import type { ConnectionConfig } from '@shared/types/connection.types';
 import { classifyMongoConnectError, parseMongoUri } from '@ext/dialect-mongodb/shared';
 import { MongoAdapter } from './MongoAdapter';
 import { startSrvDns } from './testing/fakeSrvDns';
+import { isFullLab, TOPOLOGIES } from './testing/mongoLab';
 
 // Runs against the MongoDB lab of the darang repository (`e2e/mongo-lab/lab.sh up`): set MONGO_LAB_KEYS to its `.keys`
 // folder. The login is the lab's own test user.
@@ -19,7 +20,6 @@ const DATABASE = `m1b_${process.pid}`;
 const STANDALONE = 27117;
 const PRIMARY = 27118;
 const SECONDARY = 27119;
-const ROUTER = 27120;
 /** Nothing listens here. */
 const DEAD = 1;
 
@@ -79,7 +79,7 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
 
   beforeAll(async () => {
     await Promise.all(
-      [STANDALONE, PRIMARY, ROUTER].map(port =>
+      TOPOLOGIES.map(([, port]) =>
         asRoot(port, async client => {
           const db = client.db(DATABASE);
           await db
@@ -95,9 +95,7 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
 
   afterAll(async () => {
     await Promise.all(
-      [STANDALONE, PRIMARY, ROUTER].map(port =>
-        asRoot(port, client => client.db(DATABASE).dropDatabase())
-      )
+      TOPOLOGIES.map(([, port]) => asRoot(port, client => client.db(DATABASE).dropDatabase()))
     );
   });
 
@@ -105,11 +103,7 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
     await Promise.all(open.splice(0).map(adapter => adapter.disconnect()));
   });
 
-  describe.each([
-    ['standalone', STANDALONE],
-    ['replica set', PRIMARY],
-    ['sharded cluster', ROUTER]
-  ])('%s', (_name, port) => {
+  describe.each(TOPOLOGIES)('%s', (_name, port) => {
     it('connects, reports its version and lists databases, collections and views', async () => {
       const adapter = await connect(config(port));
       expect(await adapter.ping()).toBe(true);
@@ -136,37 +130,46 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
     });
   });
 
-  it('shows a user with rights on one database only that one', async () => {
+  it.runIf(isFullLab)('shows a user with rights on one database only that one', async () => {
     const adapter = await connect(config(STANDALONE, { user: 'app' }));
     expect(await adapter.getDatabases()).not.toContain(DATABASE);
   });
 
-  it('reads a secondary it connects to directly, and says that it is one', async () => {
-    const adapter = await connect(config(SECONDARY));
-    expect(await adapter.getVersion()).toMatch(/\(secondary, read-only\)$/);
-    expect(await adapter.getConnectionNote()).toContain('secondary');
-    expect(await adapter.getDatabases()).toContain('admin');
-  });
+  it.runIf(isFullLab)(
+    'reads a secondary it connects to directly, and says that it is one',
+    async () => {
+      const adapter = await connect(config(SECONDARY));
+      expect(await adapter.getVersion()).toMatch(/\(secondary, read-only\)$/);
+      expect(await adapter.getConnectionNote()).toContain('secondary');
+      expect(await adapter.getDatabases()).toContain('admin');
+    }
+  );
 
-  it('connects through one of several servers and names the one that did not answer', async () => {
-    const several = (seeds: string) =>
-      config(PRIMARY, { mongoOptions: { servers: 'several', seeds } });
-    const healthy = await connect(several(`localhost:${SECONDARY}`));
-    expect(await healthy.getConnectionNote()).toBe('All 2 servers answer.');
-    const partial = await connect(several(`localhost:${DEAD}`));
-    expect(await partial.getConnectionNote()).toBe(`No answer from localhost:${DEAD}.`);
-  });
+  it.runIf(isFullLab)(
+    'connects through one of several servers and names the one that did not answer',
+    async () => {
+      const several = (seeds: string) =>
+        config(PRIMARY, { mongoOptions: { servers: 'several', seeds } });
+      const healthy = await connect(several(`localhost:${SECONDARY}`));
+      expect(await healthy.getConnectionNote()).toBe('All 2 servers answer.');
+      const partial = await connect(several(`localhost:${DEAD}`));
+      expect(await partial.getConnectionNote()).toBe(`No answer from localhost:${DEAD}.`);
+    }
+  );
 
-  it('reports a refused port at once instead of after the selection timeout', async () => {
-    const started = Date.now();
-    expect(await failure(config(DEAD, { connectTimeoutSec: 30 }))).toMatchObject({
-      code: 'ECONNREFUSED',
-      message: expect.stringContaining(`localhost:${DEAD}`)
-    });
-    expect(Date.now() - started).toBeLessThan(5_000);
-  });
+  it.runIf(isFullLab)(
+    'reports a refused port at once instead of after the selection timeout',
+    async () => {
+      const started = Date.now();
+      expect(await failure(config(DEAD, { connectTimeoutSec: 30 }))).toMatchObject({
+        code: 'ECONNREFUSED',
+        message: expect.stringContaining(`localhost:${DEAD}`)
+      });
+      expect(Date.now() - started).toBeLessThan(5_000);
+    }
+  );
 
-  it('checks the server certificate as the TLS mode says', async () => {
+  it.runIf(isFullLab)('checks the server certificate as the TLS mode says', async () => {
     const withTls = (sslConfig: ConnectionConfig['sslConfig']) => config(STANDALONE, { sslConfig });
     await connect(withTls({ mode: 'require' }));
     await connect(withTls({ mode: 'verify-ca', caCertPath: keyFile('ca.pem') }));
@@ -177,7 +180,7 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
     expect((await failure(withTls({ mode: 'verify-ca' }))).code).toMatch(/CERT|ISSUER/);
   });
 
-  it('signs in with an X.509 certificate instead of a password', async () => {
+  it.runIf(isFullLab)('signs in with an X.509 certificate instead of a password', async () => {
     const adapter = await connect(
       config(STANDALONE, {
         user: '',
@@ -194,7 +197,7 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
     expect(await adapter.getDatabases()).not.toContain(DATABASE);
   });
 
-  describe('through a tunnel', () => {
+  describe.runIf(isFullLab)('through a tunnel', () => {
     let folder: string;
     const servers: net.Server[] = [];
 
@@ -245,7 +248,7 @@ describe.skipIf(!KEYS)('MongoAdapter against the lab', () => {
     });
   });
 
-  describe('through a DNS name (SRV)', () => {
+  describe.runIf(isFullLab)('through a DNS name (SRV)', () => {
     const systemServers = dns.getServers();
     let stop: () => Promise<void>;
 
