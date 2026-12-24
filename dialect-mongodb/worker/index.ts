@@ -5,14 +5,17 @@ import { MongoAdapter } from './MongoAdapter';
 import { mongoWorkerOps } from './ops';
 import { mongoIndexOps } from './ops.indexes';
 import { mongoSchemaOps } from './ops.schema';
+import { mongoValidationOps } from './ops.validation';
 
 export const { core, createAdapter, ops, isReadOnly } = defineWorkerExtension<MongoAdapter>({
   kind: 'dialect',
   core: mongoCore,
   createAdapter: () => new MongoAdapter(),
-  ops: { ...mongoWorkerOps, ...mongoSchemaOps, ...mongoIndexOps } satisfies Record<
-    MongoOpId,
-    unknown
-  >,
+  ops: {
+    ...mongoWorkerOps,
+    ...mongoSchemaOps,
+    ...mongoIndexOps,
+    ...mongoValidationOps
+  } satisfies Record<MongoOpId, unknown>,
   isReadOnly: config => isMongoReadOnly(config)
 });

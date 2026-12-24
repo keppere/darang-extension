@@ -56,7 +56,7 @@ const OPERATORS: readonly (readonly [name: string, detail: string, value: string
 ];
 
 /** An open bracket, and what is known of where the cursor is inside it. */
-interface Frame {
+export interface Frame {
   readonly bracket: '{' | '[' | '(';
   /** The key whose value this bracket opens; undefined at the start and inside arrays. */
   readonly under?: string;
@@ -66,7 +66,7 @@ interface Frame {
 }
 
 /** What is being typed at the cursor: a bare word, or the inside of a string that is still open. */
-interface Word {
+export interface Word {
   readonly from: number;
   readonly text: string;
   readonly quote?: string;
@@ -80,7 +80,7 @@ interface Place {
 const WORD_RE = /[\p{L}\p{N}_$.]/u;
 
 /** Undefined where nothing can be offered: inside a comment, or after text that is no filter. */
-function placeAt(text: string, cursor: number): Place | undefined {
+export function placeAt(text: string, cursor: number): Place | undefined {
   const frames: Frame[] = [];
   let at = 0;
   let lastWord = '';
@@ -217,7 +217,7 @@ function isBareStart(typed: string): boolean {
 }
 
 /** An open quote that an editor or the user already closed goes with it. */
-function closedEnd(text: string, cursor: number, { quote }: Word): number {
+export function closedEnd(text: string, cursor: number, { quote }: Word): number {
   return quote && text[cursor] === quote ? cursor + 1 : cursor;
 }
 

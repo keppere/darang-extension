@@ -26,6 +26,16 @@ import {
   type MongoRenameCollectionRequest,
   type MongoSchemaAnalysis
 } from './schemaOps';
+import {
+  VALIDATION_ACTIONS,
+  VALIDATION_LEVELS,
+  type MongoSetValidatorRequest,
+  type MongoSetValidatorResult,
+  type MongoTestValidatorRequest,
+  type MongoValidation,
+  type MongoValidationRules,
+  type MongoValidatorTest
+} from './validationOps';
 
 export interface MongoCollectionTarget {
   readonly database: string;
@@ -178,6 +188,9 @@ declare module '@host/shared/dialects/ops' {
     'mongo.createIndex': { req: MongoCreateIndexRequest; res: MongoCreateIndexResult };
     'mongo.setIndexHidden': { req: MongoSetIndexHiddenRequest; res: MongoDone };
     'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDone };
+    'mongo.readValidator': { req: MongoCollectionTarget; res: MongoValidation };
+    'mongo.testValidator': { req: MongoTestValidatorRequest; res: MongoValidatorTest };
+    'mongo.setValidator': { req: MongoSetValidatorRequest; res: MongoSetValidatorResult };
   }
 }
 
@@ -474,6 +487,32 @@ function parseSetIndexHidden(value: unknown): MongoSetIndexHiddenRequest {
   return { ...parseIndexTarget(r), isHidden: requestBoolean(r.isHidden, 'isHidden') };
 }
 
+function parseValidationRules(value: unknown): MongoValidationRules {
+  const r = requestRecord(value, 'rules');
+  return {
+    validatorEjson: optionalText(r.validatorEjson, 'validatorEjson'),
+    level: requestOneOf(r.level, VALIDATION_LEVELS, 'level'),
+    action: requestOneOf(r.action, VALIDATION_ACTIONS, 'action')
+  };
+}
+
+function parseSetValidator(value: unknown): MongoSetValidatorRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    loaded: parseValidationRules(r.loaded),
+    rules: parseValidationRules(r.rules)
+  };
+}
+
+function parseTestValidator(value: unknown): MongoTestValidatorRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseCollectionTarget(r),
+    validatorEjson: requestText(r.validatorEjson, 'validatorEjson')
+  };
+}
+
 /**
  * Every op the window may call through `mongodb:call`, with its check. A new op is added here, to `DialectOps` and to
  * the worker's table.
@@ -493,7 +532,10 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.listIndexes': parseCollectionTarget,
   'mongo.createIndex': parseCreateIndex,
   'mongo.setIndexHidden': parseSetIndexHidden,
-  'mongo.dropIndex': parseIndexTarget
+  'mongo.dropIndex': parseIndexTarget,
+  'mongo.readValidator': parseCollectionTarget,
+  'mongo.testValidator': parseTestValidator,
+  'mongo.setValidator': parseSetValidator
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;
