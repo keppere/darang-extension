@@ -61,6 +61,8 @@ export class MongoAdapterCore {
   private session = 0;
   private version: string | null = null;
   private isDirectSecondary = false;
+  /** The running queries, by the caller's id for them. */
+  protected readonly queries = new Map<string | symbol, AbortController>();
   /** The field sample that is running, if any (`getColumns`). */
   protected sampling: Promise<unknown> = Promise.resolve();
 
@@ -187,6 +189,7 @@ export class MongoAdapterCore {
   }
 
   async ping(): Promise<boolean> {
+    if (!this.client) return false;
     await this.run(client => adminCommand(client, { ping: 1 }));
     return true;
   }

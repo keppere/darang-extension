@@ -1,33 +1,32 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ConnectionConfig } from '@shared/types/connection.types';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { MongoClient } from 'mongodb';
 import type { FieldInfo, QueryResult } from '@shared/types/query.types';
 import type { QueryExecOptions } from '@host/worker/dialect';
-import { MongoAdapter } from './MongoAdapter';
+import type { MongoAdapter } from './MongoAdapter';
+import {
+  connectToLab,
+  insertNumbered,
+  isLabUp,
+  LAB_DATABASE as DATABASE,
+  labClient,
+  SLOW_FILTER,
+  TOPOLOGIES
+} from './testing/mongoLab';
 
-// Runs against the MongoDB lab, as MongoAdapter.integration.test.ts does.
-const LAB = process.env.MONGO_LAB_KEYS;
-const PASSWORD = '123456';
-const DATABASE = `m4_${process.pid}`;
+/** `app` may use one database, so every collection has a name of this run. */
+const PREFIX = `m4_${process.pid}_`;
 
-const SERVERS = [
-  ['standalone', 27117],
-  ['replica set', 27118],
-  ['sharded cluster', 27120]
-] as const;
+describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, port) => {
+  let adapter: MongoAdapter;
+  let root: MongoClient;
 
-describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => {
-  const adapter = new MongoAdapter();
-  const config: ConnectionConfig = {
-    id: `m4-${port}`,
-    name: 'MongoDB',
-    dialect: 'mongodb',
-    host: 'localhost',
-    port,
-    user: 'root'
-  };
-
+  const own = (text: string) =>
+    text.replace(
+      /\bdb\.(orders|writes|partial|many|refused|doomed|unparsed|slow)\b/g,
+      `db.${PREFIX}$1`
+    );
   const run = (text: string, opts?: QueryExecOptions): Promise<QueryResult> =>
-    adapter.query(text, undefined, DATABASE, undefined, undefined, 'mongo', undefined, opts);
+    adapter.query(own(text), undefined, DATABASE, undefined, undefined, 'mongo', undefined, opts);
   const confirmed = (text: string) => run(text, { confirmed: true });
   const codeOf = (work: Promise<unknown>) =>
     work.then(
@@ -37,7 +36,8 @@ describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => 
   const rowsOf = async (text: string) => (await run(text)).rows;
 
   beforeAll(async () => {
-    await adapter.connect(config, PASSWORD);
+    root = await labClient(port, 'root');
+    adapter = await connectToLab(port);
     await run(`db.orders.insertMany([
       { _id: 1, status: "paid", total: 10, at: ISODate("2026-01-02T03:04:05.678Z") },
       { _id: 2, status: "open", total: 20, note: null },
@@ -46,8 +46,12 @@ describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => 
   });
 
   afterAll(async () => {
-    await confirmed('db.dropDatabase()');
-    await adapter.disconnect();
+    await adapter?.disconnect();
+    const db = root?.db(DATABASE);
+    for (const { name } of (await db?.listCollections({}, { nameOnly: true }).toArray()) ?? []) {
+      if (name.startsWith(PREFIX)) await db.dropCollection(name);
+    }
+    await root?.close();
   });
 
   it('finds documents as rows', async () => {
@@ -100,17 +104,32 @@ describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => 
   it('runs commands of the database and of admin', async () => {
     expect(JSON.stringify(await rowsOf('db.runCommand({ ping: 1 })'))).toContain('ok');
     expect(JSON.stringify(await rowsOf('db.adminCommand({ buildInfo: 1 })'))).toContain('version');
-    expect(await rowsOf('db.runCommand({ find: "orders", filter: { _id: 1 } })')).toMatchObject([
-      { _id: 1 }
-    ]);
-    expect(JSON.stringify(await rowsOf('db.getCollectionNames()'))).toContain('orders');
+    expect(
+      await rowsOf(`db.runCommand({ find: "${PREFIX}orders", filter: { _id: 1 } })`)
+    ).toMatchObject([{ _id: 1 }]);
+    expect(JSON.stringify(await rowsOf('db.getCollectionNames()'))).toContain(`${PREFIX}orders`);
   });
 
   it('lists, creates, hides and drops indexes', async () => {
     await run('db.orders.createIndex({ status: 1, total: -1 }, { name: "by_status" })');
     const names = async () => JSON.stringify(await rowsOf('db.orders.getIndexes()'));
     expect(await names()).toContain('by_status');
-    await confirmed('db.orders.hideIndex("by_status")');
+    // `app` may not change an index.
+    const admin = await connectToLab(port, { user: 'root' });
+    try {
+      await admin.query(
+        own('db.orders.hideIndex("by_status")'),
+        undefined,
+        DATABASE,
+        undefined,
+        undefined,
+        'mongo',
+        undefined,
+        { confirmed: true }
+      );
+    } finally {
+      await admin.disconnect();
+    }
     expect(await names()).toContain('hidden');
     expect(await codeOf(confirmed('db.orders.dropIndex("*")'))).not.toBe('it ran');
     await confirmed('db.orders.dropIndex("by_status")');
@@ -153,7 +172,7 @@ describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => 
     expect(result.additionalResults).toHaveLength(1);
     expect(result.additionalResults?.[0]).toMatchObject({
       rows: [{ _id: 1 }],
-      sql: 'db.orders.find({ _id: 1 })'
+      sql: own('db.orders.find({ _id: 1 })')
     });
     await expect(run('db.orders.find(); db.orders.find({ $bad: 1 })')).rejects.toThrow(
       /Statement 2 of 2/
@@ -166,7 +185,7 @@ describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => 
     const batches: number[] = [];
     let fields: FieldInfo[] = [];
     const result = await adapter.query(
-      'db.many.find()',
+      own('db.many.find()'),
       undefined,
       DATABASE,
       rows => batches.push(rows.length),
@@ -182,19 +201,22 @@ describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => 
     expect(result).toMatchObject({ rows: [], rowCount: 1_100, truncated: true });
 
     // The cursor is closed: nothing of this read is left open on the server.
-    const open = await rowsOf(`db.adminCommand({ aggregate: 1, cursor: {}, pipeline: [
-      { $currentOp: { idleCursors: true } }, { $match: { type: "idleCursor", ns: "${DATABASE}.many" } }
-    ] })`);
+    const open = await root
+      .db('admin')
+      .aggregate([
+        { $currentOp: { allUsers: true, idleCursors: true } },
+        { $match: { type: 'idleCursor', ns: `${DATABASE}.${PREFIX}many` } }
+      ])
+      .toArray();
     expect(open).toEqual([]);
   });
 
   it('refuses writes on a read-only run and connection before anything runs', async () => {
     const text = 'db.refused.find(); db.refused.insertOne({ a: 1 })';
     expect(await codeOf(run(text, { readOnly: true, confirmed: true }))).toBe('MONGO_READ_ONLY');
-    const readOnly = new MongoAdapter();
-    await readOnly.connect({ ...config, mongoOptions: { readOnly: true } }, PASSWORD);
+    const readOnly = await connectToLab(port, { mongoOptions: { readOnly: true } });
     try {
-      expect(await codeOf(readOnly.query(text, undefined, DATABASE))).toBe('MONGO_READ_ONLY');
+      expect(await codeOf(readOnly.query(own(text), undefined, DATABASE))).toBe('MONGO_READ_ONLY');
     } finally {
       await readOnly.disconnect();
     }
@@ -209,6 +231,17 @@ describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => 
     expect(await rowsOf('db.doomed.countDocuments({})')).toEqual([{ count: 0 }]);
   });
 
+  it('repeats no password or document when the server refuses a command', async () => {
+    const refusal = (text: string) =>
+      confirmed(text).then(
+        () => 'it ran',
+        (err: Error) => err.message
+      );
+    const createUser = 'db.runCommand({ createUser: "m4", pwd: "s3cret-Pa55", roles: [] })';
+    expect(await refusal(createUser)).toMatch(/not authorized .* command createUser$/);
+    expect(await refusal('db.orders.hideIndex("by_status")')).toMatch(/ command collMod$/);
+  });
+
   it('refuses text with a mistake, by its position, before anything runs', async () => {
     const work = run('db.unparsed.insertOne({ a: 1 })\ndb.unparsed.fnd()');
     await expect(work).rejects.toMatchObject({
@@ -219,11 +252,77 @@ describe.skipIf(!LAB).each(SERVERS)('MongoDB queries on a %s', (_name, port) => 
   });
 
   it('names the fields of a collection from its documents', async () => {
-    const columns = await adapter.getColumns(DATABASE, 'orders');
+    const columns = await adapter.getColumns(DATABASE, `${PREFIX}orders`);
     expect(columns.map(({ name }) => name)).toEqual(
       expect.arrayContaining(['_id', 'status', 'total', 'at', 'items', 'items.sku'])
     );
     expect(columns.find(({ name }) => name === '_id')?.isPrimaryKey).toBe(true);
     expect(await adapter.getColumns(DATABASE, 'no_such_collection')).toEqual([]);
+  });
+
+  it('takes the options a run adds in every read command', async () => {
+    const commands = [
+      '{ count: "x" }',
+      '{ distinct: "x", key: "a" }',
+      '{ aggregate: "x", pipeline: [], cursor: {} }',
+      '{ listCollections: 1 }',
+      '{ listIndexes: "PREFIXorders" }',
+      '{ collStats: "PREFIXorders" }',
+      '{ dbStats: 1 }',
+      '{ connectionStatus: 1 }',
+      '{ buildInfo: 1 }',
+      '{ hello: 1 }',
+      '{ explain: { find: "x" } }'
+    ];
+    for (const command of commands) {
+      const result = await run(`db.runCommand(${command.replace('PREFIX', PREFIX)})`);
+      expect(result.fields.length, command).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  describe('Stop', () => {
+    const slow = JSON.stringify(SLOW_FILTER);
+    const running = () =>
+      root
+        .db('admin')
+        .aggregate([
+          { $currentOp: { allUsers: true } },
+          { $match: { ns: `${DATABASE}.${PREFIX}slow` } }
+        ])
+        .toArray();
+    const until = (count: 'some' | 'none') =>
+      vi.waitFor(async () => expect((await running()).length > 0).toBe(count === 'some'), {
+        timeout: 5_000,
+        interval: 50
+      });
+
+    beforeAll(() => insertNumbered(root.db(DATABASE).collection(`${PREFIX}slow`), 3_000));
+
+    it.each([
+      ['a slow read', `db.slow.find(${slow})`],
+      ['a slow write', `db.slow.updateMany(${slow}, { $set: { touched: true } })`]
+    ])('ends %s on the server and lets the next query run', async (_what, text) => {
+      const work = codeOf(run(text, { queryId: 'q1', confirmed: true }));
+      await until('some');
+      expect(await adapter.cancelQuery('another')).toBe(false);
+      expect(await adapter.cancelQuery('q1')).toBe(true);
+      expect(await work).toBe('ECANCEL');
+      await until('none');
+      expect(await adapter.cancelQuery('q1')).toBe(false);
+
+      const touched = await rowsOf('db.slow.countDocuments({ touched: true })');
+      expect(touched[0].count).toBeLessThan(3_000);
+      expect(await rowsOf('db.slow.countDocuments({ touched: true })')).toEqual(touched);
+    });
+
+    it('stops every query of the connection, and the statements after the running one', async () => {
+      const work = codeOf(run(`db.slow.find(${slow}); db.writes.insertOne({ _id: "after stop" })`));
+      await until('some');
+      await adapter.terminate();
+      expect(await work).toBe('ECANCEL');
+      expect(await rowsOf('db.writes.countDocuments({ _id: "after stop" })')).toEqual([
+        { count: 0 }
+      ]);
+    });
   });
 });

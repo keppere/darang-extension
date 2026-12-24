@@ -39,18 +39,12 @@ import {
   toDriverValue,
   TYPED_READ
 } from './mongoDriverValues';
-
-/** What one run adds to every driver call: how it is found again on the server, and how long it may take. */
-export interface MongoRunOptions {
-  readonly session?: ClientSession;
-  readonly comment?: string;
-  readonly maxTimeMS?: number;
-}
+import type { MongoRun, MongoRunCallOptions } from './mongoRuns';
 
 export interface MongoCommandContext {
   readonly client: MongoClient;
   readonly database: string;
-  readonly run: MongoRunOptions;
+  readonly run: MongoRun;
   /** Reading stops here and the cursor is closed. */
   readonly rowCap: number;
   /** Reading stops here too: what is read is held in memory. */
@@ -64,6 +58,17 @@ export interface MongoCommandOutcome {
   readonly truncated?: boolean;
   readonly messages?: readonly string[];
 }
+
+/**
+ * What one run adds to each driver call. Only reads get its time limit: a write or an index build cut off by a clock is
+ * left half done, and shell syntax has no option to give it longer. Stop ends those.
+ */
+function runOptions(command: MongoCommand, { run }: MongoCommandContext): RunOptions {
+  const { maxTimeMS, ...options } = run.options();
+  return guardMongoCommand(command).access === 'read' ? { ...options, maxTimeMS } : options;
+}
+
+type RunOptions = Omit<MongoRunCallOptions, 'maxTimeMS'> & Partial<MongoRunCallOptions>;
 
 /** The command's own options with JavaScript values where the driver expects them. */
 function driverOptions(command: MongoCommand): Document {
@@ -142,7 +147,7 @@ function openCursor(
   db: Db,
   context: MongoCommandContext
 ): AbstractCursor<Document> {
-  const options = { ...context.run, ...driverOptions(command), ...TYPED_READ };
+  const options = { ...runOptions(command, context), ...driverOptions(command), ...TYPED_READ };
   if (command.kind === 'find') {
     const asked = Number((options as { limit?: number }).limit ?? 0);
     // One more than the cap tells whether there was more. A limit of 0 means none.
@@ -212,7 +217,7 @@ function explain(
   db: Db,
   context: MongoCommandContext
 ): Promise<Document> {
-  const options = { ...context.run, ...driverOptions(command), ...TYPED_READ };
+  const options = { ...runOptions(command, context), ...driverOptions(command), ...TYPED_READ };
   switch (command.kind) {
     case 'find':
       return db
@@ -268,20 +273,26 @@ function fieldRows(entries: readonly MongoEntry[]): MongoCommandOutcome {
 async function runServerCommand(
   command: MongoCommandOf<'runCommand' | 'adminCommand'>,
   db: Db,
-  { client, run }: MongoCommandContext
+  context: MongoCommandContext
 ): Promise<MongoCommandOutcome> {
+  const { session, comment, maxTimeMS } = runOptions(command, context);
   const isRead = guardMongoCommand(command).access === 'read';
-  const answer = await db.command(toDriverDocument(command.command), {
-    ...(run.session ? { session: run.session } : {}),
+  // The driver adds nothing to a command but its session.
+  const sent = withDefaults(command.command, {
+    comment: mongoString(comment),
+    ...(maxTimeMS === undefined ? {} : { maxTimeMS: { kind: 'int', text: String(maxTimeMS) } })
+  });
+  const answer = await db.command(toDriverDocument(sent), {
+    session,
     // The driver sends a command to the primary unless told otherwise.
-    ...(isRead ? { readPreference: client.readPreference } : {}),
+    ...(isRead ? { readPreference: context.client.readPreference } : {}),
     ...TYPED_READ
   });
   const document = fromDriverDocument(answer);
   const cursor = objectEntry(document, 'cursor');
   const batch = cursor?.kind === 'object' ? objectEntry(cursor, 'firstBatch') : undefined;
   if (cursor?.kind !== 'object' || batch?.kind !== 'array') return reply(answer);
-  const hasMore = await closeServerCursor(cursor, db, run);
+  const hasMore = await closeServerCursor(cursor, db, session);
   return {
     documents: batch.items.filter(item => item.kind === 'object'),
     ...(hasMore
@@ -290,20 +301,25 @@ async function runServerCommand(
   };
 }
 
+function withDefaults(
+  document: MongoObject,
+  defaults: Readonly<Record<string, MongoValue>>
+): MongoObject {
+  const missing = Object.entries(defaults).filter(([name]) => !objectEntry(document, name));
+  return mongoObject([...document.entries, ...missing]);
+}
+
 /** A command that opens a cursor leaves it on the server; only its first batch is shown. */
 async function closeServerCursor(
   cursor: MongoObject,
   db: Db,
-  { session }: MongoRunOptions
+  session: ClientSession
 ): Promise<boolean> {
   const id = objectEntry(cursor, 'id');
   const namespace = objectEntry(cursor, 'ns');
   if (id?.kind !== 'long' || id.text === '0' || namespace?.kind !== 'string') return false;
   const collection = namespace.value.slice(namespace.value.indexOf('.') + 1);
-  await db.command(
-    { killCursors: collection, cursors: [toDriverValue(id)] },
-    { ...(session ? { session } : {}) }
-  );
+  await db.command({ killCursors: collection, cursors: [toDriverValue(id)] }, { session });
   return true;
 }
 
@@ -323,7 +339,7 @@ async function runOnDatabase(
   db: Db,
   context: MongoCommandContext
 ): Promise<MongoCommandOutcome> {
-  const { run } = context;
+  const run = runOptions(command, context);
   switch (command.kind) {
     case 'getCollectionNames': {
       const options = { ...run, nameOnly: true, authorizedCollections: true } as const;
@@ -353,7 +369,7 @@ async function runOnDatabase(
       return done('created', command.collection);
     case 'killOp': {
       const op = toDriverValue(command.opId);
-      return reply(await db.admin().command({ killOp: 1, op }, TYPED_READ));
+      return reply(await db.admin().command({ killOp: 1, op }, { ...TYPED_READ, ...run }));
     }
     default:
       return command satisfies never;
@@ -379,7 +395,8 @@ async function runOnCollection(
   db: Db,
   context: MongoCommandContext
 ): Promise<MongoCommandOutcome> {
-  const options = { ...context.run, ...driverOptions(command) };
+  const run = runOptions(command, context);
+  const options = { ...run, ...driverOptions(command) };
   switch (command.kind) {
     case 'findOne': {
       const filter = toDriverDocument(command.filter);
@@ -408,7 +425,7 @@ async function runOnCollection(
         ...own,
         key: toDriverValue(key) as Document
       }));
-      const names = await collection.createIndexes(specs as never, context.run);
+      const names = await collection.createIndexes(specs as never, run);
       return fieldRows(names.map((name): MongoEntry => ['createdIndex', mongoString(name)]));
     }
     case 'drop':
@@ -420,7 +437,7 @@ async function runOnCollection(
     case 'dropIndexes':
     case 'hideIndex':
     case 'unhideIndex':
-      return changeIndexes(command, db, context.run);
+      return changeIndexes(command, db, run);
     default:
       return write(command, collection, options);
   }
@@ -452,20 +469,20 @@ function distinctValues(values: readonly unknown[], rowCap: number): MongoComman
 async function changeIndexes(
   command: MongoCommandOf<'dropIndex' | 'dropIndexes' | 'hideIndex' | 'unhideIndex'>,
   db: Db,
-  { session }: MongoRunOptions
+  { session, comment }: RunOptions
 ): Promise<MongoCommandOutcome> {
-  const options = { ...(session ? { session } : {}), ...TYPED_READ };
+  const options = { session, ...TYPED_READ };
   if (command.kind === 'dropIndex' || command.kind === 'dropIndexes') {
     const target = command.kind === 'dropIndex' ? command.index : command.indexes;
     if (command.kind === 'dropIndex' && target?.kind === 'string' && target.value === '*') {
       throw mongoError('MONGO_UNSUPPORTED', 'Use dropIndexes() to drop every index.');
     }
     const index = target ? toDriverValue(target) : '*';
-    return reply(await db.command({ dropIndexes: command.collection, index }, options));
+    return reply(await db.command({ dropIndexes: command.collection, index, comment }, options));
   }
   const named = command.index.kind === 'string' ? 'name' : 'keyPattern';
   const index = { [named]: toDriverValue(command.index), hidden: command.kind === 'hideIndex' };
-  return reply(await db.command({ collMod: command.collection, index }, options));
+  return reply(await db.command({ collMod: command.collection, index, comment }, options));
 }
 
 // ── Writes ──

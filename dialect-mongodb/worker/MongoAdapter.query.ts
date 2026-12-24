@@ -5,6 +5,7 @@
 import type { QueryMode } from '@host/shared/dialects/queryExecution';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import { log as rootLog } from '@host/worker/log';
+import { errorCode } from '@shared/utils/errors';
 import type { FieldInfo, QueryResult } from '@shared/types/query.types';
 import {
   asksBeforeDangerous,
@@ -39,6 +40,10 @@ export interface MongoAdapterQueryMixin {
     targetIndex?: string,
     opts?: QueryExecOptions
   ): Promise<QueryResult<T>>;
+  /** Stops one run on the server; false when it is not running. */
+  cancelQuery(queryId: string): Promise<boolean>;
+  /** Stops every query of this connection. */
+  terminate(): Promise<void>;
 }
 
 export const mongoAdapterQueryMixin: MongoAdapterQueryMixin & ThisType<MongoAdapter> = {
@@ -66,28 +71,48 @@ export const mongoAdapterQueryMixin: MongoAdapterQueryMixin & ThisType<MongoAdap
       commands: statements.map(({ command }) => command.kind)
     });
 
-    const results: QueryResult[] = [];
-    for (const [set, statement] of statements.entries()) {
-      const result = await this.run(client =>
-        runStatement(statement, text, {
-          client,
-          database: this.databaseFor(database),
-          run: {},
-          rowCap: opts?.maxRows ?? DEFAULT_ROW_CAP,
-          byteCap: RESULT_BYTE_CAP
-        })
-      ).catch((err: unknown) => {
-        throw withStatementNumber(err, set, statements.length);
-      });
-      results.push(
-        onRowBatch ? streamed(result, set, onRowBatch as OnRows<unknown>, onFields) : result
-      );
+    const stop = new AbortController();
+    const runId = opts?.queryId ?? Symbol('query');
+    this.queries.set(runId, stop);
+    try {
+      const results: QueryResult[] = [];
+      for (const [set, statement] of statements.entries()) {
+        const result = await this.runStoppable(
+          (client, run) =>
+            runStatement(statement, text, {
+              client,
+              database: this.databaseFor(database),
+              run,
+              rowCap: opts?.maxRows ?? DEFAULT_ROW_CAP,
+              byteCap: RESULT_BYTE_CAP
+            }),
+          { signal: stop.signal }
+        ).catch((err: unknown) => {
+          throw runFailure(err, set, statements.length);
+        });
+        results.push(
+          onRowBatch ? streamed(result, set, onRowBatch as OnRows<unknown>, onFields) : result
+        );
+      }
+      const [first, ...others] = results;
+      return {
+        ...(first ?? { rows: [], fields: [], rowCount: 0, executionTimeMs: 0, sql: '' }),
+        ...(others.length > 0 ? { additionalResults: others } : {})
+      } as QueryResult<T>;
+    } finally {
+      this.queries.delete(runId);
     }
-    const [first, ...others] = results;
-    return {
-      ...(first ?? { rows: [], fields: [], rowCount: 0, executionTimeMs: 0, sql: '' }),
-      ...(others.length > 0 ? { additionalResults: others } : {})
-    } as QueryResult<T>;
+  },
+
+  async cancelQuery(queryId) {
+    const stop = this.queries.get(queryId);
+    // The run itself says how the stop went.
+    stop?.abort();
+    return stop !== undefined;
+  },
+
+  async terminate() {
+    for (const stop of this.queries.values()) stop.abort();
   }
 };
 
@@ -141,10 +166,17 @@ function streamed(
   return { ...result, rows: [] };
 }
 
-/** Which of several statements failed; the ones before it have run. */
-function withStatementNumber(err: unknown, at: number, total: number): unknown {
+/** Which of several statements failed; the ones before it have run. A stopped run gets the host's code for that. */
+function runFailure(err: unknown, at: number, total: number): unknown {
   if (!(err instanceof Error)) return err;
-  const message = redactMongoUris(err.message);
+  const code = errorCode(err);
+  if (code === 'MONGO_STOPPED') return mongoError('ECANCEL', 'Query execution cancelled.');
+  if (code === 'MONGO_STOP_UNCONFIRMED') return mongoError('ESTOPUNCONFIRMED', err.message);
+  // The server repeats the whole command, documents included, when it is not allowed.
+  const message = redactMongoUris(err.message).replace(
+    /( to execute command) \{ "?(\w+)[\s\S]*$/,
+    '$1 $2'
+  );
   err.message = total > 1 ? `Statement ${at + 1} of ${total}: ${message}` : message;
   return err;
 }

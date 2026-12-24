@@ -6,6 +6,9 @@ import { isRecord } from '@shared/utils/guards';
 export type MongoErrorCode =
   /** The host asks the user and runs it again. */
   | 'ECONFIRM'
+  /** The host's codes for a run the user stopped, and for one that may go on in spite of it. */
+  | 'ECANCEL'
+  | 'ESTOPUNCONFIRMED'
   | 'MONGO_AUTH_UNSUPPORTED'
   | 'MONGO_CERTIFICATE'
   | 'MONGO_HOST'
