@@ -261,6 +261,8 @@ export class MongoAdapterCore {
     return isMongoReadOnly(this.config ?? undefined);
   }
 
+  readonly hasSparseRows = true;
+
   get asksFirst(): boolean {
     return asksBeforeDangerous(this.config ?? undefined);
   }
