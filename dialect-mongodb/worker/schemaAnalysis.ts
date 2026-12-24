@@ -61,6 +61,7 @@ export function analyseSchema(
       return {
         schema: analyser.schema(),
         examples: analyser.examples(),
+        ...(budgetName === 'full' && { choices: analyser.choices() }),
         budget: budgetName,
         source: isSample ? 'sample' : 'first',
         hasValidator:

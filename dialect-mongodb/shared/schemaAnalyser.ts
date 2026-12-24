@@ -12,6 +12,9 @@ import { objectEntry, type MongoObject, type MongoValue, type MongoValueKind } f
 export const MAX_SCHEMA_PATHS = 1000;
 const MAX_EXAMPLES = 3;
 const MAX_EXAMPLE_LENGTH = 40;
+/** A field with more different texts than this holds free text, not one of a few choices. */
+const MAX_CHOICES = 12;
+const MAX_CHOICE_LENGTH = 100;
 
 export interface InferredType {
   readonly type: MongoValueKind;
@@ -52,11 +55,18 @@ export interface PathExamples {
   readonly values: readonly string[];
 }
 
+/** Every value a field had, where it held only texts, and few different ones that came back. */
+export interface PathChoices {
+  readonly path: string;
+  readonly values: readonly string[];
+}
+
 export interface SchemaAnalyser {
   add(documents: readonly MongoObject[]): void;
   /** What the documents so far say. More can be added afterwards. */
   schema(): InferredSchema;
   examples(): readonly PathExamples[];
+  choices(): readonly PathChoices[];
 }
 
 /**
@@ -82,6 +92,8 @@ interface PathNode {
   dataKeys?: FieldNode;
   items?: PathNode;
   readonly examples: Set<string>;
+  /** The different texts, as long as they can be a few choices. */
+  texts?: Set<string>;
 }
 
 interface FieldNode extends PathNode {
@@ -94,7 +106,7 @@ interface FieldNode extends PathNode {
 }
 
 function pathNode(path: string): PathNode {
-  return { path, types: new Map(), fields: new Map(), examples: new Set() };
+  return { path, types: new Map(), fields: new Map(), examples: new Set(), texts: new Set() };
 }
 
 /** Without a document that has it, a field comes after all that have one. */
@@ -102,9 +114,9 @@ function fieldNode(path: string, name: string): FieldNode {
   return { ...pathNode(path), name, count: 0, firstSeen: Number.MAX_SAFE_INTEGER };
 }
 
-function childPath(parent: PathNode, name: string): string {
-  if (!/^[\p{L}_$][\p{L}\p{N}_$-]*$/u.test(name)) return `${parent.path}[${JSON.stringify(name)}]`;
-  return parent.path === '' ? name : `${parent.path}.${name}`;
+export function childPath(parent: string, name: string): string {
+  if (!/^[\p{L}_$][\p{L}\p{N}_$-]*$/u.test(name)) return `${parent}[${JSON.stringify(name)}]`;
+  return parent === '' ? name : `${parent}.${name}`;
 }
 
 class Analyser implements SchemaAnalyser {
@@ -143,6 +155,24 @@ class Analyser implements SchemaAnalyser {
     return found;
   }
 
+  choices(): PathChoices[] {
+    const found: PathChoices[] = [];
+    const visit = (node: PathNode) => {
+      const count = node.types.get('string') ?? 0;
+      const hasOnlyTexts = [...node.types].every(
+        ([type, seen]) => seen === 0 || type === 'string' || type === 'null'
+      );
+      const texts = node.texts ?? new Set();
+      if (hasOnlyTexts && texts.size > 0 && count >= 2 * texts.size) {
+        found.push({ path: node.path, values: [...texts].sort() });
+      }
+      childrenOf(node).forEach(visit);
+      if (node.items) visit(node.items);
+    };
+    visit(this.root);
+    return found;
+  }
+
   // ── Documents ──
 
   private readFields(node: PathNode, object: MongoObject): void {
@@ -159,6 +189,7 @@ class Analyser implements SchemaAnalyser {
 
   private readValue(node: PathNode, value: MongoValue): void {
     node.types.set(value.kind, (node.types.get(value.kind) ?? 0) + 1);
+    if (value.kind === 'string') noteText(node, value.value);
     if (value.kind === 'object') {
       this.readFields(node, value);
     } else if (value.kind === 'array') {
@@ -182,7 +213,7 @@ class Analyser implements SchemaAnalyser {
   private namedField(node: PathNode, name: string): FieldNode | undefined {
     const known = node.fields.get(name);
     if (known || !this.takePath()) return known;
-    const field = fieldNode(childPath(node, name), name);
+    const field = fieldNode(childPath(node.path, name), name);
     node.fields.set(name, field);
     return field;
   }
@@ -241,6 +272,12 @@ class Analyser implements SchemaAnalyser {
       for (const part of arrayItems(objectEntry(schema, combined))) this.readJsonSchema(node, part);
     }
   }
+}
+
+function noteText(node: PathNode, text: string): void {
+  if (!node.texts || node.texts.has(text)) return;
+  if (node.texts.size === MAX_CHOICES || text.length > MAX_CHOICE_LENGTH) node.texts = undefined;
+  else node.texts.add(text);
 }
 
 function objectEntries(value: MongoValue | undefined): MongoObject['entries'] {
