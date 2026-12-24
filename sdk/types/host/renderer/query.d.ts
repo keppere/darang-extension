@@ -117,6 +117,8 @@ declare function connectHostConnection(connectionId: string): Promise<{
 declare function listHostDatabases(connectionId: string): Promise<string[]>;
 /** Trigger background schema loading for `(connectionId, database)`. */
 declare function loadHostDatabaseSchema(connectionId: string, database: string): void;
+/** Forget what was read of `database` and show what the server has now, after a pack created or dropped something in it. */
+declare function refreshHostDatabaseSchema(connectionId: string, database: string): Promise<void>;
 /** Run a read-only catalog/schema query through the IPC bridge (returns undefined if unavailable). */
 declare function executeReadOnlyQuery(connectionId: string, sql: string, database?: string): Promise<{
     rows?: Array<Record<string, unknown>>;
@@ -142,5 +144,5 @@ declare function connectionsTunnelledThrough(match: TunnelMatch): readonly Tunne
 /** `connectionsTunnelledThrough`, kept current. `match` must be stable (a module function, or memoised). */
 declare function useConnectionsTunnelledThrough(match: TunnelMatch | undefined): readonly TunnelledConnection[];
 
-export { cancelWidgetQuery, connectHostConnection, connectionsTunnelledThrough, createMountRegistry, executeReadOnlyQuery, executeWidgetQuery, generateExportData, getHostActiveConnection, getHostConnection, getHostConnections, isHostConnectionConnected, listHostDatabases, loadHostDatabaseSchema, useConnectionsTunnelledThrough, useHostConnectionStatuses, useHostConnections, useHostScopedConnectionsKeeping };
+export { cancelWidgetQuery, connectHostConnection, connectionsTunnelledThrough, createMountRegistry, executeReadOnlyQuery, executeWidgetQuery, generateExportData, getHostActiveConnection, getHostConnection, getHostConnections, isHostConnectionConnected, listHostDatabases, loadHostDatabaseSchema, refreshHostDatabaseSchema, useConnectionsTunnelledThrough, useHostConnectionStatuses, useHostConnections, useHostScopedConnectionsKeeping };
 export type { ExecuteWidgetParams, HostConnectionSummary, MountRegistry, RunSummary, TunnelMatch, TunnelledConnection, WidgetQueryResult };
