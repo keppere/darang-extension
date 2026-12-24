@@ -37,6 +37,17 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
   has to confirm, reads that wait, anything but a plain `find()` on `system.users`) and the masking of password hashes in what an
   open tab shows it, at every data policy.
 
+## Insights, and Logs & Queries
+
+- The pack has tabs of its own (`renderer/insights/`). The host's views ask with query texts and give the assistant what they
+  read, so `MongoTelemetryProvider` offers nothing: running commands and log lines hold document values.
+- Each part of an answer is read or refused by itself (`ServerReader.part`), with the role it needs. The server's message for a
+  refusal quotes the command: use `partProblem`, never `err.message`.
+- Command texts and log lines go through the redactor **before** they are cut; a cut one no longer parses.
+- `mongo.killOp` looks the operation up again and judges by itself what may be stopped. The question names it by id, command,
+  namespace and user, never by its filter.
+- Read again and again only with `usePolledRead`: one read at a time, and none in the background.
+
 ## Tests
 
 - `*.integration.test.ts` need the lab (`e2e/mongo-lab/lab.sh up` in the app repo, `MONGO_LAB_KEYS` set) and use

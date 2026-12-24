@@ -41,8 +41,26 @@ import {
   type MongoShardDataRequest,
   type MongoShardDataResult,
   type MongoTopology,
-  type MongoTopologyRequest
+  type MongoTopologyRequest,
+  type TopologyPart
 } from './topologyOps';
+import {
+  MAX_SLOW_MS,
+  SERVER_LOGS,
+  SLOW_OPERATION_ORDERS,
+  type MongoDatabaseInsights,
+  type MongoDatabaseRequest,
+  type MongoKillOpRequest,
+  type MongoKillOpResult,
+  type MongoOperationsResult,
+  type MongoServerLogRequest,
+  type MongoServerLogResult,
+  type MongoServerStatusRequest,
+  type MongoSetProfilingRequest,
+  type MongoSlowOperationsRequest,
+  type MongoSlowOperationsResult,
+  type ServerSample
+} from './insightsOps';
 
 export interface MongoCollectionTarget {
   readonly database: string;
@@ -200,6 +218,13 @@ declare module '@host/shared/dialects/ops' {
     'mongo.setValidator': { req: MongoSetValidatorRequest; res: MongoSetValidatorResult };
     'mongo.topology': { req: MongoTopologyRequest; res: MongoTopology };
     'mongo.shardData': { req: MongoShardDataRequest; res: MongoShardDataResult };
+    'mongo.serverStatus': { req: MongoServerStatusRequest; res: TopologyPart<ServerSample> };
+    'mongo.databaseInsights': { req: MongoDatabaseRequest; res: MongoDatabaseInsights };
+    'mongo.currentOp': { req: MongoServerStatusRequest; res: MongoOperationsResult };
+    'mongo.killOp': { req: MongoKillOpRequest; res: MongoKillOpResult };
+    'mongo.slowOperations': { req: MongoSlowOperationsRequest; res: MongoSlowOperationsResult };
+    'mongo.setProfiling': { req: MongoSetProfilingRequest; res: MongoDone };
+    'mongo.serverLog': { req: MongoServerLogRequest; res: MongoServerLogResult };
   }
 }
 
@@ -524,7 +549,8 @@ function parseTestValidator(value: unknown): MongoTestValidatorRequest {
 
 // ── Topology ──
 
-function parseTopology(value: unknown): MongoTopologyRequest {
+/** For an op that asks for nothing in particular. */
+function parseNothing(value: unknown): MongoTopologyRequest {
   requestRecord(value);
   return {};
 }
@@ -533,6 +559,41 @@ function parseShardData(value: unknown): MongoShardDataRequest {
   const { collections } = requestRecord(value);
   return {
     collections: requestList(collections, 'collections', TOPOLOGY_LIST_MAX, parseCollectionTarget)
+  };
+}
+
+// ── Insights, and Logs & Queries ──
+
+function parseDatabase(value: unknown): MongoDatabaseRequest {
+  return { database: requestName(requestRecord(value).database, 'database') };
+}
+
+/** `4711`, or `shard1:4711`. The number is negative once the server has counted past 2^31. */
+const OPERATION_ID_RE = /^(?:[^:\0]+:)?-?\d{1,15}$/;
+
+function parseKillOp(value: unknown): MongoKillOpRequest {
+  const opId = requestText(requestRecord(value).opId, 'opId', MAX_NAME_LENGTH);
+  if (!OPERATION_ID_RE.test(opId)) throw invalidMongoRequest('opId is not the id of an operation');
+  return { opId };
+}
+
+function parseSlowOperations(value: unknown): MongoSlowOperationsRequest {
+  const { order } = requestRecord(value);
+  return { ...parseDatabase(value), order: requestOneOf(order, SLOW_OPERATION_ORDERS, 'order') };
+}
+
+function parseSetProfiling(value: unknown): MongoSetProfilingRequest {
+  const slowMs = optional(requestRecord(value).slowMs, ms =>
+    requestInteger(ms, 0, MAX_SLOW_MS, 'slowMs')
+  );
+  return { ...parseDatabase(value), ...(slowMs !== undefined && { slowMs }) };
+}
+
+function parseServerLog(value: unknown): MongoServerLogRequest {
+  const { log, onlyProblems } = requestRecord(value);
+  return {
+    log: requestOneOf(log, SERVER_LOGS, 'log'),
+    onlyProblems: requestBoolean(onlyProblems, 'onlyProblems')
   };
 }
 
@@ -559,8 +620,15 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.readValidator': parseCollectionTarget,
   'mongo.testValidator': parseTestValidator,
   'mongo.setValidator': parseSetValidator,
-  'mongo.topology': parseTopology,
-  'mongo.shardData': parseShardData
+  'mongo.topology': parseNothing,
+  'mongo.shardData': parseShardData,
+  'mongo.serverStatus': parseNothing,
+  'mongo.databaseInsights': parseDatabase,
+  'mongo.currentOp': parseNothing,
+  'mongo.killOp': parseKillOp,
+  'mongo.slowOperations': parseSlowOperations,
+  'mongo.setProfiling': parseSetProfiling,
+  'mongo.serverLog': parseServerLog
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;

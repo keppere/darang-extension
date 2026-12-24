@@ -2,7 +2,7 @@
 // collectionMenus.tsx: what the menus of the explorer and the navigator offer on a MongoDB database, collection and view.
 // ──────────────────────────────────────────────
 
-import { ListOrdered, ListTree, Network } from 'lucide-react';
+import { Activity, ListOrdered, ListTree, Network, ScrollText } from 'lucide-react';
 import type {
   DatabaseMenuContext,
   OwnItemsContext,
@@ -92,6 +92,23 @@ export function mongoDatabaseItems({ deps, database }: DatabaseMenuContext): Men
       onClick: async () => {
         const { openTopologyTab } = await import('../topology/topologyTabKind');
         openTopologyTab(connectionId, database);
+      }
+    },
+    {
+      label: 'Insights',
+      icon: <Activity size={ICON_SIZE} />,
+      onClick: async () => {
+        const { MONGO_INSIGHTS_TAB_KIND, openServerTab } =
+          await import('../insights/insightsTabKinds');
+        openServerTab(MONGO_INSIGHTS_TAB_KIND, connectionId, database);
+      }
+    },
+    {
+      label: 'Logs & Queries',
+      icon: <ScrollText size={ICON_SIZE} />,
+      onClick: async () => {
+        const { MONGO_LOGS_TAB_KIND, openServerTab } = await import('../insights/insightsTabKinds');
+        openServerTab(MONGO_LOGS_TAB_KIND, connectionId, database);
       }
     },
     changeItem(isReadOnly, {

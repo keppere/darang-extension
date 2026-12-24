@@ -185,25 +185,25 @@ export interface MongoShardDataResult {
 
 // ── Reading values ──
 
-function textOf(value: unknown): string | undefined {
+export function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
 /** A number, or one of the driver's own number objects. */
-function numberOf(value: unknown): number | undefined {
+export function numberOf(value: unknown): number | undefined {
   if (value === undefined || value === null || value instanceof Date) return undefined;
   const number = Number(value);
   return Number.isFinite(number) ? number : undefined;
 }
 
 /** Milliseconds since 1970. A server writes 1970 itself for "never". */
-function timeOf(value: unknown): number | undefined {
+export function timeOf(value: unknown): number | undefined {
   const ms = value instanceof Date ? value.getTime() : NaN;
   return ms > 0 ? ms : undefined;
 }
 
-const recordOf = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
-const recordsOf = (value: unknown): Record<string, unknown>[] =>
+export const recordOf = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
+export const recordsOf = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter(isRecord) : [];
 const textsOf = (value: unknown): string[] =>
   Array.isArray(value) ? value.flatMap(item => textOf(item) ?? []) : [];
