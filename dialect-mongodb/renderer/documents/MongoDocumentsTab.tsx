@@ -69,6 +69,7 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
         onAdd={editing.addDocument}
       />
       <MongoFilterBar
+        target={payload}
         state={state}
         isLoading={isLoading}
         isConnected={isConnected}

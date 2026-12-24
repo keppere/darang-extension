@@ -1,6 +1,8 @@
 import type { CapsInput } from '@host/shared/dialects/defineDialectCore';
 import { mongoAddressing, mongoAuthMechanism } from '../mongoConfig';
 
+export const mongoSystemDatabases = ['admin', 'config', 'local'];
+
 export const mongoConnectionCapabilities: CapsInput<'connection'> = {
   connectionShape: 'network',
   defaultPort: 27017,
@@ -15,5 +17,5 @@ export const mongoConnectionCapabilities: CapsInput<'connection'> = {
       : { user: 'optional', passwordless: false },
   addressing: mongoAddressing,
   supportsConnectTimeout: true,
-  systemDatabases: ['admin', 'config', 'local']
+  systemDatabases: mongoSystemDatabases
 };
