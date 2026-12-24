@@ -6,7 +6,6 @@ import type {
   EventDefinition,
   EventInfo,
   ForeignKeyInfo,
-  QueryResult,
   TableDefinition,
   TriggerDefinition,
   TriggerInfo,
@@ -21,7 +20,6 @@ const notYet = (feature: string) =>
   mongoError('MONGO_NOT_AVAILABLE', `${feature} is not available yet for MongoDB.`);
 
 export interface MongoAdapterUnsupportedMixin {
-  query<T = Record<string, unknown>>(): Promise<QueryResult<T>>;
   getCollations(): Promise<string[]>;
   createDatabase(name: string, collation?: string): Promise<void>;
   editDatabase(oldName: string, newName: string, collation?: string): Promise<void>;
@@ -61,9 +59,6 @@ export interface MongoAdapterUnsupportedMixin {
 }
 
 export const mongoAdapterUnsupportedMixin: MongoAdapterUnsupportedMixin = {
-  async query() {
-    throw notYet('Running queries');
-  },
   async getCollations() {
     return [];
   },

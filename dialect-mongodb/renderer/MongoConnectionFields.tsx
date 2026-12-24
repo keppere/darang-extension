@@ -9,6 +9,7 @@ import { Button, Input, SegmentedControl, Select, Toggle } from '@host/renderer/
 import { Note, Row, type DbDraft, type SectionProps } from '@host/renderer/connectionDialog';
 import { errorMessage } from '@shared/utils/errors';
 import {
+  asksBeforeDangerous,
   isMongoReadOnly,
   mongoAuthMechanism,
   mongoServers,
@@ -182,6 +183,17 @@ export function MongoAdvancedFields({ draft, patch }: Props) {
         />
         <span className="field__hint">
           Refuses writes in Darang. Pair it with a user that has only the read role on the server.
+        </span>
+      </div>
+      <div className="flex flex-col gap-1">
+        <Toggle
+          data-testid="mongo-confirm-toggle"
+          label="Ask before dangerous commands"
+          checked={asksBeforeDangerous(draft)}
+          onChange={e => set({ confirmDangerous: e.target.checked })}
+        />
+        <span className="field__hint">
+          Drops, writes to every document, user and server administration.
         </span>
       </div>
       <Input

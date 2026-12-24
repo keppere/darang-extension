@@ -121,4 +121,12 @@ describe('MongoDB connection form', () => {
     expect(draft.mongoOptions).toEqual({ readOnly: true, uriOptions: 'w=1&tlsInsecure=true' });
     expect(screen.getByText('Not used: tlsInsecure.')).toBeTruthy();
   });
+
+  it('asks before dangerous commands until that is switched off', () => {
+    show('advanced');
+    const toggle = screen.getByTestId('mongo-confirm-toggle');
+    expect(toggle.hasAttribute('data-checked')).toBe(true);
+    fireEvent.click(toggle);
+    expect(draft.mongoOptions).toEqual({ confirmDangerous: false });
+  });
 });

@@ -31,7 +31,7 @@ export interface MongoCollectionFacts {
 const UNKNOWN_SHARD_KEY =
   'This collection is sharded and your user cannot see by which fields, so its documents cannot be told apart safely. Ask for read access to the database "config".';
 
-const SECONDARY_REFUSAL = 'This server is a secondary, which takes no changes.';
+export const SECONDARY_REFUSAL = 'This server is a secondary, which takes no changes.';
 
 const UNAUTHORIZED = 13;
 /** The aggregation stage is not known to this server. */

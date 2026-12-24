@@ -22,6 +22,12 @@ import { mongoError } from '@ext/dialect-mongodb/shared';
 
 export const DEFAULT_MAX_TIME_MS = 60_000;
 
+/**
+ * For writes of many documents and index builds that the user can stop: a clock would leave them half done. Whatever
+ * has no Stop in the window keeps its limit, or nothing would ever end it.
+ */
+export const NO_TIME_LIMIT = 'none';
+
 /** How a server took a kill. Without an answer it may still carry it out. */
 export type MongoKillReply = 'killed' | 'refused' | 'unanswered';
 
@@ -37,7 +43,8 @@ export interface MongoRunKiller {
 export interface MongoRunCallOptions {
   readonly session: ClientSession;
   readonly comment: string;
-  readonly maxTimeMS: number;
+  /** Absent with `NO_TIME_LIMIT`. */
+  readonly maxTimeMS?: number;
 }
 
 export interface MongoRun {
@@ -49,7 +56,7 @@ export interface MongoRunSettings {
   /** Aborting it stops the run on the server. */
   readonly signal?: AbortSignal;
   /** For each driver call, not for the whole run. */
-  readonly maxTimeMs?: number;
+  readonly maxTimeMs?: number | typeof NO_TIME_LIMIT;
 }
 
 export interface MongoStopTiming {
@@ -76,12 +83,12 @@ class ActiveRun implements MongoRun {
 
   constructor(
     readonly session: ClientSession,
-    private readonly maxTimeMS: number
+    private readonly limit: Pick<MongoRunCallOptions, 'maxTimeMS'>
   ) {}
 
   options(): MongoRunCallOptions {
     if (this.stopping) throw stoppedError();
-    return { session: this.session, comment: this.comment, maxTimeMS: this.maxTimeMS };
+    return { session: this.session, comment: this.comment, ...this.limit };
   }
 
   /** Runs the work, from the next microtask on, so that no Stop comes before its listener. Notes when it is over. */
@@ -125,7 +132,10 @@ export class MongoRuns {
     { signal, maxTimeMs = DEFAULT_MAX_TIME_MS }: MongoRunSettings = {}
   ): Promise<T> {
     if (signal?.aborted || this.isClosed) throw stoppedError();
-    const run = new ActiveRun(this.client.startSession(), maxTimeMs);
+    const run = new ActiveRun(
+      this.client.startSession(),
+      maxTimeMs === NO_TIME_LIMIT ? {} : { maxTimeMS: maxTimeMs }
+    );
     this.active.add(run);
     let giveUp: (reason: Error) => void = () => {};
     const unconfirmed = new Promise<never>((_resolve, reject) => {

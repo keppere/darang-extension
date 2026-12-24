@@ -22,6 +22,7 @@ import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
 import { mongoUi } from './ui';
+import { forgetValidationDraft, hasUnsavedRules } from './validation/validationDrafts.store';
 
 const TAB_ICON = { size: 14, className: 'text-accent' };
 
@@ -59,7 +60,12 @@ export const mongoRenderer = defineRendererExtension({
       component: LazyMongoSchemaTab,
       icon: () => createElement(ListTree, TAB_ICON),
       scope: 'session',
-      persisted: true
+      persisted: true,
+      unsavedEdits: {
+        count: tabId => (hasUnsavedRules(tabId) ? 1 : 0),
+        describe: () => 'validation rules that were never saved'
+      },
+      onClosed: (_payload, tabId) => forgetValidationDraft(tabId)
     });
     ctx.tabKinds.register({
       id: MONGO_INDEXES_TAB_KIND,

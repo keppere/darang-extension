@@ -1,37 +1,88 @@
 import type { QueryMode } from '@host/shared/dialects/queryExecution';
-import type { DialectQueryModeContribution } from '@host/renderer/dialects';
+import type {
+  DialectQueryModeContribution,
+  QueryModeDestructiveConfirmText
+} from '@host/renderer/dialects';
+import type { ConnectionConfig } from '@shared/types/connection.types';
+import { asksBeforeDangerous } from '@ext/dialect-mongodb/shared';
+import { assessMongoRisk, mongoRunQuestion } from '@ext/dialect-mongodb/shared/mongoRisk';
+import { parseMongoScript } from '@ext/dialect-mongodb/shared/mongoScript';
+import { formatMongoText } from '@ext/dialect-mongodb/shared/mongoScript/formatMongoText';
+import {
+  statementAt,
+  statementRanges
+} from '@ext/dialect-mongodb/shared/mongoScript/statementRanges';
+import { createMongoCompletionProviders } from './mongoCompletion';
+import { mongoTokenizer } from './mongoTokenizer';
 
-/** The `mongo` query mode. Running a query is refused by the worker until the shell syntax is read. */
+function lineOf(text: string, offset: number): number {
+  return text.slice(0, offset).split('\n').length;
+}
+
+function offsetOf(text: string, lineNumber: number, column: number): number {
+  const before = text.split('\n').slice(0, lineNumber - 1);
+  return before.reduce((offset, line) => offset + line.length + 1, 0) + column - 1;
+}
+
+function blockOf(text: string, { start, end }: { start: number; end: number }) {
+  return {
+    raw: text.slice(start, end),
+    startLine: lineOf(text, start),
+    endLine: lineOf(text, end)
+  };
+}
+
+/** Text with a mistake stays in one piece: the worker refuses it before anything runs, and says where the mistake is. */
+function parseBlocks(text: string) {
+  const parsed = parseMongoScript(text);
+  if (parsed.ok) return parsed.statements.map(statement => blockOf(text, statement));
+  return [blockOf(text, { start: 0, end: text.length })];
+}
+
+function confirmText(
+  query: string,
+  config?: ConnectionConfig
+): QueryModeDestructiveConfirmText | null {
+  if (!asksBeforeDangerous(config)) return null;
+  const question = mongoRunQuestion(query);
+  if (!question) return null;
+  const { commands, kinds, reasons } = question;
+  return {
+    title: kinds.length === 1 ? `Run ${kinds[0]}?` : `Run ${kinds.length} dangerous statements?`,
+    productionTitle: 'Dangerous MongoDB Command on Production',
+    scope: commands.join('\n'),
+    body: reasons.join('\n')
+  };
+}
+
+/** The `mongo` query mode: mongosh syntax, read by our own parser. */
 export const mongoQueryModes: Partial<Record<QueryMode, DialectQueryModeContribution>> = {
   mongo: {
     label: 'MongoDB',
     description: 'MongoDB shell syntax',
     supportsParameters: false,
     monacoLanguage: 'mongo',
-    monarchTokenizer: {
-      tokenizer: {
-        root: [
-          [/\/\/.*$/, 'comment'],
-          [/\/\*/, 'comment', '@comment'],
-          [/"(?:[^"\\]|\\.)*"/, 'string'],
-          [/'(?:[^'\\]|\\.)*'/, 'string'],
-          [/\$[a-zA-Z]\w*/, 'keyword'],
-          [/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, 'number'],
-          [/\b(?:true|false|null|undefined|new)\b/, 'keyword'],
-          [/[a-zA-Z_]\w*/, 'identifier']
-        ],
-        comment: [
-          [/\*\//, 'comment', '@pop'],
-          [/[^*]+|\*/, 'comment']
-        ]
+    monarchTokenizer: mongoTokenizer,
+    registerCompletion: createMongoCompletionProviders,
+    formatQuery: formatMongoText,
+    formatLabel: 'Format',
+    formatTooltip: 'Format the MongoDB statements',
+    console: {
+      parseBlocks,
+      getBlockAtLine: (text, lineNumber, column = 1) => {
+        const ranges = statementRanges(text);
+        const range = statementAt(text, offsetOf(text, lineNumber, column), ranges);
+        if (!range) return { text: '' };
+        const { raw, startLine, endLine } = blockOf(text, range);
+        return { text: raw, startLine, endLine };
       }
     },
-    registerCompletion: () => ({
-      completionProvider: { provideCompletionItems: () => ({ suggestions: [] }) },
-      hoverProvider: { provideHover: () => null }
-    }),
-    formatTooltip: 'MongoDB queries are not auto-formatted',
-    formatUnsupportedReason: 'MongoDB queries are not auto-formatted.',
+    findProblem: text => {
+      const parsed = parseMongoScript(text);
+      return parsed.ok ? undefined : parsed.error;
+    },
+    assessRisk: query => ({ risk: assessMongoRisk(query) }),
+    destructiveConfirm: confirmText,
     runLabels: {
       mainTitlePrefix: 'Run the MongoDB statement under the cursor',
       currentLabel: 'Run Current Statement',

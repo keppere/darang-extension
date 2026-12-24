@@ -29,9 +29,10 @@ describe('executeWidget.runWidget', () => {
       ['conn-pg', { dialect: 'postgresql' }],
       ['conn-mysql', { dialect: 'mysql' }],
       ['conn-sqlite', { dialect: 'sqlite' }],
-      ['conn-es', { dialect: 'elasticsearch' }]
+      ['conn-es', { dialect: 'elasticsearch' }],
+      ['conn-mongo', { dialect: 'mongodb' }]
     ]);
-    const connected = new Set<string>(['conn-pg', 'conn-mysql', 'conn-es']);
+    const connected = new Set<string>(['conn-pg', 'conn-mysql', 'conn-es', 'conn-mongo']);
 
     const executeWidgetCalls: ExecuteWidgetParams[] = [];
     const setRunningCalls: Array<{ widgetId: string; running: boolean }> = [];
@@ -103,6 +104,23 @@ describe('executeWidget.runWidget', () => {
     expect(env.executeWidgetCalls).toHaveLength(0);
     expect(env.setErrorCalls).toHaveLength(0);
     expect(env.setRunningCalls).toHaveLength(0);
+  });
+
+  it('sends a query in the only language of a dialect without SQL as it is, and refuses a write', async () => {
+    const runner = new DashboardRunner();
+    const env = createFakeDeps(runner);
+    const read = `db.orders.aggregate([{ $group: { _id: "$status", n: { $sum: 1 } } }])`;
+
+    await runWidget(env.deps, { ...baseWidget, connectionId: 'conn-mongo', sql: read });
+    expect(env.executeWidgetCalls.map(call => call.sql)).toEqual([read]);
+
+    const write = await runWidget(env.deps, {
+      ...baseWidget,
+      connectionId: 'conn-mongo',
+      sql: 'db.orders.deleteMany({})'
+    });
+    expect(write.status).toBe('error');
+    expect(env.executeWidgetCalls).toHaveLength(1);
   });
 
   it('missing connection id sets error and sends no query', async () => {

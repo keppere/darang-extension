@@ -81,6 +81,8 @@ export class MongoAdapterCore {
   /** Bumped by every connect and disconnect: a connect that finds it changed belongs to a closed session. */
   private session = 0;
   private version: string | null = null;
+  /** The running queries, by the caller's id for them. */
+  protected readonly queries = new Map<string | symbol, AbortController>();
   private facts = UNKNOWN_SERVER;
 
   constructor(
@@ -91,6 +93,17 @@ export class MongoAdapterCore {
   protected requireClient(): MongoClient {
     if (!this.client) throw mongoError('MONGO_NOT_CONNECTED', 'Not connected to a MongoDB server.');
     return this.client;
+  }
+
+  protected get connectionConfig(): ConnectionConfig | undefined {
+    return this.config ?? undefined;
+  }
+
+  /** The database a call works on: the one asked for, else the connection's own. */
+  protected databaseFor(asked?: string): string {
+    const name = asked?.trim() || this.config?.database?.trim();
+    if (!name) throw mongoError('MONGO_UNSUPPORTED', 'Choose a database for this tab.');
+    return name;
   }
 
   /** Runs a driver call, turning what it throws into an error whose code crosses the worker boundary. */
@@ -200,6 +213,7 @@ export class MongoAdapterCore {
   }
 
   async ping(): Promise<boolean> {
+    if (!this.client) return false;
     await this.run(client => adminCommand(client, { ping: 1 }));
     return true;
   }

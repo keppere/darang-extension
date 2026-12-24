@@ -10,6 +10,7 @@ import {
 import {
   completeQueryText,
   type CompletedText,
+  type Completion,
   type CompletionItem
 } from '@ext/dialect-mongodb/shared/filterCompletion';
 import type { QueryPath } from '@ext/dialect-mongodb/shared/schemaFields';
@@ -20,6 +21,9 @@ export interface CompletionSource {
   readonly completed: CompletedText;
   readonly paths: readonly QueryPath[];
 }
+
+/** For a text that is no filter, sort or projection. */
+export type CompleteText = (text: string, cursor: number) => Completion | undefined;
 
 /** Keys that take the cursor away from what was being typed. */
 const CURSOR_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
@@ -33,7 +37,7 @@ export const optionId = (listId: string, at: number) => `${listId}-${at}`;
 export function useQueryCompletion(
   text: string,
   onChange: (text: string) => void,
-  source: CompletionSource | undefined
+  source: CompletionSource | CompleteText | undefined
 ) {
   const listId = useId();
   const field = useRef<TextField>(null);
@@ -43,10 +47,11 @@ export function useQueryCompletion(
   const [isWanted, setIsWanted] = useState(false);
   const [chosen, setChosen] = useState<number>();
 
-  const completion =
-    source && isWanted
-      ? completeQueryText(text, cursor, source.paths, source.completed)
-      : undefined;
+  const complete = (from: CompletionSource | CompleteText) =>
+    typeof from === 'function'
+      ? from(text, cursor)
+      : completeQueryText(text, cursor, from.paths, from.completed);
+  const completion = source && isWanted ? complete(source) : undefined;
   const items = completion?.items ?? [];
 
   useLayoutEffect(() => {
@@ -105,6 +110,8 @@ export function useQueryCompletion(
   return {
     listId,
     items,
+    /** Where the word that an item takes the place of starts. */
+    from: completion?.from ?? 0,
     chosen,
     accept,
     close,

@@ -16,9 +16,9 @@ import {
   type MongoIndexUse,
   type MongoListIndexesResult
 } from '@ext/dialect-mongodb/shared/indexOps';
-import { MONGO_MAX_TIME_MS, type MongoCollectionTarget } from '@ext/dialect-mongodb/shared/ops';
+import type { MongoCollectionTarget } from '@ext/dialect-mongodb/shared/ops';
 import type { MongoAdapter } from './MongoAdapter';
-import type { MongoRun } from './mongoRuns';
+import { NO_TIME_LIMIT, type MongoRun } from './mongoRuns';
 import { storedValue } from './ops.schema';
 import { readRaw } from './schemaAnalysis';
 
@@ -168,10 +168,9 @@ export const mongoIndexOps = {
         createIndexes: collection,
         indexes: [indexSpecification(name, request)]
       };
-      // Building an index on a large collection takes as long as it takes.
       const reply = await adapter.runStoppable(
         (client, run) => client.db(database).command(command, run.options()),
-        { signal, maxTimeMs: MONGO_MAX_TIME_MS }
+        { signal, maxTimeMs: NO_TIME_LIMIT }
       );
       return { name, existed: builtNothing(reply) };
     }

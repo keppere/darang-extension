@@ -4,7 +4,7 @@
 // ──────────────────────────────────────────────
 
 import type { MongoCollectionTarget } from './ops';
-import type { InferredSchema, PathExamples } from './schemaAnalyser';
+import type { InferredSchema, PathChoices, PathExamples } from './schemaAnalyser';
 
 /** `small` is what completion, the assistant and column lists ask for on their own; `full` is what the user asks for. */
 export type SchemaBudgetName = 'small' | 'full';
@@ -37,6 +37,8 @@ export interface MongoAnalyseSchemaRequest extends MongoCollectionTarget {
 export interface MongoSchemaAnalysis {
   readonly schema: InferredSchema;
   readonly examples: readonly PathExamples[];
+  /** Of a full analysis only. Document data like the examples. */
+  readonly choices?: readonly PathChoices[];
   readonly budget: SchemaBudgetName;
   readonly source: 'sample' | 'first';
   /** The server's own estimate; absent when it has none, as for a view. */

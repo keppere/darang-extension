@@ -43,4 +43,9 @@ describe('mongoCore', () => {
     expect(guard?.('db.orders.drop()', 'mongo')).toMatchObject({ allowed: false });
     expect(guard?.('db.orders.find()', 'sql')).toBeUndefined();
   });
+
+  it('keeps passwords out of history and logs', () => {
+    const query = 'db.runCommand({ createUser: "b", pwd: "s3cret", roles: [] })';
+    expect(mongoCore.redactQuery?.(query, 'mongo')).not.toContain('s3cret');
+  });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  asksBeforeDangerous,
   isMongoReadOnly,
   keepOwnMongoOptions,
   mongoAddressing,
@@ -104,6 +105,20 @@ describe('read-only', () => {
     const own = { mongoOptions: { readOnly: true, tlsKeyPassphrase: 'x', seeds: 'old:1' } };
     expect(keepOwnMongoOptions(own, { mongoOptions: { servers: 'srv' } })).toEqual({
       mongoOptions: { servers: 'srv', readOnly: true, tlsKeyPassphrase: 'x' }
+    });
+  });
+});
+
+describe('asking before dangerous commands', () => {
+  it('is on unless switched off, and only "off" is saved and kept over a pasted URI', () => {
+    expect(asksBeforeDangerous(undefined)).toBe(true);
+    const off = { mongoOptions: { confirmDangerous: false } };
+    expect(asksBeforeDangerous(off)).toBe(false);
+    expect(sanitizeMongoNetworkOptions(off)).toEqual(off);
+    const on = sanitizeMongoNetworkOptions({ mongoOptions: { confirmDangerous: true } });
+    expect(on.mongoOptions?.confirmDangerous).toBeUndefined();
+    expect(keepOwnMongoOptions(off, { mongoOptions: { servers: 'srv' } })).toEqual({
+      mongoOptions: { servers: 'srv', confirmDangerous: false }
     });
   });
 });
