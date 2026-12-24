@@ -1,6 +1,6 @@
 import type { ConnectErrorContext } from '@host/shared/dialects/connectError';
 import type { TestStepId } from '@shared/types/connectionTest.types';
-import { errorMessage } from '@shared/utils/errors';
+import { errorLogMessage, errorMessage, type ErrorWithLogMessage } from '@shared/utils/errors';
 import { isRecord } from '@shared/utils/guards';
 
 export type MongoErrorCode =
@@ -9,6 +9,8 @@ export type MongoErrorCode =
   /** The host's codes for a run the user stopped, and for one that may go on in spite of it. */
   | 'ECANCEL'
   | 'ESTOPUNCONFIRMED'
+  /** The host's code for a stopped run whose message says what it has written. */
+  | 'ESTOPPED'
   | 'MONGO_AUTH_UNSUPPORTED'
   | 'MONGO_CERTIFICATE'
   | 'MONGO_HOST'
@@ -27,8 +29,18 @@ export type MongoErrorCode =
   | 'MONGO_UNSUPPORTED';
 
 /** An Error whose `code` crosses the worker boundary. */
-export function mongoError(code: MongoErrorCode, message: string): Error & { code: string } {
-  return Object.assign(new Error(message), { code });
+/**
+ * The host logs `logMessage` in place of the message, which can hold documents, field values or the text of the user. Its
+ * code is what a log needs.
+ */
+export function mongoError(code: MongoErrorCode, message: string): MongoCodedError {
+  return withCode(new Error(message), code);
+}
+
+export type MongoCodedError = ErrorWithLogMessage & { code: string };
+
+function withCode(err: Error, code: string, name = 'MongoDB error'): MongoCodedError {
+  return Object.assign(err, { code, logMessage: `${name} (${code})` });
 }
 
 /** The first text `code` (`ECONNREFUSED`, a TLS code) down an error's chain of causes. */
@@ -46,9 +58,10 @@ function causeWithCode(err: unknown): { code: string; message: string } | undefi
 /** Why one server could not be used, from the driver's error about it. */
 export function mongoServerFailure(address: string, err: unknown): Error {
   const cause = causeWithCode(err);
-  return Object.assign(new Error(`${address}: ${cause?.message || errorMessage(err)}`), {
-    code: cause?.code ?? 'MONGO_UNREACHABLE'
-  });
+  return withCode(
+    new Error(`${address}: ${cause?.message || errorMessage(err)}`),
+    cause?.code ?? 'MONGO_UNREACHABLE'
+  );
 }
 
 /** What "no usable server" hides: the driver's own message is a bare timeout. */
@@ -64,21 +77,30 @@ function selectionFailure(err: Error): Error {
   return mongoError('MONGO_UNREACHABLE', err.message);
 }
 
+/** The number of a server error. The driver leaves it a BSON type in replies that were asked for as they are. */
+export function serverErrorNumber(err: { readonly code?: unknown }): number | undefined {
+  const code: unknown = Object(err.code).valueOf();
+  return typeof code === 'number' ? code : undefined;
+}
+
 /**
  * Any driver error as one whose `code` is text: the server's own name for it (`AuthenticationFailed`), the network or
  * TLS code beneath it, or one of ours. Read by shape, because this half never imports the driver.
  */
 export function normalizeMongoError(err: unknown): Error {
-  if (!(err instanceof Error)) return new Error(errorMessage(err));
+  if (!(err instanceof Error)) return withCode(new Error(errorMessage(err)), 'MONGO_UNKNOWN');
   const { code, codeName, name } = err as { code?: unknown; codeName?: unknown; name: string };
-  if (typeof code === 'string') return err;
+  if (errorLogMessage(err) !== undefined) return err;
+  if (typeof code === 'string') return withCode(err, code, name);
   if (name === 'MongoServerSelectionError') return selectionFailure(err);
-  if (typeof code === 'number') {
-    const text = typeof codeName === 'string' && codeName ? codeName : `MONGO_${code}`;
-    return Object.assign(new Error(err.message), { code: text });
+  const number = serverErrorNumber({ code });
+  if (number !== undefined) {
+    const text = typeof codeName === 'string' && codeName ? codeName : `MONGO_${number}`;
+    return withCode(new Error(err.message), text, name);
   }
   const cause = causeWithCode(err);
-  return cause ? Object.assign(new Error(err.message), { code: cause.code }) : err;
+  if (cause) return withCode(new Error(err.message), cause.code, name);
+  return Object.assign(err, { logMessage: name });
 }
 
 const STEP_OF_CODE: Readonly<Record<string, TestStepId>> = {

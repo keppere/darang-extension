@@ -12,6 +12,12 @@ import {
 } from '@ext/dialect-mongodb/shared/mongoValue';
 import { readBson } from './bsonReader';
 
+/**
+ * For what the driver reads through a cursor. `RAW_READ` would do, but the code of a server error is then no plain number,
+ * and the driver neither repeats a read after a change of the primary nor notices the change.
+ */
+export const RAW_DOCUMENTS = { raw: true } as const;
+
 /** The driver then hands documents over as bytes, and the values beside them as BSON types. */
 export const RAW_READ = {
   raw: true,
@@ -32,6 +38,13 @@ export function replyValue(value: unknown): MongoValue {
   if (value instanceof Uint8Array) return readBson(value);
   if (Array.isArray(value)) return mongoArray(value.map(replyValue));
   return objectEntry(readBson(BSON.serialize({ value })), 'value') ?? { kind: 'undefined' };
+}
+
+/** A number inside a part of a reply, which is bytes as well. */
+export function replyNumber(part: unknown, name: string): number | undefined {
+  const document = replyValue(part);
+  const value = document.kind === 'object' ? objectEntry(document, name) : undefined;
+  return value && 'text' in value ? Number(value.text) : undefined;
 }
 
 /** A counter, which the driver hands out as a plain number. */

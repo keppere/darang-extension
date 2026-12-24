@@ -15,7 +15,8 @@ vi.hoisted(() => {
 vi.mock('@host/renderer/tabs', () => ({
   focusTab: vi.fn(),
   listTabs: vi.fn(() => []),
-  openTab: vi.fn(() => 'new-tab')
+  openTab: vi.fn(() => 'new-tab'),
+  updateTabPayload: vi.fn()
 }));
 const connection = vi.hoisted(() => ({ status: 'connected' }));
 vi.mock('@host/renderer/query', () => ({
@@ -135,6 +136,15 @@ describe('a query that needs a word first', () => {
     expect(callsOf('mongo.findPage')).toHaveLength(asked);
     find("{ $where: 'this.a > 1' }");
     await waitFor(() => expect(callsOf('mongo.findPage').length).toBeGreaterThan(asked));
+  });
+
+  it('does not ask on a connection that turned the questions off', async () => {
+    answers['mongo.collectionInfo'] = () => ({ ...INFO, runsUnasked: true });
+    await openTabWithDocuments();
+    const asked = callsOf('mongo.findPage').length;
+    find("{ $where: 'this.a > 1' }");
+    await waitFor(() => expect(callsOf('mongo.findPage').length).toBeGreaterThan(asked));
+    expect(hostDialogs.confirm).not.toHaveBeenCalled();
   });
 
   it('does not ask for an ordinary one', async () => {
@@ -262,6 +272,36 @@ describe('the filter bar', () => {
     expect(callsOf('mongo.findPage')).toHaveLength(2);
   });
 
+  it('explains what is typed, without finding it first', async () => {
+    await openTabWithDocuments();
+    fireEvent.click(screen.getByTestId('mongo-query-options'));
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: '{ total: -1 }' } });
+    fireEvent.change(filterField(), { target: { value: '{ total: 5 }' } });
+    fireEvent.click(screen.getByTestId('mongo-query-explain'));
+    expect(vi.mocked(openTab).mock.calls.at(-1)).toMatchObject([
+      'mongo-explain',
+      {
+        collection: 'orders',
+        query: {
+          kind: 'find',
+          filterEjson: '{"total":{"$numberInt":"5"}}',
+          optionsEjson: '{"sort":{"total":{"$numberInt":"-1"}}}'
+        }
+      },
+      { title: 'Explain: orders' }
+    ]);
+    expect(callsOf('mongo.findPage')).toHaveLength(2);
+  });
+
+  it('explains nothing while there is a mistake, and points at it', async () => {
+    await openTabWithDocuments();
+    vi.mocked(openTab).mockClear();
+    fireEvent.change(filterField(), { target: { value: '{ total: abc }' } });
+    fireEvent.click(screen.getByTestId('mongo-query-explain'));
+    expect(screen.getByTestId('mongo-query-problem').textContent).toContain('column 10');
+    expect(openTab).not.toHaveBeenCalled();
+  });
+
   it('offers Reset when nothing matches', async () => {
     await openTabWithDocuments();
     answers['mongo.findPage'] = req => (req.filterEjson ? pageOf() : pageOf(ORDER));
@@ -289,6 +329,20 @@ describe('paging and counting', () => {
     fireEvent.click(screen.getByTestId('mongo-documents-previous'));
     await screen.findByText('open');
     expect(callsOf('mongo.count')).toHaveLength(1);
+  });
+
+  it('is on the first page again when the order changed, and says so', async () => {
+    const next = { kind: 'skip', skip: 1, index: 'a_1' } as const;
+    answers['mongo.findPage'] = req =>
+      req.start
+        ? { ...pageOf('{"_id":"new order"}'), isFirstPageAgain: true }
+        : { ...pageOf(ORDER), next };
+    await openTabWithDocuments();
+    fireEvent.click(screen.getByTestId('mongo-documents-next'));
+    await screen.findByText('new order');
+    expect(screen.getByTestId('mongo-documents-first-page-again')).toBeTruthy();
+    expect(screen.getByTestId('mongo-documents-range').textContent).toBe('1 to 1 of 1');
+    expect(screen.getByTestId<HTMLButtonElement>('mongo-documents-previous').disabled).toBe(true);
   });
 
   it('counts exactly on request, and can stop that', async () => {

@@ -17,6 +17,22 @@ export function errorCode(err: unknown): string | undefined {
  */
 export const CLOSED_ON_PURPOSE = 'DARANG_CLOSED_ON_PURPOSE';
 
+/** An error whose message holds the user's data, with the text that may be logged in its place. */
+export interface ErrorWithLogMessage extends Error {
+  logMessage: string;
+}
+
+/** What may be logged of an error that says so itself; undefined when its message may be. Never throws. */
+export function errorLogMessage(err: unknown): string | undefined {
+  try {
+    if (typeof err !== 'object' || err === null) return undefined;
+    const { logMessage } = err as { logMessage?: unknown };
+    return typeof logMessage === 'string' ? logMessage : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The human-readable message of anything thrown. Never throws. */
 export function errorMessage(err: unknown): string {
   try {

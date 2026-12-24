@@ -1,5 +1,5 @@
 import { useMemo, useState, type Dispatch } from 'react';
-import { Play, SlidersHorizontal, Square, Undo2 } from 'lucide-react';
+import { Play, SlidersHorizontal, Square, Undo2, Workflow } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
 import { Button } from '@host/renderer/ui';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
@@ -7,9 +7,11 @@ import { queryPaths } from '@ext/dialect-mongodb/shared/schemaFields';
 import type { MongoCollectionRef } from '../collectionTabs';
 import { QueryInput } from '../completion/QueryInput';
 import type { CompletionSource } from '../completion/useQueryCompletion';
+import { openExplainTab } from '../explain/explainTabKind';
 import { useCollectionSchema } from '../schema/useCollectionSchema';
 import {
   confirmationsOf,
+  draftQuery,
   type DocumentsAction,
   type DocumentsState,
   type QueryField
@@ -79,7 +81,7 @@ function QueryText({
 
 export interface MongoFilterBarProps {
   readonly target: MongoCollectionRef;
-  readonly state: Pick<DocumentsState, 'draft' | 'problems' | 'showsOptions'>;
+  readonly state: Pick<DocumentsState, 'draft' | 'problems' | 'showsOptions' | 'info'>;
   readonly isLoading: boolean;
   readonly isConnected: boolean;
   readonly dispatch: Dispatch<DocumentsAction>;
@@ -92,7 +94,7 @@ export function MongoFilterBar({
   isConnected,
   dispatch
 }: MongoFilterBarProps) {
-  const { draft, problems, showsOptions } = state;
+  const { draft, problems, showsOptions, info } = state;
   // The names of the fields are read when someone starts to write a query, not for every collection that opens.
   const [hasBeenUsed, setHasBeenUsed] = useState(false);
   const { analysis } = useCollectionSchema(target, 'small', hasBeenUsed);
@@ -101,7 +103,8 @@ export function MongoFilterBar({
   const isBlank = optionsInUse === 0 && draft.filter === '';
   const run = async () => {
     if (!isConnected) return;
-    const reasons = confirmationsOf(draft);
+    const runsUnasked = info.kind === 'known' && info.info.runsUnasked;
+    const reasons = runsUnasked ? [] : confirmationsOf(draft);
     const mayRun =
       reasons.length === 0 ||
       (await hostDialogs.confirm({
@@ -110,6 +113,11 @@ export function MongoFilterBar({
         confirmText: 'Run'
       }));
     if (mayRun) dispatch({ type: 'run' });
+  };
+  const explain = () => {
+    const query = draftQuery(target.collection, draft);
+    if (query) openExplainTab(target, query);
+    else dispatch({ type: 'showProblems' });
   };
   const textProps = (field: QueryField) => {
     const completed = COMPLETED[field];
@@ -124,7 +132,7 @@ export function MongoFilterBar({
   };
   return (
     <div
-      className="border-border-subtle flex flex-col gap-2 border-b p-2"
+      className="border-border-subtle @container flex flex-col gap-2 border-b p-2"
       onFocus={() => setHasBeenUsed(true)}
     >
       <div className="flex items-start gap-1.5">
@@ -148,6 +156,19 @@ export function MongoFilterBar({
         >
           <Undo2 size={13} aria-hidden="true" />
           Reset
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="mongo-query-explain"
+          aria-label="Explain"
+          title="Show how the server would run this query, without running it"
+          disabled={!isConnected}
+          onClick={explain}
+        >
+          <Workflow size={13} aria-hidden="true" />
+          {/* In a narrow tab the filter needs the room. */}
+          <span className="hidden @2xl:inline">Explain</span>
         </Button>
         {isLoading ? (
           <Button

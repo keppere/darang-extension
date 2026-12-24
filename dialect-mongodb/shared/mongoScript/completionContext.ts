@@ -3,6 +3,7 @@
 // ──────────────────────────────────────────────
 
 import { tokenizer, tokTypes, type Token } from 'acorn';
+import { ACORN_OPTIONS } from './parseMongoScript';
 import { tokenValue } from './tokenValue';
 
 /** The word at the cursor is not part of the answer: it is what the suggestions are filtered by. */
@@ -80,7 +81,7 @@ function readTokens(text: string): Token[] | undefined {
     isInComment = !isBlock && end === text.length;
   };
   try {
-    const tokens = [...tokenizer(text, { ecmaVersion: 'latest', onComment })];
+    const tokens = [...tokenizer(text, { ...ACORN_OPTIONS, onComment })];
     return isInComment ? undefined : tokens;
   } catch {
     // Inside a string or a block comment.

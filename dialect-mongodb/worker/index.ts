@@ -3,7 +3,9 @@ import { isMongoReadOnly, mongoCore } from '@ext/dialect-mongodb/shared';
 import type { MongoOpId } from '@ext/dialect-mongodb/shared/ops';
 import { MongoAdapter } from './MongoAdapter';
 import { mongoWorkerOps } from './ops';
+import { mongoExplainOps } from './ops.explain';
 import { mongoIndexOps } from './ops.indexes';
+import { mongoInsightsOps } from './ops.insights';
 import { mongoPipelineOps } from './ops.pipeline';
 import { mongoSchemaOps } from './ops.schema';
 import { mongoValidationOps } from './ops.validation';
@@ -19,7 +21,9 @@ export const { core, createAdapter, ops, isReadOnly } = defineWorkerExtension<Mo
     ...mongoIndexOps,
     ...mongoPipelineOps,
     ...mongoValidationOps,
-    ...mongoTopologyOps
+    ...mongoTopologyOps,
+    ...mongoExplainOps,
+    ...mongoInsightsOps
   } satisfies Record<MongoOpId, unknown>,
   isReadOnly: config => isMongoReadOnly(config)
 });

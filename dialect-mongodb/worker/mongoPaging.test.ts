@@ -1,3 +1,4 @@
+import type { ExplainNode } from '@ext/dialect-mongodb/shared/explainPlan';
 import { describe, expect, it } from 'vitest';
 import { readEjsonObject } from '@ext/dialect-mongodb/shared/mongoEjson';
 import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
@@ -5,7 +6,8 @@ import {
   idKey,
   idOrder,
   skipSort,
-  sortsInMemory,
+  plannedIndex,
+  sortSource,
   type ListedIndex,
   type PageOrder,
   type SkipOrder
@@ -50,7 +52,7 @@ describe('skipSort', () => {
     kind: 'collection',
     hasIdIndex: true,
     isSharded: false,
-    sortsInMemory: false
+    needsId: false
   };
   const VIEW: SkipOrder = { ...COLLECTION, kind: 'view', hasIdIndex: false };
   const SERIES: SkipOrder = { ...VIEW, kind: 'timeseries', timeField: 'at' };
@@ -76,7 +78,7 @@ describe('skipSort', () => {
     [
       'a sort in memory',
       { sort: doc({ a: -1 }) },
-      { ...COLLECTION, sortsInMemory: true },
+      { ...COLLECTION, needsId: true },
       { a: -1, _id: 1 }
     ],
     ['a sorted view', { sort: doc({ a: 1 }) }, VIEW, { a: 1, _id: 1 }],
@@ -122,12 +124,88 @@ describe('idKey', () => {
   });
 });
 
-describe('sortsInMemory', () => {
+describe('plannedIndex', () => {
+  const node = (stage: string, more: Partial<ExplainNode> = {}): ExplainNode => ({
+    stage,
+    facts: [],
+    indexBounds: [],
+    flags: [],
+    children: [],
+    ...more
+  });
+  const planOf = (root: ExplainNode) => ({ root, executed: false, flags: [], rejectedPlans: [] });
+  const scan = (indexName: string) => node('FETCH', { children: [node('IXSCAN', { indexName })] });
+
+  it('is the one index that the documents come from in order', () => {
+    expect(plannedIndex(planOf(node('LIMIT', { children: [scan('a_1')] })))).toBe('a_1');
+    const shards = node('SHARD_MERGE_SORT', { children: [scan('a_1'), scan('a_1')] });
+    expect(plannedIndex(planOf(shards))).toBe('a_1');
+  });
+
+  it('is nothing when the server sorts, reads no index, or not the same one on every shard', () => {
+    expect(plannedIndex(planOf(node('SORT', { children: [scan('b_1')] })))).toBeUndefined();
+    expect(plannedIndex(planOf(node('COLLSCAN')))).toBeUndefined();
+    const oneSorts = node('SHARD_MERGE_SORT', {
+      children: [scan('a_1'), node('SORT', { children: [scan('b_1')] })]
+    });
+    expect(plannedIndex(planOf(oneSorts))).toBeUndefined();
+    const shards = node('SHARD_MERGE_SORT', { children: [scan('a_1'), scan('a_1_b_1')] });
+    expect(plannedIndex(planOf(shards))).toBeUndefined();
+  });
+});
+
+describe('sortSource', () => {
   const index = (key: object, extra: Partial<ListedIndex> = {}): ListedIndex => ({
+    name: Object.keys(key).join('_'),
     key: doc(key),
     ...extra
   });
-  const none = doc({});
+  const byA = { sort: doc({ a: 1 }) };
+  const inMemory = { needsId: true, sortsInMemory: true, hasNewOrder: false };
+  const from = (hint: string) => ({
+    hint,
+    needsId: false,
+    sortsInMemory: false,
+    hasNewOrder: false
+  });
+
+  it('keeps every page on the index the first one came from', () => {
+    const both = [index({ a: 1, b: 1 }), index({ a: 1 })];
+    expect(sortSource(both, byA, undefined)).toEqual(from('a_b'));
+    const later = { kind: 'skip', skip: 50, index: 'a' } as const;
+    expect(sortSource(both, byA, later)).toEqual(from('a'));
+  });
+
+  it('says that the order is new when that index is gone, hidden or another one', () => {
+    const later = { kind: 'skip', skip: 50, index: 'a' } as const;
+    expect(sortSource([index({ a: 1, b: 1 })], byA, later)).toEqual({
+      ...from('a_b'),
+      hasNewOrder: true
+    });
+    const isNew = { needsId: true, sortsInMemory: true, hasNewOrder: true };
+    expect(sortSource([], byA, later)).toEqual(isNew);
+    expect(sortSource([index({ a: 1 }, { isHidden: true })], byA, later)).toEqual(isNew);
+    expect(sortSource([index({ b: 1 }, { name: 'a' })], byA, later)).toEqual(isNew);
+  });
+
+  it('goes on in the exact order when an index was made meanwhile', () => {
+    expect(sortSource([index({ a: 1 })], byA, { kind: 'skip', skip: 50 })).toEqual({
+      ...inMemory,
+      sortsInMemory: false
+    });
+  });
+
+  it('sorts exactly when the indexes cannot be listed', () => {
+    expect(sortSource(undefined, byA, undefined)).toEqual(inMemory);
+  });
+
+  it('gives no hint with a search, or when _id makes the order exact', () => {
+    const near = { filter: doc({ at: { $near: [1, 2] } }), ...byA };
+    expect(sortSource([index({ a: 1 })], near, undefined)).toEqual(inMemory);
+    const exact = { sort: doc({ a: 1, _id: 1 }) };
+    const inPlace = { needsId: false, sortsInMemory: false, hasNewOrder: false };
+    expect(sortSource([index({ a: 1, _id: 1 })], exact, undefined)).toEqual(inPlace);
+  });
 
   it.each<[string, ListedIndex[], object, object, boolean]>([
     ['no index', [index({ _id: 1 })], {}, { a: 1 }, true],
@@ -147,16 +225,18 @@ describe('sortsInMemory', () => {
     ['a text score', [index({ a: 1 })], {}, { a: { $meta: 'textScore' } }, true],
     ['the natural order', [], {}, { $natural: -1 }, false],
     ['no sort', [], {}, {}, false]
-  ])('%s', (_name, indexes, filter, sort, expected) => {
-    expect(sortsInMemory(indexes, doc(filter), doc(sort), undefined)).toBe(expected);
+  ])('knows whether it sorts in memory: %s', (_name, indexes, filter, sort, expected) => {
+    const order = { filter: doc(filter), sort: doc(sort) };
+    expect(sortSource(indexes, order, undefined).sortsInMemory).toBe(expected);
   });
 
   it('needs an index of the same collation', () => {
     const english = doc({ locale: 'en', strength: 2 });
     const full = doc({ locale: 'en', strength: 2, caseLevel: false });
-    const sort = doc({ a: 1 });
-    expect(sortsInMemory([index({ a: 1 })], none, sort, english)).toBe(true);
-    expect(sortsInMemory([index({ a: 1 }, { collation: full })], none, sort, english)).toBe(false);
-    expect(sortsInMemory([index({ a: 1 }, { collation: full })], none, sort, undefined)).toBe(true);
+    const inEnglish = { ...byA, collation: english };
+    const englishIndex = index({ a: 1 }, { collation: full });
+    expect(sortSource([index({ a: 1 })], inEnglish, undefined)).toEqual(inMemory);
+    expect(sortSource([englishIndex], inEnglish, undefined)).toEqual(from('a'));
+    expect(sortSource([englishIndex], byA, undefined)).toEqual(inMemory);
   });
 });

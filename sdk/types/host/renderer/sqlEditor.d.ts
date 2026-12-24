@@ -1,6 +1,6 @@
 import * as React$1 from 'react';
 import * as monaco from 'monaco-editor';
-import { c as QueryModeProblem } from '../../chunks/queryModes-BUe4wjRo.js';
+import { d as QueryModeProblem } from '../../chunks/queryModes-CZ7VFuc3.js';
 import { DialectId } from '@shared/types/connection.types';
 import { ParameterInput } from '@shared/types/query.types';
 import { QueryMode } from '@host/shared/dialects/queryExecution';

@@ -8,6 +8,13 @@
 import { isRecord } from '@shared/utils/guards';
 import { parseExportQuery } from './transfer/ops';
 import {
+  EXPLAIN_MODES,
+  FILTERED_WRITES,
+  type MongoExplainedQuery,
+  type MongoExplainRequest,
+  type MongoExplainResult
+} from './explainOps';
+import {
   INDEX_KEY_KINDS,
   MAX_EXPIRE_SECONDS,
   type MongoCreateIndexRequest,
@@ -48,8 +55,26 @@ import {
   type MongoShardDataRequest,
   type MongoShardDataResult,
   type MongoTopology,
-  type MongoTopologyRequest
+  type MongoTopologyRequest,
+  type TopologyPart
 } from './topologyOps';
+import {
+  MAX_SLOW_MS,
+  SERVER_LOGS,
+  SLOW_OPERATION_ORDERS,
+  type MongoDatabaseInsights,
+  type MongoDatabaseRequest,
+  type MongoKillOpRequest,
+  type MongoKillOpResult,
+  type MongoOperationsResult,
+  type MongoServerLogRequest,
+  type MongoServerLogResult,
+  type MongoServerStatusRequest,
+  type MongoSetProfilingRequest,
+  type MongoSlowOperationsRequest,
+  type MongoSlowOperationsResult,
+  type ServerSample
+} from './insightsOps';
 
 export interface MongoCollectionTarget {
   readonly database: string;
@@ -61,7 +86,8 @@ export interface MongoCollectionTarget {
 /** Where a page starts: after a document in `_id` order, or past a number of documents in any other order. */
 export type MongoPageStart =
   | { readonly kind: 'after'; readonly idEjson: string }
-  | { readonly kind: 'skip'; readonly skip: number };
+  /** `index` is the one the pages before this one came from; without it they were in an exact order. */
+  | { readonly kind: 'skip'; readonly skip: number; readonly index?: string };
 
 export interface MongoFindPageRequest extends MongoCollectionTarget {
   readonly filterEjson?: string;
@@ -84,6 +110,8 @@ export interface MongoFindPageResult {
   readonly next?: MongoPageStart;
   /** True when no index gives the requested order, so the server sorts in memory. */
   readonly sortsInMemory: boolean;
+  /** The index of the earlier pages is gone and the order with it, so this is the first page, not the one asked for. */
+  readonly isFirstPageAgain?: boolean;
 }
 
 export interface MongoReadDocumentRequest extends MongoCollectionTarget {
@@ -119,6 +147,8 @@ export interface MongoCollectionInfo {
   readonly insertRefusal?: string;
   /** Whether several edits can be saved all or nothing: a replica set or a sharded cluster. */
   readonly hasTransactions: boolean;
+  /** The connection turned off the question before a dangerous query. The window does not know its options. */
+  readonly runsUnasked?: boolean;
   /** `validator`, `collation`, `viewOn`, `pipeline` and the rest, as the server lists them. */
   readonly optionsEjson: string;
 }
@@ -209,6 +239,14 @@ declare module '@host/shared/dialects/ops' {
     'mongo.setValidator': { req: MongoSetValidatorRequest; res: MongoSetValidatorResult };
     'mongo.topology': { req: MongoTopologyRequest; res: MongoTopology };
     'mongo.shardData': { req: MongoShardDataRequest; res: MongoShardDataResult };
+    'mongo.explain': { req: MongoExplainRequest; res: MongoExplainResult };
+    'mongo.serverStatus': { req: MongoServerStatusRequest; res: TopologyPart<ServerSample> };
+    'mongo.databaseInsights': { req: MongoDatabaseRequest; res: MongoDatabaseInsights };
+    'mongo.currentOp': { req: MongoServerStatusRequest; res: MongoOperationsResult };
+    'mongo.killOp': { req: MongoKillOpRequest; res: MongoKillOpResult };
+    'mongo.slowOperations': { req: MongoSlowOperationsRequest; res: MongoSlowOperationsResult };
+    'mongo.setProfiling': { req: MongoSetProfilingRequest; res: MongoDone };
+    'mongo.serverLog': { req: MongoServerLogRequest; res: MongoServerLogResult };
   }
 }
 
@@ -288,7 +326,12 @@ function parsePageStart(value: unknown): MongoPageStart {
   const r = requestRecord(value, 'start');
   if (r.kind === 'after') return { kind: 'after', idEjson: requestText(r.idEjson, 'idEjson') };
   if (r.kind === 'skip') {
-    return { kind: 'skip', skip: requestInteger(r.skip, 0, Number.MAX_SAFE_INTEGER, 'skip') };
+    const index = optionalText(r.index, 'index');
+    return {
+      kind: 'skip',
+      skip: requestInteger(r.skip, 0, Number.MAX_SAFE_INTEGER, 'skip'),
+      ...(index !== undefined && { index })
+    };
   }
   throw invalidMongoRequest('start is of no known kind');
 }
@@ -550,7 +593,8 @@ function parseTestValidator(value: unknown): MongoTestValidatorRequest {
 
 // ── Topology ──
 
-function parseTopology(value: unknown): MongoTopologyRequest {
+/** For an op that asks for nothing in particular. */
+function parseNothing(value: unknown): MongoTopologyRequest {
   requestRecord(value);
   return {};
 }
@@ -559,6 +603,85 @@ function parseShardData(value: unknown): MongoShardDataRequest {
   const { collections } = requestRecord(value);
   return {
     collections: requestList(collections, 'collections', TOPOLOGY_LIST_MAX, parseCollectionTarget)
+  };
+}
+
+// ── Explain ──
+
+function parseExplainedQuery(value: unknown): MongoExplainedQuery {
+  const r = requestRecord(value, 'query');
+  const optionsEjson = requestText(r.optionsEjson, 'optionsEjson');
+  if (r.kind === 'aggregate') {
+    return {
+      kind: r.kind,
+      collection: optional(r.collection, name => requestName(name, 'collection')),
+      pipelineEjson: requestText(r.pipelineEjson, 'pipelineEjson'),
+      optionsEjson
+    };
+  }
+  const query = {
+    collection: requestName(r.collection, 'collection'),
+    filterEjson: requestText(r.filterEjson, 'filterEjson'),
+    optionsEjson
+  };
+  switch (r.kind) {
+    case 'find': {
+      const filterOf = optional(r.filterOf, write =>
+        requestOneOf(write, FILTERED_WRITES, 'filterOf')
+      );
+      return { kind: r.kind, ...query, filterOf };
+    }
+    case 'countDocuments':
+      return { kind: r.kind, ...query };
+    case 'distinct':
+      return { kind: r.kind, ...query, field: requestText(r.field, 'field', MAX_NAME_LENGTH) };
+    default:
+      throw invalidMongoRequest('query is of no known kind');
+  }
+}
+
+function parseExplain(value: unknown): MongoExplainRequest {
+  const r = requestRecord(value);
+  return {
+    database: requestName(r.database, 'database'),
+    query: parseExplainedQuery(r.query),
+    mode: requestOneOf(r.mode, EXPLAIN_MODES, 'mode'),
+    confirmed: requestBoolean(r.confirmed, 'confirmed')
+  };
+}
+
+// ── Insights, and Logs & Queries ──
+
+function parseDatabase(value: unknown): MongoDatabaseRequest {
+  return { database: requestName(requestRecord(value).database, 'database') };
+}
+
+/** `4711`, or `shard1:4711`. The number is negative once the server has counted past 2^31. */
+const OPERATION_ID_RE = /^(?:[^:\0]+:)?-?\d{1,15}$/;
+
+function parseKillOp(value: unknown): MongoKillOpRequest {
+  const opId = requestText(requestRecord(value).opId, 'opId', MAX_NAME_LENGTH);
+  if (!OPERATION_ID_RE.test(opId)) throw invalidMongoRequest('opId is not the id of an operation');
+  return { opId };
+}
+
+function parseSlowOperations(value: unknown): MongoSlowOperationsRequest {
+  const { order } = requestRecord(value);
+  return { ...parseDatabase(value), order: requestOneOf(order, SLOW_OPERATION_ORDERS, 'order') };
+}
+
+function parseSetProfiling(value: unknown): MongoSetProfilingRequest {
+  const slowMs = optional(requestRecord(value).slowMs, ms =>
+    requestInteger(ms, 0, MAX_SLOW_MS, 'slowMs')
+  );
+  return { ...parseDatabase(value), ...(slowMs !== undefined && { slowMs }) };
+}
+
+function parseServerLog(value: unknown): MongoServerLogRequest {
+  const { log, onlyProblems } = requestRecord(value);
+  return {
+    log: requestOneOf(log, SERVER_LOGS, 'log'),
+    onlyProblems: requestBoolean(onlyProblems, 'onlyProblems')
   };
 }
 
@@ -589,8 +712,16 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.readValidator': parseCollectionTarget,
   'mongo.testValidator': parseTestValidator,
   'mongo.setValidator': parseSetValidator,
-  'mongo.topology': parseTopology,
-  'mongo.shardData': parseShardData
+  'mongo.topology': parseNothing,
+  'mongo.shardData': parseShardData,
+  'mongo.serverStatus': parseNothing,
+  'mongo.databaseInsights': parseDatabase,
+  'mongo.currentOp': parseNothing,
+  'mongo.killOp': parseKillOp,
+  'mongo.slowOperations': parseSlowOperations,
+  'mongo.setProfiling': parseSetProfiling,
+  'mongo.serverLog': parseServerLog,
+  'mongo.explain': parseExplain
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;

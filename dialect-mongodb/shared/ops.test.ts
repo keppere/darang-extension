@@ -19,7 +19,8 @@ describe('request checks', () => {
     ['a filter that is not text', { ...target, limit: 1, filterEjson: { $where: '1' } }],
     ['no limit', target],
     ['a limit too high', { ...target, limit: 5_000 }],
-    ['an unknown start', { ...target, limit: 1, start: { kind: 'before' } }]
+    ['an unknown start', { ...target, limit: 1, start: { kind: 'before' } }],
+    ['no index name', { ...target, limit: 1, start: { kind: 'skip', skip: 1, index: {} } }]
   ])('refuses a page request with %s', (_what, req) => {
     expect(() => parsers['mongo.findPage'](req)).toThrow(/Invalid MongoDB request/);
   });
@@ -103,6 +104,31 @@ describe('request checks', () => {
       parsers['mongo.shardData']({ collections: Array.from({ length: count }, () => target) });
     expect(measure(2)).toEqual({ collections: [target, target] });
     expect(() => measure(101)).toThrow(/at most 100/);
+  });
+
+  it('stops an operation by an id and nothing else', () => {
+    const kill = (opId: unknown) => parsers['mongo.killOp']({ opId, op: 1 });
+    expect(kill('4711')).toEqual({ opId: '4711' });
+    expect(kill('shard1:-12')).toEqual({ opId: 'shard1:-12' });
+    for (const bad of ['', 'all', '1.5', 'a:b:1', '1 ', 4711, { $gt: 0 }, undefined]) {
+      expect(() => kill(bad)).toThrow(/Invalid MongoDB request/);
+    }
+  });
+
+  it('sets the profiler of a database to a threshold, or turns it off', () => {
+    const set = (slowMs?: unknown) => parsers['mongo.setProfiling']({ database: 'shop', slowMs });
+    expect(set(20)).toEqual({ database: 'shop', slowMs: 20 });
+    expect(set()).toEqual({ database: 'shop' });
+    for (const bad of [-1, 1.5, 1e9, '20']) expect(() => set(bad)).toThrow(/slowMs/);
+  });
+
+  it('reads slow operations and the log in the ways it knows', () => {
+    const slow = { database: 'shop', order: 'latest' };
+    expect(parsers['mongo.slowOperations'](slow)).toEqual(slow);
+    expect(() => parsers['mongo.slowOperations']({ ...slow, order: '$ts' })).toThrow(/order/);
+    const log = { log: 'startupWarnings', onlyProblems: true };
+    expect(parsers['mongo.serverLog'](log)).toEqual(log);
+    expect(() => parsers['mongo.serverLog']({ ...log, log: '*' })).toThrow(/log/);
   });
 
   it('knows its ops by name only', () => {

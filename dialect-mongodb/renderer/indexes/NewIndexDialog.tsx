@@ -2,10 +2,11 @@ import { useReducer } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Button, Checkbox, Dialog, Input, Select } from '@host/renderer/ui';
 import {
-  EMPTY_INDEX_FORM,
   indexFormReducer,
   readIndexForm,
+  startIndexForm,
   type IndexFormFlags,
+  type IndexFormStart,
   type IndexFormTexts
 } from '@ext/dialect-mongodb/shared/indexForm';
 import {
@@ -34,14 +35,17 @@ const FLAGS: { flag: keyof IndexFormFlags; label: string }[] = [
 
 export function NewIndexDialog({
   target: { connectionId, database, collection },
+  start,
   onClose,
   onCreated
 }: {
   readonly target: MongoCollectionRef;
+  /** What the form is filled in with; blank without it. */
+  readonly start?: IndexFormStart;
   readonly onClose: () => void;
   readonly onCreated: (result: MongoCreateIndexResult) => void;
 }) {
-  const [form, dispatch] = useReducer(indexFormReducer, EMPTY_INDEX_FORM);
+  const [form, dispatch] = useReducer(indexFormReducer, start, startIndexForm);
   const { isRunning, error, hasTried, submit, cancel } = useSubmit(onClose);
   const result = readIndexForm(form);
   const problems = hasTried && !result.ok ? result.problems : {};

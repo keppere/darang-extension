@@ -9,17 +9,22 @@ import { errorCode } from '@shared/utils/errors';
 import type { FieldInfo, QueryResult } from '@shared/types/query.types';
 import {
   guardMongoCommand,
-  asksBeforeDangerous,
   mongoError,
   redactMongoQuery,
   redactMongoUris
 } from '@ext/dialect-mongodb/shared';
-import { parseMongoScript, type MongoStatement } from '@ext/dialect-mongodb/shared/mongoScript';
+import {
+  parseMongoScript,
+  scriptProblemText,
+  type MongoStatement
+} from '@ext/dialect-mongodb/shared/mongoScript';
 import { documentRows } from '@ext/dialect-mongodb/shared/resultRows';
 import type { MongoAdapter } from './MongoAdapter';
 import { runMongoCommand, type MongoCommandContext } from './mongoCommandRunner';
 import { assertMongoRunAllowed } from './mongoRunGuard';
 import { NO_TIME_LIMIT } from './mongoRuns';
+import { sendWrite, UNKNOWN_WRITE, withSentence } from './mongoWriteErrors';
+import { writeNote } from './mongoWriteNote';
 
 const log = rootLog.child('mongodb-query');
 
@@ -64,8 +69,9 @@ export const mongoAdapterQueryMixin: MongoAdapterQueryMixin & ThisType<MongoAdap
       statements.map(({ command }) => command),
       {
         readOnly: this.isReadOnly || opts?.readOnly === true,
-        asksFirst: asksBeforeDangerous(this.connectionConfig),
-        confirmed: opts?.confirmed === true
+        asksFirst: this.asksFirst,
+        confirmed: opts?.confirmed === true,
+        database: this.databaseFor(database)
       }
     );
     log.debug('Running MongoDB statements', {
@@ -79,23 +85,28 @@ export const mongoAdapterQueryMixin: MongoAdapterQueryMixin & ThisType<MongoAdap
     try {
       const results: QueryResult[] = [];
       for (const [set, statement] of statements.entries()) {
+        const isWrite = guardMongoCommand(statement.command).access === 'write';
+        let note: string | undefined;
         const result = await this.runStoppable(
-          (client, run) =>
-            runStatement(statement, text, {
-              client,
-              database: this.databaseFor(database),
-              run,
-              rowCap: opts?.maxRows ?? DEFAULT_ROW_CAP,
-              byteCap: RESULT_BYTE_CAP
-            }),
-          {
-            signal: stop.signal,
-            ...(guardMongoCommand(statement.command).access === 'write'
-              ? { maxTimeMs: NO_TIME_LIMIT }
-              : {})
-          }
+          async (client, run) => {
+            const sent = await sendWrite(run, () =>
+              runStatement(statement, text, {
+                client,
+                database: this.databaseFor(database),
+                run,
+                rowCap: opts?.maxRows ?? DEFAULT_ROW_CAP,
+                byteCap: RESULT_BYTE_CAP
+              })
+            );
+            if (sent.kind === 'answered') return sent.value;
+            note = writeNote(statement.command, sent.err, sent.isNumbered);
+            throw sent.err;
+          },
+          { signal: stop.signal, ...(isWrite ? { maxTimeMs: NO_TIME_LIMIT } : {}) }
         ).catch((err: unknown) => {
-          throw runFailure(err, set, statements.length);
+          // Without an answer to the stop, the statement has not come back to say anything.
+          if (isWrite && errorCode(err) === 'MONGO_STOP_UNCONFIRMED') note = UNKNOWN_WRITE;
+          throw runFailure(err, note, stop.signal.aborted, place(set, statements.length));
         });
         results.push(
           onRowBatch ? streamed(result, set, onRowBatch as OnRows<unknown>, onFields) : result
@@ -126,8 +137,7 @@ export const mongoAdapterQueryMixin: MongoAdapterQueryMixin & ThisType<MongoAdap
 function readStatements(text: string): readonly MongoStatement[] {
   const parsed = parseMongoScript(text);
   if (parsed.ok) return parsed.statements;
-  const { message, line, column } = parsed.error;
-  throw mongoError('MONGO_SYNTAX', `Line ${line}, column ${column}: ${message}`);
+  throw mongoError('MONGO_SYNTAX', scriptProblemText(parsed.error));
 }
 
 async function runStatement(
@@ -135,6 +145,8 @@ async function runStatement(
   text: string,
   context: MongoCommandContext
 ): Promise<QueryResult> {
+  // Before the command is sent: once it has written, nothing here may fail.
+  const sql = redactMongoQuery(text.slice(start, end));
   const startedAt = performance.now();
   const {
     documents,
@@ -142,21 +154,33 @@ async function runStatement(
     truncated,
     messages = []
   } = await runMongoCommand(command, context);
-  const { rows, fields, omittedFields } = documentRows(documents);
+  const { rows, fields, omittedFields, repeatedFields } = documentRows(documents);
   const notes = [
     ...messages,
-    ...(omittedFields > 0 ? [`${omittedFields} more fields have no column.`] : [])
+    ...(omittedFields > 0 ? [`${omittedFields} more fields have no column.`] : []),
+    ...(repeatedFields.length > 0 ? [repeatedText(repeatedFields)] : [])
   ];
   return {
     rows,
     fields,
     rowCount: rows.length,
     executionTimeMs: Math.round(performance.now() - startedAt),
-    sql: redactMongoQuery(text.slice(start, end)),
+    sql,
     ...(affectedRows === undefined ? {} : { affectedRows }),
     ...(truncated ? { truncated } : {}),
     ...(notes.length > 0 ? { messages: notes } : {})
   };
+}
+
+const NAMED_FIELDS = 5;
+
+function repeatedText(names: readonly string[]): string {
+  const shown = names.slice(0, NAMED_FIELDS).map(name => `"${name}"`);
+  const more = names.length - shown.length;
+  return (
+    `Some documents have a field more than once: ${shown.join(', ')}` +
+    `${more > 0 ? ` and ${more} more` : ''}. The row shows its last value.`
+  );
 }
 
 /** Sends the rows on and returns the result without them. */
@@ -173,17 +197,29 @@ function streamed(
   return { ...result, rows: [] };
 }
 
-/** Which of several statements failed; the ones before it have run. A stopped run gets the host's code for that. */
-function runFailure(err: unknown, at: number, total: number): unknown {
+/** Which of several statements it was; the ones before it have run. */
+function place(at: number, total: number): string {
+  return total > 1 ? `Statement ${at + 1} of ${total}: ` : '';
+}
+
+/** The error of a statement, with what is known to be written. A stopped run gets the host's codes for that. */
+function runFailure(
+  err: unknown,
+  note: string | undefined,
+  isStopped: boolean,
+  where: string
+): unknown {
   if (!(err instanceof Error)) return err;
   const code = errorCode(err);
-  if (code === 'MONGO_STOPPED') return mongoError('ECANCEL', 'Query execution cancelled.');
-  if (code === 'MONGO_STOP_UNCONFIRMED') return mongoError('ESTOPUNCONFIRMED', err.message);
+  if (code === 'MONGO_STOPPED' && !note) return mongoError('ECANCEL', 'Query execution cancelled.');
   // The server repeats the whole command, documents included, when it is not allowed.
   const message = redactMongoUris(err.message).replace(
     /( to execute command) \{ "?(\w+)[\s\S]*$/,
     '$1 $2'
   );
-  err.message = total > 1 ? `Statement ${at + 1} of ${total}: ${message}` : message;
+  const text = `${where}${note ? withSentence(message, note) : message}`;
+  if (code === 'MONGO_STOP_UNCONFIRMED') return mongoError('ESTOPUNCONFIRMED', text);
+  if (isStopped && note) return mongoError('ESTOPPED', text);
+  err.message = text;
   return err;
 }

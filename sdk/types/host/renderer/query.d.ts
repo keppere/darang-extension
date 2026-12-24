@@ -48,8 +48,8 @@ interface RunSummary {
     error?: string;
     /**
      * Why a run that did not start did not: `busy` (this tab already has one in flight), `empty` (nothing
-     * to run), `blocked` (an unfilled parameter), `declined` (the user said no to the confirmation),
-     * `not-connected`.
+     * to run), `blocked` (an unfilled parameter, or a statement this connection refuses), `declined` (the
+     * user said no to the confirmation), `not-connected`.
      */
     reason?: 'busy' | 'empty' | 'blocked' | 'declined' | 'not-connected' | 'no-tab';
 }

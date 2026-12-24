@@ -80,7 +80,7 @@ interface DatabaseAdapter {
     disconnect(): Promise<void>;
     /**
      * Forcefully terminate any active queries. A query whose end the server does not confirm rejects with
-     * `ESTOPUNCONFIRMED`, and the tab then shows its message.
+     * `ESTOPUNCONFIRMED`, one that wrote something before it ended with `ESTOPPED`, and the tab then shows its message.
      */
     terminate?(): Promise<void>;
     /** Atomic online backup of the database file to `destPath` (file engines). */
@@ -182,6 +182,11 @@ interface DatabaseAdapter {
      * Used to determine row identity for UPDATE statements.
      */
     getPrimaryKeys(database: string, table: string, schema?: string): Promise<string[]>;
+    /**
+     * The rows of `query` leave out the fields a record lacks (`FieldInfo.sparse`), so `onFields` must be read before them.
+     * Without this a result in a tab gets no `onFields`, whose fields may cost a query of their own.
+     */
+    readonly hasSparseRows?: boolean;
     query<T = Record<string, unknown>>(sql: string, params?: unknown[], database?: string, onRowBatch?: (rows: T[], set?: number) => void, onFields?: (fields: FieldInfo[], set?: number) => void, mode?: QueryMode, targetIndex?: string, opts?: QueryExecOptions): Promise<QueryResult<T>>;
     /**
      * Cancel the one running query that was started with `opts.queryId === queryId`, and nothing

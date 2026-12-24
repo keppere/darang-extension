@@ -40,6 +40,8 @@ export interface ResultRows {
   readonly rows: Record<string, unknown>[];
   /** Fields left out because there are more than `MAX_RESULT_COLUMNS`. */
   readonly omittedFields: number;
+  /** Fields a document has more than once: its row shows the last value. */
+  readonly repeatedFields: readonly string[];
 }
 
 type ColumnType = MongoValueKind | 'number' | 'mixed';
@@ -58,9 +60,23 @@ export function documentRows(documents: readonly MongoObject[]): ResultRows {
   const byName = new Map(columns.map(column => [column.name, column]));
   return {
     fields: columns.map(column => fieldInfo(column, documents.length)),
-    rows: documents.map(document => rowOf(document, columns, byName)),
-    omittedFields: all.length - columns.length
+    rows: documents.map(document => rowOf(document, byName)),
+    omittedFields: all.length - columns.length,
+    repeatedFields: repeatedNames(documents)
   };
+}
+
+/** Top-level fields that a document has more than once, which BSON allows and a row cannot show. */
+function repeatedNames(documents: readonly MongoObject[]): string[] {
+  const repeated = new Set<string>();
+  for (const { entries } of documents) {
+    const seen = new Set<string>();
+    for (const [name] of entries) {
+      if (seen.has(name)) repeated.add(name);
+      seen.add(name);
+    }
+  }
+  return [...repeated];
 }
 
 function columnsOf(documents: readonly MongoObject[]): Column[] {
@@ -97,13 +113,12 @@ function fieldInfo({ name, type = 'null', present }: Column, documents: number):
   };
 }
 
-/** Every row has every column: `undefined` stands for a field the document does not have. */
+/** Only the fields the document has: its column is `sparse`, which tells one that is left out from a null. */
 function rowOf(
   document: MongoObject,
-  columns: readonly Column[],
   byName: ReadonlyMap<string, Column>
 ): Record<string, unknown> {
-  const cells = new Map<string, unknown>(columns.map(({ name }) => [name, undefined]));
+  const cells = new Map<string, unknown>();
   for (const [name, value] of document.entries) {
     const column = byName.get(name);
     if (column) cells.set(name, cellOf(value, column.type === 'mixed'));

@@ -76,21 +76,23 @@ const WRITING_STAGES: ReadonlyMap<string, string> = new Map([
   ['$merge', '$merge writes into another collection.']
 ]);
 
-export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
+/** `database` is the one the command runs in, for the question that names it. */
+export function guardMongoCommand(command: MongoCommand, database?: string): MongoGuardVerdict {
   const found = namesIn(commandValues(command));
   const stages = [...WRITING_STAGES.keys()].filter(stage => found.has(stage));
   const scripts = [...SERVER_JAVASCRIPT].filter(name => found.has(name));
-  const refusal = internalRefusal(found);
+  const internal = internalRefusal(found);
+  const refusal = internal ?? explainRefusal(command);
   const unread = whyNotRead(command);
   const isWrite = unread !== undefined || stages.length > 0;
 
   const confirm = [
-    ...confirmReasons(command),
+    ...confirmReasons(command, database),
     ...stages.map(stage => WRITING_STAGES.get(stage) ?? stage),
     ...(scripts.length > 0 ? [`It runs JavaScript on the server (${scripts.join(', ')}).`] : [])
   ];
   const readOnlyRefusal =
-    refusal ??
+    internal ??
     unread ??
     (stages.length > 0
       ? `${stages.join(' and ')} cannot run on a read-only connection.`
@@ -104,6 +106,42 @@ export function guardMongoCommand(command: MongoCommand): MongoGuardVerdict {
     ...(refusal ? { refusal } : {}),
     ...(readOnlyRefusal ? { readOnlyRefusal } : {})
   };
+}
+
+/** The first stage in the value that writes, at any depth. */
+export function writingStageIn(value: MongoValue): string | undefined {
+  const names = namesIn([value]);
+  return [...WRITING_STAGES.keys()].find(stage => names.has(stage));
+}
+
+/**
+ * An explain is for looking, so it never gets to run something that writes: whether the server would then write differs
+ * between commands and versions. `queryPlanner` runs nothing.
+ */
+function explainRefusal(command: MongoCommand): string | undefined {
+  const stage = explainRunsWrite(command);
+  return (
+    stage &&
+    `An explain that runs the query cannot be used with ${stage}. Use the verbosity "queryPlanner", which only plans it.`
+  );
+}
+
+/** What would write if the explained command ran, unless it is only planned. */
+function explainRunsWrite(command: MongoCommand): string | undefined {
+  if (command.kind === 'explain') {
+    if (command.verbosity === 'queryPlanner') return undefined;
+    return commandValues(command.command).map(writingStageIn).find(Boolean);
+  }
+  if (command.kind !== 'runCommand' && command.kind !== 'adminCommand') return undefined;
+  if (commandName(command.command) !== 'explain') return undefined;
+  // Without a verbosity the server runs the command.
+  const verbosity = objectEntry(command.command, 'verbosity');
+  if (verbosity?.kind === 'string' && verbosity.value === 'queryPlanner') return undefined;
+  const [, explained] = command.command.entries[0];
+  if (explained.kind !== 'object') return undefined;
+  const name = commandName(explained);
+  if (name !== undefined && !EXPLAINED_READS.has(name)) return `"${name}"`;
+  return writingStageIn(explained);
 }
 
 function internalRefusal(names: ReadonlySet<string>): string | undefined {
@@ -168,12 +206,12 @@ function isReadCommandDocument(document: MongoObject): boolean {
 
 // ── Confirmation ──
 
-function confirmReasons(command: MongoCommand): string[] {
+function confirmReasons(command: MongoCommand, database: string | undefined): string[] {
   switch (command.kind) {
     case 'drop':
       return [`It deletes the collection "${command.collection}" with all its documents.`];
     case 'dropDatabase':
-      return ['It deletes the whole database.'];
+      return [`It deletes the whole database${database ? ` "${database}"` : ''}.`];
     case 'dropIndex':
       return [`It deletes an index of "${command.collection}".`];
     case 'dropIndexes':
@@ -201,7 +239,7 @@ function confirmReasons(command: MongoCommand): string[] {
         ? []
         : [`"${commandName(command.command) ?? ''}" is not known to only read data.`];
     case 'explain':
-      return confirmReasons(command.command);
+      return confirmReasons(command.command, database);
     default:
       return [];
   }
@@ -228,16 +266,79 @@ function bulkReasons(collection: string, operations: readonly MongoValue[]): str
   return [...reasons];
 }
 
-/** An empty filter, also when it is dressed up: `{ $comment: "…" }`, `{ $and: [{}] }`. */
+/** An empty filter, also when it is dressed up: `{ $comment: "…" }`, `{ $or: [{}] }`, `{ $expr: true }`. */
 function matchesEverything(filter: MongoValue): boolean {
   return (
+    filter.kind === 'object' && filter.entries.every(([key, value]) => alwaysHolds(key, value))
+  );
+}
+
+function alwaysHolds(key: string, value: MongoValue): boolean {
+  const items = value.kind === 'array' ? value.items : [];
+  switch (key) {
+    case '$comment':
+    case '$alwaysTrue':
+      return true;
+    case '$and':
+      return items.every(matchesEverything);
+    case '$or':
+      return items.some(matchesEverything);
+    case '$nor':
+      return items.length > 0 && items.every(matchesNothing);
+    case '$expr':
+      return isTruthy(value);
+    case '_id':
+      // Every document has one.
+      return (
+        value.kind === 'object' &&
+        value.entries.length > 0 &&
+        value.entries.every(([name, wanted]) => name === '$exists' && isTruthy(wanted))
+      );
+    default:
+      return false;
+  }
+}
+
+function matchesNothing(filter: MongoValue): boolean {
+  return (
     filter.kind === 'object' &&
-    filter.entries.every(
+    filter.entries.some(
       ([key, value]) =>
-        key === '$comment' ||
-        (key === '$and' && value.kind === 'array' && value.items.every(matchesEverything))
+        key === '$alwaysFalse' ||
+        (key === '$expr' && isConstant(value) && !isTruthy(value)) ||
+        (key === '$nor' && value.kind === 'array' && value.items.some(matchesEverything))
     )
   );
+}
+
+/** Whether an expression is a value and not something to compute: `"$paid"` is a field and `{ $gt: … }` an operator. */
+function isConstant(value: MongoValue): boolean {
+  if (value.kind === 'string') return !value.value.startsWith('$');
+  if (value.kind !== 'object') return true;
+  return value.entries.every(([name]) => name === '$literal' || !name.startsWith('$'));
+}
+
+/** As the server takes a constant for true or false: only `false`, zero, null and undefined are false. */
+function isTruthy(value: MongoValue): boolean {
+  if (!isConstant(value)) return false;
+  switch (value.kind) {
+    case 'bool':
+      return value.value;
+    case 'int':
+    case 'long':
+    case 'double':
+    case 'decimal':
+      return Number(value.text) !== 0;
+    case 'null':
+    case 'undefined':
+      return false;
+    case 'object': {
+      const literal = value.entries.length === 1 ? objectEntry(value, '$literal') : undefined;
+      return !literal || literal.kind === 'object' || isTruthy(literal);
+    }
+    default:
+      return true;
+  }
 }
 
 // ── The walk ──

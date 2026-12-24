@@ -132,7 +132,8 @@ imports only its half, so there is no single object spanning the three). The hos
 - **Dialect ops**: what a dialect needs beyond `DatabaseAdapter` (Redis's SCAN pages, typed
   reads) is an op, never a new adapter method. Declare it by merging into `DialectOps` (`declare module '@host/shared/dialects/ops'`,
   in the pack's `shared/`, named `<pack>.<op>`), run it in the worker entry's `ops` (`{ writes, run(adapter, req, { signal }) }`;
-  the worker refuses a `writes` op when the pack's `isReadOnly(config)` says so, and a cancelled op rejects with `ECANCEL`), and
+  the worker refuses a `writes` op when the pack's `isReadOnly(config)` says so, and a cancelled op rejects with `ECANCEL`, except a `writes` op that still returns: its result, which says what was
+  written, is passed on), and
   call it from the main half's `activate` handlers with `ctx.dialects.callOp(connectionId, op, req, { signal })`, after validating
   the request. `callOp` refuses a connection of a dialect the calling package did not register (one package per dialect), and
   one that is not open. The DB worker accepts an entry's `ops` only as a table of `{ writes, run }` and `isReadOnly` only as a

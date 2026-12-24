@@ -3,7 +3,7 @@
 // tab shows.
 // ──────────────────────────────────────────────
 
-import { writeEjson } from './mongoEjson';
+import { sameMongoValue, writeEjson } from './mongoEjson';
 import { shellText } from './mongoShellText';
 import { mongoObject, objectEntry, type MongoObject, type MongoValue } from './mongoValue';
 import type { MongoCollectionTarget } from './ops';
@@ -95,6 +95,15 @@ export function indexKeyValue(kind: IndexKeyKind): number | string {
 
 export function defaultIndexName(keys: readonly MongoNewIndexKey[]): string {
   return keys.map(({ field, kind }) => `${field}_${indexKeyValue(kind)}`).join('_');
+}
+
+/** The locale alone would miss `strength`; the server fills in the options that were left out, so compare those given. */
+export function sameCollation(
+  index: MongoObject | undefined,
+  wanted: MongoObject | undefined
+): boolean {
+  if (!index || !wanted) return index === wanted;
+  return wanted.entries.every(([name, value]) => sameMongoValue(objectEntry(index, name), value));
 }
 
 /** Why an index can be neither hidden nor dropped, from its name alone. */

@@ -2,9 +2,10 @@
 // methods.ts: the methods a statement may call, each reading its own arguments into a `MongoCommand`.
 // ──────────────────────────────────────────────
 
-import { mongoObject, withEntry, type MongoValue } from '../mongoValue';
+import { mongoObject, objectEntry, withEntry, type MongoValue } from '../mongoValue';
 import type { ArgumentReader } from './argumentReader';
 import type { MongoCommand } from './mongoCommand';
+import { refuse } from './scriptError';
 
 type CollectionMethod = (collection: string, args: ArgumentReader) => MongoCommand;
 type DatabaseMethod = (args: ArgumentReader) => MongoCommand;
@@ -18,6 +19,9 @@ function readFind(
   const filter = args.optionalObject('the filter');
   const projection = args.optionalValue('the projection as an object', ['object']);
   const options = args.options(kind);
+  if (projection && objectEntry(options, 'projection')) {
+    refuse(args.call, 'The projection is there twice: as an argument and in the options');
+  }
   return {
     kind,
     collection,
@@ -193,7 +197,7 @@ export const DATABASE_METHODS: ReadonlyMap<string, DatabaseMethod> = new Map<
   ],
   ...(['runCommand', 'adminCommand'] as const).map((kind): [string, DatabaseMethod] => [
     kind,
-    args => ({ kind, command: args.object('the command') })
+    args => ({ kind, command: args.command() })
   ]),
   ['getCollectionNames', () => ({ kind: 'getCollectionNames' })],
   [

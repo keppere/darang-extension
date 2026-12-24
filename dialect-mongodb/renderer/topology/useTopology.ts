@@ -12,6 +12,9 @@ function subscribeToVisibility(onChange: () => void): () => void {
 
 const isWindowVisible = () => document.visibilityState !== 'hidden';
 
+export const useIsWindowVisible = () =>
+  useSyncExternalStore(subscribeToVisibility, isWindowVisible);
+
 export interface TopologyReading {
   /** The last answer, also while it is read again and after a read that failed. */
   readonly topology?: MongoTopology;
@@ -36,7 +39,7 @@ export function useTopology(
   { isActive, refreshSecs }: { readonly isActive: boolean; readonly refreshSecs?: number }
 ): TopologyReading {
   const isConnected = useHostConnectionStatuses()[connectionId] === 'connected';
-  const isVisible = useSyncExternalStore(subscribeToVisibility, isWindowVisible);
+  const isVisible = useIsWindowVisible();
   const [request, setRequest] = useState(0);
   const [answer, setAnswer] = useState<Answer>();
   const isLoading = isConnected && answer?.request !== request;

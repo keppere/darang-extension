@@ -216,6 +216,19 @@ describe('a new index', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('shows an index that was built before the stop reached the server', async () => {
+    let resolve: (result: object) => void = () => undefined;
+    answers['mongo.createIndex'] = () => new Promise(yes => (resolve = yes));
+    const dialog = within(await openDialog());
+    type(dialog.getByLabelText('Field 1'), 'n');
+    fireEvent.click(dialog.getByTestId('mongo-index-create'));
+    fireEvent.click(await dialog.findByText('Stop'));
+    const listed = requestsOf('mongo.listIndexes').length;
+    resolve({ name: 'n_1', existed: false });
+    await waitFor(() => expect(requestsOf('mongo.listIndexes').length).toBeGreaterThan(listed));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('says so when the index was there already', async () => {
     answers['mongo.createIndex'] = () => ({ name: 'at_-1', existed: true });
     const dialog = within(await openDialog());

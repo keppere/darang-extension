@@ -708,6 +708,8 @@ export interface IpcChannels {
       confirmationRequired?: string;
       /** Present when a stopped run of a query tab may still be going on the server; carries what to say about it. */
       stopUnconfirmed?: string;
+      /** Present when a stopped run of a query tab may have made changes that stay; carries what is known about them. */
+      stoppedPartway?: string;
     };
   };
   'query:scan-file': { req: { connectionId: string; filePath: string }; res: RunFileScan };

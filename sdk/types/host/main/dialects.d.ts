@@ -1,6 +1,6 @@
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
 import { DialectJobTable } from '@host/shared/dialects';
-import { D as DatabaseAdapter } from '../../chunks/types-DxEh3oGC.js';
+import { D as DatabaseAdapter } from '../../chunks/types-etRnCQ2M.js';
 import { EventDefinition, QueryResult } from '@shared/types/query.types';
 import { BackupDialect } from './backup.js';
 import '@host/shared/dialects/queryExecution';
