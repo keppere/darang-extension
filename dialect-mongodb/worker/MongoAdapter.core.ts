@@ -17,8 +17,10 @@ import {
   mongoServers,
   normalizeMongoError
 } from '@ext/dialect-mongodb/shared';
-import { buildMongoClientSettings } from './mongoClientOptions';
+import { buildMongoClientSettings, mongoStopSettings } from './mongoClientOptions';
 import { answers, watchForUnreachableSeeds } from './mongoReachability';
+import { MongoServerKiller, trackMongoServers } from './mongoRunKiller';
+import { MongoRuns, type MongoRun, type MongoRunSettings } from './mongoRuns';
 
 const log = rootLog.child('mongodb-adapter');
 
@@ -53,6 +55,7 @@ export class MongoAdapterCore {
   readonly dialect = 'mongodb' as const;
 
   private client: MongoClient | null = null;
+  private runs: MongoRuns | null = null;
   private config: ConnectionConfig | null = null;
   /** Bumped by every connect and disconnect: a connect that finds it changed belongs to a closed session. */
   private session = 0;
@@ -79,20 +82,42 @@ export class MongoAdapterCore {
     }
   }
 
+  /** Runs an operation that Stop can end on the server. `work` spreads `run.options()` into every driver call. */
+  async runStoppable<T>(
+    work: (client: MongoClient, run: MongoRun) => Promise<T>,
+    settings?: MongoRunSettings
+  ): Promise<T> {
+    const { runs } = this;
+    return this.run(client => {
+      if (!runs) throw mongoError('MONGO_NOT_CONNECTED', 'Not connected to a MongoDB server.');
+      return runs.run(run => work(client, run), settings);
+    });
+  }
+
   async connect(config: ConnectionConfig, password: string): Promise<void> {
     await this.disconnect();
     const session = this.session;
-    const { uri, options } = buildMongoClientSettings(config, password);
+    const settings = buildMongoClientSettings(config, password);
     let client: MongoClient | undefined;
     try {
-      client = this.createClient(uri, options);
+      client = this.createClient(settings.uri, settings.options);
+      const servers = trackMongoServers(client);
       await this.open(client);
       const hello = (await adminCommand(client, { hello: 1 })) as HelloReply;
       const { version } = await adminCommand(client, { buildInfo: 1 });
       if (session !== this.session) {
         throw mongoError('MONGO_NOT_CONNECTED', 'The connection was closed while connecting.');
       }
+      const { options } = client;
       this.client = client;
+      this.runs = new MongoRuns(
+        client,
+        new MongoServerKiller(
+          servers,
+          address => mongoStopSettings(settings, address, options, !!config.tunnelSocketPath),
+          stop => this.createClient(stop.uri, stop.options)
+        )
+      );
       this.config = config;
       this.version = typeof version === 'string' ? version : null;
       this.isDirectSecondary = client.options.directConnection && hello.secondary === true;
@@ -137,11 +162,14 @@ export class MongoAdapterCore {
 
   async disconnect(): Promise<void> {
     this.session++;
-    const { client } = this;
+    const { client, runs } = this;
     this.client = null;
+    this.runs = null;
     this.config = null;
     this.version = null;
     this.isDirectSecondary = false;
+    // A write goes on without its client, so it is stopped first.
+    if (runs) await runs.close();
     if (client) await this.close(client);
   }
 

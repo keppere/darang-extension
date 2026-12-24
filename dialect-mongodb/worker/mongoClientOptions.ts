@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import { isIP } from 'node:net';
 import { checkServerIdentity } from 'node:tls';
-import type { MongoClientOptions } from 'mongodb';
+import type { MongoClient, MongoClientOptions } from 'mongodb';
 import type { ConnectionConfig, SslConfig } from '@shared/types/connection.types';
 import {
   checkedMongoHost,
@@ -161,6 +161,36 @@ export function buildMongoClientSettings(
       ...(connectsDirectly(config, own) ? { directConnection: true } : {}),
       ...tlsOptions(config, readFile),
       ...loginOptions(config, password)
+    }
+  };
+}
+
+const STOP_TIMEOUT_MS = 5_000;
+
+/**
+ * How to reach one server of a connected client, to stop an operation there. `connected` holds what an SRV name added to
+ * the saved connection: TLS and where the user is defined.
+ */
+export function mongoStopSettings(
+  base: MongoClientSettings,
+  address: string,
+  connected: Pick<MongoClient['options'], 'credentials' | 'tls' | 'loadBalanced'>,
+  hasTunnel: boolean
+): MongoClientSettings {
+  const source = base.options.auth && connected.credentials?.source;
+  return {
+    // A tunnel and a load balancer have the one address the connection already names.
+    uri: hasTunnel || connected.loadBalanced ? base.uri : `mongodb://${address}/`,
+    options: {
+      ...base.options,
+      tls: connected.tls,
+      ...(source ? { authSource: source } : {}),
+      ...(connected.loadBalanced ? {} : { directConnection: true }),
+      minPoolSize: 0,
+      maxPoolSize: 5,
+      connectTimeoutMS: STOP_TIMEOUT_MS,
+      serverSelectionTimeoutMS: STOP_TIMEOUT_MS,
+      socketTimeoutMS: STOP_TIMEOUT_MS
     }
   };
 }
