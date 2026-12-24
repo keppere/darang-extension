@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { Double, Int32, Long, type Collection, type Document, type MongoClient } from 'mongodb';
+import {
+  BSON,
+  Double,
+  Int32,
+  Long,
+  type Collection,
+  type Document,
+  type MongoClient
+} from 'mongodb';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type {
   MongoChange,
@@ -168,6 +176,58 @@ describe.skipIf(!isLabUp).each([
     );
   });
 
+  /** Does `work` and gives the position of the change it makes, which the server looks for when a stream goes on. */
+  async function positionOfChange(work: () => Promise<unknown>): Promise<string> {
+    const stream = native.watch([]);
+    try {
+      await stream.tryNext();
+      await work();
+      const found = await vi.waitFor(async () => {
+        const change = await stream.tryNext();
+        expect(change).not.toBeNull();
+        return change;
+      }, WAIT);
+      return BSON.EJSON.stringify(found?._id as Document, { relaxed: false });
+    } finally {
+      await stream.close();
+    }
+  }
+
+  it('goes on from a change that another filter or other kinds leave out', async () => {
+    await newCollection();
+    const positionEjson = await positionOfChange(() =>
+      native.insertOne({ _id: 'a', status: 'paid' })
+    );
+    await native.insertMany([
+      { _id: 'b', status: 'paid' },
+      { _id: 'c', status: 'open' }
+    ]);
+    await native.deleteOne({ _id: 'b' });
+    const filtered = await start(adapter, {
+      positionEjson,
+      filterEjson: '{"fullDocument.status":"open"}'
+    });
+    const deletes = await start(adapter, { positionEjson, kinds: ['delete'] });
+    await vi.waitFor(() => expect(filtered.changes()).toHaveLength(1), WAIT);
+    await vi.waitFor(() => expect(deletes.changes()).toHaveLength(1), WAIT);
+    expect(keys([...filtered.changes(), ...deletes.changes()])).toEqual(['c', 'b'].map(key));
+    expect([...filtered.errors, ...deletes.errors]).toEqual([]);
+  });
+
+  it('goes on from an update whose document no longer passes the filter', async () => {
+    await newCollection();
+    await native.insertOne({ _id: 'a', status: 'paid' });
+    const positionEjson = await positionOfChange(() =>
+      native.updateOne({ _id: 'a' }, { $set: { status: 'open' } })
+    );
+    await native.updateOne({ _id: 'a' }, { $set: { status: 'paid' } });
+    await native.insertOne({ _id: 'b', status: 'open' });
+    const filterEjson = '{"fullDocument.status":"open"}';
+    const watched = await start(adapter, { positionEjson, filterEjson });
+    await vi.waitFor(() => expect(watched.changes()).toHaveLength(1), WAIT);
+    expect(keys(watched.changes())).toEqual([key('b')]);
+  });
+
   it('says that nothing more comes when the collection is dropped', async () => {
     await newCollection();
     const watched = await start(adapter);
@@ -240,6 +300,25 @@ describe.skipIf(!isLabUp).each([
       await native.insertOne({ _id: 'after' });
       await vi.waitFor(() => expect(watched.changes()).toHaveLength(3), WAIT);
       expect(keys(watched.changes())).toEqual(['before', 'during', 'after'].map(key));
+    });
+
+    it('goes on by itself from a change that no longer passes the filter', async () => {
+      await newCollection();
+      const filterEjson = '{"fullDocument.status":"open"}';
+      const watched = await start(lossy, { filterEjson });
+      const expected: string[] = [];
+      for (const _id of ['a', 'b', 'c']) {
+        await native.insertOne({ _id, status: 'open' });
+        expected.push(key(_id));
+        await vi.waitFor(() => expect(keys(watched.changes())).toEqual(expected), WAIT);
+        await native.updateOne({ _id }, { $set: { n: 1 } });
+        expected.push(key(_id));
+        await vi.waitFor(() => expect(keys(watched.changes())).toEqual(expected), WAIT);
+        proxy.cut();
+        await native.updateOne({ _id }, { $set: { status: 'paid' } });
+        proxy.restore();
+      }
+      expect(watched.errors).toEqual([]);
     });
 
     it('goes on after the server could not be reached for a while', async () => {

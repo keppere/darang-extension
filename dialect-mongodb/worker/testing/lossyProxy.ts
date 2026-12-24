@@ -7,7 +7,8 @@ export interface LossyProxy {
   readonly port: number;
   /** Drops the connection on the next command of this name. With `isFinal` the server cannot be reached again. */
   loseNext(command: string, loss: Loss, isFinal: boolean): void;
-  /** Lets it be reached again. */
+  /** Drops every connection now. The server cannot be reached until `restore`. */
+  cut(): void;
   restore(): void;
   close(): Promise<void>;
 }
@@ -63,6 +64,10 @@ export async function startLossyProxy(serverPort: number): Promise<LossyProxy> {
     port: (server.address() as AddressInfo).port,
     loseNext: (command, loss, isFinal) => {
       armed = { name: Buffer.from(`${command}\0`), loss, isFinal };
+    },
+    cut: () => {
+      isUnreachable = true;
+      for (const socket of sockets) socket.destroy();
     },
     restore: () => {
       isUnreachable = false;

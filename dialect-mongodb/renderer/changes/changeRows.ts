@@ -102,18 +102,21 @@ function detailRows({ id, change }: ChangeEntry, isOpen: IsOpen): ChangeRow[] {
     id: `${at}-${name}`,
     text
   });
-  const rows = sections.flatMap(([name, text, object]): ChangeRow[] =>
-    object
+  // Next to the changed fields: under two long documents nobody would find it.
+  const removed = update?.removed.length
+    ? [title('removed', `Removed fields: ${update.removed.join(', ')}`)]
+    : [];
+  const rows = sections.flatMap(([name, text, object]): ChangeRow[] => [
+    ...(object
       ? [
           title(name, text),
           ...documentLines(object, 'shell', `${at}-${name}-line`, isOpen).map(
             (line): ChangeRow => ({ kind: 'line', id: line.id, line })
           )
         ]
-      : []
-  );
-  if (update?.removed.length)
-    rows.push(title('removed', `Removed fields: ${update.removed.join(', ')}`));
+      : []),
+    ...(name === 'set' ? removed : [])
+  ]);
   for (const part of change.tooLarge ?? []) rows.push(title(`large-${part}`, TOO_LARGE[part]));
   return rows.length > 0 ? rows : [title('none', 'The server sent nothing more about it')];
 }

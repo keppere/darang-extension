@@ -40,9 +40,9 @@ describe('an open change', () => {
   it('has what changed, the document before and after, each row with an id of its own', () => {
     expect(titles(UPDATE)).toEqual([
       'Changed fields',
+      'Removed fields: old',
       'Before',
-      'Document, as it was read after the change',
-      'Removed fields: old'
+      'Document, as it was read after the change'
     ]);
     const ids = rowsOf(UPDATE).map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);

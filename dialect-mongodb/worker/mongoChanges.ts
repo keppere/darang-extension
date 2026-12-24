@@ -8,6 +8,7 @@
 import {
   BSON,
   MongoError,
+  MongoServerError,
   type ChangeStream,
   type ChangeStreamOptions,
   type Document,
@@ -96,7 +97,7 @@ async function watch(
   const hasBeforeImages = Number.parseInt(await adapter.getVersion(), 10) >= BEFORE_IMAGES_VERSION;
   const watched: Watched = {
     req,
-    pipeline: changesPipeline(req.kinds, filter),
+    filter,
     options: {
       ...(req.withDocuments ? { fullDocument: 'updateLookup' } : {}),
       ...(hasBeforeImages ? { fullDocumentBeforeChange: 'whenAvailable' } : {})
@@ -117,20 +118,33 @@ async function watch(
 
 interface Watched {
   readonly req: MongoChangesRequest;
-  readonly pipeline: Document[];
+  readonly filter?: MongoObject;
   readonly options: ChangeStreamOptions;
 }
 
-/** Whatever happens to the collection itself passes, or the stream would end without saying why. */
+/**
+ * Whatever happens to the collection itself passes, or the stream would end without saying why. So does the change at
+ * `position`: the server filters first and then looks for it, and ends the stream when it is not there. It is not sent
+ * again.
+ */
 export function changesPipeline(
   kinds: readonly MongoChangeKind[],
-  filter?: MongoObject
+  filter?: MongoObject,
+  position?: Document
 ): Document[] {
   const all = Object.values(OPERATIONS).flat();
   const wanted = { operationType: { $in: kinds.flatMap(kind => OPERATIONS[kind]) } };
   const documents = filter ? { $and: [wanted, toBsonDocument(filter)] } : wanted;
   return [
-    { $match: { $or: [{ operationType: { $nin: all } }, documents] } },
+    {
+      $match: {
+        $or: [
+          { operationType: { $nin: all } },
+          documents,
+          ...(position ? [{ _id: { $eq: position } }] : [])
+        ]
+      }
+    },
     // The driver leaves only the items of a list as the bytes the server sent, which keep every type and key.
     { $replaceWith: { _id: '$_id', event: ['$$ROOT'] } }
   ];
@@ -185,16 +199,19 @@ class ChangesProgress {
 async function readChanges(
   client: MongoClient,
   run: MongoRun,
-  { req, pipeline, options }: Watched,
+  { req, filter, options }: Watched,
   progress: ChangesProgress
 ): Promise<{ readonly message: string } | undefined> {
   const database = client.db(req.database);
   const { positionEjson } = progress;
+  const position =
+    positionEjson === undefined ? undefined : (BSON.EJSON.parse(positionEjson) as Document);
+  const pipeline = changesPipeline(req.kinds, filter, position);
   const settings: ChangeStreamOptions = {
     ...run.options(),
     ...options,
     fieldsAsRaw: { event: true },
-    ...(positionEjson === undefined ? {} : { resumeAfter: BSON.EJSON.parse(positionEjson) })
+    ...(position ? { resumeAfter: position } : {})
   };
   const stream: ChangeStream<Document, Document> = req.collection
     ? database.collection(req.collection).watch(pipeline, settings)
@@ -212,8 +229,12 @@ async function readChanges(
       progress.answered(stream.resumeToken, change);
     }
   } catch (err) {
-    if (!isLost(err)) throw err;
-    return { message: normalizeMongoError(err).message };
+    if (isLost(err)) return { message: normalizeMongoError(err).message };
+    // The driver went on by itself from a change that this pipeline does not let through. The next one does.
+    if (isPositionRefused(err) && progress.positionEjson !== positionEjson) {
+      return { message: 'The connection was lost.' };
+    }
+    throw err;
   } finally {
     await stream.close().catch(() => {});
   }
@@ -233,6 +254,11 @@ async function nextChange(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** `ChangeStreamFatalError`: the change at the position is not there. */
+function isPositionRefused(err: unknown): boolean {
+  return err instanceof MongoServerError && err.code === 280;
 }
 
 function isLost(err: unknown): boolean {
