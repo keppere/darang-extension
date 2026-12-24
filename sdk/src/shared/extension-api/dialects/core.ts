@@ -42,6 +42,9 @@ export interface DialectConnectionInput {
   readonly parseUri?: (raw: string) => ParsedConnectionInfo | null;
   /** Parses a bare path by its extension. Asked only after every dialect's `parseUri`, because a scheme wins over an extension. */
   readonly parsePath?: (raw: string) => ParsedConnectionInfo | null;
+  /** Writes the connection as a URI, for a dialect whose URIs the host's `user:password@host:port/database` cannot express.
+   *  `password` is there only when the user asked for it. */
+  readonly formatUri?: (config: Partial<ConnectionConfig>) => string;
   /** Prefixes of the `host:port/database` URI schemes that mean this dialect (`mariadb` covers `mariadb+srv://`). */
   readonly uriSchemes?: readonly string[];
   /** Recognises a pasted value no URI scheme claims (a plain `http(s)://` address), before the connection-string parser runs.
@@ -64,7 +67,7 @@ export interface DialectConnectionInput {
   /** Returns the dialect's own option fields to save for a network draft (the form saves only the fields it knows
    *  otherwise). Every key it returns is owned by the form, so returning `undefined` clears a saved value. */
   readonly sanitizeNetworkOptions?: (draft: Partial<ConnectionConfig>) => Partial<ConnectionConfig>;
-  /** Merges dialect-specific prefill fields onto a carried connection draft. */
+  /** Merges dialect-specific prefill fields (a pasted URI's) onto the draft they are pasted into. */
   readonly mergePrefill?: (
     carried: Record<string, unknown>,
     prefill: Record<string, unknown>

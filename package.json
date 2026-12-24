@@ -67,6 +67,7 @@
     "lucide-react": "^1.17.0",
     "marked": "17.0.6",
     "monaco-editor": "^0.55.1",
+    "mongodb": "~7.10.1",
     "mysql2": "^3.27.0",
     "node-gyp": "^12.4.0",
     "perfect-freehand": "1.2.3",

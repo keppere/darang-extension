@@ -11,6 +11,7 @@ var defaultConnectionCapabilities = {
   hasDatabases: false,
   defaultDatabasePlaceholder: "",
   credentials: () => ({ user: "none", passwordless: true }),
+  addressing: () => "host",
   supportsConnectTimeout: false,
   optionsKey: null,
   fileOptionsKey: null,
@@ -78,6 +79,7 @@ var defaultSchemaCapabilities = {
   functionEditor: "standard",
   fixedDatabaseName: null,
   attachedDatabasesAreSchemas: false,
+  managesOwnTables: false,
   supportsTriggerToggle: false,
   entities: {
     tables: false,

@@ -1,0 +1,12 @@
+{
+  "tagline": "Connect to MongoDB and list its collections",
+  "about": "Connect Darang to standalone MongoDB servers, replica sets and sharded clusters, and list their databases, collections and views. Paste a mongodb:// or mongodb+srv:// URI and Darang fills in the form and names any option it leaves out. Browsing documents and running queries are not available yet.",
+  "features": [
+    "mongodb:// and mongodb+srv:// URIs, with one server, several servers or a DNS name",
+    "Verified TLS with your own CA, and sign-in with a password, an X.509 certificate or LDAP",
+    "SSH and Kubernetes tunnels to a single server",
+    "Databases, collections and views in the navigator"
+  ],
+  "tags": ["database", "mongodb", "nosql", "documents"],
+  "screenshots": []
+}

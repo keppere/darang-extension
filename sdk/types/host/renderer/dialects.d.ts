@@ -183,10 +183,20 @@ interface DialectConnectionUi {
     readonly sections: SectionDef<DbDraft>[];
     readonly suggestName?: (draft: DbDraft) => string | undefined;
 }
+/** A table or view to open, from any surface that lists them. */
+interface OpenTableTarget {
+    connectionId: string;
+    database: string;
+    table: string;
+    schema?: string;
+}
 /** Explorer and schema-editor contributions of a dialect pack. Eager, like the core tables they join. */
 interface DialectUi {
     readonly tableMenu: TableMenuStrategy;
     readonly databaseMenu: (context: DatabaseMenuContext) => MenuItem[];
+    /** Opens a table or view in the pack's own tab (or focuses the one already on it) and resolves to the tab's id. Omitted: a
+     *  browse tab with its first rows, read with a `SELECT`. */
+    readonly openTable?: (target: OpenTableTarget) => Promise<string>;
     readonly routineCall: RoutineCall;
     readonly routineTemplates: RoutineTemplates | null;
     readonly readUserEnums: (ctx: UserEnumContext) => Promise<Map<string, string> | undefined>;
@@ -247,4 +257,4 @@ interface DialectResultsUi {
 }
 
 export { GENERIC_INSERT_SCRIPT, getSqlSyntaxCapabilities, offersQueryModeChoice };
-export type { DialectConnectionMeta, DialectConnectionUi, DialectEditorUi, DialectIcon, DialectIconProps, DialectPlanView, DialectQueryModeContribution, DialectResultsUi, DialectUi, ExtensionPlanViewKinds, InsertScriptStrategy, QualifiedSequenceFields, QueryModeCompletionContext, QueryModeDestructiveConfirmText, QueryModeEditorProps, QueryModeTranslationViewProps, SequenceFields, SequenceStatements, UserEnumContext };
+export type { DialectConnectionMeta, DialectConnectionUi, DialectEditorUi, DialectIcon, DialectIconProps, DialectPlanView, DialectQueryModeContribution, DialectResultsUi, DialectUi, ExtensionPlanViewKinds, InsertScriptStrategy, OpenTableTarget, QualifiedSequenceFields, QueryModeCompletionContext, QueryModeDestructiveConfirmText, QueryModeEditorProps, QueryModeTranslationViewProps, SequenceFields, SequenceStatements, UserEnumContext };

@@ -42,6 +42,9 @@ export interface SchemaCapabilities {
   /** Whether an ATTACH-ed database is addressed as a schema alias in SQL (file engines). False for a file
    *  that is always its own `main` (account-level databases) and for engines that attach catalogs (see `supportsAttachedCatalogs`). */
   attachedDatabasesAreSchemas: boolean;
+  /** Whether the host leaves creating, editing and dropping tables and views to the pack, because its own actions for them
+   *  write SQL. They can still be listed and opened. */
+  managesOwnTables: boolean;
   /** Whether a trigger can be disabled and enabled without being dropped (SQL Server). */
   supportsTriggerToggle: boolean;
 
