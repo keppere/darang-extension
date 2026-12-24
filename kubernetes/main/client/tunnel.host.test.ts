@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import net from 'node:net';
 import { statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { KubeClient } from './KubeClient';
 import { FakeApiServer } from '../testing/fakeApiServer';
 
@@ -84,8 +85,7 @@ describe('openKubeTunnel', () => {
     expect(server.forwarded).toEqual(['data/db-0:5432']);
     // Reachable by its owner only.
     if (process.platform !== 'win32') {
-      const dir = tunnel.socketPath.replace(/\/s$/, '');
-      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(statSync(dirname(tunnel.socketPath)).mode & 0o777).toBe(0o700);
     }
   });
 
