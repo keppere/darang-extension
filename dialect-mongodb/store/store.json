@@ -1,6 +1,6 @@
 {
   "tagline": "Browse, edit and query MongoDB, with typed values and a pipeline builder",
-  "about": "Connect Darang to MongoDB servers, replica sets and sharded clusters. Page through documents as a table, a tree or JSON, edit them with their exact BSON types, and save changes without overwriting what someone else changed. Write queries in mongosh syntax with completion, build aggregation pipelines with a preview of each stage, see how a query runs and which index would help, and look after schemas, validation rules and indexes. Import and export JSON and CSV, watch changes live, and see the state of the server.",
+  "about": "Connect Darang to MongoDB servers, replica sets and sharded clusters. Page through documents as a table, a tree or JSON, edit them with their exact BSON types, and save changes without overwriting what someone else changed. Write queries in mongosh syntax with completion, build aggregation pipelines with a preview of each stage, see how a query runs and which index would help, and look after schemas, validation rules and indexes, with Search and Vector Search where the server has them. Import and export JSON and CSV, watch changes live, and see the state of the server.",
   "features": [
     "Documents as a table, a tree or JSON; NumberLong, NumberDecimal, dates and ObjectIds keep their type",
     "Safe saves: a document someone else changed is shown side by side, never overwritten",
@@ -8,6 +8,7 @@
     "Pipeline builder with a preview of every stage, and the pipeline as mongosh, Node.js or Python code",
     "Explain stage by stage: what was read, what was slow, and the index that would help, ready to create",
     "Schema analysis, validation rules checked against your documents, index and collection management",
+    "Search and Vector Search: their indexes with the state of each build, and their stages in the pipeline builder",
     "Import and export of JSON lines, JSON and CSV, with a report of every rejected line",
     "Live change streams, Insights, running operations, slow queries, replica set and shard views",
     "Verified TLS, password, X.509 and LDAP sign-in, SSH and Kubernetes tunnels, read-only connections"
