@@ -36,9 +36,10 @@ describe('mongoCore', () => {
     });
   });
 
-  it('lets nothing run as a read while no query is understood', () => {
-    expect(mongoCore.readOnlyGuard?.('db.orders.find()', 'mongo')).toMatchObject({
-      allowed: false
-    });
+  it('judges its own query mode and leaves the others to the host', () => {
+    const guard = mongoCore.readOnlyGuard;
+    expect(guard?.('db.orders.find()', 'mongo')).toEqual({ allowed: true });
+    expect(guard?.('db.orders.drop()', 'mongo')).toMatchObject({ allowed: false });
+    expect(guard?.('db.orders.find()', 'sql')).toBeUndefined();
   });
 });

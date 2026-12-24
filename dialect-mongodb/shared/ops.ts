@@ -117,7 +117,7 @@ export interface MongoDeleteDocumentsRequest extends MongoCollectionTarget {
 }
 
 export type MongoWriteOutcome =
-  /** `documentEjson` is the document as it is now; absent after a delete. */
+  /** `documentEjson` is the document as it is now; absent after a delete, or when it could not be read again. */
   | { readonly kind: 'done'; readonly documentEjson?: string }
   | { readonly kind: 'unchanged' }
   /** Someone else changed it since it was loaded; `documentEjson` is what is there now. */

@@ -30,7 +30,23 @@ const PROBE_TIMEOUT_MS = 2_000;
 interface HelloReply {
   setName?: string;
   secondary?: boolean;
+  /** `isdbgrid` from a router of a sharded cluster. */
+  msg?: string;
 }
+
+export interface MongoServerFacts {
+  readonly isSharded: boolean;
+  /** A replica set or a sharded cluster: a standalone server has none. */
+  readonly hasTransactions: boolean;
+  /** Connected to this one member, which takes no writes. */
+  readonly isDirectSecondary: boolean;
+}
+
+const UNKNOWN_SERVER: MongoServerFacts = {
+  isSharded: false,
+  hasTransactions: false,
+  isDirectSecondary: false
+};
 
 /**
  * A read command that goes where the connection reads. The driver sends `db.command()` and `listDatabases()` to the
@@ -60,7 +76,7 @@ export class MongoAdapterCore {
   /** Bumped by every connect and disconnect: a connect that finds it changed belongs to a closed session. */
   private session = 0;
   private version: string | null = null;
-  private isDirectSecondary = false;
+  private facts = UNKNOWN_SERVER;
 
   constructor(
     private readonly createClient: MongoClientFactory = (uri, options) =>
@@ -120,7 +136,12 @@ export class MongoAdapterCore {
       );
       this.config = config;
       this.version = typeof version === 'string' ? version : null;
-      this.isDirectSecondary = client.options.directConnection && hello.secondary === true;
+      const isSharded = hello.msg === 'isdbgrid';
+      this.facts = {
+        isSharded,
+        hasTransactions: isSharded || !!hello.setName,
+        isDirectSecondary: client.options.directConnection && hello.secondary === true
+      };
     } catch (err) {
       if (client) await this.close(client);
       throw this.connectFailure(normalizeMongoError(err), config);
@@ -167,7 +188,7 @@ export class MongoAdapterCore {
     this.runs = null;
     this.config = null;
     this.version = null;
-    this.isDirectSecondary = false;
+    this.facts = UNKNOWN_SERVER;
     // A write goes on without its client, so it is stopped first.
     if (runs) await runs.close();
     if (client) await this.close(client);
@@ -182,13 +203,14 @@ export class MongoAdapterCore {
   async getVersion(): Promise<string> {
     this.requireClient();
     const version = this.version ?? '';
-    return this.isDirectSecondary ? `${version} (secondary, read-only)`.trim() : version;
+    return this.facts.isDirectSecondary ? `${version} (secondary, read-only)`.trim() : version;
   }
 
   /** For the connection test: which of several servers did not answer. One that does is enough to connect. */
   async getConnectionNote(): Promise<string | undefined> {
     const client = this.requireClient();
-    if (this.isDirectSecondary) return 'This is a secondary, so it can be read but not written.';
+    if (this.facts.isDirectSecondary)
+      return 'This is a secondary, so it can be read but not written.';
     if (!this.config || mongoServers(this.config) === 'one') return undefined;
     const servers = client.options.hosts;
     const up = await Promise.all(
@@ -197,6 +219,10 @@ export class MongoAdapterCore {
     const silent = servers.filter((_server, i) => !up[i]).map(String);
     if (silent.length > 0) return `No answer from ${silent.join(', ')}.`;
     return `All ${servers.length} servers answer.`;
+  }
+
+  get server(): MongoServerFacts {
+    return this.facts;
   }
 
   get isReadOnly(): boolean {

@@ -174,6 +174,20 @@ export function planDelete(target: MongoEditTarget, subject: MongoDeleteSubject)
   });
 }
 
+/** Finds one document again by its key: all of it, or only `_id` and the shard key. */
+export function planDocumentLookup(
+  target: MongoEditTarget,
+  key: MongoObject
+):
+  | MongoRefusal
+  | { readonly kind: 'lookup'; readonly filter: MongoObject; readonly collation: MongoObject } {
+  return planned(() => ({
+    kind: 'lookup',
+    filter: keyOf(target, key),
+    collation: SIMPLE_COLLATION
+  }));
+}
+
 // ── Filters ──
 
 function equals(value: MongoValue): MongoObject {
