@@ -2,7 +2,7 @@
 // collectionMenus.tsx: what the menus of the explorer and the navigator offer on a MongoDB database, collection and view.
 // ──────────────────────────────────────────────
 
-import { ListOrdered, ListTree } from 'lucide-react';
+import { ListOrdered, ListTree, Network } from 'lucide-react';
 import type {
   DatabaseMenuContext,
   OwnItemsContext,
@@ -85,6 +85,15 @@ export function mongoDatabaseItems({ deps, database }: DatabaseMenuContext): Men
   const isReadOnly = isMongoReadOnly(config);
   const items: MenuItem[] = [
     { divider: true },
+    {
+      // Of the whole connection: the host has no menu of a pack's own there.
+      label: 'Topology',
+      icon: <Network size={ICON_SIZE} />,
+      onClick: async () => {
+        const { openTopologyTab } = await import('../topology/topologyTabKind');
+        openTopologyTab(connectionId, database);
+      }
+    },
     changeItem(isReadOnly, {
       label: 'New Collection…',
       icon: <PlusIcon />,

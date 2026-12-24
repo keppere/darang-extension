@@ -6,6 +6,7 @@ import { mongoWorkerOps } from './ops';
 import { mongoIndexOps } from './ops.indexes';
 import { mongoSchemaOps } from './ops.schema';
 import { mongoValidationOps } from './ops.validation';
+import { mongoTopologyOps } from './ops.topology';
 
 export const { core, createAdapter, ops, isReadOnly } = defineWorkerExtension<MongoAdapter>({
   kind: 'dialect',
@@ -15,7 +16,8 @@ export const { core, createAdapter, ops, isReadOnly } = defineWorkerExtension<Mo
     ...mongoWorkerOps,
     ...mongoSchemaOps,
     ...mongoIndexOps,
-    ...mongoValidationOps
+    ...mongoValidationOps,
+    ...mongoTopologyOps
   } satisfies Record<MongoOpId, unknown>,
   isReadOnly: config => isMongoReadOnly(config)
 });

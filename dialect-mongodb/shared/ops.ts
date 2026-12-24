@@ -36,6 +36,13 @@ import {
   type MongoValidationRules,
   type MongoValidatorTest
 } from './validationOps';
+import {
+  TOPOLOGY_LIST_MAX,
+  type MongoShardDataRequest,
+  type MongoShardDataResult,
+  type MongoTopology,
+  type MongoTopologyRequest
+} from './topologyOps';
 
 export interface MongoCollectionTarget {
   readonly database: string;
@@ -191,6 +198,8 @@ declare module '@host/shared/dialects/ops' {
     'mongo.readValidator': { req: MongoCollectionTarget; res: MongoValidation };
     'mongo.testValidator': { req: MongoTestValidatorRequest; res: MongoValidatorTest };
     'mongo.setValidator': { req: MongoSetValidatorRequest; res: MongoSetValidatorResult };
+    'mongo.topology': { req: MongoTopologyRequest; res: MongoTopology };
+    'mongo.shardData': { req: MongoShardDataRequest; res: MongoShardDataResult };
   }
 }
 
@@ -513,6 +522,20 @@ function parseTestValidator(value: unknown): MongoTestValidatorRequest {
   };
 }
 
+// ── Topology ──
+
+function parseTopology(value: unknown): MongoTopologyRequest {
+  requestRecord(value);
+  return {};
+}
+
+function parseShardData(value: unknown): MongoShardDataRequest {
+  const { collections } = requestRecord(value);
+  return {
+    collections: requestList(collections, 'collections', TOPOLOGY_LIST_MAX, parseCollectionTarget)
+  };
+}
+
 /**
  * Every op the window may call through `mongodb:call`, with its check. A new op is added here, to `DialectOps` and to
  * the worker's table.
@@ -535,7 +558,9 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.dropIndex': parseIndexTarget,
   'mongo.readValidator': parseCollectionTarget,
   'mongo.testValidator': parseTestValidator,
-  'mongo.setValidator': parseSetValidator
+  'mongo.setValidator': parseSetValidator,
+  'mongo.topology': parseTopology,
+  'mongo.shardData': parseShardData
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;
