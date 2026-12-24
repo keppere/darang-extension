@@ -10,10 +10,11 @@ import {
   enrichMysqlError,
   buildMysqlSslOptions,
   mysqlEndpoint,
+  mysqlLogin,
   MYSQL_SNAPSHOT_SQL_MODE
 } from './MySQLAdapter.core';
 import { MySQLAdapter } from './MySQLAdapter';
-import type { ConnectionConfig } from '@shared/types/connection.types';
+import type { ConnectionConfig, SslConfig } from '@shared/types/connection.types';
 
 /** Test doubles carry only the driver members the adapter touches, so they are typed as the driver objects here. */
 const asPool = (fake: object): Pool => fake as Pool;
@@ -135,6 +136,18 @@ describe('buildMysqlSslOptions', () => {
         })
       )
     ).toThrow(/Failed to read SSL certificate file/);
+  });
+});
+
+describe('mysqlLogin', () => {
+  it('may ask the server for its login key only when the connection uses no TLS', () => {
+    const withMode = (mode: SslConfig['mode']) =>
+      mysqlLogin(baseConfig({ sslConfig: { mode } }), 'pw').allowPublicKeyRetrieval;
+    expect(mysqlLogin(baseConfig({}), 'pw').allowPublicKeyRetrieval).toBe(true);
+    expect(withMode('disable')).toBe(true);
+    expect(withMode('require')).toBe(false);
+    expect(withMode('verify-full')).toBe(false);
+    expect(mysqlLogin(baseConfig({ ssl: true }), 'pw').allowPublicKeyRetrieval).toBe(false);
   });
 });
 

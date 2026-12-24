@@ -74,6 +74,20 @@ describe.skipIf(!url)('MySQL SSL modes against a live server', () => {
     await adapter.connect({ ...base, sslConfig, ...over }, password);
   };
 
+  it('without TLS, logs in to a server that has not cached the password yet', async () => {
+    const admin = await mysql.createConnection({
+      host: base.host,
+      port: base.port,
+      user: base.user,
+      password,
+      ssl: { rejectUnauthorized: false }
+    });
+    // Empties the caching_sha2_password cache, so the next login is a full one.
+    await admin.query('FLUSH PRIVILEGES');
+    await admin.end();
+    await expect(connect({ mode: 'disable' })).resolves.toBeUndefined();
+  });
+
   it('require connects without checking the certificate', async () => {
     await expect(connect({ mode: 'require' })).resolves.toBeUndefined();
   });

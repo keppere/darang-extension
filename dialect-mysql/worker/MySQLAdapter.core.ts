@@ -234,6 +234,24 @@ export function convertBitBuffer(buf: unknown): unknown {
   return buf;
 }
 
+/**
+ * Where and as whom mysql2 logs in; every connection the adapter opens uses it.
+ *
+ * MySQL 8 logs in with `caching_sha2_password`. Without TLS, the first login since the server started encrypts the
+ * password with a key it asks the server for. mysql2 refuses to ask unless told to, because someone on the network path
+ * could answer with their own key. A connection set to use no TLS has accepted an open network path.
+ */
+export function mysqlLogin(config: ConnectionConfig, password: string) {
+  const ssl = buildMysqlSslOptions(config);
+  return {
+    ...mysqlEndpoint(config),
+    user: config.user,
+    password,
+    ssl,
+    allowPublicKeyRetrieval: !ssl
+  };
+}
+
 export class MySQLAdapterCore {
   readonly dialect = 'mysql' as const;
   isMariaDB = false;
@@ -253,9 +271,7 @@ export class MySQLAdapterCore {
     this.config = config;
     this.password = password;
     this.pool = mysql.createPool({
-      ...mysqlEndpoint(config),
-      user: config.user,
-      password,
+      ...mysqlLogin(config, password),
       database: config.database,
       waitForConnections: true,
       connectionLimit: 10,
@@ -263,7 +279,6 @@ export class MySQLAdapterCore {
       connectTimeout: connectTimeoutMs(config),
       enableKeepAlive: true,
       keepAliveInitialDelay: 10000,
-      ssl: buildMysqlSslOptions(config),
       multipleStatements: false, // prevent SQL injection via multiple statements
       supportBigNumbers: true,
       bigNumberStrings: false
@@ -405,11 +420,8 @@ export class MySQLAdapterCore {
 
     // Create a temporary, raw connection to ensure it doesn't block on a busy pool
     const tempConn = await mysql.createConnection({
-      ...mysqlEndpoint(this.config),
-      user: this.config.user,
-      password: this.password,
+      ...mysqlLogin(this.config, this.password),
       database: this.config.database,
-      ssl: buildMysqlSslOptions(this.config),
       supportBigNumbers: true,
       bigNumberStrings: false
     });
@@ -430,11 +442,8 @@ export class MySQLAdapterCore {
     if (!this.config || !threadId) return;
 
     const tempConn = await mysql.createConnection({
-      ...mysqlEndpoint(this.config),
-      user: this.config.user,
-      password: this.password,
+      ...mysqlLogin(this.config, this.password),
       database: this.config.database,
-      ssl: buildMysqlSslOptions(this.config),
       connectTimeout: connectTimeoutMs(this.config),
       supportBigNumbers: true,
       bigNumberStrings: false
@@ -1100,11 +1109,8 @@ export class MySQLAdapterCore {
     }
     const cleanedSql = commentOutMySQLCliCommands(sql);
     const conn = await mysql.createConnection({
-      ...mysqlEndpoint(this.config),
-      user: this.config.user,
-      password: this.password,
+      ...mysqlLogin(this.config, this.password),
       database: database ?? this.config.database ?? undefined,
-      ssl: buildMysqlSslOptions(this.config),
       connectTimeout: connectTimeoutMs(this.config),
       multipleStatements: true,
       supportBigNumbers: true,
