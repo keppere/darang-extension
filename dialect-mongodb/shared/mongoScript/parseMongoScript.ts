@@ -58,23 +58,34 @@ export type MongoScriptResult =
   | { readonly ok: true; readonly statements: readonly MongoStatement[] }
   | { readonly ok: false; readonly error: MongoScriptProblem };
 
-const ACORN_OPTIONS: Options = {
+export const ACORN_OPTIONS: Options = {
   ecmaVersion: 'latest',
   sourceType: 'script',
   allowHashBang: false
 };
 
 export function parseMongoScript(text: string): MongoScriptResult {
+  const result = readShellText(text, () => {
+    const { body } = parse(text, ACORN_OPTIONS);
+    return body.flatMap(node =>
+      node.type === 'EmptyStatement' ? [] : readStatement(node as Statement)
+    );
+  });
+  return result.ok ? { ok: true, statements: result.value } : result;
+}
+
+export type ShellTextResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: MongoScriptProblem };
+
+/** Runs `read` when the text is within the limits; what it refuses becomes a problem at its position. */
+export function readShellText<T>(text: string, read: () => T): ShellTextResult<T> {
   try {
     if (text.length > MAX_SCRIPT_BYTES || utf8ByteLength(text) > MAX_SCRIPT_BYTES) {
       throw new MongoScriptError('The text is longer than 1 MB', 0, 0);
     }
     checkBracketDepth(text);
-    const { body } = parse(text, ACORN_OPTIONS);
-    const statements = body.flatMap(node =>
-      node.type === 'EmptyStatement' ? [] : readStatement(node as Statement)
-    );
-    return { ok: true, statements };
+    return { ok: true, value: read() };
   } catch (err) {
     const { message, start, end } = scriptError(err, text);
     const { line, column } = getLineInfo(text, start);

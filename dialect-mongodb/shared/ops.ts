@@ -54,6 +54,7 @@ export interface MongoReadDocumentResult {
 export interface MongoCountRequest extends MongoCollectionTarget {
   /** Absent: the collection's own estimate, which is instant. */
   readonly filterEjson?: string;
+  readonly collationEjson?: string;
   readonly maxTimeMs?: number;
 }
 
@@ -254,6 +255,7 @@ function parseCount(value: unknown): MongoCountRequest {
   return {
     ...parseCollectionTarget(r),
     filterEjson: optionalText(r.filterEjson, 'filterEjson'),
+    collationEjson: optionalText(r.collationEjson, 'collationEjson'),
     ...optionalMaxTime(r.maxTimeMs)
   };
 }
