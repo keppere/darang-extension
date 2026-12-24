@@ -318,13 +318,17 @@ export function countDocuments(
         const count = await collection.estimatedDocumentCount(run.options());
         return { count, isEstimate: true };
       }
+      const collation = objectOf(req.collationEjson);
       assertAllowed(adapter, {
         kind: 'countDocuments',
         collection: req.collection,
         filter,
-        options: EMPTY
+        options: collation ? mongoObject([['collation', collation]]) : EMPTY
       });
-      const count = await collection.countDocuments(toBsonDocument(filter), run.options());
+      const count = await collection.countDocuments(toBsonDocument(filter), {
+        ...run.options(),
+        ...(collation ? { collation: collationOption(collation) } : {})
+      });
       return { count, isEstimate: false };
     },
     { signal, maxTimeMs: req.maxTimeMs }
