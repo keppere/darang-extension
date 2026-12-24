@@ -8,6 +8,7 @@ import { bsonByteLength } from '@ext/dialect-mongodb/shared/bsonSize';
 import type { ShownDocument } from '@ext/dialect-mongodb/shared/documentPage';
 import type { DocumentTextFormat } from '@ext/dialect-mongodb/shared/documentRows';
 import type { MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
+import { findQuery, type MongoExplainedQuery } from '@ext/dialect-mongodb/shared/explainOps';
 import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { readObjectText } from '@ext/dialect-mongodb/shared/mongoFilterText';
 import { guardMongoCommand } from '@ext/dialect-mongodb/shared/mongoGuard';
@@ -109,6 +110,7 @@ export type DocumentsSettings = Pick<
 export type DocumentsAction =
   | { readonly type: 'edit'; readonly field: QueryField; readonly text: string }
   | { readonly type: 'toggleOptions' }
+  | { readonly type: 'showProblems' }
   | { readonly type: 'run' | 'reset' | 'stop' | 'refresh' | 'retry' | 'next' | 'previous' }
   | { readonly type: 'setPageSize'; readonly pageSize: number }
   | { readonly type: 'setView'; readonly view: DocumentsView }
@@ -172,6 +174,8 @@ export function documentsReducer(state: DocumentsState, action: DocumentsAction)
       return { ...state, showsOptions: !state.showsOptions };
     case 'run':
       return run(state);
+    case 'showProblems':
+      return withProblems(state, readDraft(state.draft).problems);
     case 'reset':
       return run({ ...state, draft: EMPTY_DRAFT });
     case 'stop':
@@ -251,23 +255,36 @@ function readDraft(draft: QueryDraft): DraftParts {
 export function confirmationsOf(draft: QueryDraft): readonly string[] {
   const { problems, objects } = readDraft(draft);
   if (Object.keys(problems).length > 0) return [];
-  const { filter = mongoObject(), projection, sort } = objects;
-  const options = mongoObject([
-    ...(projection ? [['projection', projection] as const] : []),
-    ...(sort ? [['sort', sort] as const] : [])
-  ]);
+  const { filter = mongoObject() } = objects;
+  const options = optionsOf(objects);
   const verdict = guardMongoCommand({ kind: 'find', collection: '', filter, options });
   // Refused on every connection: the worker says why.
   return verdict.refusal ? [] : verdict.confirm;
 }
 
+function optionsOf(objects: DraftParts['objects']): MongoObject {
+  const names = ['projection', 'sort', 'collation'] as const;
+  return mongoObject(
+    names.flatMap(name => (objects[name] ? [[name, objects[name]] as const] : []))
+  );
+}
+
+/** What the draft asks for, to explain it. Without the limit of a page. Absent when a part of it is wrong. */
+export function draftQuery(collection: string, draft: QueryDraft): MongoExplainedQuery | undefined {
+  const { problems, objects } = readDraft(draft);
+  if (Object.keys(problems).length > 0) return undefined;
+  return findQuery(collection, objects.filter ?? mongoObject(), optionsOf(objects));
+}
+
+function withProblems(state: DocumentsState, problems: DraftParts['problems']): DocumentsState {
+  const inOptions = QUERY_FIELDS.some(field => field !== 'filter' && problems[field]);
+  return { ...state, problems, showsOptions: state.showsOptions || inOptions };
+}
+
 /** A part of the draft that is wrong stops the run and keeps the page that is there. */
 function run(state: DocumentsState): DocumentsState {
   const { problems, objects } = readDraft(state.draft);
-  if (Object.keys(problems).length > 0) {
-    const inOptions = QUERY_FIELDS.some(field => field !== 'filter' && problems[field]);
-    return { ...state, problems, showsOptions: state.showsOptions || inOptions };
-  }
+  if (Object.keys(problems).length > 0) return withProblems(state, problems);
   const textOf = (field: QueryField) => objects[field] && writeEjson(objects[field]);
   const query: DocumentsQuery = {
     filterEjson: textOf('filter'),

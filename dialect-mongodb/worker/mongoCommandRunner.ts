@@ -4,6 +4,7 @@
 // ──────────────────────────────────────────────
 
 import {
+  MongoServerError,
   ObjectId,
   type AbstractCursor,
   type AggregationCursor,
@@ -21,7 +22,8 @@ import {
   type MongoCommand,
   type MongoCommandKind,
   type MongoCommandOf,
-  type MongoExplainableCommand
+  type MongoExplainableCommand,
+  type MongoExplainVerbosity
 } from '@ext/dialect-mongodb/shared/mongoScript';
 import {
   mongoArray,
@@ -104,7 +106,7 @@ export async function runMongoCommand(
     case 'aggregate':
       return readCursor(openCursor(command, db, context), command, context);
     case 'explain':
-      return reply(await explain(command.command, command.verbosity, db, context));
+      return reply(await explainCommand(command.command, command.verbosity, db, context.run));
     case 'runCommand':
       return runServerCommand(command, db, context);
     case 'adminCommand':
@@ -201,30 +203,59 @@ function cutMessage(count: number): string {
   return `Only the first ${count.toLocaleString('en-US')} documents were read. Narrow the query to see others.`;
 }
 
-function explain(
+export async function explainCommand(
   command: MongoExplainableCommand,
-  verbosity: string,
+  verbosity: MongoExplainVerbosity,
   db: Db,
-  context: MongoCommandContext
+  run: MongoRun
 ): Promise<Document> {
-  const options = { ...context.run.options(), ...driverOptions(command), ...RAW_READ };
+  let answer: Document;
+  try {
+    answer = await sendExplain(command, verbosity, db, run);
+  } catch (err) {
+    throw explainFailure(err);
+  }
+  // The server answers a killed explain with a plan that has failed. This throws when the run was stopped.
+  run.options();
+  return answer;
+}
+
+/** A router that gives up on its shards repeats the whole command, with its values and the shard's address. */
+function explainFailure(err: unknown): unknown {
+  if (!(err instanceof MongoServerError) || !/ timed out, deadline was /.test(err.message)) {
+    return err;
+  }
+  err.message = 'The query took longer than its time limit, so the server ended it.';
+  return err;
+}
+
+function sendExplain(
+  command: MongoExplainableCommand,
+  verbosity: MongoExplainVerbosity,
+  db: Db,
+  run: MongoRun
+): Promise<Document> {
+  const options: Document = { ...run.options(), ...driverOptions(command), ...RAW_READ };
+  // The server heeds the time limit of the explain, not that of the command in it.
+  const { maxTimeMS } = options;
+  const explain = { verbosity, ...(maxTimeMS === undefined ? {} : { maxTimeMS }) };
   switch (command.kind) {
     case 'find':
       return db
         .collection(command.collection)
         .find(toBsonDocument(command.filter), options)
-        .explain(verbosity);
+        .explain(explain);
     case 'aggregate':
-      return openAggregate(command, db, options).explain(verbosity);
+      return openAggregate(command, db, options).explain(explain);
     case 'countDocuments': {
-      const { skip, limit, ...rest } = options as Document;
+      const { skip, limit, ...rest } = options;
       const pipeline: Document[] = [
         { $match: toBsonDocument(command.filter) },
         ...(skip ? [{ $skip: skip }] : []),
         ...(limit ? [{ $limit: limit }] : []),
         { $group: { _id: 1, n: { $sum: 1 } } }
       ];
-      return db.collection(command.collection).aggregate(pipeline, rest).explain(verbosity);
+      return db.collection(command.collection).aggregate(pipeline, rest).explain(explain);
     }
     case 'distinct':
       // With `explain` the driver answers with the plan, which its types do not say.
@@ -232,7 +263,7 @@ function explain(
         .collection(command.collection)
         .distinct(command.field, toBsonDocument(command.filter), {
           ...options,
-          explain: verbosity
+          explain
         }) as Promise<Document>;
     default:
       return command satisfies never;
@@ -244,8 +275,13 @@ function explain(
 /** The cluster's clock in every reply, which says nothing about the command. */
 const REPLY_NOISE: ReadonlySet<string> = new Set(['$clusterTime', 'operationTime']);
 
+/** What the server says about the command itself. */
+export function replyEntries(document: Document): readonly MongoEntry[] {
+  return replyDocument(document).entries.filter(([name]) => !REPLY_NOISE.has(name));
+}
+
 function reply(document: Document): MongoCommandOutcome {
-  return fieldRows(replyDocument(document).entries.filter(([name]) => !REPLY_NOISE.has(name)));
+  return fieldRows(replyEntries(document));
 }
 
 /** One row per entry. */

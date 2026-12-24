@@ -9,7 +9,6 @@ import { errorCode } from '@shared/utils/errors';
 import type { FieldInfo, QueryResult } from '@shared/types/query.types';
 import {
   guardMongoCommand,
-  asksBeforeDangerous,
   mongoError,
   redactMongoQuery,
   redactMongoUris
@@ -64,7 +63,7 @@ export const mongoAdapterQueryMixin: MongoAdapterQueryMixin & ThisType<MongoAdap
       statements.map(({ command }) => command),
       {
         readOnly: this.isReadOnly || opts?.readOnly === true,
-        asksFirst: asksBeforeDangerous(this.connectionConfig),
+        asksFirst: this.asksBeforeDangerous,
         confirmed: opts?.confirmed === true
       }
     );

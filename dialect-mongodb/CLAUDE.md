@@ -18,6 +18,18 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
   through `mongoReplies.ts`; counts and write results must not get those options. The writer makes a `Map` of each document,
   in which the driver finds no fields: where it looks for some itself (`$out`, `$set`, `updateOne`), use `mongoArguments.ts`. `db.command` ignores the connection's read preference unless it is passed.
 
+## Explain
+
+- An explain never writes. The guard refuses one that runs (`executionStats`, or no verbosity in `runCommand`) of anything but a
+  read, in the query mode as in `mongo.explain`; of an update or delete only the filter is explained, as a `find`.
+- The driver takes the time limit of an explain only inside its explain option, and the server answers a killed one with a plan
+  that looks normal: go through `explainCommand` (`mongoCommandRunner.ts`), which handles both.
+- `shared/indexSuggestion.ts` suggests no index rather than a wrong one. Each operator is known to be served, named as left out, or
+  a reason to suggest nothing; one that is in no list is the last. A change needs a case in `ops.explain.integration.test.ts`,
+  which creates each suggested index and checks that the server uses it.
+- An Explain tab holds a query, so it is not saved with the session. Running a query is always a click: never a mount or a reconnect.
+- `queryModes.ts` loads in plain Node: import what touches tabs or stores when it is needed.
+
 ## Results
 
 - `shared/resultRows.ts` makes one column of each top-level field, `_id` first. A cell is plain JavaScript only where nothing is

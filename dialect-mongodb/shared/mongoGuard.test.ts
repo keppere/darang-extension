@@ -159,6 +159,33 @@ describe('operators internal to the server', () => {
   });
 });
 
+describe('an explain that would run a write', () => {
+  const OUT = '[{ $match: {} }, { $out: "x" }]';
+  it.each([
+    `db.a.explain("executionStats").aggregate(${OUT})`,
+    `db.a.aggregate(${OUT}).explain("allPlansExecution")`,
+    'db.a.aggregate([{ $facet: { y: [{ $merge: "x" }] } }]).explain("executionStats")',
+    // Without a verbosity the server runs the command.
+    `db.runCommand({ explain: { aggregate: "a", pipeline: ${OUT}, cursor: {} } })`,
+    `db.runCommand({ explain: { aggregate: "a", pipeline: ${OUT}, cursor: {} }, verbosity: "executionStats" })`,
+    'db.runCommand({ explain: { delete: "a", deletes: [] }, verbosity: "executionStats" })',
+    'db.adminCommand({ explain: { update: "a", updates: [] } })'
+  ])('no connection may run %s', text => {
+    expect(guard(text).refusal).toMatch(/An explain that runs the query cannot be used/);
+  });
+
+  it.each([
+    `db.a.aggregate(${OUT}).explain()`,
+    `db.runCommand({ explain: { aggregate: "a", pipeline: ${OUT}, cursor: {} }, verbosity: "queryPlanner" })`,
+    'db.runCommand({ explain: { delete: "a", deletes: [] }, verbosity: "queryPlanner" })',
+    'db.a.find().explain("executionStats")',
+    'db.runCommand({ explain: { find: "a" } })',
+    `db.a.aggregate(${OUT})`
+  ])('it says nothing about %s', text => {
+    expect(guard(text).refusal).toBeUndefined();
+  });
+});
+
 describe('server-side JavaScript at any depth', () => {
   const FUNCTION = '[{ $match: { $expr: { $function: { body: "f", args: [], lang: "js" } } } }]';
   it.each([

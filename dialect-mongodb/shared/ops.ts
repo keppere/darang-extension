@@ -7,6 +7,13 @@
 
 import { isRecord } from '@shared/utils/guards';
 import {
+  EXPLAIN_MODES,
+  FILTERED_WRITES,
+  type MongoExplainedQuery,
+  type MongoExplainRequest,
+  type MongoExplainResult
+} from './explainOps';
+import {
   INDEX_KEY_KINDS,
   MAX_EXPIRE_SECONDS,
   type MongoCreateIndexRequest,
@@ -200,6 +207,7 @@ declare module '@host/shared/dialects/ops' {
     'mongo.setValidator': { req: MongoSetValidatorRequest; res: MongoSetValidatorResult };
     'mongo.topology': { req: MongoTopologyRequest; res: MongoTopology };
     'mongo.shardData': { req: MongoShardDataRequest; res: MongoShardDataResult };
+    'mongo.explain': { req: MongoExplainRequest; res: MongoExplainResult };
   }
 }
 
@@ -536,6 +544,50 @@ function parseShardData(value: unknown): MongoShardDataRequest {
   };
 }
 
+// ── Explain ──
+
+function parseExplainedQuery(value: unknown): MongoExplainedQuery {
+  const r = requestRecord(value, 'query');
+  const optionsEjson = requestText(r.optionsEjson, 'optionsEjson');
+  if (r.kind === 'aggregate') {
+    return {
+      kind: r.kind,
+      collection: optional(r.collection, name => requestName(name, 'collection')),
+      pipelineEjson: requestText(r.pipelineEjson, 'pipelineEjson'),
+      optionsEjson
+    };
+  }
+  const query = {
+    collection: requestName(r.collection, 'collection'),
+    filterEjson: requestText(r.filterEjson, 'filterEjson'),
+    optionsEjson
+  };
+  switch (r.kind) {
+    case 'find': {
+      const filterOf = optional(r.filterOf, write =>
+        requestOneOf(write, FILTERED_WRITES, 'filterOf')
+      );
+      return { kind: r.kind, ...query, filterOf };
+    }
+    case 'countDocuments':
+      return { kind: r.kind, ...query };
+    case 'distinct':
+      return { kind: r.kind, ...query, field: requestText(r.field, 'field', MAX_NAME_LENGTH) };
+    default:
+      throw invalidMongoRequest('query is of no known kind');
+  }
+}
+
+function parseExplain(value: unknown): MongoExplainRequest {
+  const r = requestRecord(value);
+  return {
+    database: requestName(r.database, 'database'),
+    query: parseExplainedQuery(r.query),
+    mode: requestOneOf(r.mode, EXPLAIN_MODES, 'mode'),
+    confirmed: requestBoolean(r.confirmed, 'confirmed')
+  };
+}
+
 /**
  * Every op the window may call through `mongodb:call`, with its check. A new op is added here, to `DialectOps` and to
  * the worker's table.
@@ -560,7 +612,8 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.testValidator': parseTestValidator,
   'mongo.setValidator': parseSetValidator,
   'mongo.topology': parseTopology,
-  'mongo.shardData': parseShardData
+  'mongo.shardData': parseShardData,
+  'mongo.explain': parseExplain
 } as const;
 
 export type MongoOpId = keyof typeof MONGO_REQUEST_PARSERS;

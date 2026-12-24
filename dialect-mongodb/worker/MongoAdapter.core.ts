@@ -12,6 +12,7 @@ import type { ConnectionConfig } from '@shared/types/connection.types';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import {
+  asksBeforeDangerous,
   formatMongoNode,
   isMongoReadOnly,
   mongoError,
@@ -258,6 +259,10 @@ export class MongoAdapterCore {
 
   get isReadOnly(): boolean {
     return isMongoReadOnly(this.config ?? undefined);
+  }
+
+  get asksBeforeDangerous(): boolean {
+    return asksBeforeDangerous(this.config ?? undefined);
   }
 
   quoteIdentifier(name: string): string {
