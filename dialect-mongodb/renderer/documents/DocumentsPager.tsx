@@ -5,7 +5,6 @@ import {
   PAGE_SIZES,
   rangeText,
   type DocumentsAction,
-  type DocumentsQuery,
   type DocumentCount,
   type DocumentsPage
 } from './documentsState';
@@ -15,7 +14,6 @@ const PAGE_SIZE_OPTIONS = PAGE_SIZES.map(size => ({ value: size, label: `${size}
 export interface DocumentsPagerProps {
   readonly page?: DocumentsPage;
   readonly count: DocumentCount;
-  readonly query: DocumentsQuery;
   readonly pageSize: number;
   readonly isLoading: boolean;
   readonly isConnected: boolean;
@@ -25,7 +23,6 @@ export interface DocumentsPagerProps {
 export function DocumentsPager({
   page,
   count,
-  query,
   pageSize,
   isLoading,
   isConnected,
@@ -48,7 +45,7 @@ export function DocumentsPager({
       <span data-testid="mongo-documents-range" className="tabular-nums">
         {page && rangeText(page, count)}
       </span>
-      <CountControl count={count} query={query} isConnected={isConnected} dispatch={dispatch} />
+      <CountControl count={count} isConnected={isConnected} dispatch={dispatch} />
       <div className="ml-auto w-32">
         <Select
           size="sm"
@@ -90,10 +87,9 @@ export function DocumentsPager({
 
 function CountControl({
   count,
-  query,
   isConnected,
   dispatch
-}: Pick<DocumentsPagerProps, 'count' | 'query' | 'isConnected' | 'dispatch'>) {
+}: Pick<DocumentsPagerProps, 'count' | 'isConnected' | 'dispatch'>) {
   if (count.kind === 'counting' && count.isExact) {
     return (
       <Button
@@ -107,20 +103,14 @@ function CountControl({
     );
   }
   if (count.kind === 'known' && !count.isEstimate) return null;
-  // The count op takes no collation, so its number could differ from what the pages show.
-  const hasCollation = query.collationEjson !== undefined;
   return (
     <>
       <Button
         variant="ghost"
         size="sm"
         data-testid="mongo-documents-count-exactly"
-        disabled={!isConnected || hasCollation}
-        title={
-          hasCollation
-            ? 'A count cannot use the collation yet'
-            : 'Counts every matching document, which can take a while'
-        }
+        disabled={!isConnected}
+        title="Counts every matching document, which can take a while"
         onClick={() => dispatch({ type: 'countExactly' })}
       >
         Count exactly

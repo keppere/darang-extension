@@ -90,8 +90,10 @@ export function useMongoDocuments(
     whenConnected(count.kind === 'counting' ? count : undefined),
     async ({ id, isExact }, signal) => {
       // Without a filter the server would answer with its estimate.
-      const filterEjson = isExact ? (query.filterEjson ?? '{}') : undefined;
-      const request = { ...target, filterEjson };
+      const counted = isExact
+        ? { filterEjson: query.filterEjson ?? '{}', collationEjson: query.collationEjson }
+        : {};
+      const request = { ...target, ...counted };
       const result = await callMongo(connectionId, 'mongo.count', request, { signal });
       return { type: 'counted', id, result };
     },

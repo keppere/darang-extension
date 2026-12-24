@@ -3,7 +3,7 @@ import type { QueryResult } from '@shared/types/query.types';
 import { mongoReadResults, mongoSampleQuery, refuseMongoRead } from './mongoAssistant';
 import { MONGO_REDACTED } from './mongoRedactor';
 import { parseMongoScript } from './mongoScript';
-import { mongoReadOnlyVerdict } from './mongoRisk';
+import { checkMongoReadOnlyQuery } from './mongoReadOnly';
 
 const HASH = 'aGFzaA';
 const CREDENTIALS = `{ "SCRAM-SHA-256": { iterationCount: 15000, storedKey: "${HASH}", serverKey: "${HASH}" } }`;
@@ -25,7 +25,7 @@ describe('mongoSampleQuery', () => {
       expect(parsed.ok && parsed.statements.map(({ command }) => command)).toMatchObject([
         { kind: 'find', collection: name }
       ]);
-      expect(mongoReadOnlyVerdict(query).allowed).toBe(true);
+      expect(checkMongoReadOnlyQuery(query).allowed).toBe(true);
     }
   );
 });

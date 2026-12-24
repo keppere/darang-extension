@@ -28,6 +28,8 @@ import {
   statementRanges
 } from '@ext/dialect-mongodb/shared/mongoScript/statementRanges';
 
+import { queryPathsOf } from './schema/queryPathsOf';
+
 export interface MongoSuggestion {
   readonly label: string;
   readonly kind: 'collection' | 'method' | 'operator' | 'field' | 'option' | 'value';
@@ -212,17 +214,6 @@ export function createMongoCompletionProviders(ctx: QueryModeCompletionContext):
   hoverProvider: monaco.languages.HoverProvider;
 } {
   const { CompletionItemKind, CompletionItemInsertTextRule } = ctx.monaco.languages;
-  const names: MongoNames = {
-    get collections() {
-      return ctx.getSchema().map(({ table }) => table.name);
-    },
-    fields: collection =>
-      ctx
-        .getSchema()
-        .find(({ table }) => table.name === collection)
-        ?.columns.map(column => column.name) ?? []
-  };
-
   return {
     completionProvider: {
       triggerCharacters: ['.', '$', '{', ' '],
@@ -234,9 +225,11 @@ export function createMongoCompletionProviders(ctx: QueryModeCompletionContext):
         const textBefore = text.slice(isInside ? statement.start : lineStart(text, offset), offset);
 
         const place = completionPlace(textBefore);
-        if (place && 'collection' in place && place.collection && place.kind !== 'collection') {
-          await loadFields(ctx, names, place.collection);
-        }
+        const collection =
+          place && 'collection' in place && place.kind !== 'collection'
+            ? place.collection
+            : undefined;
+        const names = await namesFor(ctx, collection);
         const word = /[$\w]*$/.exec(textBefore)?.[0] ?? '';
         const range: monaco.IRange = {
           startLineNumber: position.lineNumber,
@@ -267,16 +260,18 @@ function lineStart(text: string, offset: number): number {
   return text.lastIndexOf('\n', offset - 1) + 1;
 }
 
-/** Asked for once per collection: a collection the host has no fields for yet. */
-async function loadFields(
-  { getSchema, loadColumns, connectionId, database }: QueryModeCompletionContext,
-  names: MongoNames,
-  collection: string
-): Promise<void> {
-  const isKnown = getSchema().some(({ table }) => table.name === collection);
-  if (isKnown && names.fields(collection).length === 0) {
-    await loadColumns(connectionId, database, collection);
-  }
+/** The database's collections, and the fields of the one that is written about. */
+async function namesFor(
+  { getSchema, connectionId, database }: QueryModeCompletionContext,
+  collection: string | undefined
+): Promise<MongoNames> {
+  const collections = getSchema().map(({ table }) => table.name);
+  const isKnown = collection !== undefined && collections.includes(collection);
+  // Without its fields, a collection still has operators to offer.
+  const paths = isKnown
+    ? await queryPathsOf({ connectionId, database, collection }).catch(() => [])
+    : [];
+  return { collections, fields: () => paths.map(({ path }) => path) };
 }
 
 function hover(

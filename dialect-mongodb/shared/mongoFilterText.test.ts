@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { problemExcerpt, readObjectText } from './mongoFilterText';
+import { problemExcerpt, readObjectText, readValueText } from './mongoFilterText';
 import { shellText } from './mongoShellText';
+
+describe('readValueText', () => {
+  it('reads one value of any type, and nothing after it', () => {
+    const texts = ['5', '-5', '[1, 2]', '"a"', 'null', '{ a: 1 }'];
+    const values = texts.map(text => {
+      const result = readValueText(text);
+      return result.ok ? shellText(result.value) : result.error.message;
+    });
+    expect(values).toEqual(texts);
+    expect(readValueText('5 6')).toMatchObject({
+      ok: false,
+      error: { message: 'Nothing can follow the value', column: 3 }
+    });
+  });
+});
 
 function read(text: string): string | undefined {
   const result = readObjectText(text);

@@ -19,6 +19,7 @@ describe('mongoCore', () => {
     expect(exports.supportsSchemaExport).toBe(false);
     expect(exports.supportsBackup).toBe(false);
     expect(exports.supportsDatabaseCreate).toBe(false);
+    expect(exports.supportsDatabaseDrop).toBe(true);
     expect(connection.supportsServerStats).toBe(false);
     expect(queryExecution).toMatchObject({
       rowModel: 'none',
@@ -36,12 +37,11 @@ describe('mongoCore', () => {
     });
   });
 
-  it('lets only reads run as a read, and judges no other language', () => {
-    const allowed = (query: string) => mongoCore.readOnlyGuard?.(query, 'mongo')?.allowed;
-    expect(allowed('db.orders.find()')).toBe(true);
-    expect(allowed('db.orders.drop()')).toBe(false);
-    expect(allowed('SELECT 1')).toBe(false);
-    expect(mongoCore.readOnlyGuard?.('db.orders.find()', 'sql')).toBeUndefined();
+  it('judges its own query mode and leaves the others to the host', () => {
+    const guard = mongoCore.readOnlyGuard;
+    expect(guard?.('db.orders.find()', 'mongo')).toEqual({ allowed: true });
+    expect(guard?.('db.orders.drop()', 'mongo')).toMatchObject({ allowed: false });
+    expect(guard?.('db.orders.find()', 'sql')).toBeUndefined();
   });
 
   it('keeps passwords out of history and logs', () => {

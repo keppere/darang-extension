@@ -6,7 +6,6 @@ import type {
   EventDefinition,
   EventInfo,
   ForeignKeyInfo,
-  IndexInfo,
   TableDefinition,
   TriggerDefinition,
   TriggerInfo,
@@ -23,9 +22,7 @@ const notYet = (feature: string) =>
 export interface MongoAdapterUnsupportedMixin {
   getCollations(): Promise<string[]>;
   createDatabase(name: string, collation?: string): Promise<void>;
-  dropDatabase(name: string): Promise<void>;
   editDatabase(oldName: string, newName: string, collation?: string): Promise<void>;
-  getIndexes(database: string, table: string, schema?: string): Promise<IndexInfo[]>;
   getForeignKeys(database: string, table: string, schema?: string): Promise<ForeignKeyInfo[]>;
   getPrimaryKeys(database: string, table: string, schema?: string): Promise<string[]>;
   createTable(database: string, definition: TableDefinition, schema?: string): Promise<void>;
@@ -66,16 +63,10 @@ export const mongoAdapterUnsupportedMixin: MongoAdapterUnsupportedMixin = {
     return [];
   },
   async createDatabase() {
-    throw notYet('Creating a database');
-  },
-  async dropDatabase() {
-    throw notYet('Dropping a database');
+    throw unsupported('Creating a database without a collection');
   },
   async editDatabase() {
     throw unsupported('Renaming databases');
-  },
-  async getIndexes() {
-    return [];
   },
   async getForeignKeys() {
     return [];

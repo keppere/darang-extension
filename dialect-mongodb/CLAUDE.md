@@ -9,12 +9,14 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
   `COMMAND_OPTIONS`, its verdict in `mongoGuard.ts` (unknown means write), its call in the runner, its entry in
   `mongoCatalog.ts` for completion.
 - The worker applies the guard itself (`mongoRunGuard.ts`), to the whole text and before the first statement runs: read-only
-  (`MONGO_READ_ONLY`) and confirmation (`ECONFIRM`). The window's dialog is a courtesy, never the check.
+  (`MONGO_READ_ONLY`), confirmation (`ECONFIRM`), and what no connection may run (`MONGO_REFUSED`: a verdict's `refusal`). The window's dialog is a courtesy, never the check.
 - **Every statement runs in `runStoppable`**, and every driver call takes `run.options()`: a call without them cannot be stopped.
-  Only reads get `maxTimeMS` (60 s unless the text sets its own); a write or an index build cut off by a clock would stay half done.
+  Only reads get `maxTimeMS` (60 s unless the text sets its own). Writes and index builds run with `NO_TIME_LIMIT`: cut off by a
+  clock they would stay half done. What the window gives no Stop for (saving, dropping, renaming) keeps the limit.
 - A stopped query rejects with the host's `ECANCEL`, one the server did not confirm with `ESTOPUNCONFIRMED`.
-- Ask the driver for typed values on reads (`TYPED_READ`) and go through `mongoDriverValues.ts`; counts and write results must
-  not get those options. `db.command` ignores the connection's read preference unless it is passed.
+- BSON is read by `bsonReader.ts` and written by `bsonWriter.ts` only. Ask the driver for raw replies (`RAW_READ`) and take them
+  through `mongoReplies.ts`; counts and write results must not get those options. The writer makes a `Map` of each document,
+  in which the driver finds no fields: where it looks for some itself (`$out`, `$set`, `updateOne`), use `mongoArguments.ts`. `db.command` ignores the connection's read preference unless it is passed.
 
 ## Results
 

@@ -114,9 +114,17 @@ describe('keys that look like data', () => {
     expect(schema.fields[0].fields[0]).toMatchObject({ name: '<key>', isDataKey: true });
   });
 
+  it.each(['2026', '2026-01-31', '65f0c1a2b3c4d5e6f7a8b9c0', 'someone@example.com'])(
+    'keeps %s at the top, where it is a column',
+    key => {
+      const [field] = analyse([`{ "${key}": 1, other: 2 }`]).fields;
+      expect(field).toMatchObject({ name: key, isDataKey: false });
+    }
+  );
+
   it.each(['address1', 'x2026', 'facade', 'deadbeefdeadbeef', '<key>'])('keeps %s', key => {
-    const [field] = analyse([`{ "${key}": 1 }`]).fields;
-    expect(field).toMatchObject({ name: key, isDataKey: false });
+    const [by] = analyse([`{ by: { "${key}": 1 } }`]).fields;
+    expect(by.fields[0]).toMatchObject({ name: key, isDataKey: false });
   });
 });
 

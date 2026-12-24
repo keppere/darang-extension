@@ -19,6 +19,8 @@ export function assertMongoRunAllowed(
   { readOnly, asksFirst, confirmed }: MongoRunPolicy
 ): void {
   const verdicts = commands.map(guardMongoCommand);
+  const refused = verdicts.find(verdict => verdict.refusal)?.refusal;
+  if (refused) throw mongoError('MONGO_REFUSED', refused);
   const refusal = readOnly && verdicts.find(verdict => verdict.readOnlyRefusal)?.readOnlyRefusal;
   if (refusal) throw mongoError('MONGO_READ_ONLY', refusal);
   if (!asksFirst || confirmed) return;

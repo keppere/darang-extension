@@ -1020,8 +1020,9 @@ export interface IpcChannels {
     req: { cloudDocumentId: string };
     res: string;
   };
+  /** `unsaved`: the staged edits that closing would throw away, in words; main asks before it closes over them. */
   'app:flush-complete': {
-    req: { requestId: string; ok: boolean; error?: string };
+    req: { requestId: string; ok: boolean; error?: string; unsaved?: string };
     res: void;
   };
 

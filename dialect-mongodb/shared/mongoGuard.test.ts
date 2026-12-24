@@ -143,6 +143,22 @@ describe('$out and $merge at any depth', () => {
   );
 });
 
+describe('operators internal to the server', () => {
+  const stage =
+    '{ $group: { _id: null, n: { $_internalJsReduce: { data: { k: 1, v: 1 }, eval: "function() {}" } } } }';
+  it.each([
+    `db.a.aggregate([${stage}])`,
+    `db.a.aggregate([{ $facet: { x: [${stage}] } }])`,
+    `db.a.aggregate([${stage}]).explain()`,
+    `db.runCommand({ aggregate: "a", pipeline: [${stage}], cursor: {} })`,
+    'db.a.find({ $expr: { $_internalJsEmit: { this: "$$ROOT", eval: "function() {}" } } })'
+  ])('no connection may run %s', text => {
+    const verdict = guard(text);
+    expect(verdict.refusal).toMatch(/\$_internal/);
+    expect(verdict.readOnlyRefusal).toBe(verdict.refusal);
+  });
+});
+
 describe('server-side JavaScript at any depth', () => {
   const FUNCTION = '[{ $match: { $expr: { $function: { body: "f", args: [], lang: "js" } } } }]';
   it.each([

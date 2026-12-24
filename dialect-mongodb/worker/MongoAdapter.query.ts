@@ -8,6 +8,7 @@ import { log as rootLog } from '@host/worker/log';
 import { errorCode } from '@shared/utils/errors';
 import type { FieldInfo, QueryResult } from '@shared/types/query.types';
 import {
+  guardMongoCommand,
   asksBeforeDangerous,
   mongoError,
   redactMongoQuery,
@@ -18,6 +19,7 @@ import { documentRows } from '@ext/dialect-mongodb/shared/resultRows';
 import type { MongoAdapter } from './MongoAdapter';
 import { runMongoCommand, type MongoCommandContext } from './mongoCommandRunner';
 import { assertMongoRunAllowed } from './mongoRunGuard';
+import { NO_TIME_LIMIT } from './mongoRuns';
 
 const log = rootLog.child('mongodb-query');
 
@@ -86,7 +88,12 @@ export const mongoAdapterQueryMixin: MongoAdapterQueryMixin & ThisType<MongoAdap
               rowCap: opts?.maxRows ?? DEFAULT_ROW_CAP,
               byteCap: RESULT_BYTE_CAP
             }),
-          { signal: stop.signal }
+          {
+            signal: stop.signal,
+            ...(guardMongoCommand(statement.command).access === 'write'
+              ? { maxTimeMs: NO_TIME_LIMIT }
+              : {})
+          }
         ).catch((err: unknown) => {
           throw runFailure(err, set, statements.length);
         });

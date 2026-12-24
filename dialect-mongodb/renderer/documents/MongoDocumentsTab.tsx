@@ -1,9 +1,10 @@
 // ──────────────────────────────────────────────
-// The tab a collection opens: a filter bar, one page of documents as a table, JSON or a tree, and a pager.
+// The tab a collection opens: a filter bar, one page of documents as a table, JSON or a tree, what was changed in them
+// and is not saved yet, and a pager.
 // ──────────────────────────────────────────────
 
-import type { Dispatch } from 'react';
-import { FileJson, Lock } from 'lucide-react';
+import type { Dispatch, KeyboardEvent } from 'react';
+import { FileJson, Lock, Plus } from 'lucide-react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { Badge, Button, LogoLoader, SegmentedControl } from '@host/renderer/ui';
 import type { DocumentTextFormat } from '@ext/dialect-mongodb/shared/documentRows';
@@ -13,6 +14,9 @@ import { DocumentsJson } from './DocumentsJson';
 import { DocumentsPager } from './DocumentsPager';
 import { DocumentsTable } from './DocumentsTable';
 import { DocumentsTree } from './DocumentsTree';
+import { EditBar } from './EditBar';
+import { EditDialogs } from './EditDialogs';
+import { EditMenu } from './EditMenu';
 import { MongoFilterBar } from './MongoFilterBar';
 import {
   pageOffset,
@@ -21,6 +25,7 @@ import {
   type DocumentsState,
   type DocumentsView
 } from './documentsState';
+import { useDocumentEditing, type DocumentEditing } from './useDocumentEditing';
 import { useMongoDocuments } from './useMongoDocuments';
 
 const VIEWS: { value: DocumentsView; label: string }[] = [
@@ -41,15 +46,30 @@ const KIND_NAMES: Readonly<Record<MongoCollectionInfo['kind'], string>> = {
 };
 
 export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mongo-documents'>) {
-  const { state, dispatch, isConnected } = useMongoDocuments(tabId, payload);
-  const { load, page, count, query, pageSize } = state;
+  const documents = useMongoDocuments(tabId, payload);
+  const editing = useDocumentEditing(tabId, payload, documents);
+  const { state, dispatch, isConnected } = documents;
+  const { load, page, count, pageSize } = state;
   const isLoading = isConnected && load.kind === 'loading';
   const { connectionId, database, collection } = payload;
 
+  const handleKeyDown = (event: KeyboardEvent) => {
+    const isUndo = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key === 'z';
+    if (!isUndo) return;
+    event.preventDefault();
+    editing.stage({ type: 'undoLast' });
+  };
+
   return (
     <div data-testid="mongo-documents-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
-      <Header name={`${database}.${collection}`} state={state} dispatch={dispatch} />
+      <Header
+        name={`${database}.${collection}`}
+        state={state}
+        dispatch={dispatch}
+        onAdd={editing.addDocument}
+      />
       <MongoFilterBar
+        target={payload}
         state={state}
         isLoading={isLoading}
         isConnected={isConnected}
@@ -61,12 +81,13 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
         isConnected={isConnected}
         dispatch={dispatch}
       />
-      <div className="min-h-0 flex-1" aria-busy={isLoading}>
+      <div className="min-h-0 flex-1" aria-busy={isLoading} onKeyDown={handleKeyDown}>
         {page ? (
           <PageView
             tableKey={`mongo:${connectionId}:${database}.${collection}`}
             page={page}
             state={state}
+            editing={editing}
             isVisible={isActive}
             isConnected={isConnected}
             dispatch={dispatch}
@@ -80,15 +101,17 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
           />
         )}
       </div>
+      <EditBar editing={editing} />
       <DocumentsPager
         page={page}
         count={count}
-        query={query}
         pageSize={pageSize}
         isLoading={isLoading}
         isConnected={isConnected}
         dispatch={dispatch}
       />
+      <EditMenu editing={editing} />
+      <EditDialogs editing={editing} />
     </div>
   );
 }
@@ -98,7 +121,12 @@ interface PartProps {
   readonly dispatch: Dispatch<DocumentsAction>;
 }
 
-function Header({ name, state, dispatch }: PartProps & { readonly name: string }) {
+function Header({
+  name,
+  state,
+  dispatch,
+  onAdd
+}: PartProps & { readonly name: string; readonly onAdd: () => void }) {
   const { view, format, info } = state;
   return (
     <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-1.5">
@@ -108,6 +136,10 @@ function Header({ name, state, dispatch }: PartProps & { readonly name: string }
       </h2>
       {info.kind === 'known' && <InfoBadges info={info.info} />}
       <div className="ml-auto flex shrink-0 items-center gap-2">
+        <Button variant="secondary" size="sm" data-testid="mongo-document-add" onClick={onAdd}>
+          <Plus size={13} aria-hidden="true" />
+          Add Document
+        </Button>
         {view === 'json' && (
           <SegmentedControl
             size="sm"
@@ -235,28 +267,29 @@ function PageView({
   tableKey,
   page,
   state,
+  editing,
   isVisible,
   isConnected,
   dispatch
 }: PartProps & {
   readonly tableKey: string;
   readonly page: DocumentsPage;
+  readonly editing: DocumentEditing;
   readonly isVisible: boolean;
   readonly isConnected: boolean;
 }) {
   const { view, format, stubRead } = state;
-  const { documents } = page;
-  if (documents.length === 0) return <EmptyPage page={page} state={state} dispatch={dispatch} />;
+  if (editing.rows.length === 0) return <EmptyPage page={page} state={state} dispatch={dispatch} />;
   const stubLoading = { at: stubRead?.at, isConnected, dispatch };
   switch (view) {
     case 'table':
-      return <DocumentsTable tableKey={tableKey} documents={documents} stubLoading={stubLoading} />;
+      return <DocumentsTable tableKey={tableKey} editing={editing} stubLoading={stubLoading} />;
     // A new page starts with nothing opened or closed by hand.
     case 'json':
       return (
         <DocumentsJson
           key={page.id}
-          documents={documents}
+          editing={editing}
           format={format}
           isVisible={isVisible}
           stubLoading={stubLoading}
@@ -266,7 +299,7 @@ function PageView({
       return (
         <DocumentsTree
           key={page.id}
-          documents={documents}
+          editing={editing}
           offset={pageOffset(page)}
           isVisible={isVisible}
           stubLoading={stubLoading}

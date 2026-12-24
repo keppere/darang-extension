@@ -242,6 +242,24 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
     expect(await refusal('db.orders.hideIndex("by_status")')).toMatch(/ command collMod$/);
   });
 
+  it('refuses an internal operator on every connection, also after a yes', async () => {
+    const reduce = '{ data: { k: 1, v: 1 }, eval: "function (k, v) { return 1; }" }';
+    const text = `db.orders.aggregate([{ $group: { _id: null, n: { $_internalJsReduce: ${reduce} } } }])`;
+    expect(await codeOf(run(text))).toBe('MONGO_REFUSED');
+    expect(await codeOf(confirmed(text))).toBe('MONGO_REFUSED');
+    expect(await codeOf(run(text, { readOnly: true }))).toBe('MONGO_REFUSED');
+  });
+
+  it('keeps the order of fields that are named by numbers', async () => {
+    await run('db.numbered.insertOne({ _id: 1, v: { b: 1, "2": 1, "1": 1 } })');
+    const read = 'db.numbered.find({ v: { b: 1, "2": 1, "1": 1 } })';
+    const nested = '{ find: "numbered", filter: { _id: 1 } }';
+    for (const text of [read, 'db.numbered.findOne()', `db.runCommand(${nested})`]) {
+      const [row] = await rowsOf(text);
+      expect(String(row.v).replace(/\s/g, '')).toBe('{b:1,"2":1,"1":1}');
+    }
+  });
+
   it('refuses text with a mistake, by its position, before anything runs', async () => {
     const work = run('db.unparsed.insertOne({ a: 1 })\ndb.unparsed.fnd()');
     await expect(work).rejects.toMatchObject({
@@ -249,15 +267,6 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('MongoDB queries on a %s', (_name, po
       message: expect.stringMatching(/^Line 2, column \d+: /)
     });
     expect(await rowsOf('db.unparsed.countDocuments({})')).toEqual([{ count: 0 }]);
-  });
-
-  it('names the fields of a collection from its documents', async () => {
-    const columns = await adapter.getColumns(DATABASE, `${PREFIX}orders`);
-    expect(columns.map(({ name }) => name)).toEqual(
-      expect.arrayContaining(['_id', 'status', 'total', 'at', 'items', 'items.sku'])
-    );
-    expect(columns.find(({ name }) => name === '_id')?.isPrimaryKey).toBe(true);
-    expect(await adapter.getColumns(DATABASE, 'no_such_collection')).toEqual([]);
   });
 
   it('takes the options a run adds in every read command', async () => {

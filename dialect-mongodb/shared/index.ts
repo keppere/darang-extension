@@ -18,7 +18,7 @@ import {
   validateMongoNetwork
 } from './mongoConfig';
 import { classifyMongoConnectError } from './mongoErrors';
-import { mongoReadOnlyVerdict } from './mongoRisk';
+import { checkMongoReadOnlyQuery } from './mongoReadOnly';
 import { redactMongoQuery } from './mongoRedactor';
 import { describeMongoUri, formatMongoUri, parseMongoUri } from './mongoUri';
 
@@ -40,7 +40,7 @@ export const mongoCore: DialectCore<'mongodb'> = defineDialectCore<'mongodb'>({
   typeKeywords: [],
   isPrimaryIndex: index => index.name === '_id_',
   classifyConnectError: classifyMongoConnectError,
-  readOnlyGuard: (query, mode) => (mode === 'mongo' ? mongoReadOnlyVerdict(query) : undefined),
+  readOnlyGuard: (query, mode) => (mode === 'mongo' ? checkMongoReadOnlyQuery(query) : undefined),
   redactQuery: redactMongoQuery,
   parameterlessQueryModes: ['mongo'],
   // The connection test names the servers that did not answer.

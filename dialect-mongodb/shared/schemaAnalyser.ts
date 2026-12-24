@@ -31,7 +31,7 @@ export interface InferredNode {
 }
 
 export interface InferredField extends InferredNode {
-  /** `<key>` when it stands for all the keys of an object that look like data. */
+  /** `<key>` when it stands for all the keys of a nested object that look like data. */
   readonly name: string;
   readonly isDataKey: boolean;
   /** How many of the `outOf` objects around it have the field; 0 when only the validator names it. */
@@ -174,7 +174,9 @@ class Analyser implements SchemaAnalyser {
   // ── Paths ──
 
   private fieldFor(node: PathNode, name: string): FieldNode | undefined {
-    return DATA_KEY_RE.test(name) ? this.dataKeysOf(node) : this.namedField(node, name);
+    // The fields at the top are the columns of the table view, whatever they are called.
+    const isDataKey = node !== this.root && DATA_KEY_RE.test(name);
+    return isDataKey ? this.dataKeysOf(node) : this.namedField(node, name);
   }
 
   private namedField(node: PathNode, name: string): FieldNode | undefined {

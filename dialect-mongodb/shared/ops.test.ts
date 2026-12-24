@@ -24,6 +24,12 @@ describe('request checks', () => {
     expect(() => parsers['mongo.findPage'](req)).toThrow(/Invalid MongoDB request/);
   });
 
+  it('counts with the filter and the collation of the page', () => {
+    const req = { ...target, filterEjson: '{}', collationEjson: '{"locale":"en"}' };
+    expect(parsers['mongo.count'](req)).toEqual(req);
+    expect(() => parsers['mongo.count']({ ...req, collationEjson: 1 })).toThrow(/collationEjson/);
+  });
+
   it('reads both kinds of change', () => {
     const fields = { kind: 'fields', edits: [{ kind: 'unset', path: ['a', 0] }] };
     const replace = { kind: 'replace', documentEjson: '{}' };
@@ -38,6 +44,57 @@ describe('request checks', () => {
   ])('refuses a delete with %s', (_what, deleteTarget) => {
     const req = { ...target, targets: [deleteTarget], allOrNothing: false };
     expect(() => parsers['mongo.deleteDocuments'](req)).toThrow(/Invalid MongoDB request/);
+  });
+
+  it.each([
+    { kind: 'plain' },
+    { kind: 'capped', sizeBytes: 4096, maxDocuments: 10 },
+    { kind: 'timeseries', timeField: 'at', granularity: 'hours', expireAfterSeconds: 0 },
+    { kind: 'view', source: 'orders', pipelineEjson: '[]' }
+  ])('reads a collection to create: $kind', definition => {
+    const parsed = parsers['mongo.createCollection']({ ...target, definition });
+    expect(parsed).toEqual({ ...target, definition });
+  });
+
+  it.each([
+    ['of no known kind', { kind: 'clustered' }],
+    ['capped at nothing', { kind: 'capped', sizeBytes: 0 }],
+    [
+      'with a granularity it does not have',
+      { kind: 'timeseries', timeField: 'a', granularity: 'd' }
+    ]
+  ])('refuses a collection %s', (_what, definition) => {
+    const create = () => parsers['mongo.createCollection']({ ...target, definition });
+    expect(create).toThrow(/Invalid MongoDB request/);
+  });
+
+  const index = {
+    ...target,
+    keys: [{ field: 'a', kind: 'asc' }],
+    isUnique: false,
+    isSparse: false,
+    isHidden: false
+  };
+
+  it('reads an index to create', () => {
+    expect(parsers['mongo.createIndex']({ ...index, name: 'x', extra: 1 })).toEqual({
+      ...index,
+      name: 'x'
+    });
+  });
+
+  it.each([
+    ['no keys', { keys: [] }],
+    ['a key of no known kind', { keys: [{ field: 'a', kind: 'up' }] }],
+    ['a time to live below 0', { expireAfterSeconds: -1 }]
+  ])('refuses an index with %s', (_what, change) => {
+    const create = () => parsers['mongo.createIndex']({ ...index, ...change });
+    expect(create).toThrow(/Invalid MongoDB request/);
+  });
+
+  it('refuses the name that stands for every index', () => {
+    const drop = () => parsers['mongo.dropIndex']({ ...target, index: '*' });
+    expect(drop).toThrow(/Invalid MongoDB request/);
   });
 
   it('knows its ops by name only', () => {

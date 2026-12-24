@@ -2,8 +2,11 @@ import type { Dispatch } from 'react';
 import { formatBytesKB } from '@host/renderer/platform';
 import { Button } from '@host/renderer/ui';
 import type { ShownDocument } from '@ext/dialect-mongodb/shared/documentPage';
+import type { DocumentRow } from '@ext/dialect-mongodb/shared/stagedRows';
 import { previewText } from '@ext/dialect-mongodb/shared/valueText';
 import type { DocumentsAction } from './documentsState';
+import { MarkBadge } from './StagedMark';
+import type { DocumentEditing } from './useDocumentEditing';
 
 /** Which stubs can be loaded now. One at a time, since each can be 16 MB. */
 export interface StubLoading {
@@ -15,16 +18,19 @@ export interface StubLoading {
 
 export type UnloadedDocument = Exclude<ShownDocument, { kind: 'document' }>;
 
-/** A document that did not come with its page: its key, its size and a button to load it. */
+/** A document that did not come with its page: its key, its size and buttons to load or delete it. */
 export function StubRow({
+  row,
   document,
-  at,
-  loading
+  loading,
+  editing
 }: {
+  readonly row: DocumentRow;
   readonly document: UnloadedDocument;
-  readonly at: number;
   readonly loading: StubLoading;
+  readonly editing: DocumentEditing;
 }) {
+  const { at, staged } = row;
   return (
     <div
       data-testid="mongo-document-stub"
@@ -33,6 +39,7 @@ export function StubRow({
       <code className="text-text-primary min-w-0 truncate font-mono">
         {previewText(document.key)}
       </code>
+      {staged && <MarkBadge staged={staged} />}
       {document.kind === 'gone' ? (
         <span>This document no longer exists.</span>
       ) : (
@@ -44,12 +51,30 @@ export function StubRow({
             variant="secondary"
             size="sm"
             data-testid="mongo-document-load"
-            loading={loading.at === at}
+            loading={at !== undefined && loading.at === at}
             disabled={!loading.isConnected || loading.at !== undefined}
-            onClick={() => loading.dispatch({ type: 'readStub', at })}
+            onClick={() => at !== undefined && loading.dispatch({ type: 'readStub', at })}
           >
             Load
           </Button>
+          {staged ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => editing.stage({ type: 'discard', id: staged.id })}
+            >
+              Undo Delete
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="mongo-document-delete"
+              onClick={() => editing.deleteDocuments([row])}
+            >
+              Delete
+            </Button>
+          )}
           {document.error !== undefined && (
             <span role="alert" className="text-error min-w-0 truncate" title={document.error}>
               {document.error}

@@ -1,30 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessMongoRisk, mongoReadOnlyVerdict, mongoRunQuestion } from './mongoRisk';
-
-describe('mongoReadOnlyVerdict', () => {
-  it.each([
-    'db.orders.find({ total: { $gt: 5 } }).limit(5)',
-    'db.orders.aggregate([{ $match: {} }]); db.orders.countDocuments({})'
-  ])('lets %s run', text => {
-    expect(mongoReadOnlyVerdict(text)).toEqual({ allowed: true });
-  });
-
-  it.each([
-    'db.orders.insertOne({})',
-    'db.orders.find(); db.orders.drop()',
-    'db.orders.aggregate([{ $out: "x" }])',
-    'db.orders.find({ $where: "1" })',
-    'db.runCommand({ shutdown: 1 })',
-    'db.orders.find(',
-    '',
-    '// only a comment'
-  ])('refuses %j', text => {
-    expect(mongoReadOnlyVerdict(text)).toMatchObject({
-      allowed: false,
-      reason: expect.stringMatching(/\S/)
-    });
-  });
-});
+import { assessMongoRisk, mongoRunQuestion } from './mongoRisk';
 
 describe('assessMongoRisk', () => {
   it.each([

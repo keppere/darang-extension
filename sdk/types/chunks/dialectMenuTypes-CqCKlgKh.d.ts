@@ -1,4 +1,5 @@
 import { TableInfo, FunctionDefinition } from '@shared/types/query.types';
+import { M as MenuItem } from './ContextMenu-DW4G4bQB.js';
 import { QueryMode } from '@host/shared/dialects/queryExecution';
 import React__default from 'react';
 import * as zustand from 'zustand';
@@ -280,6 +281,20 @@ interface TableMenuStrategy {
     hasViewDdl: boolean;
     /** How the confirmation to drop a table names it. */
     qualifiedName(database: string, itemName: string): string;
+    /** The pack's own items for a table or view it manages itself (`managesOwnTables`). */
+    ownItems?(context: OwnItemsContext): OwnMenuItems;
+}
+interface OwnItemsContext {
+    deps: ObjectMenuDeps;
+    kind: 'table' | 'view';
+    database: string;
+    itemName: string;
+}
+interface OwnMenuItems {
+    /** Right after Open. */
+    actions: MenuItem[];
+    /** Last, behind a divider: what renames or drops the object. */
+    changes: MenuItem[];
 }
 /** What a database menu is built from, besides the deps every object menu shares. */
 interface DatabaseMenuContext {
@@ -313,4 +328,4 @@ declare const databaseQualified: (database: string, itemName: string) => string;
 declare const callWithPlaceholders: RoutineCall;
 
 export { NO_ACTIONS as N, callWithPlaceholders as c, databaseQualified as d };
-export type { DatabaseMenuContext as D, QueryAction as Q, RoutineCall as R, TableMenuStrategy as T, RoutineTemplates as a };
+export type { DatabaseMenuContext as D, OwnItemsContext as O, QueryAction as Q, RoutineCall as R, TableMenuStrategy as T, OwnMenuItems as a, RoutineTemplates as b };

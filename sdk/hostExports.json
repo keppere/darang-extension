@@ -74,6 +74,7 @@
       "offersQueryModeChoice"
     ],
     "@host/renderer/dialogs": [
+      "confirmByName",
       "hostDialogs"
     ],
     "@host/renderer/explorerMenus": [
