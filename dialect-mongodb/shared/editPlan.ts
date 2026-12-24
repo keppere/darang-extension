@@ -174,6 +174,14 @@ export function planDelete(target: MongoEditTarget, subject: MongoDeleteSubject)
   });
 }
 
+/** The document with the edits made, whether or not they may be saved. */
+export function applyFieldEdits(
+  document: MongoObject,
+  edits: readonly MongoFieldEdit[]
+): MongoObject | MongoRefusal {
+  return planned(() => applyEdits(document, edits).edited);
+}
+
 // ── Filters ──
 
 function equals(value: MongoValue): MongoObject {
@@ -299,7 +307,7 @@ function updateFor(changes: readonly Change[], renames: readonly Rename[]): Mong
 
 // ── Paths ──
 
-function pathKey(path: MongoPath): string {
+export function pathKey(path: MongoPath): string {
   return JSON.stringify(path);
 }
 
@@ -312,7 +320,7 @@ function childAt(parent: MongoValue | undefined, step: string | number): MongoVa
   return parent?.kind === 'array' && typeof step === 'number' ? parent.items[step] : undefined;
 }
 
-function valueAt(root: MongoValue, path: MongoPath): MongoValue | undefined {
+export function valueAt(root: MongoValue, path: MongoPath): MongoValue | undefined {
   return path.reduce<MongoValue | undefined>(childAt, root);
 }
 

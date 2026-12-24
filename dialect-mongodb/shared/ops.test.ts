@@ -24,6 +24,12 @@ describe('request checks', () => {
     expect(() => parsers['mongo.findPage'](req)).toThrow(/Invalid MongoDB request/);
   });
 
+  it('counts with the filter and the collation of the page', () => {
+    const req = { ...target, filterEjson: '{}', collationEjson: '{"locale":"en"}' };
+    expect(parsers['mongo.count'](req)).toEqual(req);
+    expect(() => parsers['mongo.count']({ ...req, collationEjson: 1 })).toThrow(/collationEjson/);
+  });
+
   it('reads both kinds of change', () => {
     const fields = { kind: 'fields', edits: [{ kind: 'unset', path: ['a', 0] }] };
     const replace = { kind: 'replace', documentEjson: '{}' };

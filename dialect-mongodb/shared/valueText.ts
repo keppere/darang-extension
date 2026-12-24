@@ -38,7 +38,11 @@ const TYPE_LABELS: Readonly<Record<MongoValueKind, string>> = {
 export function typeLabel(value: MongoValue): string {
   if (value.kind === 'binary' && value.subtype === UUID_BINARY_SUBTYPE) return 'UUID';
   if (value.kind === 'binary' && value.subtype === ENCRYPTED_BINARY_SUBTYPE) return 'encrypted';
-  return TYPE_LABELS[value.kind];
+  return kindLabel(value.kind);
+}
+
+export function kindLabel(kind: MongoValueKind): string {
+  return TYPE_LABELS[kind];
 }
 
 export function clipText(text: string, max: number): string {

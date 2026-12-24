@@ -1,9 +1,9 @@
 import type { Dispatch, KeyboardEvent } from 'react';
 import { Play, SlidersHorizontal, Square, Undo2 } from 'lucide-react';
 import { Button, Input } from '@host/renderer/ui';
-import { problemExcerpt } from '@ext/dialect-mongodb/shared/mongoFilterText';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
 import type { DocumentsAction, DocumentsState, QueryField } from './documentsState';
+import { TextProblem } from './TextProblem';
 
 const OPTION_FIELDS: readonly { field: QueryField; label: string; placeholder: string }[] = [
   { field: 'projection', label: 'Projection', placeholder: '{ name: 1, total: 1 }' },
@@ -54,35 +54,13 @@ function QueryText({
         value={text}
         placeholder={placeholder}
         spellCheck={false}
-        className={`resize-none font-mono ${problem ? 'border-error' : ''}`}
+        className={`resize-none font-mono! ${problem ? 'border-error!' : ''}`}
         onChange={event => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
       />
-      {problem && <QueryProblem id={problemId} text={text} problem={problem} />}
-    </div>
-  );
-}
-
-function QueryProblem({
-  id,
-  text,
-  problem
-}: {
-  readonly id: string;
-  readonly text: string;
-  readonly problem: MongoScriptProblem;
-}) {
-  const { before, fault, after } = problemExcerpt(text, problem);
-  return (
-    <div id={id} role="alert" data-testid="mongo-query-problem" className="text-error text-xs">
-      <div>
-        Line {problem.line}, column {problem.column}: {problem.message}
-      </div>
-      <code className="text-text-secondary block overflow-hidden font-mono whitespace-pre">
-        {before}
-        <span className="bg-error-subtle text-error underline decoration-wavy">{fault}</span>
-        {after}
-      </code>
+      {problem && (
+        <TextProblem id={problemId} testId="mongo-query-problem" text={text} problem={problem} />
+      )}
     </div>
   );
 }

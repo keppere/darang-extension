@@ -3,7 +3,6 @@ import { Check, ChevronDown, ChevronRight, Copy } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
 import { Button, VirtualTree } from '@host/renderer/ui';
 import { writeHostClipboardText } from '@host/renderer/uiState';
-import type { ShownDocument } from '@ext/dialect-mongodb/shared/documentPage';
 import {
   documentLines,
   documentText,
@@ -11,52 +10,72 @@ import {
   type DocumentTextFormat
 } from '@ext/dialect-mongodb/shared/documentRows';
 import type { MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
+import type { DocumentRow } from '@ext/dialect-mongodb/shared/stagedRows';
 import { openDepths, useOpenNodes } from './openNodes';
+import { MarkBadge } from './StagedMark';
 import { StubRow, type StubLoading, type UnloadedDocument } from './StubRow';
+import type { DocumentEditing } from './useDocumentEditing';
 import { valueColour } from './valueColour';
 
 const COPIED_MS = 1_500;
 const INDENT_PX = 16;
 
+/** Set on a document's first line, which carries its buttons. */
+interface LineDocument {
+  readonly row: DocumentRow;
+  readonly value: MongoObject;
+}
+
 type JsonRow =
-  /** `document` is set on its first line, which carries its Copy button. */
-  | { readonly kind: 'line'; readonly line: DocumentLine; readonly document?: MongoObject }
-  | { readonly kind: 'stub'; readonly at: number; readonly document: UnloadedDocument };
+  | { readonly kind: 'line'; readonly line: DocumentLine; readonly document?: LineDocument }
+  | { readonly kind: 'stub'; readonly of: DocumentRow; readonly document: UnloadedDocument };
 
 export interface DocumentsJsonProps {
-  readonly documents: readonly ShownDocument[];
+  readonly editing: DocumentEditing;
   readonly format: DocumentTextFormat;
   readonly isVisible: boolean;
   readonly stubLoading: StubLoading;
 }
 
-export function DocumentsJson({ documents, format, isVisible, stubLoading }: DocumentsJsonProps) {
+export function DocumentsJson({ editing, format, isVisible, stubLoading }: DocumentsJsonProps) {
   const { isOpenTo, toggle } = useOpenNodes();
   const rows = useMemo(() => {
-    const depths = openDepths(documents);
-    return documents.flatMap((document, at): JsonRow[] => {
-      if (document.kind !== 'document') return [{ kind: 'stub', at, document }];
-      const lines = documentLines(document.value, format, String(at), isOpenTo(depths[at]));
+    const depths = openDepths(editing.rows.map(row => row.document));
+    return editing.rows.flatMap((row, at): JsonRow[] => {
+      const { id, document } = row;
+      if (document.kind !== 'document') return [{ kind: 'stub', of: row, document }];
+      const lines = documentLines(document.value, format, id, isOpenTo(depths[at]));
       return lines.map((line, position) => ({
         kind: 'line',
         line,
-        document: position === 0 ? document.value : undefined
+        document: position === 0 ? { row, value: document.value } : undefined
       }));
     });
-  }, [documents, format, isOpenTo]);
+  }, [editing.rows, format, isOpenTo]);
 
   return (
     <div className="h-full min-h-0" data-testid="mongo-documents-json">
       <VirtualTree
         rows={rows}
-        getRowId={row => (row.kind === 'line' ? row.line.id : `stub-${row.at}`)}
+        getRowId={row => (row.kind === 'line' ? row.line.id : `stub-${row.of.id}`)}
         renderRow={row =>
           row.kind === 'stub' ? (
             <div className="border-border-subtle border-t">
-              <StubRow document={row.document} at={row.at} loading={stubLoading} />
+              <StubRow
+                row={row.of}
+                document={row.document}
+                loading={stubLoading}
+                editing={editing}
+              />
             </div>
           ) : (
-            <LineRow line={row.line} document={row.document} format={format} onToggle={toggle} />
+            <LineRow
+              line={row.line}
+              document={row.document}
+              format={format}
+              editing={editing}
+              onToggle={toggle}
+            />
           )
         }
         estimateRowSize={() => 20}
@@ -71,11 +90,13 @@ function LineRow({
   line,
   document,
   format,
+  editing,
   onToggle
 }: {
   readonly line: DocumentLine;
-  readonly document?: MongoObject;
+  readonly document?: LineDocument;
   readonly format: DocumentTextFormat;
+  readonly editing: DocumentEditing;
   readonly onToggle: (id: string) => void;
 }) {
   const isOpen = line.toggle === 'open';
@@ -104,8 +125,54 @@ function LineRow({
         <span className={valueColour(line.valueKind)}>{line.text}</span>
         {line.note && <span className="text-text-muted ml-2 italic">{line.note}</span>}
       </span>
-      {document && <CopyDocument document={document} format={format} />}
+      {document && (
+        <span className="flex shrink-0 items-center gap-1">
+          <DocumentButtons row={document.row} editing={editing} />
+          <CopyDocument document={document.value} format={format} />
+        </span>
+      )}
     </div>
+  );
+}
+
+function DocumentButtons({
+  row,
+  editing
+}: {
+  readonly row: DocumentRow;
+  readonly editing: DocumentEditing;
+}) {
+  const { staged, mark } = row;
+  const change = [
+    { name: 'edit', label: 'Edit', onClick: () => editing.editDocument(row) },
+    { name: 'duplicate', label: 'Duplicate', onClick: () => editing.duplicateDocument(row) },
+    { name: 'delete', label: 'Delete', onClick: () => editing.deleteDocuments([row]) }
+  ];
+  const discard = staged
+    ? [
+        {
+          name: 'discard',
+          label: 'Discard Changes',
+          onClick: () => editing.stage({ type: 'discard', id: staged.id })
+        }
+      ]
+    : [];
+  return (
+    <>
+      {staged && <MarkBadge staged={staged} />}
+      {[...(mark === 'deleted' ? [] : change), ...discard].map(({ name, label, onClick }) => (
+        <Button
+          key={name}
+          variant="ghost"
+          size="sm"
+          className="h-5"
+          data-testid={`mongo-document-${name}`}
+          onClick={onClick}
+        >
+          {label}
+        </Button>
+      ))}
+    </>
   );
 }
 
