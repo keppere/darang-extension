@@ -90,7 +90,7 @@ function prettyFields(object: MongoObject, indent: string): string[] {
   );
 }
 
-function shellKey(key: string): string {
+export function shellKey(key: string): string {
   return BARE_KEY_RE.test(key) && key !== '__proto__' ? key : JSON.stringify(key);
 }
 
