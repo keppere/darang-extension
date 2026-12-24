@@ -10,7 +10,10 @@ import {
   type MongoEditTarget
 } from '@ext/dialect-mongodb/shared/editPlan';
 import { mongoObject, objectEntry, type MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
-import type { MongoCollectionTarget } from '@ext/dialect-mongodb/shared/ops';
+import type {
+  MongoCollectionTarget,
+  MongoMissingCollection
+} from '@ext/dialect-mongodb/shared/ops';
 import type { MongoPlaceFacts } from './MongoAdapter.core';
 import { readBson } from './bsonReader';
 import type { MongoRun } from './mongoRuns';
@@ -21,6 +24,8 @@ export interface MongoCollectionFacts {
   readonly options: MongoObject;
   /** Views, time series and a few collections of the server itself have none. */
   readonly hasIdIndex: boolean;
+  /** There is no such collection, or not yet. */
+  readonly isMissing: boolean;
   /** `_id` is unique only within a shard, unless the collection is sharded by it. */
   readonly idsMayRepeat: boolean;
   /** Why no document can be changed or deleted, and why none can be added. */
@@ -45,6 +50,7 @@ interface Listed {
   readonly kind: MongoEditTarget['collectionKind'];
   readonly options: MongoObject;
   readonly hasIdIndex: boolean;
+  readonly isMissing?: boolean;
 }
 
 async function listed(
@@ -77,7 +83,9 @@ async function listed(
     found = await list(true);
   }
   // Not created yet: the first document makes it an ordinary collection.
-  if (found.length === 0) return { kind: 'collection', options: mongoObject(), hasIdIndex: true };
+  if (found.length === 0) {
+    return { kind: 'collection', options: mongoObject(), hasIdIndex: true, isMissing: true };
+  }
   const entry = readBson(found[0] as Uint8Array);
   const type = objectEntry(entry, 'type');
   const options = objectEntry(entry, 'options');
@@ -157,13 +165,30 @@ function placeRefusalOf(
   return isDirectSecondary ? SECONDARY_REFUSAL : undefined;
 }
 
+/** Whether an empty collection is one that does not exist, or a view of one. */
+export async function missingCollection(
+  client: MongoClient,
+  run: MongoRun,
+  { database }: MongoCollectionTarget,
+  { isMissing, options }: MongoCollectionFacts
+): Promise<MongoMissingCollection | undefined> {
+  if (isMissing) return {};
+  const source = objectEntry(options, 'viewOn');
+  if (source?.kind !== 'string') return undefined;
+  const { isMissing: isSourceMissing } = await listed(client, run, {
+    database,
+    collection: source.value
+  });
+  return isSourceMissing ? { source: source.value } : undefined;
+}
+
 export async function readCollectionFacts(
   client: MongoClient,
   run: MongoRun,
   server: MongoPlaceFacts,
   request: MongoCollectionTarget
 ): Promise<MongoCollectionFacts> {
-  const { kind, options, hasIdIndex } = await listed(client, run, request);
+  const { kind, options, hasIdIndex, isMissing = false } = await listed(client, run, request);
   const shardKey =
     server.isSharded && kind === 'collection' ? await shardKeyOf(client, run, request) : undefined;
   const capped = objectEntry(options, 'capped');
@@ -184,6 +209,7 @@ export async function readCollectionFacts(
     target,
     options,
     hasIdIndex,
+    isMissing,
     idsMayRepeat: shardKey !== undefined && !isShardedById,
     ...(editRefusal ? { editRefusal } : {}),
     ...(insertRefusal ? { insertRefusal } : {})

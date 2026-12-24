@@ -26,6 +26,8 @@ export interface MongoRunQuestion {
   readonly commands: readonly string[];
   readonly kinds: readonly MongoCommand['kind'][];
   readonly reasons: readonly string[];
+  /** None of the commands in question changes anything. */
+  readonly onlyReads: boolean;
 }
 
 const SHOWN_LENGTH = 300;
@@ -46,13 +48,17 @@ export function mongoRunQuestion(text: string, database?: string): MongoRunQuest
   // The worker refuses it and says where the mistake is.
   if (!parsed.ok) return undefined;
   const asked = parsed.statements
-    .map(({ command }) => ({ command, reasons: guardMongoCommand(command, database).confirm }))
+    .map(({ command }) => {
+      const { access, confirm: reasons } = guardMongoCommand(command, database);
+      return { command, access, reasons };
+    })
     .filter(({ reasons }) => reasons.length > 0);
   if (asked.length === 0) return undefined;
   return {
     commands: asked.map(({ command }) => shortText(redactMongoQuery(formatMongoCommand(command)))),
     kinds: asked.map(({ command }) => command.kind),
-    reasons: [...new Set(asked.flatMap(({ reasons }) => reasons))]
+    reasons: [...new Set(asked.flatMap(({ reasons }) => reasons))],
+    onlyReads: asked.every(({ access }) => access === 'read')
   };
 }
 

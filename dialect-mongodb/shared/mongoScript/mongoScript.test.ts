@@ -315,14 +315,19 @@ describe('attempts to escape the allowlist', () => {
 
 describe('errors that help', () => {
   it.each([
-    ['use shop', /selector of this tab/],
-    ['db.a.find();\nuse shop', /selector of this tab/],
+    ['use shop', /Open a new query on the other database/],
+    ['db.a.find();\nuse shop', /Open a new query on the other database/],
+    ['SELECT * FROM orders', /looks like SQL/],
+    ['select *\nfrom orders', /looks like SQL/],
+    ['db.a.find();\nDELETE FROM orders', /looks like SQL/],
+    ['UPDATE orders SET a = 1', /looks like SQL/],
+    ['db.orders.find({ a 1 })', /Unexpected token/],
     ['show dbs', /navigator/],
     ['db.orders.count()', /countDocuments/],
     ['db.orders.find().count()', /countDocuments/],
     ['db.orders.remove({})', /deleteMany/],
     ['db.orders.find().forEach(printjson)', /Functions/],
-    ['db.getSiblingDB("x").a.find()', /selector of this tab/],
+    ['db.getSiblingDB("x").a.find()', /Open a new query on the other database/],
     ['db.orders.find().comment("x")', /sets the comment itself/],
     ['db.orders.aggregate([], { comment: "x" })', /sets the comment itself/],
     ['db.orders.aggregate([], { out: "x" })', /option "out"/],

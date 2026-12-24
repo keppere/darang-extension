@@ -95,7 +95,12 @@ export function NewCollectionDialog({
       onClose={cancel}
     >
       <Dialog.Body>
-        <Input {...fieldProps('name')} label="Name" autoFocus />
+        <Input
+          {...fieldProps('name')}
+          label="Name"
+          autoFocus
+          hint="For a new database, name it in the connection and create its first collection here."
+        />
         <div className="flex flex-col gap-1.5">
           <SegmentedControl
             size="sm"
@@ -117,7 +122,11 @@ export function NewCollectionDialog({
           }
         />
         {error && (
-          <p role="alert" data-testid="mongo-collection-error" className="text-error m-0 text-xs">
+          <p
+            role="alert"
+            data-testid="mongo-collection-error"
+            className="text-error m-0 text-xs wrap-anywhere"
+          >
             {error}
           </p>
         )}

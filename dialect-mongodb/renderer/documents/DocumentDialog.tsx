@@ -1,4 +1,5 @@
 import { useDeferredValue, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { hostDialogs } from '@host/renderer/dialogs';
 import { Button, Dialog, Input } from '@host/renderer/ui';
 import { sameMongoValue } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { readObjectText } from '@ext/dialect-mongodb/shared/mongoFilterText';
@@ -20,7 +21,8 @@ export function DocumentDialog({
 }) {
   const { scope, stage, showDialog } = editing;
   const problemId = useId();
-  const [text, setText] = useState(() => startingText(dialog));
+  const [start] = useState(() => startingText(dialog));
+  const [text, setText] = useState(start);
   const [refusal, setRefusal] = useState<string>();
   // Reading a document of several megabytes must not hold up typing.
   const shownText = useDeferredValue(text);
@@ -45,6 +47,19 @@ export function DocumentDialog({
       step: { kind: 'replace', document }
     });
   };
+  const close = async () => {
+    if (text !== start) {
+      const isSure = await hostDialogs.confirm({
+        title: 'Discard Your Text?',
+        message: 'What you typed in this document has not been applied.',
+        confirmText: 'Discard',
+        cancelText: 'Keep Editing',
+        isDangerous: true
+      });
+      if (!isSure) return;
+    }
+    showDialog(undefined);
+  };
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
@@ -54,7 +69,7 @@ export function DocumentDialog({
   return (
     <Dialog
       isOpen
-      onClose={() => showDialog(undefined)}
+      onClose={() => void close()}
       title={dialogTitle(dialog)}
       size="xl"
       // A click beside it must not throw away a text that took a while to write.
@@ -95,7 +110,7 @@ export function DocumentDialog({
           )}
         </Dialog.Body>
         <Dialog.Footer>
-          <Button variant="secondary" size="sm" onClick={() => showDialog(undefined)}>
+          <Button variant="secondary" size="sm" onClick={() => void close()}>
             Cancel
           </Button>
           <Button

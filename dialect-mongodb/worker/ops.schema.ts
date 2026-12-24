@@ -2,7 +2,7 @@
 // ops.schema.ts: the schema of a collection, and creating, renaming and dropping collections and views.
 // ──────────────────────────────────────────────
 
-import type { Document } from 'mongodb';
+import type { Db, Document } from 'mongodb';
 import type { DialectWorkerOps } from '@host/worker/dialect';
 import { mongoError } from '@ext/dialect-mongodb/shared';
 import { readEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
@@ -11,6 +11,7 @@ import type { MongoValue } from '@ext/dialect-mongodb/shared/mongoValue';
 import type { MongoCollectionDefinition } from '@ext/dialect-mongodb/shared/schemaOps';
 import { toBson } from './bsonWriter';
 import type { MongoAdapter } from './MongoAdapter';
+import type { MongoRun } from './mongoRuns';
 import { analyseSchema } from './schemaAnalysis';
 
 /** A value the server is going to store and run again: read, checked and ready for a command. */
@@ -54,6 +55,16 @@ function createOptions(definition: MongoCollectionDefinition): Document {
   }
 }
 
+async function isTaken(db: Db, name: string, run: MongoRun): Promise<boolean> {
+  const options = {
+    ...run.options(),
+    nameOnly: true,
+    authorizedCollections: true,
+    readPreference: 'primary'
+  } as const;
+  return (await db.listCollections({ name }, options).toArray()).length > 0;
+}
+
 export const mongoSchemaOps = {
   'mongo.analyseSchema': {
     writes: false,
@@ -66,7 +77,17 @@ export const mongoSchemaOps = {
     async run(adapter, { database, collection, definition }, { signal }) {
       const command = { create: collection, ...createOptions(definition) };
       await adapter.runStoppable(
-        (client, run) => client.db(database).command(command, run.options()),
+        async (client, run) => {
+          const db = client.db(database);
+          // The server says yes to the same collection a second time.
+          if (await isTaken(db, collection, run)) {
+            throw mongoError(
+              'MONGO_REFUSED',
+              `There is already a collection or view named "${collection}" in ${database}.`
+            );
+          }
+          await db.command(command, run.options());
+        },
         { signal }
       );
       return { done: true };

@@ -138,11 +138,20 @@ function scriptError(err: unknown, text: string): MongoScriptError {
 function shellCommandHint(text: string, at: number): string | undefined {
   const lineStart = Math.max(text.lastIndexOf('\n', at - 1), text.lastIndexOf(';', at - 1)) + 1;
   const word = text.slice(lineStart, at).trim();
-  if (word === 'use') return 'Choose the database with the selector of this tab instead of "use".';
+  if (word === 'use') return OTHER_DATABASE;
   if (word === 'show')
     return 'The navigator shows databases and collections: "show" is not supported.';
-  return undefined;
+  const statement = text.slice(text.lastIndexOf(';', at - 1) + 1, at).trim();
+  return SQL_RE.test(word) || SQL_RE.test(statement)
+    ? 'This looks like SQL. Write it as a MongoDB statement, such as db.orders.find({ status: "open" }).'
+    : undefined;
 }
+
+const OTHER_DATABASE =
+  'A query runs on the database it was opened for. Open a new query on the other database.';
+
+const SQL_RE =
+  /^(?:select|insert|update|delete|create|alter|drop|truncate|with|merge)\b(?!\s*[.(=])/i;
 
 // ── Statements ──
 
@@ -234,7 +243,7 @@ function readTarget(links: Link[], firstCall: number): { collection?: string; re
   }
   const call = links[1];
   if (first.type === 'name' && first.name === 'getSiblingDB') {
-    return refuse(first.node, 'Choose the database with the selector of this tab.');
+    return refuse(first.node, OTHER_DATABASE);
   }
   if (first.type === 'name' && first.name === 'getCollection' && call.type === 'call') {
     const args = new ArgumentReader('getCollection', call.node);

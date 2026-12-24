@@ -50,6 +50,14 @@ describe('mongoSuggestions', () => {
     expect(insertOf('db.orders.aggregate([{ ', '$match')).toBe('\\$match: $0');
   });
 
+  it('offers field paths once a text starts with a dollar sign', () => {
+    const paths = ['"$_id"', '"$total"', '"$address.city"'];
+    expect(labels('db.orders.aggregate([{ $group: { _id: "$')).toEqual(paths);
+    expect(labels('db.orders.aggregate([{ $group: { _id: "$address.ci')).toEqual(paths);
+    expect(labels('db.orders.aggregate([{ $group: { _id: "x$')).toEqual([]);
+    expect(labels('db.orders.find({ a: "$')).toEqual([]);
+  });
+
   it('offers nothing in a string', () => {
     expect(labels('db.orders.find({ a: "')).toEqual([]);
   });

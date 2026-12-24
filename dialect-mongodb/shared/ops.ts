@@ -111,6 +111,10 @@ export type MongoPageDocument =
   /** Too large to send with a page. `keyEjson` has `_id` and the shard key; `mongo.readDocument` loads the rest. */
   | { readonly kind: 'stub'; readonly keyEjson: string; readonly byteLength: number };
 
+export interface MongoMissingCollection {
+  readonly source?: string;
+}
+
 export interface MongoFindPageResult {
   readonly documents: readonly MongoPageDocument[];
   /** Absent on the last page. A page may be shorter than `limit` and still have a next one: pages are capped in bytes. */
@@ -119,6 +123,8 @@ export interface MongoFindPageResult {
   readonly sortsInMemory: boolean;
   /** The index of the earlier pages is gone and the order with it, so this is the first page, not the one asked for. */
   readonly isFirstPageAgain?: boolean;
+  /** Of an empty page: the collection does not exist, or `source` does not, which the view reads. */
+  readonly missing?: MongoMissingCollection;
 }
 
 export interface MongoReadDocumentRequest extends MongoCollectionTarget {

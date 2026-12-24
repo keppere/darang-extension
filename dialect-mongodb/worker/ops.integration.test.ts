@@ -228,6 +228,10 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('schema and index ops on a %s', (topo
         { signal: never }
       );
     await create('new_plain', { kind: 'plain' });
+    // The server itself answers ok here, as nothing about the collection differs.
+    await expect(create('new_plain', { kind: 'plain' })).rejects.toThrow(
+      `There is already a collection or view named "${nameOf('new_plain')}" in ${LAB_DATABASE}.`
+    );
     await create('new_capped', { kind: 'capped', sizeBytes: 4096, maxDocuments: 10 });
     await create('new_series', {
       kind: 'timeseries',

@@ -201,6 +201,21 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('reading from a %s', (name, port) => 
     made.reverse();
   }, 30_000);
 
+  it('tells an empty collection from one that is gone, also under a view', async () => {
+    const { collection } = newCollection();
+    const { collection: view } = newCollection();
+    const db = client.db(database);
+    await db.createCollection(collection);
+    await db.createCollection(view, { viewOn: collection, pipeline: [] });
+    const missing = async (name: string) =>
+      (await findPage(adapter, { database, collection: name, limit: 5 })).missing;
+    expect(await missing(collection)).toBeUndefined();
+    expect(await missing(view)).toBeUndefined();
+    await db.dropCollection(collection);
+    expect(await missing(collection)).toEqual({});
+    expect(await missing(view)).toEqual({ source: collection });
+  });
+
   describe('a sort that several indexes could serve', () => {
     const count = 5_000;
     const query = {

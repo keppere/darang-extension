@@ -259,4 +259,21 @@ describe('the menu of a database', () => {
     ]);
     expect(refreshDatabase).toHaveBeenCalledWith('shop');
   });
+
+  it('says how to start a new database, and keeps a long error inside the dialog', async () => {
+    render(
+      <Suspense fallback={null}>
+        <NewCollectionHost />
+      </Suspense>
+    );
+    await pick(databaseItems(), 'New Collection…');
+    const dialog = within(await screen.findByRole('dialog', undefined, { timeout: 10_000 }));
+    expect(dialog.getByText(/^For a new database, name it in the connection/)).toBeTruthy();
+
+    const name = 'n'.repeat(300);
+    vi.mocked(callMongo).mockRejectedValueOnce(new Error(`Invalid collection name: ${name}`));
+    fireEvent.change(dialog.getByTestId('mongo-collection-name'), { target: { value: name } });
+    fireEvent.click(dialog.getByTestId('mongo-collection-create'));
+    expect((await dialog.findByRole('alert')).className).toContain('wrap-anywhere');
+  });
 });

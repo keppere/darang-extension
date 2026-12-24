@@ -117,7 +117,12 @@ export async function runMongoCommand(
   switch (command.kind) {
     case 'find':
     case 'aggregate':
-      return readCursor(openCursor(command, db, context), command, context);
+      return noted(
+        await readCursor(openCursor(command, db, context), command, context),
+        command,
+        db,
+        context.run
+      );
     case 'explain':
       return reply(await explainCommand(command.command, command.verbosity, db, context.run));
     case 'runCommand':
@@ -210,6 +215,38 @@ async function readCursor(
     ...(truncated ? { truncated, messages: [cutMessage(documents.length)] } : {}),
     ...(truncated ? {} : { messages: writtenTo(command) })
   };
+}
+
+/** Without documents the result says why: a name that was mistyped looks like a filter that matches nothing. */
+async function noted(
+  outcome: MongoCommandOutcome,
+  command: MongoCommandOf<'find' | 'aggregate' | 'findOne'>,
+  db: Db,
+  run: MongoRun
+): Promise<MongoCommandOutcome> {
+  if (outcome.documents.length > 0 || outcome.messages?.length) return outcome;
+  const { collection } = command;
+  const isMissing = collection !== undefined && (await isUnknown(collection, db, run));
+  const nothing = command.kind === 'aggregate' ? 'The pipeline gave no documents.' : NO_MATCH;
+  return {
+    ...outcome,
+    messages: [
+      isMissing ? `There is no collection "${collection}" in ${db.databaseName}.` : nothing
+    ]
+  };
+}
+
+const NO_MATCH = 'No document matches.';
+
+async function isUnknown(collection: string, db: Db, run: MongoRun): Promise<boolean> {
+  const options = { ...run.options(), nameOnly: true, authorizedCollections: true } as const;
+  try {
+    return (await db.listCollections({ name: collection }, options).toArray()).length === 0;
+  } catch (err) {
+    // The read itself has worked, so a user who may not list collections still gets its result.
+    if (err instanceof MongoServerError) return false;
+    throw err;
+  }
 }
 
 function cutMessage(count: number): string {
@@ -439,7 +476,8 @@ async function runOnCollection(
   switch (command.kind) {
     case 'findOne': {
       const filter = toBsonDocument(command.filter);
-      return oneDocument(await collection.findOne(filter, { ...options, ...RAW_DOCUMENTS }));
+      const found = await collection.findOne(filter, { ...options, ...RAW_DOCUMENTS });
+      return noted({ documents: found ? [replyDocument(found)] : [] }, command, db, context.run);
     }
     case 'countDocuments':
       return count(await collection.countDocuments(toBsonDocument(command.filter), options));
@@ -480,12 +518,6 @@ async function runOnCollection(
     default:
       return write(command, collection, options);
   }
-}
-
-function oneDocument(document: Document | null): MongoCommandOutcome {
-  return document
-    ? { documents: [replyDocument(document)] }
-    : { documents: [], messages: ['No document matches.'] };
 }
 
 function count(value: number): MongoCommandOutcome {
@@ -649,7 +681,22 @@ function writeResult(
     name,
     countValue(value)
   ]);
-  return { ...fieldRows([...entries, ...more]), affectedRows };
+  return {
+    documents: [mongoObject([...entries, ...more])],
+    affectedRows,
+    messages: [countsText(counts)]
+  };
+}
+
+/** `{ matchedCount: 1, modifiedCount: 0, upsertedCount: 0 }` as "1 matched, 0 modified". */
+function countsText(counts: Readonly<Record<string, number>>): string {
+  const shown = Object.entries(counts).filter(
+    ([name, value]) => value > 0 || (name === 'modifiedCount' && counts.matchedCount > 0)
+  );
+  if (shown.length === 0) return 'Nothing matched.';
+  return shown
+    .map(([name, value]) => `${value.toLocaleString('en-US')} ${name.replace(/Count$/, '')}`)
+    .join(', ');
 }
 
 /** With the `_id` first, as the server stores it. Made here, so that the result can name it. */

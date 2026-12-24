@@ -15,6 +15,7 @@ import { guardMongoCommand } from '@ext/dialect-mongodb/shared/mongoGuard';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
 import { mongoObject, type MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import type {
+  MongoMissingCollection,
   MongoCollectionInfo,
   MongoCountResult,
   MongoFindPageRequest,
@@ -58,6 +59,7 @@ export interface DocumentsPage {
   readonly sortsInMemory: boolean;
   /** Another page was asked for, but the order had changed. */
   readonly isFirstPageAgain?: boolean;
+  readonly missing?: MongoMissingCollection;
   /** It holds fewer documents than asked for, because they are large. */
   readonly isCut: boolean;
 }
@@ -124,6 +126,7 @@ export type DocumentsAction =
       readonly next?: MongoPageStart;
       readonly sortsInMemory: boolean;
       readonly isFirstPageAgain?: boolean;
+      readonly missing?: MongoMissingCollection;
     }
   | { readonly type: 'pageFailed'; readonly id: number; readonly message: string }
   | { readonly type: 'countExactly' }
@@ -323,7 +326,7 @@ function pageAnswered(
     const { message } = action;
     return withoutStalePage({ ...state, load: { kind: 'failed', trail: load.trail, message } });
   }
-  const { id, documents, next, sortsInMemory, isFirstPageAgain } = action;
+  const { id, documents, next, sortsInMemory, isFirstPageAgain, missing } = action;
   return {
     ...state,
     load: { kind: 'idle' },
@@ -334,6 +337,7 @@ function pageAnswered(
       next,
       sortsInMemory,
       isFirstPageAgain,
+      missing,
       isCut: next !== undefined && documents.length < state.pageSize,
       trail: isFirstPageAgain ? FIRST_PAGE : load.trail
     },
