@@ -4,6 +4,7 @@ import { Button, Input, SegmentedControl } from '@host/renderer/ui';
 import { formatBytesKB, isMac } from '@host/renderer/platform';
 import { hostDialogs } from '@host/renderer/uiState';
 import { bodyFormatOf, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
+import { SECRET_MASK } from '@ext/http/shared/markedText';
 import type { HttpBodyView, HttpReply } from '@ext/http/shared/send.types';
 import { errorMessage } from '@shared/utils/errors';
 import { httpApi } from '@ext/http/renderer/http.api';
@@ -19,6 +20,13 @@ import { useBodyView } from './useBodyView';
 
 type Mode = 'pretty' | 'raw' | 'preview';
 
+const HOLDS_SECRET = {
+  title: 'Save a body that holds a secret?',
+  message:
+    'The server repeats a secret of the environment in this body. It is hidden here, but the file gets the body as it came, with the secret in plain text.',
+  confirmText: 'Save'
+};
+
 function SaveButton({ reply }: { reply: HttpReply }) {
   const save = async () => {
     const { replyId, body, headers, hops } = reply;
@@ -26,6 +34,8 @@ function SaveButton({ reply }: { reply: HttpReply }) {
     const url = hops.at(-1)?.url ?? '';
     try {
       const { contentType } = body;
+      if (body.firstPart?.text.includes(SECRET_MASK) && !(await hostDialogs.confirm(HOLDS_SECRET)))
+        return;
       await httpApi.saveBody(replyId, suggestedFileName({ url, disposition, contentType }));
     } catch (err) {
       await hostDialogs.alert({ title: 'The body was not saved', message: errorMessage(err) });

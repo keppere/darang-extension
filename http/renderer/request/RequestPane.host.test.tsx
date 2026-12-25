@@ -20,7 +20,10 @@ const { httpApi } = vi.hoisted(() => ({
 vi.mock('../http.api', () => ({ httpApi }));
 const { importCurlInto } = vi.hoisted(() => ({ importCurlInto: vi.fn() }));
 vi.mock('../transfer/importCurl', () => ({ importCurlInto }));
-vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm: vi.fn() } }));
+const { prompt } = vi.hoisted(() => ({
+  prompt: vi.fn<(options: object) => Promise<string | null>>()
+}));
+vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm: vi.fn(), prompt } }));
 vi.mock('@host/renderer/textEditor', () => ({
   TextBox: ({ value, label, onChange }: Record<string, never>) => (
     <textarea
@@ -228,6 +231,32 @@ it('asks before a secret goes to another address', async () => {
   );
 });
 
+it('takes a method that is not in the list', async () => {
+  show();
+  prompt.mockResolvedValueOnce(null).mockResolvedValueOnce(' PROPFIND ');
+  const pickOther = async () => {
+    fireEvent.click(screen.getByTestId('http-request-method'));
+    const other = await screen.findByRole('option', { name: 'Other…' });
+    fireEvent.pointerDown(other);
+    fireEvent.pointerUp(other);
+    fireEvent.click(other);
+  };
+  await pickOther();
+  expect(request().method).toBe('GET');
+  await pickOther();
+  expect(prompt).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(request().method).toBe('PROPFIND'));
+  const { validator } = prompt.mock.lastCall?.[0] as {
+    validator: (value: string) => { isValid: boolean };
+  };
+  expect(['PURGE', 'a b', 'connect', ''].map(value => validator(value).isValid)).toEqual([
+    true,
+    false,
+    false,
+    false
+  ]);
+});
+
 it('keeps what a body held while its kind changes', async () => {
   open({ body: { kind: 'json', text: '{"a":1}' } });
   show();
@@ -236,6 +265,16 @@ it('keeps what a body held while its kind changes', async () => {
   expect(request().body).toEqual({ kind: 'form', fields: [] });
   fireEvent.click(screen.getByRole('radio', { name: 'JSON' }));
   expect(request().body).toEqual({ kind: 'json', text: '{"a":1}' });
+});
+
+it('says that a password in a body is saved as plain text', async () => {
+  open({ body: { kind: 'json', text: '{"password":"{{pw}}"}' } });
+  show();
+  const body = await screen.findByLabelText('Body');
+  const warning = /looks like a credential/;
+  expect(screen.queryByText(warning)).toBeNull();
+  fireEvent.change(body, { target: { value: '{"password":"hunter2"}' } });
+  expect(await screen.findByText(warning)).toBeTruthy();
 });
 
 it('previews once the user stops typing', async () => {

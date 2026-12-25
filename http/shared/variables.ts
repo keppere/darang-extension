@@ -44,7 +44,8 @@ export type FillProblem = (
   fieldId?: string;
 };
 
-export type SignInField = 'key-name' | 'sign-in-address' | 'token-address' | 'client-id';
+export type SignInField =
+  'key-name' | 'key-value' | 'token' | 'sign-in-address' | 'token-address' | 'client-id';
 
 /** A template that was filled in, or everything that stops it from being sent. */
 export type Filled<T> = { ok: true; value: T } | { ok: false; problems: FillProblem[] };

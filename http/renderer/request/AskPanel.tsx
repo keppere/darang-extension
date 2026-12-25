@@ -4,11 +4,13 @@ import { Button, Checkbox } from '@host/renderer/ui';
 
 export interface AskPanelProps {
   ask: HttpAsk;
+  /** It is the sign-in that goes there, before the request. */
+  isSignIn?: boolean;
   onAnswer: (answer: { isAllowed: boolean; shouldRemember?: boolean }) => void;
 }
 
 /** What waits for the user: whether secrets or files may go to an address the environment does not list. */
-export function AskPanel({ ask, onAnswer }: AskPanelProps) {
+export function AskPanel({ ask, isSignIn = false, onAnswer }: AskPanelProps) {
   const textId = useId();
   const [shouldRemember, setShouldRemember] = useState(false);
   const { origin, secrets, sendsFiles, isRedirect, canRemember } = ask;
@@ -27,9 +29,13 @@ export function AskPanel({ ask, onAnswer }: AskPanelProps) {
       className="border-warning-border bg-warning-subtle flex flex-col gap-2 rounded-md border p-3 text-xs"
     >
       <p id={textId}>
-        {isRedirect ? 'The server sends this request on to ' : 'This request goes to '}
+        {isRedirect
+          ? 'The server sends this request on to '
+          : isSignIn
+            ? 'The sign-in goes to '
+            : 'This request goes to '}
         <code className="font-mono font-semibold">{origin}</code>
-        {`, which is not an address of this environment. It would get ${what || 'this request'}.`}
+        {`, which is not an address of this environment. It would get ${what || (isSignIn ? 'the sign-in' : 'this request')}.`}
       </p>
       {canRemember && (
         <Checkbox

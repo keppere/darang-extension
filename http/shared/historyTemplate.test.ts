@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HttpRequestTemplate } from './collection.types';
-import { historyTemplate, historyUrl } from './historyTemplate';
+import { historyTemplate, historyUrl, holdsTypedCredential } from './historyTemplate';
 
 const request = (fields: Partial<HttpRequestTemplate>): HttpRequestTemplate => ({
   method: 'GET',
@@ -75,6 +75,44 @@ describe('historyTemplate', () => {
     expect(historyUrl(url, request({}), [])).not.toContain('s3');
   });
 
+  it.each([
+    ['https://a.test/cb#access_token=s3cret&x=1', 'https://a.test/cb#access_token=••••&x=1'],
+    ['https://a.test/cb?a=1#id_token=s3cret', 'https://a.test/cb?a=1#id_token=••••'],
+    ['https://me:s3cret@b.test/', 'https://me:••••@b.test/'],
+    ['https://sk_live_s3cret51Abcdef12345678:@b.test/', 'https://••••:@b.test/'],
+    ['https://ann@b.test/#top', 'https://ann@b.test/#top']
+  ])('masks what a fragment or a user name holds: %s', (url, shown) => {
+    expect(historyTemplate(request({ url })).template.url).toBe(shown);
+    expect(historyUrl(url, request({}), [])).toBe(shown);
+  });
+
+  it('takes an address too deep in others for a credential, and never runs out of stack', () => {
+    let url = 'https://a.test/?page=1';
+    for (let i = 0; i < 6; i++) url = `https://a.test/?next=${encodeURIComponent(url)}`;
+    expect(historyUrl(url, request({}), [])).toContain('••••');
+    const nested = `https://a.test/?next=%${'25'.repeat(50_000)}3D1`;
+    expect(() => historyUrl(nested, request({}), [])).not.toThrow();
+  });
+
+  it('masks a token that stands for the user name', () => {
+    const auth = { kind: 'basic', username: 'sk_live_51Abcdef1234567890', password: '' } as const;
+    expect(historyTemplate(request({ auth })).template.auth).toEqual({ ...auth, username: '••••' });
+  });
+
+  it.each([
+    '{"pass\\u0077ord": "p1"}',
+    '{"password":                         "p1"}',
+    '{"secret": ["p1"], "id": {{id}}}'
+  ])('leaves out a JSON text with a credential that it cannot mask: %s', text => {
+    const sent = historyTemplate(request({ body: { kind: 'json', text } }));
+    expect(sent).toMatchObject({ isBodyLeftOut: true, hidden: ['p1'] });
+  });
+
+  it('knows the credentials of a body that is too long to keep', () => {
+    const text = `password=p1&page=${'x'.repeat(70_000)}`;
+    expect(historyTemplate(request({ body: { kind: 'text', text } })).hidden).toEqual(['p1']);
+  });
+
   it('is done with a hostile address at once', () => {
     const started = performance.now();
     historyUrl('?a='.repeat(100_000), request({}), []);
@@ -132,6 +170,19 @@ describe('historyTemplate', () => {
   it('gives a request without credentials back as it is', () => {
     const plain = request({ params: [field('q', '1')], body: { kind: 'file', path: '/a' } });
     expect(historyTemplate(plain)).toEqual({ template: plain, isBodyLeftOut: false, hidden: [] });
+  });
+});
+
+describe('holdsTypedCredential', () => {
+  it.each<[boolean, HttpRequestTemplate['body']]>([
+    [true, { kind: 'json', text: '{"password": "p1"}' }],
+    [true, { kind: 'text', text: 'password=p1' }],
+    [true, { kind: 'form', fields: [field('password', 'p1')] }],
+    [false, { kind: 'form', fields: [field('password', '{{pw}}')] }],
+    [false, { kind: 'json', text: '{"password": "{{pw}}", "name": "Ann"}' }],
+    [false, undefined]
+  ])('%s: %o', (expected, body) => {
+    expect(holdsTypedCredential(body)).toBe(expected);
   });
 });
 

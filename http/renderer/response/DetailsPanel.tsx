@@ -63,7 +63,7 @@ function Hop({ hop, position, count }: { hop: HttpHop; position: number; count: 
             'Not passed on',
             droppedHeaders.length === 0
               ? undefined
-              : `${droppedHeaders.join(', ')} (the redirect leads to another address)`
+              : `${droppedHeaders.join(', ')} (because of the redirect)`
           ]
         ]}
       />

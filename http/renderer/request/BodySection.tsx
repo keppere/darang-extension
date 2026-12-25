@@ -1,6 +1,7 @@
-import { useMemo, type RefObject } from 'react';
+import { useDeferredValue, useMemo, type RefObject } from 'react';
 import { changeBodyKind, type BodyDrafts, type EditableBodyKind } from '@ext/http/shared/bodyKinds';
 import type { HttpBody } from '@ext/http/shared/collection.types';
+import { holdsTypedCredential } from '@ext/http/shared/historyTemplate';
 import { Input, SegmentedControl } from '@host/renderer/ui';
 import { FieldTable } from './FieldTable';
 import { FilePickField } from './FilePickField';
@@ -134,6 +135,8 @@ export function BodySection(props: BodySectionProps) {
   const { body, draftsRef, onChange, problems } = props;
   const kind = body?.kind ?? 'none';
   const general = problems.get(undefined);
+  const shownBody = useDeferredValue(body);
+  const holdsCredential = useMemo(() => holdsTypedCredential(shownBody), [shownBody]);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <SegmentedControl<EditableBodyKind | 'unsupported'>
@@ -153,6 +156,12 @@ export function BodySection(props: BodySectionProps) {
       />
       {general && <p className="text-error text-xs">{general}</p>}
       <BodyFields {...props} />
+      {holdsCredential && (
+        <p role="status" className="text-warning-text shrink-0 text-xs">
+          This body holds what looks like a credential, and it is saved in the collection as plain
+          text. Keep it as a secret of the environment, and write {'{{its name}}'} here.
+        </p>
+      )}
     </div>
   );
 }
