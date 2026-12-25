@@ -3,7 +3,7 @@
 // ──────────────────────────────────────────────
 
 import { useMemo } from 'react';
-import { ClipboardPaste, Database, Plus, X } from 'lucide-react';
+import { Cable, ClipboardPaste, Plus, X } from 'lucide-react';
 import {
   SSH_HOST_DEFAULTS,
   type SshAuthMethod,
@@ -14,16 +14,13 @@ import {
 } from '@ext/ssh/shared/types';
 import { isLoopbackHost } from '@shared/utils/localConnection';
 import { readLocalFile } from '@host/renderer/files';
-import {
-  connectionsTunnelledThrough,
-  useConnectionsTunnelledThrough,
-  type TunnelMatch
-} from '@host/renderer/query';
+import { connectionsTunnelledThrough, useConnectionsTunnelledThrough } from '@host/renderer/query';
 import { hostDialogs } from '@host/renderer/uiState';
 import { useInSelectedWorkspace } from '@host/renderer/workspaceScope';
 import { useSshStore } from '../ssh.store';
 import { Button, Checkbox, Input, SegmentedControl, Select } from '@host/renderer/ui';
 import { parseSsh } from './parseSsh';
+import { throughHost } from './throughHost';
 import type { SshDraft } from './sshDraft';
 import {
   browseForFile,
@@ -709,12 +706,6 @@ export function SshTerminalSection({ draft, patch }: Props) {
 
 // ── Used by ─────────────────────────────────────
 
-/** The connections whose tunnel goes through `hostId`. */
-const throughHost =
-  (hostId: string): TunnelMatch =>
-  config =>
-    config.sshTunnel?.hostId === hostId ? {} : undefined;
-
 export function SshUsedBySection({ ctx }: Props) {
   const hosts = useSshStore(s => s.hosts);
   const configId = ctx.configId;
@@ -739,7 +730,7 @@ export function SshUsedBySection({ ctx }: Props) {
               key={c.id}
               className="border-border-subtle flex items-center gap-2 border-b px-2.5 py-1.5 text-sm last:border-b-0"
             >
-              <Database size={13} className="text-text-muted" /> {c.name}
+              <Cable size={13} className="text-text-muted" /> {c.name}
               <span className="text-text-muted ml-auto text-xs">tunnel</span>
             </div>
           ))}

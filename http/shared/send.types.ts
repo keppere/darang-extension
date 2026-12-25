@@ -67,6 +67,8 @@ export interface HttpHop {
   droppedHeaders: string[];
   /** The proxy it went through. */
   proxy?: string;
+  /** The name of the saved host or cluster it went through. */
+  route?: string;
   status?: number;
   timings: HttpTimings;
 }

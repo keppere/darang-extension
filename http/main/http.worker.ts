@@ -1,14 +1,14 @@
 // The process requests are sent from. It gets filled-in requests, secrets included, from main; what it answers is masked.
 import { log as rootLog } from '@host/main/log';
 import { createHttpEngine } from './engine/engine';
-import type { EngineAnswer, EngineCommand } from './engine/protocol';
+import type { EngineCommand, EngineMessage } from './engine/protocol';
 import { defaultTrust } from './engine/secureContext';
 
 const log = rootLog.child('http-worker');
 
 interface WorkerParentPort {
   on(event: 'message', listener: (event: { data: EngineCommand }) => void): void;
-  postMessage(message: EngineAnswer): void;
+  postMessage(message: EngineMessage): void;
 }
 
 /** `null` outside a utility process (Electron types it as always there). */
@@ -19,7 +19,7 @@ if (!parentPort) {
 }
 
 const handle = createHttpEngine({
-  post: answer => parentPort.postMessage(answer),
+  post: message => parentPort.postMessage(message),
   trust: defaultTrust(),
   log
 });

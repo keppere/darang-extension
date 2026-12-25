@@ -5,15 +5,16 @@ import { CookieJar } from '@ext/http/shared/cookieJar';
 import type { HttpSendOutcome } from '@ext/http/shared/send.types';
 import { BodyStore } from './bodyStore';
 import type {
-  EngineAnswer,
   EngineCall,
   EngineCalls,
   EngineCommand,
+  EngineMessage,
   EngineRequest
 } from './protocol';
 import { RequestQueue } from './requestQueue';
 import type { Trust } from './secureContext';
 import { sendRequest } from './sendRequest';
+import { createTunnelClient } from './tunnels';
 
 /** A question nobody answers is taken as a no. */
 const ANSWER_TIMEOUT_MS = 10 * 60_000;
@@ -84,7 +85,7 @@ class ActiveSend {
 }
 
 export interface EngineDeps {
-  post(answer: EngineAnswer): void;
+  post(message: EngineMessage): void;
   trust: Trust;
   log: Logger;
 }
@@ -92,6 +93,7 @@ export interface EngineDeps {
 /** What the worker does with each command, apart from the process it runs in. */
 export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const queue = new RequestQueue();
+  const tunnels = createTunnelClient(post);
   const sends = new Map<string, ActiveSend>();
   let bodies: BodyStore | undefined;
 
@@ -110,7 +112,7 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
 
   function start(sendId: string, request: EngineRequest): Promise<HttpSendOutcome> {
     if (sends.has(sendId)) throw new Error('This request is already being sent.');
-    const deps = { bodies: store(), queue, trust, jarOf };
+    const deps = { bodies: store(), queue, trust, tunnels, jarOf };
     const send: ActiveSend = new ActiveSend(
       (self, signal) => sendRequest(request, deps, { signal, ask: question => self.ask(question) }),
       () => {
@@ -157,6 +159,9 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return;
       case 'discard':
         await bestEffort(store().discard(command.replyIds), 'remove replies', log);
+        return;
+      case 'tunnel':
+        tunnels.onAnswer(command);
         return;
       case 'forget-cookies':
         if (command.cookieId === undefined) jars.get(command.jarId)?.clear();

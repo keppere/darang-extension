@@ -13,6 +13,8 @@ and requests are in `shared/`; the collection document and its editor come next.
   (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`
   (the body: decoded, kept as a file, read in masked parts). `network.ts` reads an environment's proxy and certificates once per send,
   `proxy.ts` connects through the proxy, `requestBody.ts` streams what is sent.
+- `shared/route.ts` has the route of an environment (an SSH host or a cluster), `main/tunnelDesk.ts` borrows its tunnels of the host,
+  and `main/engine/tunnels.ts` is the worker's side of that.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -35,6 +37,11 @@ and requests are in `shared/`; the collection document and its editor come next.
   A `createConnection` on a request needs `agent` left out, because with `agent: false` Node ignores it and dials the target itself. A
   TLS connection to a proxy, or through one, always gets `identityOptions`: Node otherwise checks for the name in `Host`, or for
   `localhost`.
+- **A route fails closed too.** Every hop dials `openTunnel`'s socket or is not made. It borrows a tunnel of its own and hangs up in
+  `performHop`'s `finally`; main also gives back what a dead worker held. A tunnel only changes where the socket leads: `Host`, SNI and
+  the certificate check are the URL's (`identityOptions`), with `socketPath` and `agent: false`. A cluster ends at one Service or pod
+  whatever the URL says, so `routeRefusal` keeps it to the base URL's origin, before any question and after each redirect.
+- The host's tunnels were made for databases and say so: `tunnelDesk.ts` words what they report for a request.
 - **A file is read only if the user picked it on this device** in the system's dialog (`main/fileGrants.ts`): for a request by its id,
   for an environment when it is saved. A path in a collection, a synced environment or an IPC call is a claim, not a permission.
 - Cookies live in the engine's process, one jar per environment, and go with it. A list has no values; one is revealed at a time.

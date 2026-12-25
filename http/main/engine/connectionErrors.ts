@@ -15,6 +15,22 @@ export function connectionErrorText(err: unknown, host: string): string {
   return asSentence(explain(err, host));
 }
 
+/** The same, for a connection through the saved host or cluster `route`, when that has no explanation of its own. */
+export function routedErrorText(err: unknown, host: string, route: string): string {
+  switch (errorCode(rootOf(err))) {
+    // Of the tunnel's own socket: the server is never dialled from here.
+    case 'ENOENT':
+    case 'ECONNREFUSED':
+    case 'EACCES':
+      return `Nothing was sent to ${host}: the way through "${route}" is closed.`;
+    case 'ECONNRESET':
+    case 'EPIPE':
+      return `The connection through "${route}" ended without a reply. ${host} may not be reachable from there.`;
+    default:
+      return connectionErrorText(err, host);
+  }
+}
+
 function explain(err: unknown, host: string): string {
   const root = rootOf(err);
   const code = errorCode(root) ?? errorCode(err);

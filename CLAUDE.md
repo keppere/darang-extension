@@ -73,7 +73,8 @@ registered **first** in `activate` (the AI action handlers and anything else tha
   is simply absent (its saved rows stay in the database). The sections use `@host/renderer/connectionDialog`, `query`
   (`connectionsTunnelledThrough`), `workspaceScope` and `files`; a kind's own prompt in the dialog is `ctx.askInDialog`.
 - A kind whose items reach their server through a saved host or cluster sets `route` on its `KindItem`s, so
-  `connectionsTunnelledThrough` lists them under that host or cluster, and borrows the tunnel in main with
+  `connectionsTunnelledThrough` lists them under that host or cluster, offers the choice from `useTunnelHosts`
+  (`@host/renderer/query`: the items of every kind with a `tunnelSource`, installed or not), and borrows the tunnel in main with
   `ctx.tunnels.lease(route, target)`: once per request, `release(failure)` after it with the error it ended in, if any.
 - The assistant is offered the items as `AIAppContext.remotes` (`kind`, id, name, tag, and `readOnly` for a kind that has the
   switch). An action handler (`open_ssh`) is registered with `ctx.aiActions.register` after the kind; its `run` imports its module

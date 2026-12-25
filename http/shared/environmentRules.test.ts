@@ -80,6 +80,23 @@ describe('environmentProblems', () => {
   });
 });
 
+describe('the route of an environment', () => {
+  const kubeTunnel = {
+    clusterId: 'c1',
+    namespace: '',
+    kind: 'service' as const,
+    name: 'web',
+    port: 80
+  };
+  const network = { ...networkFormOf(DEFAULT_NETWORK), route: { kubeTunnel } };
+
+  it('is complete before it is saved, and leads to a base URL when it ends in a cluster', () => {
+    expect(problems({ network }).map(({ field }) => field)).toEqual(['baseUrl', 'routeNamespace']);
+    const route = { kubeTunnel: { ...kubeTunnel, namespace: 'shop' } };
+    expect(problems({ baseUrl: 'http://web', network: { ...network, route } })).toEqual([]);
+  });
+});
+
 describe('changedSecrets', () => {
   const stored = [secret('token', 'one'), secret('key', 'two')];
 
@@ -123,7 +140,12 @@ describe('changedSecrets', () => {
 
 describe('isLocalOnlyEnvironment', () => {
   const isLocal = (baseUrl: string, value = '') =>
-    isLocalOnlyEnvironment({ baseUrl, variables: [variable('host', value)], secrets: [] });
+    isLocalOnlyEnvironment({
+      baseUrl,
+      variables: [variable('host', value)],
+      secrets: [],
+      network: DEFAULT_NETWORK
+    });
 
   it.each([
     'http://localhost:3000',
@@ -141,9 +163,16 @@ describe('isLocalOnlyEnvironment', () => {
     const environment = {
       baseUrl: 'http://localhost:3000/{{token}}',
       variables: [],
-      secrets: [secret('token', '..')]
+      secrets: [secret('token', '..')],
+      network: DEFAULT_NETWORK
     };
     expect(isLocalOnlyEnvironment(environment)).toBe(true);
+  });
+
+  it('syncs one with a route: the address is the far end’s own', () => {
+    const network = { ...DEFAULT_NETWORK, route: { sshTunnel: { hostId: 'h1' } } };
+    const environment = { baseUrl: 'http://localhost:3000', variables: [], secrets: [], network };
+    expect(isLocalOnlyEnvironment(environment)).toBe(false);
   });
 
   it('syncs an environment without a base URL', () => {

@@ -5,7 +5,7 @@ import type { HttpBodyProblem, HttpReply } from '@ext/http/shared/send.types';
 import type { BodyStore } from './bodyStore';
 import { contentKindOf } from './contentKind';
 import { decodeBody } from './decodeBody';
-import { TimeoutError, type ReplyHead } from './hop';
+import { TimeoutError, type HopControl, type ReplyHead } from './hop';
 import { longestSecretBytes } from './maskedPart';
 
 const FIRST_PART_BYTES = 1024 * 1024;
@@ -24,9 +24,9 @@ export interface KeepOptions {
   maxBodyBytes: number;
   secrets: readonly SecretValue[];
   findSecrets: SecretFinder;
-  /** Aborts when the user cancels; `hopSignal` also at the time limit, which keeps what came before. */
+  /** Aborts when the user cancels; the hop's also at the time limit, which keeps what came before. */
   signal: AbortSignal;
-  hopSignal: AbortSignal;
+  hop: HopControl;
 }
 
 const hasNoBody = (method: string, status: number): boolean =>
@@ -36,7 +36,7 @@ const hasNoBody = (method: string, status: number): boolean =>
 export async function keepBody(
   head: ReplyHead,
   source: AsyncIterable<Buffer>,
-  { bodies, method, maxBodyBytes, secrets, findSecrets, signal, hopSignal }: KeepOptions
+  { bodies, method, maxBodyBytes, secrets, findSecrets, signal, hop }: KeepOptions
 ): Promise<KeptBody> {
   const { replyId, writer } = await bodies.create();
   let size = 0;
@@ -52,7 +52,7 @@ export async function keepBody(
     try {
       for await (const chunk of chunks) {
         // Chunks that had already arrived would otherwise still be written.
-        hopSignal.throwIfAborted();
+        hop.signal.throwIfAborted();
         const kept = chunk.subarray(0, maxBodyBytes - size);
         if (start.length < SNIFFED_BYTES) {
           start = Buffer.concat([start, kept.subarray(0, SNIFFED_BYTES - start.length)]);
@@ -66,11 +66,12 @@ export async function keepBody(
       }
     } catch (err) {
       signal.throwIfAborted();
-      const cause: unknown = hopSignal.aborted ? hopSignal.reason : err;
+      const cause: unknown = hop.signal.aborted ? hop.signal.reason : err;
       const message =
         cause instanceof TimeoutError
           ? cause.message
-          : `The body could not be read to its end: ${errorMessage(cause)}`;
+          : ((await hop.explainLoss(cause)) ??
+            `The body could not be read to its end: ${errorMessage(cause)}`);
       problem = { kind: 'incomplete', message: maskSecrets(message, findSecrets) };
     }
     signal.throwIfAborted();
