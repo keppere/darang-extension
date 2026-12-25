@@ -1,32 +1,46 @@
+import { useState } from 'react';
 import type { HttpRequestSettings } from '@ext/http/shared/collection.types';
 import { protocolsOf } from '../live/messageEdits';
 import { Input, Toggle } from '@host/renderer/ui';
+
+interface ProtocolsFieldProps {
+  value: readonly string[];
+  onChange: (protocols: string[] | undefined) => void;
+  problem: string | undefined;
+}
+
+function ProtocolsField({ value, onChange, problem }: ProtocolsFieldProps) {
+  const saved = value.join(', ');
+  const [typed, setTyped] = useState(saved);
+  // What is typed has commas and spaces that are not saved. A change from elsewhere replaces it.
+  const isTyped = (protocolsOf(typed) ?? []).join(', ') === saved;
+  return (
+    <Input
+      label="Protocols, separated by commas"
+      size="sm"
+      className="font-mono"
+      placeholder="None"
+      value={isTyped ? typed : saved}
+      error={problem}
+      onChange={({ target }) => {
+        setTyped(target.value);
+        onChange(protocolsOf(target.value));
+      }}
+    />
+  );
+}
 
 export interface SettingsSectionProps {
   settings: HttpRequestSettings | undefined;
   onChange: (settings: HttpRequestSettings) => void;
   /** Of a WebSocket. */
-  protocols?: {
-    value: readonly string[];
-    onChange: (protocols: string[] | undefined) => void;
-    problem: string | undefined;
-  };
+  protocols?: ProtocolsFieldProps;
 }
 
 export function SettingsSection({ settings, onChange, protocols }: SettingsSectionProps) {
   return (
     <div className="flex max-w-sm flex-col gap-3">
-      {protocols && (
-        <Input
-          label="Protocols, separated by commas"
-          size="sm"
-          className="font-mono"
-          placeholder="None"
-          defaultValue={protocols.value.join(', ')}
-          error={protocols.problem}
-          onBlur={event => protocols.onChange(protocolsOf(event.target.value))}
-        />
-      )}
+      {protocols && <ProtocolsField {...protocols} />}
       <Input
         label={protocols ? 'Give up connecting after (seconds)' : 'Give up after (seconds)'}
         size="sm"

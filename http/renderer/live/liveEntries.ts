@@ -8,38 +8,42 @@ export interface LiveEntries {
   isFollowing: boolean;
   /** The first entry the log still has. */
   firstId: number;
+  /** The id its next entry gets, as far as was read. */
+  nextId: number;
+  /** Why it could not be read. */
+  error?: string;
 }
 
 export type LiveEntriesAction =
   | { type: 'arrived'; page: LivePage }
   | { type: 'went-back'; page: LivePage }
+  | { type: 'failed'; message: string }
   | { type: 'pause' }
   | { type: 'follow' };
 
-export const NO_ENTRIES: LiveEntries = { entries: [], isFollowing: true, firstId: 1 };
+export const NO_ENTRIES: LiveEntries = { entries: [], isFollowing: true, firstId: 1, nextId: 1 };
 
 export function liveEntriesReducer(state: LiveEntries, action: LiveEntriesAction): LiveEntries {
   switch (action.type) {
     case 'arrived': {
       // One that was asked for before the user went back.
       if (!state.isFollowing) return state;
-      const { entries, firstId } = action.page;
+      const { entries } = action.page;
       const last = state.entries.at(-1)?.id ?? 0;
       const added = entries.filter(({ id }) => id > last);
-      if (added.length === 0) return { ...state, firstId };
+      const now = { ...state, ...bounds(state, action.page), error: undefined };
+      if (added.length === 0) return now;
       const isNext = added[0].id === last + 1;
-      return {
-        ...state,
-        firstId,
-        entries: [...(isNext ? state.entries : []), ...added].slice(-PAGE)
-      };
+      return { ...now, entries: [...(isNext ? state.entries : []), ...added].slice(-PAGE) };
     }
     case 'went-back':
       return {
+        ...bounds(state, action.page),
         entries: action.page.entries,
-        firstId: action.page.firstId,
         isFollowing: false
       };
+    case 'failed':
+      return { ...state, error: action.message };
     case 'pause':
       return state.isFollowing ? { ...state, isFollowing: false } : state;
     case 'follow':
@@ -49,9 +53,15 @@ export function liveEntriesReducer(state: LiveEntries, action: LiveEntriesAction
   }
 }
 
+/** Two reads can end in the other order, and a log only moves on. */
+const bounds = (state: LiveEntries, page: LivePage): Pick<LiveEntries, 'firstId' | 'nextId'> => ({
+  firstId: Math.max(state.firstId, page.firstId),
+  nextId: Math.max(state.nextId, page.nextId)
+});
+
 /** Where to read on to have the last page of a log, or nothing when all of it is there. */
 export function nextToRead(
-  { entries, isFollowing }: LiveEntries,
+  { entries, isFollowing }: Pick<LiveEntries, 'entries' | 'isFollowing'>,
   nextId: number
 ): number | undefined {
   if (!isFollowing) return undefined;

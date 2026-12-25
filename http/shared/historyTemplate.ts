@@ -281,7 +281,8 @@ export function historyTemplate(request: HttpRequestTemplate): HistoryTemplate {
     url: literals.url(request.url),
     params: request.params.map(param => literals.field(param)),
     headers: request.headers.map(header => literals.header(header)),
-    body: request.body && literals.body(request.body),
+    // A WebSocket keeps the body it had as an ordinary request, and does not send it.
+    body: request.socket ? undefined : request.body && literals.body(request.body),
     auth: request.auth && literals.auth(request.auth),
     // The messages it could send say nothing of what was sent, and can hold credentials.
     ...(request.socket ? { socket: { ...request.socket, messages: undefined } } : {})

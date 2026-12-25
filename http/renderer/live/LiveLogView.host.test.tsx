@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LiveEntry } from '@ext/http/shared/live.types';
 
@@ -8,6 +8,9 @@ const { httpApi } = vi.hoisted(() => ({
   httpApi: { readLive: vi.fn(), readLiveText: vi.fn() }
 }));
 vi.mock('../http.api', () => ({ httpApi }));
+
+const { copyText } = vi.hoisted(() => ({ copyText: vi.fn(async (_text: string) => true) }));
+vi.mock('../response/copyText', () => ({ copyText }));
 
 import { LiveLogView } from './LiveLogView';
 
@@ -86,4 +89,32 @@ it('says why a log cannot be read', async () => {
   httpApi.readLive.mockRejectedValue(new Error('The log of this connection is gone.'));
   render(view(2));
   expect((await screen.findByRole('alert')).textContent).toContain('is gone');
+});
+
+it('goes to the end when that was asked for after an earlier page', async () => {
+  add(450);
+  render(view(451));
+  await screen.findByText('message 450');
+  const read = httpApi.readLive.getMockImplementation();
+  let bringEarlier = () => {};
+  httpApi.readLive.mockImplementationOnce(
+    (id: string, from: number) =>
+      new Promise(resolve => {
+        bringEarlier = () => resolve(read?.(id, from));
+      })
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Show earlier messages' }));
+  fireEvent.click(screen.getByTestId('http-live-follow'));
+  await act(async () => bringEarlier());
+  expect(screen.getByText('message 450')).toBeTruthy();
+  expect(screen.queryByText('message 60')).toBeNull();
+});
+
+it('copies what is on screen even after the log dropped it', async () => {
+  add(1, { preview: 'short' });
+  render(view(2));
+  fireEvent.click(await screen.findByRole('button', { name: /short/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy the message' }));
+  await waitFor(() => expect(copyText).toHaveBeenCalledWith('short'));
+  expect(httpApi.readLiveText).not.toHaveBeenCalled();
 });

@@ -211,7 +211,8 @@ function readSocket(value: unknown): HttpSocket | undefined {
 }
 
 function readRequest(value: unknown): HttpRequestTemplate {
-  const record = isRecord(value) ? value : {};
+  const { socket: writtenSocket, ...record } = isRecord(value) ? value : {};
+  const socket = readSocket(writtenSocket);
   return {
     ...record,
     method: readText(record.method).trim() || 'GET',
@@ -222,7 +223,7 @@ function readRequest(value: unknown): HttpRequestTemplate {
     auth: readAuth(record.auth),
     settings: readSettings(record.settings),
     // Left out where it is absent, as for checks.
-    ...(record.socket === undefined ? {} : { socket: readSocket(record.socket) })
+    ...(socket && { socket })
   };
 }
 

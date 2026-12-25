@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import { Plus, Send, Trash2 } from 'lucide-react';
 import type { HttpSocket } from '@ext/http/shared/collection.types';
 import { fillProblemText } from '@ext/http/shared/fillProblemText';
@@ -17,8 +17,8 @@ import { addMessage, editMessage, removeMessage } from './messageEdits';
 
 interface SendState {
   isSending?: boolean;
-  problem?: string;
-  /** Nothing is sent until this is answered. */
+  problem?: { message: string; liveId: string };
+  /** Nothing is sent until this is answered. It is about this text and this connection, and no other. */
   question?: { ask: HttpAsk; text: string; liveId: string };
 }
 
@@ -30,30 +30,30 @@ interface Agreement {
 /** Sends messages over an open connection, and holds what came of the last one. */
 function useMessageSender() {
   const [state, setState] = useState<SendState>({});
+  const latest = useRef(0);
+  const settle = (next: SendState) => {
+    latest.current += 1;
+    setState(next);
+  };
   const send = async (liveId: string, text: string, agreed?: Agreement) => {
-    setState({ isSending: true });
+    settle({ isSending: true });
+    const own = latest.current;
+    let result: SendState = {};
     try {
       const sent = await httpApi.sendLive({ liveId, text, ...agreed });
-      switch (sent.kind) {
-        case 'sent':
-          setState({});
-          break;
-        case 'ask':
-          setState({ question: { ask: sent.ask, text, liveId } });
-          break;
-        case 'problems':
-          setState({ problem: sent.problems.map(fillProblemText).join(' ') });
-          break;
-        default:
-          sent satisfies never;
+      if (sent.kind === 'ask') result = { question: { ask: sent.ask, text, liveId } };
+      else if (sent.kind === 'problems') {
+        const message = sent.problems.map(fillProblemText).join(' ');
+        result = { problem: { message, liveId } };
       }
-      // It now lists one more address.
-      if (agreed?.shouldRemember) await useEnvironmentsStore.getState().load();
     } catch (err) {
-      setState({ problem: errorMessage(err) });
+      result = { problem: { message: errorMessage(err), liveId } };
     }
+    if (latest.current === own) settle(result);
+    // It now lists one more address.
+    if (agreed?.shouldRemember) await useEnvironmentsStore.getState().load();
   };
-  return { ...state, send, dismiss: () => setState({}) };
+  return { ...state, send, dismiss: () => settle({}) };
 }
 
 export interface MessagesSectionProps {
@@ -70,7 +70,7 @@ export interface MessagesSectionProps {
 export function MessagesSection({ socket, onEdit, live, hintOf, onConnect }: MessagesSectionProps) {
   const { messages = [] } = socket;
   const [chosenId, setChosenId] = useState<string>();
-  const [draftId] = useState(() => crypto.randomUUID());
+  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   const { isSending, problem, question, send, dismiss } = useMessageSender();
   const chosen = messages.find(({ id }) => id === chosenId) ?? messages.at(0);
   const { id, name, text } = chosen ?? { id: draftId, name: 'Message 1', text: '' };
@@ -127,7 +127,11 @@ export function MessagesSection({ socket, onEdit, live, hintOf, onConnect }: Mes
             size="sm"
             title={`Delete ${name}`}
             aria-label={`Delete ${name}`}
-            onClick={() => onEdit(now => removeMessage(now, id))}
+            onClick={() => {
+              onEdit(now => removeMessage(now, id));
+              // The next one is another, even where this was the only one.
+              setDraftId(crypto.randomUUID());
+            }}
           >
             <Trash2 size={13} />
           </Button>
@@ -145,7 +149,7 @@ export function MessagesSection({ socket, onEdit, live, hintOf, onConnect }: Mes
           Send message
         </Button>
       </div>
-      {question && live?.liveId === question.liveId && (
+      {question && question.text === text && live?.liveId === question.liveId && (
         <AskPanel
           ask={question.ask}
           isMessage
@@ -160,9 +164,9 @@ export function MessagesSection({ socket, onEdit, live, hintOf, onConnect }: Mes
           }}
         />
       )}
-      {problem !== undefined && (
+      {problem && (!live || live.liveId === problem.liveId) && (
         <p role="alert" className="text-error shrink-0 text-xs">
-          Not sent: {problem}
+          Not sent: {problem.message}
         </p>
       )}
       <LazyTextBox

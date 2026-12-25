@@ -192,21 +192,23 @@ function PreviewLines({ preview: { url, captured }, hasTemplate, isSocket }: Pre
 }
 
 /** The changes a user makes to a request. */
-function useRequestEdits({ collectionId, requestId }: RequestRef, socket: HttpSocket | undefined) {
+function useRequestEdits({ collectionId, requestId }: RequestRef) {
   /** What it had as a WebSocket, for when it is one again. */
   const socketDraft = useRef<HttpSocket>({});
   const change = (patch: Partial<HttpRequestTemplate>) => {
-    if (socket && 'socket' in patch) socketDraft.current = socket;
     editCollection(collectionId, current =>
-      editRequest(current, requestId, before => ({
-        ...before,
-        ...withSocketOfUrl(patch, before)
-      }))
+      editRequest(current, requestId, before => {
+        if (before.socket && 'socket' in patch) socketDraft.current = before.socket;
+        return { ...before, ...withSocketOfUrl(patch, before, socketDraft.current) };
+      })
     );
   };
   const editSocket = (edit: (socket: HttpSocket) => HttpSocket) =>
     editCollection(collectionId, current =>
-      editRequest(current, requestId, before => ({ ...before, socket: edit(before.socket ?? {}) }))
+      editRequest(current, requestId, before =>
+        // An editor can report its text once more after a method was chosen.
+        before.socket ? { ...before, socket: edit(before.socket) } : before
+      )
     );
   const changeItem = (patch: Pick<HttpRequestItem, 'checks'> | Pick<HttpRequestItem, 'captures'>) =>
     editCollection(collectionId, current =>
@@ -287,7 +289,8 @@ function SectionView({
       <MessagesSection
         socket={socket ?? {}}
         onEdit={editSocket}
-        live={live}
+        // The event stream of the request it was before is still open.
+        live={live?.kind === 'socket' ? live : undefined}
         hintOf={hintOf}
         onConnect={onSend}
       />
@@ -381,7 +384,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const section = chosen?.isSocket === isSocket ? chosen.section : isSocket ? 'messages' : initial;
   const setSection = (next: SectionId) => setChosen({ section: next, isSocket });
   const live = running?.live;
-  const edits = useRequestEdits(requestRef, socket);
+  const edits = useRequestEdits(requestRef);
   const isUntouched = request.url === '' && ended?.result.kind !== 'problems';
 
   const send = async (options?: SendOptions) => {
@@ -400,7 +403,8 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented)
       return;
     event.preventDefault();
-    void send();
+    // As in the request bar, an open connection is stopped first.
+    if (!live) void send();
   };
 
   return (

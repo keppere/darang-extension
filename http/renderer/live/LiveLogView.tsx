@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useReducer, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, Info } from 'lucide-react';
 import { Button } from '@host/renderer/ui';
 import { formatBytesKB } from '@host/renderer/platform';
@@ -55,14 +55,19 @@ function EntryText({ liveId, entry }: { liveId: string; entry: LiveEntry }) {
   const text = whole?.text ?? preview;
   return (
     <div className="border-border-subtle ml-6 border-l pl-3">
-      {error !== undefined && <p className="text-error text-xs">{error}</p>}
+      {error !== undefined && (
+        <p role="alert" className="text-error text-xs">
+          {error}
+        </p>
+      )}
       <pre className="m-0 max-h-80 overflow-auto font-mono text-xs break-words whitespace-pre-wrap">
         {(entry.kind === 'text' && formatJson(text)) || text}
       </pre>
       <div className="text-text-muted flex items-center gap-2 text-xs">
         <CopyButton
           label="Copy the message"
-          read={async () => (await readText(liveId, entry)).text}
+          // What is on screen can be gone from the log.
+          read={async () => (hasMore && !whole ? (await readText(liveId, entry)).text : text)}
         />
         {entry.kind === 'binary' && 'Binary, shown as hex. '}
         {whole?.isCut && 'Only the start of this message was kept. '}
@@ -142,28 +147,31 @@ export interface LiveLogViewProps {
 /** The messages of a live connection. It follows the end of the log until the user looks at something above it. */
 export function LiveLogView({ liveId, nextId: grownTo }: LiveLogViewProps) {
   const [state, dispatch] = useReducer(liveEntriesReducer, NO_ENTRIES);
-  const [endId, setEndId] = useState(1);
   const [openId, setOpenId] = useState<number>();
-  const [error, setError] = useState<string>();
   const listRef = useRef<HTMLDivElement>(null);
-  const nextId = grownTo ?? endId;
-  const { entries, isFollowing } = state;
+  /** The last read: what an earlier one brings or fails with is out of date once the user went elsewhere. */
+  const latestRead = useRef(0);
+  const { entries, isFollowing, error } = state;
+  const nextId = Math.max(grownTo ?? 1, state.nextId);
 
-  const take = (type: 'arrived' | 'went-back', page: LivePage | undefined) => {
-    setError(undefined);
-    if (!page) return;
-    setEndId(page.nextId);
-    dispatch({ type, page });
+  const startRead = () => {
+    latestRead.current += 1;
+    const own = latestRead.current;
+    return () => latestRead.current === own;
   };
-  const fail = (err: unknown) => setError(errorMessage(err));
-  const readOn = useEffectEvent(() => readEnd(liveId, state, grownTo));
-  const takeEnd = useEffectEvent((page: LivePage | undefined) => take('arrived', page));
+  const readOn = useEffectEvent(() => {
+    const isLatest = startRead();
+    readEnd(liveId, state, grownTo).then(
+      // Also of a read that is not the last: a busy log would never show anything.
+      page => page && dispatch({ type: 'arrived', page }),
+      (err: unknown) => isLatest() && dispatch({ type: 'failed', message: errorMessage(err) })
+    );
+  });
   useEffect(() => {
-    if (!isFollowing) return;
-    // Not dropped when the log grows meanwhile: a page can come twice, and a busy one would never come.
-    readOn().then(takeEnd, (err: unknown) => setError(errorMessage(err)));
+    if (isFollowing) readOn();
   }, [liveId, grownTo, isFollowing]);
-  useEffect(() => {
+  // Before the browser paints: the rows that left at the top would else look like a scroll of the user.
+  useLayoutEffect(() => {
     const list = listRef.current;
     if (list && isFollowing) list.scrollTop = list.scrollHeight;
   }, [entries, isFollowing]);
@@ -171,11 +179,22 @@ export function LiveLogView({ liveId, nextId: grownTo }: LiveLogViewProps) {
   const earlier = earlierPage(state);
   const later = laterPage(state, nextId);
   const goTo = (from: number) => {
+    const isLatest = startRead();
     setOpenId(undefined);
-    httpApi.readLive(liveId, from).then(page => take('went-back', page), fail);
-    listRef.current?.scrollTo({ top: 0 });
+    dispatch({ type: 'pause' });
+    httpApi.readLive(liveId, from).then(
+      page => {
+        if (!isLatest()) return;
+        dispatch({ type: 'went-back', page });
+        listRef.current?.scrollTo({ top: 0 });
+      },
+      (err: unknown) => isLatest() && dispatch({ type: 'failed', message: errorMessage(err) })
+    );
   };
-  const follow = () => dispatch({ type: 'follow' });
+  const follow = () => {
+    startRead();
+    dispatch({ type: 'follow' });
+  };
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" data-testid="http-live-log">
       {error !== undefined && (
@@ -190,7 +209,7 @@ export function LiveLogView({ liveId, nextId: grownTo }: LiveLogViewProps) {
         aria-live="off"
         aria-label="Messages"
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-auto py-1"
+        className="min-h-0 flex-1 overflow-auto py-1 [overflow-anchor:none]"
         onScroll={({ currentTarget: list }) => {
           const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
           if (!isAtEnd) dispatch({ type: 'pause' });

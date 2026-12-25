@@ -40,6 +40,12 @@ describe('the entries on screen', () => {
     expect(after(NO_ENTRIES, page(1, 5), page(1, 5)).entries).toHaveLength(5);
   });
 
+  it('do not go back to an older state of the log when reads end in the other order', () => {
+    const now = after(NO_ENTRIES, page(351, 550, 50), page(301, 500, 1));
+    expect(now).toMatchObject({ firstId: 50, nextId: 551 });
+    expect(ids(now)).toEqual([351, 550]);
+  });
+
   it('have no gap after a burst', () => {
     const state = after(NO_ENTRIES, page(1, 10));
     expect(nextToRead(state, 1001)).toBe(801);

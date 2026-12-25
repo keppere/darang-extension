@@ -211,3 +211,71 @@ it('says why a message was not sent', async () => {
   fireEvent.click(sendButton());
   expect((await screen.findByRole('alert')).textContent).toContain('The connection has ended.');
 });
+
+it('forgets a question about a text that has changed since', async () => {
+  open(SOCKET);
+  httpApi.sendLive.mockResolvedValue({
+    kind: 'ask',
+    ask: {
+      origin: 'https://a.test',
+      secrets: ['key'],
+      canRemember: true,
+      isRedirect: false,
+      sendsFiles: false
+    }
+  });
+  show();
+  await connect();
+  fireEvent.click(sendButton());
+  await screen.findByText(/This message goes to/);
+  fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'other' } });
+  await waitFor(() => expect(screen.queryByText(/This message goes to/)).toBeNull());
+});
+
+it('sends no message over the event stream the request opened before', async () => {
+  open();
+  show();
+  httpApi.send.mockReturnValue(new Promise(() => {}));
+  fireEvent.click(screen.getByTestId('http-request-send'));
+  await waitFor(() => expect(httpApi.send).toHaveBeenCalled());
+  const { sendId } = httpApi.send.mock.lastCall?.[0] as { sendId: string };
+  act(() => followLive({ kind: 'stream', sendId, liveId: 'live', nextId: 1 }));
+  type('URL', 'wss://a.test/live');
+  expect(sendButton().disabled).toBe(true);
+});
+
+it('keeps its messages through a method and back, and a method once chosen', async () => {
+  open(SOCKET);
+  show();
+  fireEvent.click(screen.getByTestId('http-request-method'));
+  const get = await screen.findByRole('option', { name: 'GET' });
+  fireEvent.pointerDown(get);
+  fireEvent.pointerUp(get);
+  fireEvent.click(get);
+  expect(request().socket).toBeUndefined();
+  type('URL', 'wss://a.test/live/2');
+  expect(request().socket).toBeUndefined();
+  type('URL', 'https://a.test');
+  type('URL', 'wss://a.test');
+  expect(request().socket).toEqual(SOCKET.socket);
+});
+
+it('saves protocols as they are typed', async () => {
+  open(SOCKET);
+  show();
+  fireEvent.click(screen.getByRole('tab', { name: /Settings/ }));
+  type('Protocols, separated by commas', 'chat, ');
+  expect(request().socket?.protocols).toEqual(['chat']);
+  expect(screen.getByLabelText<HTMLInputElement>('Protocols, separated by commas').value).toBe(
+    'chat, '
+  );
+});
+
+it('opens no second connection with the keyboard', async () => {
+  open(SOCKET);
+  show();
+  await connect();
+  fireEvent.keyDown(screen.getByLabelText('URL'), { key: 'Enter', ctrlKey: true });
+  await act(async () => {});
+  expect(httpApi.send).toHaveBeenCalledOnce();
+});
