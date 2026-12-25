@@ -4,12 +4,15 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudDocument } from '@shared/types/document.types';
 
-const { updateDocument, createDocument } = vi.hoisted(() => ({
+const { updateDocument, createDocument, deleteDocument } = vi.hoisted(() => ({
   updateDocument: vi.fn(),
-  createDocument: vi.fn()
+  createDocument: vi.fn(),
+  deleteDocument: vi.fn()
 }));
 vi.mock('@renderer/bridge/api', () => ({
-  api: { sync: { updateDocument, createDocument, loadTabs: () => Promise.resolve(null) } },
+  api: {
+    sync: { updateDocument, createDocument, deleteDocument, loadTabs: () => Promise.resolve(null) }
+  },
   invoke: (answer: unknown) => Promise.resolve(answer)
 }));
 
@@ -17,9 +20,14 @@ import {
   flushAllDocuments,
   resetDocuments,
   setStoredDocuments,
+  setSwitchingWorkspace,
   unsavedTabIds
 } from '@host/renderer/testing/documents';
-import { getCloudSyncState, getHostTabs } from '@host/renderer/cloudDocuments';
+import {
+  deleteHostCloudDocument,
+  getCloudSyncState,
+  getHostTabs
+} from '@host/renderer/cloudDocuments';
 import { closeTabs, openTab } from '@host/renderer/tabs';
 import { registerTabKind } from '@host/renderer/tabKinds';
 import {
@@ -27,10 +35,17 @@ import {
   parseCollection,
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
-import { addRequest, editRequest, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
-import { AUTOSAVE_DEBOUNCE_MS, AUTOSAVE_MAX_WAIT_MS, markDeletedHere } from './collectionAutosave';
+import {
+  addFolder,
+  addRequest,
+  editRequest,
+  findRequest,
+  renameItem
+} from '@ext/http/shared/collectionEdits';
+import { AUTOSAVE_DEBOUNCE_MS, AUTOSAVE_MAX_WAIT_MS } from './collectionAutosave';
 import { editCollection, getOpenCollection, useCollectionsStore } from './collections.store';
-import { openRequestTab, REQUEST_TAB } from './collectionTabs';
+import { openRequestTab, REQUEST_TAB, showInCollection } from './collectionTabs';
+import { getCollectionView, setExpanded } from './collectionViews.store';
 import { useCollectionSync } from './useCollectionSync';
 
 for (const id of ['http-collection', REQUEST_TAB] as const) {
@@ -97,6 +112,10 @@ beforeEach(() => {
   localStorage.clear();
   updateDocument.mockReset();
   createDocument.mockReset();
+  deleteDocument.mockReset();
+  createDocument.mockImplementation((name: string, _type: string, content: string) =>
+    documentOf(content, name)
+  );
   updateDocument.mockImplementation((_id: string, _name: unknown, content: string) =>
     documentOf(content)
   );
@@ -208,9 +227,6 @@ describe('changes from elsewhere', () => {
   it('puts one back that was deleted elsewhere while it was edited here', async () => {
     open();
     updateDocument.mockImplementation(() => Promise.reject(new Error('Document not found')));
-    createDocument.mockImplementation((name: string, _type: string, content: string) =>
-      documentOf(content, name)
-    );
     act(() => editUrl('r1', '/mine'));
     setDocuments();
     await pass(AUTOSAVE_DEBOUNCE_MS);
@@ -225,17 +241,176 @@ describe('changes from elsewhere', () => {
     expect(url('r1')).toBe('/mine');
   });
 
-  it('does not put one back that was deleted here, and closes the tabs of its requests', async () => {
+  it('shows one that came while an edit was typed, when the edit is undone', async () => {
+    open();
+    act(() => editUrl('r1', '/a'));
+    setDocuments(documentOf(withUrl(START, 'r2', '/theirs')));
+    act(() => editUrl('r1', ''));
+    expect(url('r2')).toBe('');
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    expect(updateDocument).not.toHaveBeenCalled();
+    expect(url('r2')).toBe('/theirs');
+  });
+
+  it('shows what a save was merged with, when the edit made meanwhile is undone', async () => {
+    open();
+    const answer = Promise.withResolvers<CloudDocument>();
+    updateDocument.mockImplementationOnce(() => answer.promise);
+    act(() => editUrl('r1', '/first'));
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    act(() => editUrl('r1', '/second'));
+    const sent = withUrl(START, 'r1', '/first');
+    await act(async () => answer.resolve(documentOf(withUrl(sent, 'r2', '/theirs'))));
+    act(() => editUrl('r1', '/first'));
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    expect(updateDocument).toHaveBeenCalledTimes(1);
+    expect([url('r1'), url('r2')]).toEqual(['/first', '/theirs']);
+  });
+});
+
+describe('two versions with one timestamp', () => {
+  const AT = '2026-02-01T00:00:00.000Z';
+  const at = (content: string, name?: string) => ({ ...documentOf(content, name), updatedAt: AT });
+  const first = withUrl(START, 'r1', '/first');
+  const second = withUrl(START, 'r1', '/second');
+
+  /** Two saves, stored within one tick of the clock. */
+  async function saveTwice(): Promise<void> {
+    open();
+    updateDocument.mockImplementation((_id: string, _name: unknown, content: string) =>
+      at(content)
+    );
+    act(() => editUrl('r1', '/first'));
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    act(() => editUrl('r1', '/second'));
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+  }
+
+  it('shows another device’s text and a new name stored at that time', async () => {
+    await saveTwice();
+    setDocuments(at(second, 'Renamed'));
+    expect(getOpenCollection(ID)?.name).toBe('Renamed');
+    setDocuments(at(withUrl(second, 'r2', '/theirs')));
+    expect(url('r2')).toBe('/theirs');
+  });
+
+  it('does not go back to the first of the two, when a late list brings it', async () => {
+    await saveTwice();
+    setDocuments(at(first));
+    expect(url('r1')).toBe('/second');
+  });
+});
+
+describe('while the workspace is switched', () => {
+  const setBusy = (isBusy: boolean) => act(() => setSwitchingWorkspace(isBusy));
+
+  it('waits, and then shows what was opened and what came meanwhile', () => {
+    setSwitchingWorkspace(true);
+    open();
+    expect(getOpenCollection(ID)).toBeUndefined();
+    setBusy(false);
+    expect(url('r2')).toBe('');
+    setBusy(true);
+    setDocuments(documentOf(withUrl(START, 'r2', '/theirs')));
+    expect(url('r2')).toBe('');
+    setBusy(false);
+    expect(url('r2')).toBe('/theirs');
+  });
+
+  it('takes a save that ends meanwhile, merged edits included', async () => {
+    open();
+    const answer = Promise.withResolvers<CloudDocument>();
+    updateDocument.mockImplementationOnce(() => answer.promise);
+    act(() => editUrl('r1', '/mine'));
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    setBusy(true);
+    const merged = withUrl(withUrl(START, 'r1', '/mine'), 'r2', '/theirs');
+    await act(async () => answer.resolve(documentOf(merged)));
+    setBusy(false);
+    expect([url('r1'), url('r2')]).toEqual(['/mine', '/theirs']);
+    expect(getCloudSyncState().documents[0].content).toBe(merged);
+    await pass(AUTOSAVE_MAX_WAIT_MS);
+    expect(updateDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts an edited one back afterwards that was deleted elsewhere', async () => {
+    open();
+    updateDocument.mockImplementation(() => Promise.reject(new Error('Document not found')));
+    act(() => editUrl('r1', '/mine'));
+    setBusy(true);
+    setDocuments();
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    expect(createDocument).not.toHaveBeenCalled();
+    setBusy(false);
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    expect(createDocument).toHaveBeenCalledTimes(1);
+    expect(url('r1')).toBe('/mine');
+  });
+});
+
+describe('deleting it here', () => {
+  const listed = () => getCloudSyncState().documents.map(({ id }) => id);
+
+  it('does not put it back for unsaved edits, and closes the tabs of its requests', async () => {
     open();
     act(() => openRequestTab(ID, 'r1'));
     act(() => editUrl('r1', '/mine'));
-    markDeletedHere(ID);
-    setDocuments();
+    await act(() => deleteHostCloudDocument(ID));
     await pass(AUTOSAVE_MAX_WAIT_MS);
     expect(updateDocument).not.toHaveBeenCalled();
     expect(createDocument).not.toHaveBeenCalled();
-    expect(getHostTabs().map(tab => tab.extension?.kind)).toEqual(['http-collection']);
-    setDocuments(documentOf(START));
+    expect(getHostTabs().map(tab => tab.extension?.kind)).not.toContain(REQUEST_TAB);
+  });
+
+  it.each(['stored', 'refused'])(
+    'does not bring it back when a save under way is %s after the delete',
+    async outcome => {
+      open();
+      act(() => openRequestTab(ID, 'r1'));
+      const answer = Promise.withResolvers<CloudDocument>();
+      updateDocument.mockImplementationOnce(() => answer.promise);
+      act(() => editUrl('r1', '/mine'));
+      await pass(AUTOSAVE_DEBOUNCE_MS);
+      await act(() => deleteHostCloudDocument(ID));
+      await act(async () => {
+        if (outcome === 'stored') answer.resolve(documentOf(withUrl(START, 'r1', '/mine')));
+        else answer.reject(new Error('Document not found'));
+      });
+      await pass(AUTOSAVE_MAX_WAIT_MS);
+      expect(listed()).toEqual([]);
+      expect(getOpenCollection(ID)).toBeUndefined();
+      expect(createDocument).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not bring it back when a save starts and ends while the delete is under way', async () => {
+    open();
+    const deletion = Promise.withResolvers<void>();
+    deleteDocument.mockImplementationOnce(() => deletion.promise);
+    act(() => editUrl('r1', '/mine'));
+    const deleting = deleteHostCloudDocument(ID);
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    await act(async () => {
+      deletion.resolve();
+      await deleting;
+    });
+    await pass(AUTOSAVE_MAX_WAIT_MS);
+    expect(listed()).toEqual([]);
+    expect(getOpenCollection(ID)).toBeUndefined();
+  });
+
+  it('forgets a delete that failed: an edit still wins over a later delete elsewhere', async () => {
+    open();
+    deleteDocument.mockImplementationOnce(() => Promise.reject(new Error('locked')));
+    await act(async () => {
+      await expect(deleteHostCloudDocument(ID)).rejects.toThrow('locked');
+    });
+    updateDocument.mockImplementation(() => Promise.reject(new Error('Document not found')));
+    act(() => editUrl('r1', '/mine'));
+    setDocuments();
+    await pass(AUTOSAVE_DEBOUNCE_MS);
+    expect(createDocument).toHaveBeenCalledTimes(1);
+    expect(url('r1')).toBe('/mine');
   });
 });
 
@@ -263,6 +438,16 @@ describe('the tabs of one collection', () => {
     act(() => openRequestTab(ID, 'r1'));
     act(() => editCollection(ID, c => renameItem(c, 'r1', 'Renamed')));
     expect(getHostTabs().map(({ title }) => title)).toEqual(['API', 'Renamed']);
+  });
+
+  it('opens the folders a request is in, to show it in the collection', () => {
+    let nested = addFolder(emptyCollection(), { id: 'f1', name: 'Outer' });
+    nested = addFolder(nested, { id: 'f2', name: 'Inner', parentId: 'f1' });
+    nested = addFolder(nested, { id: 'f3', name: 'Other' });
+    open(serializeCollection(addRequest(nested, { id: 'r', name: 'Deep', parentId: 'f2' })));
+    act(() => setExpanded(ID, ['f1', 'f2', 'f3'], false));
+    act(() => showInCollection(ID, 'r'));
+    expect(getCollectionView(ID)).toMatchObject({ selectedId: 'r', collapsedIds: ['f3'] });
   });
 
   it('keeps the collection while one of them is open, and lets go of it with the last', async () => {

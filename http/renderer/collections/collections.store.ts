@@ -1,5 +1,9 @@
 import { create } from 'zustand';
+import type { CloudDocument } from '@shared/types/document.types';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
+
+/** One version of the stored document. Two writes can share a timestamp, so it takes the text to tell them apart. */
+export type StoredVersion = Pick<CloudDocument, 'updatedAt' | 'content'>;
 
 /** A collection some tab shows. All of its tabs read and edit this one copy. */
 export interface OpenCollection {
@@ -9,10 +13,10 @@ export interface OpenCollection {
   readonly saved: HttpCollection;
   /** The stored text `saved` stands for. A save says it was made on this one, so that another device's edits are merged. */
   readonly baseText: string;
-  /** When the stored document last changed, as it says itself. */
-  readonly updatedAt: string;
-  /** The same for the versions saves made here replaced. A list asked for before a save can still bring one. */
-  readonly replacedAt: readonly string[];
+  /** The stored document as last seen. Its text differs from `baseText` while a merge waits for newer edits to be saved. */
+  readonly stored: StoredVersion;
+  /** The versions that saves made here replaced. A list asked for before a save can still bring one. */
+  readonly replaced: readonly StoredVersion[];
   readonly saveError?: string;
 }
 
@@ -27,6 +31,9 @@ export const useCollectionsStore = create<CollectionsStore>(() => ({ open: {}, p
 
 export const getOpenCollection = (collectionId: string): OpenCollection | undefined =>
   useCollectionsStore.getState().open[collectionId];
+
+export const isSameVersion = (a: StoredVersion, b: StoredVersion): boolean =>
+  a.updatedAt === b.updatedAt && a.content === b.content;
 
 export const hasUnsavedEdits = ({ collection, saved }: OpenCollection): boolean =>
   collection !== saved;

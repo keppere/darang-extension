@@ -40,7 +40,8 @@ A connection kind, `http`: an environment (base URL, variables, secrets), and an
 - **A collection has one copy in the window, whatever tabs show it.** Tabs change it with `editCollection` and an edit from
   `shared/collectionEdits.ts`, which spreads what it copies: fields and items this version does not know survive every edit.
 - A save sends the text the edits were made on (`baseText`), and main merges it with what is stored now. While edits are unsaved, a
-  change from elsewhere is not loaded over them. A document that cannot be read is a problem shown in the tab, never an empty collection.
+  change from elsewhere is not loaded over them. Once nothing is unsaved, it follows the list again (`reconcileCollections`). A document that
+  cannot be read is a problem shown in the tab, never an empty collection.
 - A collection holds no secret and nothing of one device: the chosen environment, the selection and closed folders are in
   `collectionViews.store.ts`.
 - No other API client's product name in code, UI text, tests or fixtures.

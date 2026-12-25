@@ -48,6 +48,17 @@ export function subtreeIds(items: readonly HttpItem[], id: string): Set<string> 
   return ids;
 }
 
+/** The folders an item is in, from the inside out. */
+export function ancestorIds(collection: HttpCollection, id: string): string[] {
+  const ids: string[] = [];
+  let parentId = findItem(collection, id)?.parentId;
+  while (parentId !== undefined) {
+    ids.push(parentId);
+    parentId = findItem(collection, parentId)?.parentId;
+  }
+  return ids;
+}
+
 export interface NewItem {
   id: string;
   name: string;
@@ -119,6 +130,7 @@ export interface MoveTarget {
   beforeId?: string;
 }
 
+/** False too where the item is already. */
 export function canMoveTo(collection: HttpCollection, id: string, target: MoveTarget): boolean {
   const item = findItem(collection, id);
   if (!item) return false;
@@ -126,7 +138,12 @@ export function canMoveTo(collection: HttpCollection, id: string, target: MoveTa
     const before = findItem(collection, target.beforeId);
     if (!before || before.parentId !== target.parentId) return false;
   }
-  if (target.parentId === undefined || target.parentId === item.parentId) return true;
+  if (target.parentId === item.parentId) {
+    const siblings = itemsByParent(collection.items).get(item.parentId) ?? [];
+    const following = siblings[siblings.indexOf(item) + 1];
+    return target.beforeId !== id && target.beforeId !== following?.id;
+  }
+  if (target.parentId === undefined) return true;
   return (
     isFolder(collection, target.parentId) && !subtreeIds(collection.items, id).has(target.parentId)
   );
@@ -138,12 +155,7 @@ export function moveItem(
   target: MoveTarget
 ): HttpCollection {
   const item = findItem(collection, id);
-  if (!item || target.beforeId === id || !canMoveTo(collection, id, target)) return collection;
-  const siblings = itemsByParent(collection.items).get(target.parentId) ?? [];
-  if (item.parentId === target.parentId) {
-    const following = siblings[siblings.indexOf(item) + 1];
-    if (following?.id === target.beforeId) return collection;
-  }
+  if (!item || !canMoveTo(collection, id, target)) return collection;
   const rest = collection.items.filter(candidate => candidate !== item);
   const at =
     target.beforeId === undefined

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { loadCloudDocuments } from '@host/renderer/cloudDocuments';
 import { log as rootLog } from '@host/renderer/log';
 import { Button, LogoLoader } from '@host/renderer/ui';
@@ -43,6 +43,12 @@ const SIZE_NOTICES = {
 export function CollectionGate({ collectionId, children }: CollectionGateProps) {
   const entry = useCollectionsStore(s => s.open[collectionId]);
   const problem = useCollectionsStore(s => s.problems[collectionId]);
+  const baseText = entry?.baseText;
+  // It counts the bytes of the whole text, which changes with a save and not with every letter typed.
+  const sizeState = useMemo(
+    () => (baseText === undefined ? 'ok' : collectionSize(baseText).state),
+    [baseText]
+  );
 
   if (!entry && problem === undefined) {
     return (
@@ -67,7 +73,6 @@ export function CollectionGate({ collectionId, children }: CollectionGateProps) 
     );
   }
 
-  const { state } = collectionSize(entry.baseText);
   const retry = () => {
     flushCollection(collectionId).catch(err => {
       log.error('Retrying to save a collection failed', err, { collectionId });
@@ -82,7 +87,7 @@ export function CollectionGate({ collectionId, children }: CollectionGateProps) 
           </Button>
         </Notice>
       )}
-      {state !== 'ok' && <Notice {...SIZE_NOTICES[state]} />}
+      {sizeState !== 'ok' && <Notice {...SIZE_NOTICES[sizeState]} />}
       {children(entry)}
     </div>
   );

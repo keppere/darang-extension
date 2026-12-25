@@ -32,7 +32,7 @@ function loadView(collectionId: string): CollectionView {
       selectedId: readId(stored.selectedId),
       requestId: readId(stored.requestId),
       collapsedIds: Array.isArray(stored.collapsedIds)
-        ? stored.collapsedIds.filter(id => readId(id) !== undefined)
+        ? stored.collapsedIds.flatMap(id => readId(id) ?? [])
         : []
     };
   } catch (err) {

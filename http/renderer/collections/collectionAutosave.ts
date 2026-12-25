@@ -1,6 +1,6 @@
 import {
   createCloudDocumentRecord,
-  isCloudDocumentBeingDeleted,
+  isCloudDocumentDeletedHere,
   isHostSyncOrAuthBusy,
   registerDocumentFlusher,
   updateCloudDocumentRecord,
@@ -18,6 +18,7 @@ import {
 import {
   getOpenCollection,
   hasUnsavedEdits,
+  isSameVersion,
   patchCollection,
   useCollectionsStore,
   type OpenCollection
@@ -30,23 +31,13 @@ const log = rootLog.child('http-collections');
 export const AUTOSAVE_DEBOUNCE_MS = 800;
 /** Longest an edit waits while more edits keep arriving (ms). */
 export const AUTOSAVE_MAX_WAIT_MS = 5_000;
-/** How many replaced versions are remembered: a late list is seconds old, not hours. */
-const REPLACED_VERSIONS = 20;
+/** How many replaced versions are remembered, each with its text: a late list is seconds old, not hours. */
+const REPLACED_VERSIONS = 8;
 
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const maxWaitTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** The last write queued per collection. The next one starts when it settles, so one is in flight at a time. */
 const writeQueues = new Map<string, Promise<void>>();
-/**
- * Collections this window deletes or deleted: an edit left over from before must not bring one back. One that is still
- * listed afterwards was not deleted, and `collectionSync.ts` takes it off.
- */
-const deletedHere = new Set<string>();
-
-export const markDeletedHere = (collectionId: string): void => void deletedHere.add(collectionId);
-export const unmarkDeletedHere = (collectionId: string): void =>
-  void deletedHere.delete(collectionId);
-export const isDeletedHere = (collectionId: string): boolean => deletedHere.has(collectionId);
 
 function clearTimers(collectionId: string): void {
   clearTimeout(debounceTimers.get(collectionId));
@@ -77,8 +68,7 @@ async function store(
   } catch (err) {
     const wasDeletedElsewhere =
       errorMessage(err).includes('Document not found') &&
-      !isDeletedHere(collectionId) &&
-      !isCloudDocumentBeingDeleted(collectionId) &&
+      !isCloudDocumentDeletedHere(collectionId) &&
       !isHostSyncOrAuthBusy();
     if (!wasDeletedElsewhere) throw err;
     // It was edited here while another device deleted it: the edit wins, under the same id.
@@ -95,11 +85,13 @@ function settle(
 ): void {
   const entry = getOpenCollection(collectionId);
   if (!entry) return;
-  const replacedAt = [...entry.replacedAt, entry.updatedAt].slice(-REPLACED_VERSIONS);
   const version = {
     name: stored.name,
-    updatedAt: stored.updatedAt,
-    replacedAt,
+    stored: { updatedAt: stored.updatedAt, content: stored.content },
+    // What is stored now was not replaced, also when its text was stored before at the same time.
+    replaced: [...entry.replaced, entry.stored]
+      .filter(replaced => !isSameVersion(replaced, stored))
+      .slice(-REPLACED_VERSIONS),
     saveError: undefined
   };
   if (entry.collection === saved && stored.content !== null && stored.content !== text) {
@@ -129,8 +121,9 @@ async function writeSnapshot(collectionId: string): Promise<void> {
       return;
     }
     const stored = await store(collectionId, entry, text);
-    settle(collectionId, entry.collection, text, stored);
+    // Listed first: once nothing is unsaved here, the collection follows the list again. The host lists none deleted here.
     upsertCloudDocument(stored, { clearError: true });
+    settle(collectionId, entry.collection, text, stored);
   } catch (err) {
     patchCollection(collectionId, { saveError: errorMessage(err) });
     throw err;

@@ -1,7 +1,7 @@
 import {
   getCloudSyncState,
   getHostTabs,
-  isCloudDocumentBeingDeleted,
+  isCloudDocumentDeletedHere,
   isHostSyncOrAuthBusy
 } from '@host/renderer/cloudDocuments';
 import type { CloudDocument } from '@shared/types/document.types';
@@ -10,14 +10,16 @@ import {
   parseCollection,
   type ParsedCollection
 } from '@ext/http/shared/collectionDocument';
-import { isDeletedHere, scheduleSave, unmarkDeletedHere } from './collectionAutosave';
+import { scheduleSave } from './collectionAutosave';
 import {
   forgetCollection,
   getOpenCollection,
   hasUnsavedEdits,
+  isSameVersion,
   patchCollection,
   showCollection,
-  useCollectionsStore
+  useCollectionsStore,
+  type OpenCollection
 } from './collections.store';
 import { closeRequestTabs, syncRequestTabTitles, tabCollectionId } from './collectionTabs';
 import { dropCollectionView, getCollectionView } from './collectionViews.store';
@@ -29,7 +31,11 @@ const READ_PROBLEMS: Record<Extract<ParsedCollection, { ok: false }>['reason'], 
 };
 
 /** Shows a stored document. One that cannot be read becomes a problem, never an empty collection saved over it. */
-function load(collectionId: string, document: CloudDocument, replacedAt: readonly string[]): void {
+function load(
+  collectionId: string,
+  document: CloudDocument,
+  replaced: OpenCollection['replaced']
+): void {
   if (document.content === null || document.content === undefined) {
     forgetCollection(collectionId, 'The saved copy of this collection has no content.');
     return;
@@ -49,8 +55,8 @@ function load(collectionId: string, document: CloudDocument, replacedAt: readonl
     collection: parsed.collection,
     saved: parsed.collection,
     baseText: document.content,
-    updatedAt: document.updatedAt,
-    replacedAt
+    stored: { updatedAt: document.updatedAt, content: document.content },
+    replaced
   });
 }
 
@@ -60,21 +66,21 @@ function follow(collectionId: string, document: CloudDocument): void {
     load(collectionId, document, []);
     return;
   }
-  if (entry.replacedAt.includes(document.updatedAt)) return;
+  if (entry.replaced.some(version => isSameVersion(version, document))) return;
   if (document.content === entry.baseText) {
-    const { name, updatedAt } = document;
-    if (name !== entry.name || updatedAt !== entry.updatedAt) {
-      patchCollection(collectionId, { name, updatedAt });
+    const { name, updatedAt, content } = document;
+    if (name !== entry.name || updatedAt !== entry.stored.updatedAt) {
+      patchCollection(collectionId, { name, stored: { updatedAt, content } });
     }
     return;
   }
   // Unsaved edits stay on screen. Their save is merged with what is stored now, and brings the result back.
   if (hasUnsavedEdits(entry)) scheduleSave(collectionId);
-  else load(collectionId, document, entry.replacedAt);
+  else load(collectionId, document, entry.replaced);
 }
 
 function followMissing(collectionId: string): void {
-  if (isDeletedHere(collectionId)) {
+  if (isCloudDocumentDeletedHere(collectionId)) {
     forgetCollection(collectionId);
     dropCollectionView(collectionId);
     closeRequestTabs(collectionId);
@@ -109,7 +115,6 @@ export function reconcileCollections(): void {
       followMissing(collectionId);
       continue;
     }
-    if (!isCloudDocumentBeingDeleted(collectionId)) unmarkDeletedHere(collectionId);
     follow(collectionId, document);
   }
   syncRequestTabTitles();

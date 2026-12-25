@@ -6,9 +6,9 @@ import {
 } from '@host/renderer/cloudDocuments';
 import { closeTabs, focusTab, listTabs, openTab, renameTab } from '@host/renderer/tabs';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
-import { findRequest, renameItem } from '@ext/http/shared/collectionEdits';
+import { ancestorIds, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
 import { editCollection, getOpenCollection, useCollectionsStore } from './collections.store';
-import { selectItem } from './collectionViews.store';
+import { selectItem, setExpanded } from './collectionViews.store';
 
 export const REQUEST_TAB = 'http-request';
 
@@ -56,6 +56,8 @@ export function openRequestTab(collectionId: string, requestId: string): void {
 export function showInCollection(collectionId: string, requestId: string): void {
   const document = getCloudSyncState().documents.find(({ id }) => id === collectionId);
   if (!document) return;
+  const entry = getOpenCollection(collectionId);
+  if (entry) setExpanded(collectionId, ancestorIds(entry.collection, requestId), true);
   selectItem(collectionId, requestId, { isRequest: true });
   openHostCloudDocumentTab(collectionId, document.name, COLLECTION_TYPE, document.content ?? '');
 }

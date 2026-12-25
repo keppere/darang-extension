@@ -4,7 +4,7 @@ import type { AppEffectProps } from '@host/renderer/appEffects';
 import type { RendererContext } from '@host/renderer/lifecycle';
 import { httpShared } from '@ext/http/shared';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
-import { flushTab, hasTabSaveError, markDeletedHere } from './collectionAutosave';
+import { flushTab, hasTabSaveError } from './collectionAutosave';
 import { forgetCollection, useCollectionsStore } from './collections.store';
 import { openTabCollectionId, renameTabRequest, REQUEST_TAB } from './collectionTabs';
 import { dropCollectionView } from './collectionViews.store';
@@ -58,9 +58,6 @@ export function registerCollections(ctx: RendererContext): void {
     save: flushTab,
     saveFailed: hasTabSaveError,
     subscribeSaveFailed: listener => useCollectionsStore.subscribe(listener),
-    onCloudDocumentDeleting({ id, type }) {
-      if (type === COLLECTION_TYPE) markDeletedHere(id);
-    },
     onDeleted(tabId) {
       const collectionId = openTabCollectionId(tabId);
       if (collectionId === undefined) return;

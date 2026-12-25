@@ -147,8 +147,12 @@ describe('moving', () => {
     }
   });
 
-  it('is no edit when the item is there already', () => {
+  it('is no edit when the item is there already, and no place to drop it', () => {
     const collection = load();
+    expect(canMoveTo(collection, 'a1', { parentId: 'a', beforeId: 'b' })).toBe(false);
+    expect(canMoveTo(collection, 'a1', { parentId: 'a', beforeId: 'a1' })).toBe(false);
+    expect(canMoveTo(collection, 'c', {})).toBe(false);
+    expect(canMoveTo(collection, 'a', {})).toBe(true);
     expect(moveItem(collection, 'a1', { parentId: 'a', beforeId: 'b' })).toBe(collection);
     expect(moveItem(collection, 'a1', { parentId: 'a', beforeId: 'a1' })).toBe(collection);
     expect(moveItem(collection, 'c', {})).toBe(collection);

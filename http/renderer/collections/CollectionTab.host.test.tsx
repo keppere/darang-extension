@@ -1,6 +1,14 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => {
@@ -26,6 +34,14 @@ vi.mock('@host/renderer/ui', async importOriginal => ({
   )
 }));
 
+const { collectionSize } = vi.hoisted(() => ({ collectionSize: vi.fn() }));
+vi.mock('@ext/http/shared/collectionDocument', async importOriginal => {
+  const original = await importOriginal<typeof CollectionDocument>();
+  collectionSize.mockImplementation(original.collectionSize);
+  return { ...original, collectionSize };
+});
+
+import type * as CollectionDocument from '@ext/http/shared/collectionDocument';
 import type * as HostUi from '@host/renderer/ui';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
@@ -49,8 +65,8 @@ function show(collection: HttpCollection): void {
     collection,
     saved: collection,
     baseText: '',
-    updatedAt: '',
-    replacedAt: []
+    stored: { updatedAt: '', content: '' },
+    replaced: []
   });
 }
 
@@ -151,6 +167,87 @@ describe('the collection tab', () => {
     fireEvent.dragOver(users, { dataTransfer, clientY: 14 });
     fireEvent.drop(users, { dataTransfer, clientY: 14 });
     expect(row('Health').getAttribute('aria-level')).toBe('2');
+  });
+
+  describe('a drag', () => {
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '' };
+    /** Holds what is dragged over a row, at a point down it from 0 to 1. */
+    const dragOver = (name: string, at: number) => {
+      const over = row(name);
+      over.getBoundingClientRect = () => ({ top: 0, height: 100 }) as DOMRect;
+      fireAt(over, 'dragOver', at * 100);
+    };
+    /** happy-dom leaves the pointer's place, and where it goes, out of its drag events. */
+    const fireAt = (target: HTMLElement, type: 'dragOver' | 'drop', clientY: number) => {
+      const event = createEvent[type](target, { dataTransfer });
+      Object.defineProperty(event, 'clientY', { value: clientY });
+      fireEvent(target, event);
+    };
+    const leaveFor = (relatedTarget: HTMLElement) => {
+      const event = createEvent.dragLeave(screen.getByRole('tree'));
+      Object.defineProperty(event, 'relatedTarget', { value: relatedTarget });
+      fireEvent(screen.getByRole('tree'), event);
+    };
+    const markOf = (name: string) =>
+      ['border-t-accent', 'border-b-accent'].find(mark => row(name).classList.contains(mark));
+
+    beforeEach(() => {
+      show(sample());
+      renderTab();
+      fireEvent.dragStart(row('Health'), { dataTransfer });
+    });
+
+    it('marks no place on the row it started from', () => {
+      dragOver('Health', 0.2);
+      expect(markOf('Health')).toBeUndefined();
+      dragOver('Health', 0.8);
+      expect(markOf('Health')).toBeUndefined();
+    });
+
+    it('marks nothing once it left the tree', () => {
+      dragOver('Users', 0.1);
+      expect(markOf('Users')).toBe('border-t-accent');
+      leaveFor(row('List'));
+      expect(markOf('Users')).toBe('border-t-accent');
+      leaveFor(document.body);
+      expect(markOf('Users')).toBeUndefined();
+    });
+
+    it('is over when the pointer moves again, though its row is out of sight', () => {
+      fireEvent.change(screen.getByPlaceholderText('Search requests'), {
+        target: { value: 'list' }
+      });
+      dragOver('Users', 0.1);
+      expect(markOf('Users')).toBe('border-t-accent');
+      fireEvent.pointerMove(document.body);
+      expect(markOf('Users')).toBeUndefined();
+      dragOver('Users', 0.1);
+      expect(markOf('Users')).toBeUndefined();
+      fireAt(row('Users'), 'drop', 10);
+      fireEvent.change(screen.getByPlaceholderText('Search requests'), { target: { value: '' } });
+      expect(rowNames()).toEqual(['Users', 'List', 'Health']);
+    });
+  });
+
+  it('keeps what is done in its menu to the menu', async () => {
+    show(sample());
+    renderTab();
+    fireEvent.click(row('Health'));
+    press('F10', { shiftKey: true });
+    const item = await screen.findByText('Duplicate');
+    fireEvent.keyDown(item, { key: 'Home' });
+    expect(row('Health').getAttribute('aria-selected')).toBe('true');
+    fireEvent.contextMenu(item);
+    expect(screen.getByText('Duplicate')).toBeDefined();
+  });
+
+  it('counts the size of the collection once per saved text, not per edit', () => {
+    show(sample());
+    renderTab();
+    fireEvent.click(row('Health'));
+    collectionSize.mockClear();
+    fireEvent.change(screen.getByLabelText('URL'), { target: { value: '/a' } });
+    expect(collectionSize).not.toHaveBeenCalled();
   });
 
   it('shows the environment chosen on this device, and none when it is gone', () => {

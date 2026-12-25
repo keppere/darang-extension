@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { ContextMenu, VirtualTree, type MenuItem } from '@host/renderer/ui';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { canMoveTo, isRenamable, type MoveTarget } from '@ext/http/shared/collectionEdits';
@@ -74,6 +74,18 @@ export function CollectionTree({
     setDrop(undefined);
   };
 
+  // A row scrolled out of sight during its drag is no longer there to say that the drag ended. The pointer does not move
+  // for the page while something is dragged, so when it does, the drag is over.
+  useEffect(() => {
+    if (draggedId === undefined) return;
+    const end = () => {
+      setDraggedId(undefined);
+      setDrop(undefined);
+    };
+    window.addEventListener('pointermove', end);
+    return () => window.removeEventListener('pointermove', end);
+  }, [draggedId]);
+
   const handleKeyDown = (event: KeyboardEvent) => {
     const command = treeCommand(rows, selectedId, event);
     if (!command) return;
@@ -108,90 +120,99 @@ export function CollectionTree({
   };
 
   return (
-    <div
-      role="tree"
-      aria-label="Requests"
-      aria-activedescendant={
-        selectedId !== undefined && selectedIndex !== -1 ? rowDomId(selectedId) : undefined
-      }
-      tabIndex={0}
-      data-testid="http-tree"
-      className="flex min-h-0 flex-1 flex-col"
-      onKeyDown={handleKeyDown}
-      onContextMenu={event => {
-        event.preventDefault();
-        setMenu({ x: event.clientX, y: event.clientY, items: collectionMenu(collectionId) });
-      }}
-      onDragOver={event => {
-        // Under the last row is the end of the top level.
-        if (draggedId === undefined || event.isDefaultPrevented()) return;
-        event.preventDefault();
-        setDrop(undefined);
-      }}
-      onDrop={event => {
-        if (draggedId === undefined || event.isDefaultPrevented()) return;
-        event.preventDefault();
-        move(collectionId, draggedId, {});
-        endDrag();
-      }}
-    >
-      <VirtualTree
-        rows={rows}
-        getRowId={({ item }) => item.id}
-        estimateRowSize={() => ROW_PX}
-        scrollToIndex={selectedIndex === -1 ? undefined : selectedIndex}
-        isVisible={isVisible}
-        className="min-h-0 flex-1 overflow-y-auto py-1"
-        emptyState={
-          <div className="text-text-muted px-3 py-6 text-center text-xs">
-            {search.trim() === '' ? 'No requests yet.' : 'Nothing matches.'}
-          </div>
+    <>
+      <div
+        role="tree"
+        aria-label="Requests"
+        aria-activedescendant={
+          selectedId !== undefined && selectedIndex !== -1 ? rowDomId(selectedId) : undefined
         }
-        renderRow={row => (
-          <CollectionTreeRowView
-            id={rowDomId(row.item.id)}
-            row={row}
-            isSelected={row.item.id === selectedId}
-            dropMark={drop?.rowId === row.item.id ? drop.mark : undefined}
-            onSelect={() => {
-              select(row);
-              if (row.item.kind !== 'request') toggle(row);
-            }}
-            onContextMenu={event => {
-              event.preventDefault();
-              event.stopPropagation();
-              select(row);
-              const items = collectionMenu(collectionId, row.item);
-              setMenu({ x: event.clientX, y: event.clientY, items });
-            }}
-            onDragStart={event => {
-              event.dataTransfer.setData(DRAG_TYPE, row.item.id);
-              event.dataTransfer.effectAllowed = 'move';
-              setDraggedId(row.item.id);
-            }}
-            onDragOver={event => {
-              if (draggedId === undefined) return;
-              const next = dropOn(collection, row, draggedId, event);
-              // Handled here either way: a row that takes no drop is not the empty space under the tree.
-              event.stopPropagation();
-              if (next) event.preventDefault();
-              if (next?.rowId !== drop?.rowId || next?.mark !== drop?.mark) setDrop(next);
-            }}
-            onDrop={event => {
-              if (draggedId === undefined) return;
-              event.preventDefault();
-              event.stopPropagation();
-              const last = dropOn(collection, row, draggedId, event);
-              if (last) move(collectionId, draggedId, last.target);
-              endDrag();
-            }}
-            onDragEnd={endDrag}
-          />
-        )}
-      />
+        tabIndex={0}
+        data-testid="http-tree"
+        className="flex min-h-0 flex-1 flex-col"
+        onKeyDown={handleKeyDown}
+        onContextMenu={event => {
+          event.preventDefault();
+          setMenu({ x: event.clientX, y: event.clientY, items: collectionMenu(collectionId) });
+        }}
+        onDragOver={event => {
+          // Under the last row is the end of the top level.
+          if (draggedId === undefined || event.isDefaultPrevented()) return;
+          event.preventDefault();
+          setDrop(undefined);
+        }}
+        onDragLeave={event => {
+          const { currentTarget, relatedTarget } = event;
+          if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) {
+            setDrop(undefined);
+          }
+        }}
+        onDrop={event => {
+          if (draggedId === undefined || event.isDefaultPrevented()) return;
+          event.preventDefault();
+          move(collectionId, draggedId, {});
+          endDrag();
+        }}
+      >
+        <VirtualTree
+          rows={rows}
+          getRowId={({ item }) => item.id}
+          estimateRowSize={() => ROW_PX}
+          scrollToIndex={selectedIndex === -1 ? undefined : selectedIndex}
+          isVisible={isVisible}
+          className="min-h-0 flex-1 overflow-y-auto py-1"
+          emptyState={
+            <div className="text-text-muted px-3 py-6 text-center text-xs">
+              {search.trim() === '' ? 'No requests yet.' : 'Nothing matches.'}
+            </div>
+          }
+          renderRow={row => (
+            <CollectionTreeRowView
+              id={rowDomId(row.item.id)}
+              row={row}
+              isSelected={row.item.id === selectedId}
+              dropMark={drop?.rowId === row.item.id ? drop.mark : undefined}
+              onSelect={() => {
+                select(row);
+                if (row.item.kind !== 'request') toggle(row);
+              }}
+              onContextMenu={event => {
+                event.preventDefault();
+                event.stopPropagation();
+                select(row);
+                const items = collectionMenu(collectionId, row.item);
+                setMenu({ x: event.clientX, y: event.clientY, items });
+              }}
+              onDragStart={event => {
+                event.dataTransfer.setData(DRAG_TYPE, row.item.id);
+                event.dataTransfer.effectAllowed = 'move';
+                setDraggedId(row.item.id);
+              }}
+              onDragOver={event => {
+                if (draggedId === undefined) return;
+                const next = dropOn(collection, row, draggedId, event);
+                // Handled here either way: a row that takes no drop is not the empty space under the tree.
+                event.stopPropagation();
+                if (next) event.preventDefault();
+                if (next?.rowId !== drop?.rowId || next?.mark !== drop?.mark) setDrop(next);
+              }}
+              onDrop={event => {
+                if (draggedId === undefined) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const last = dropOn(collection, row, draggedId, event);
+                if (last) move(collectionId, draggedId, last.target);
+                endDrag();
+              }}
+              onDragEnd={endDrag}
+            />
+          )}
+        />
+      </div>
+      {/* Beside the tree: what is pressed in the menu would reach the tree's own handlers. */}
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(undefined)} />
       )}
-    </div>
+    </>
   );
 }
