@@ -21,7 +21,7 @@ const request = (parts: Partial<HttpRequestTemplate>): HttpRequestTemplate => ({
 });
 
 function commandOf(parts: Partial<HttpRequestTemplate>) {
-  const result = writeCurlWithValues(request(parts), scope);
+  const result = writeCurlWithValues(request(parts), scope, new Set(['https://api.example.com']));
   if (!result.ok) throw new Error(result.message);
   return result;
 }
@@ -96,6 +96,14 @@ describe('writeCurlWithValues', () => {
     });
     expect(notes).toEqual([{ kind: 'oauth2-omitted' }]);
     expect(command).not.toContain('Authorization');
+  });
+
+  it('warns when it takes secrets to an address the environment does not list', () => {
+    const auth = { kind: 'bearer', token: '{{token}}' } as const;
+    expect(commandOf({ url: 'https://other.test/x', auth }).notes).toEqual([
+      { kind: 'secrets-to-other-origin', origin: 'https://other.test', names: ['token'] }
+    ]);
+    expect(commandOf({ url: 'https://other.test/x' }).notes).toEqual([]);
   });
 
   it('says what has no value, and never what a secret is', () => {

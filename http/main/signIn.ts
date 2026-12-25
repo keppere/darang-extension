@@ -145,8 +145,8 @@ export function createSignIns(deps: SignInDeps): SignIns {
 
   const statusOf = (auth: HttpOAuth2, token: OAuthToken | undefined): HttpSignInStatus => {
     const renewsItself = auth.grant === 'client-credentials' || token?.refreshToken !== undefined;
-    const isUsable = token !== undefined && !isExpired(token, Date.now());
-    return { isSignedIn: renewsItself || isUsable, expiresAt: token?.expiresAt, renewsItself };
+    const isSignedIn = token !== undefined && (renewsItself || !isExpired(token, Date.now()));
+    return { isSignedIn, expiresAt: token?.expiresAt, renewsItself };
   };
 
   async function signIn(request: HttpSignInRequest, turn: Turn): Promise<HttpSignInOutcome> {

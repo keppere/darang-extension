@@ -12,7 +12,8 @@ vi.hoisted(() => {
   Object.assign(window, { electron: new Proxy(() => undefined, handler) });
 });
 
-const { api, copy, alert } = vi.hoisted(() => ({
+const { api, copy, alert, confirm } = vi.hoisted(() => ({
+  confirm: vi.fn(async () => true),
   alert: vi.fn(async () => undefined),
   copy: vi.fn(async (_text: string) => ({ success: true })),
   api: {
@@ -32,7 +33,7 @@ const { api, copy, alert } = vi.hoisted(() => ({
 }));
 vi.mock('../http.api', () => ({ httpApi: api }));
 vi.mock('@host/renderer/uiState', () => ({
-  hostDialogs: { alert },
+  hostDialogs: { alert, confirm },
   writeHostClipboardText: copy
 }));
 
@@ -259,6 +260,7 @@ describe('the response pane', () => {
         { problem: { kind: 'too-large', limit: 1024 * 1024 } },
         {
           stoppedRedirect: 'https-to-http',
+          isSignInRefused: true,
           tls: {
             protocol: 'TLSv1.3',
             cipher: 'x',
@@ -273,7 +275,8 @@ describe('the response pane', () => {
     const notes = screen.getAllByRole('note').map(({ textContent }) => textContent);
     expect(notes[0]).toContain('it has expired');
     expect(notes[1]).toContain('was not followed');
-    expect(notes[2]).toContain('longer than 1 MB');
+    expect(notes[2]).toContain('Sign in again');
+    expect(notes[3]).toContain('longer than 1 MB');
   });
 
   it('shows the start as it came when it cannot be formatted', async () => {
@@ -362,6 +365,17 @@ describe('the response pane', () => {
     cleanup();
     await show(replyWith('PK', { ...zip, savedTo: '/home/me/users.zip' }));
     expect(screen.getByTestId('http-body-saved').textContent).toBe('Saved to /home/me/users.zip');
+  });
+
+  it('asks before it writes a secret it hides to a file', async () => {
+    await show(replyWith('{"you_sent":"Bearer ••••"}'));
+    confirm.mockResolvedValueOnce(false);
+    press('Save the body to a file');
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(api.saveBody).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    press('Save the body to a file');
+    await waitFor(() => expect(api.saveBody).toHaveBeenCalledOnce());
   });
 
   it('leaves a download to the request it belongs to', () => {

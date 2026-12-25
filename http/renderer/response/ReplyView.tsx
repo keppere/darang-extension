@@ -19,7 +19,17 @@ interface ReplyViewProps {
 
 export function ReplyView({ reply, environmentId }: ReplyViewProps) {
   const [panel, setPanel] = useState<Panel>('body');
-  const { replyId, status, statusText, headers, hops, body, tls, stoppedRedirect } = reply;
+  const {
+    replyId,
+    status,
+    statusText,
+    headers,
+    hops,
+    body,
+    tls,
+    stoppedRedirect,
+    isSignInRefused
+  } = reply;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="http-response">
       <div className="border-border-subtle flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-1.5">
@@ -49,6 +59,12 @@ export function ReplyView({ reply, environmentId }: ReplyViewProps) {
       </div>
       {tls?.problem !== undefined && <Notice>{certificateProblemText(tls.problem)}</Notice>}
       {stoppedRedirect && <Notice>{redirectStopText(stoppedRedirect)}</Notice>}
+      {isSignInRefused && (
+        <Notice>
+          The server did not accept the sign-in, which can end before its time. Sign in again under
+          Sign-in.
+        </Notice>
+      )}
       {body.problem && <Notice>{bodyProblemText(body.problem)}</Notice>}
       {panel === 'body' && <BodyPanel reply={reply} />}
       {panel === 'headers' && <HeadersPanel key={replyId} headers={headers} />}

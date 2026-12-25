@@ -3,6 +3,7 @@ import type { HttpEnvironment } from '../shared/environment';
 import { DEFAULT_NETWORK, type SecretValue } from '../shared/environment';
 import type { HttpEnvironmentChange, NewSecrets } from '../shared/environmentSummary';
 import { networkFormOf } from '../shared/networkForm';
+import { allowedOriginsOf } from '../shared/origins';
 import {
   writeCurlWithValues,
   curlNotes,
@@ -144,7 +145,11 @@ export function createTransfers({
         collection: { variables: collectionVariables }
       });
       const auth = effectiveAuth(request.auth, environment);
-      const result = writeCurlWithValues({ ...request, auth }, scope);
+      const result = writeCurlWithValues(
+        { ...request, auth },
+        scope,
+        environment && allowedOriginsOf(environment)
+      );
       if (!result.ok) return result;
       copyText(result.command);
       return { ok: true, notes: curlNotes(result.notes) };

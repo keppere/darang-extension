@@ -1,5 +1,7 @@
 import type { HttpBody, HttpField, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { fillProblemText } from '@ext/http/shared/fillProblemText';
+import { secretNamesIn } from '@ext/http/shared/markedText';
+import { secretsToApprove } from '@ext/http/shared/origins';
 import { prepareRequest } from '@ext/http/shared/prepareRequest';
 import { textsOf } from '@ext/http/shared/requestBody';
 import type { HttpSendRequest } from '@ext/http/shared/send.types';
@@ -44,7 +46,8 @@ function filledParts(
 /** The cURL command that sends what Darang would send, secrets in plain text. */
 export function writeCurlWithValues(
   template: HttpRequestTemplate,
-  scope: VariableScope
+  scope: VariableScope,
+  allowedOrigins: ReadonlySet<string> = new Set()
 ): CurlExportResult {
   const notes: ExportNote[] = [];
   let request = template;
@@ -80,7 +83,13 @@ export function writeCurlWithValues(
 
   const prepared = prepareRequest(request, scope);
   if (!prepared.ok) return { ok: false, message: fillProblemText(prepared.problems[0]) };
-  const { method, url, headers, body: pieces } = prepared.request;
+  const { method, url, origin, headers, body: pieces } = prepared.request;
+  const names = secretsToApprove(
+    origin,
+    secretNamesIn(url, ...headers.map(({ value }) => value), ...textsOf(pieces ?? [])),
+    { allowedOrigins }
+  );
+  if (names.length > 0) notes.push({ kind: 'secrets-to-other-origin', origin, names });
   if (pieces) {
     const text = textsOf(pieces)
       .map(content => content.text)

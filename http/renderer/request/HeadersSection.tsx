@@ -1,6 +1,7 @@
 import type { HttpField } from '@ext/http/shared/collection.types';
 import { headerField } from '@ext/http/shared/credentialFields';
 import { holdsLiteralCredential, isCredentialHeader } from '@ext/http/shared/headers';
+import { hasLiteralText } from '@ext/http/shared/variables';
 import { CredentialNote } from './CredentialNote';
 import { FieldTable } from './FieldTable';
 import {
@@ -55,7 +56,9 @@ export function HeadersSection({
       hintOf={hintOf}
       problems={problems}
       nameSuggestions={COMMON_HEADERS}
-      isHidden={({ id, name }) => heldIds.has(id) || isCredentialHeader(name)}
+      isHidden={header =>
+        heldIds.has(header.id) || (isCredentialHeader(header.name) && hasLiteralText(header.value))
+      }
       noteOf={header =>
         (heldIds.has(header.id) || holdsLiteralCredential(header)) && (
           <div className="pl-7">

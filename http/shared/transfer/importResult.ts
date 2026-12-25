@@ -58,7 +58,9 @@ export type ExportNote =
   | { kind: 'content-type-dropped'; name: string }
   | { kind: 'header-dropped'; name: string }
   | { kind: 'unsupported-items-skipped'; count: number }
-  | { kind: 'folders-flattened'; count: number };
+  | { kind: 'folders-flattened'; count: number }
+  /** The command takes them to an address the environment does not list. */
+  | { kind: 'secrets-to-other-origin'; origin: string; names: readonly string[] };
 
 export type CollectionImportResult =
   | {
@@ -195,6 +197,8 @@ export function exportNoteText(note: ExportNote): string {
       return `Skipped ${plural(note.count, 'unsupported item', 'unsupported items')} during export.`;
     case 'folders-flattened':
       return `Flattened ${plural(note.count, 'deeply nested folder', 'deeply nested folders')} at the maximum nesting depth.`;
+    case 'secrets-to-other-origin':
+      return `Check the address before you run it: ${note.origin} is not an address of this environment, and the command sends ${note.names.join(', ')} there.`;
     default:
       return note satisfies never;
   }

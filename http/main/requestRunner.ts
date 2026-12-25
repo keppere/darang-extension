@@ -202,6 +202,9 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       turn
     );
     await recordEnd(outcome);
+    if (signIn && outcome.kind === 'reply' && outcome.reply.status === 401) {
+      return { ...outcome, reply: { ...outcome.reply, isSignInRefused: true } };
+    }
     return outcome;
   }
 

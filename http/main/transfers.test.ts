@@ -306,6 +306,16 @@ describe('a cURL command with values', () => {
     expect(copyText).toHaveBeenCalledWith(expect.stringContaining(`Bearer ${SECRET}`));
   });
 
+  it('is copied with a warning when the secrets go to another address', async () => {
+    const elsewhere = { ...request, url: 'https://elsewhere.test' };
+    const answer = await transfers.copyCurl({
+      environmentId: 'e',
+      request: elsewhere,
+      collectionVariables: []
+    });
+    expect(answer).toEqual({ ok: true, notes: [expect.stringContaining('elsewhere.test')] });
+  });
+
   it('is not copied when a value is missing', async () => {
     const answer = await transfers.copyCurl({ request, collectionVariables: [] });
     expect(answer).toEqual({ ok: false, message: '{{baseUrl}} has no value.' });

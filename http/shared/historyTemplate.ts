@@ -1,10 +1,9 @@
 import type { HttpAuth, HttpBody, HttpField, HttpRequestTemplate } from './collection.types';
 import { holdsLiteralCredential, isCredentialHeader } from './headers';
 import { walkJson, type JsonVisitor } from './jsonWalk';
-import { URL_PASSWORD } from './literalSecrets';
 import { SECRET_MASK } from './markedText';
 import { createSecretFinder, maskSecrets } from './secretFinder';
-import { isCredentialName } from './transfer/credentialNames';
+import { isCredentialName, looksLikeToken } from './transfer/credentialNames';
 import { hasLiteralText, parseTemplate, VARIABLE_REFERENCE } from './variables';
 
 /** Longer requests are kept without their body: a thousand of them would fill the local database. */
@@ -59,18 +58,19 @@ class LiteralMask {
   }
 
   url(url: string): string {
-    const password = URL_PASSWORD.exec(url.trim())?.[1];
-    const shown =
-      password !== undefined && hasLiteralText(password)
-        ? url.replace(`:${password}@`, `:${this.mask(password)}@`)
-        : url;
-    return maskQuery(shown, this.mask);
+    return maskQuery(maskUserinfo(url, this.mask), this.mask);
   }
 
   auth(auth: HttpAuth): HttpAuth {
     switch (auth.kind) {
       case 'basic':
-        return { ...auth, password: this.mask(auth.password) };
+        return {
+          ...auth,
+          username: isTokenAlone(auth.username, auth.password)
+            ? this.mask(auth.username)
+            : auth.username,
+          password: this.mask(auth.password)
+        };
       case 'bearer':
         return { ...auth, token: this.mask(auth.token) };
       case 'api-key':
@@ -108,8 +108,10 @@ class LiteralMask {
 
   /** Whether a body holds a credential where it cannot be masked for certain. */
   hasUnmasked(body: HttpBody): boolean {
-    if ((body.kind !== 'text' && body.kind !== 'json') || isJson(body.text)) return false;
-    const found = [...credentialsIn(body.text)].filter(value => value !== SECRET_MASK);
+    if (body.kind !== 'text' && body.kind !== 'json') return false;
+    const found = (jsonCredentials(body.text) ?? [...credentialsIn(body.text)]).filter(
+      value => value !== SECRET_MASK
+    );
     this.hidden.push(...found);
     return found.length > 0;
   }
@@ -143,9 +145,43 @@ function* credentialsIn(text: string): Generator<string> {
   }
 }
 
-/** With variables in it too, whose values are not known here. */
-const isJson = (text: string): boolean =>
-  walkJson(text.replace(VARIABLE_REFERENCE, '0'), IGNORE_ALL) === 'complete';
+const unquoted = (written: string): string => {
+  try {
+    const value: unknown = JSON.parse(written);
+    return typeof value === 'string' ? value : '';
+  } catch {
+    // A string with an escape that JSON does not know: as it is written.
+    return written.slice(1, -1);
+  }
+};
+
+/** The credentials in a JSON text, in lists too; `undefined` for a text that is not JSON. */
+function jsonCredentials(text: string): string[] | undefined {
+  if (walkJson(text.replace(VARIABLE_REFERENCE, '0'), IGNORE_ALL) !== 'complete') return undefined;
+  // The values of variables are not known here, and are no credentials of the body.
+  const json = text.replace(VARIABLE_REFERENCE, SECRET_MASK);
+  const found: string[] = [];
+  const names: string[] = [];
+  let name = '';
+  walkJson(json, {
+    open(kind) {
+      names.push(name);
+      if (kind === 'object') name = '';
+    },
+    close() {
+      name = names.pop() ?? '';
+    },
+    key(from, to) {
+      name = unquoted(json.slice(from, to));
+    },
+    scalar(from, to) {
+      const value = json[from] === '"' ? unquoted(json.slice(from, to)) : '';
+      const isTyped = value.replaceAll(SECRET_MASK, '').trim() !== '';
+      if (isTyped && isCredentialName(name, value)) found.push(value);
+    }
+  });
+  return found;
+}
 
 const decoded = (text: string): string => {
   try {
@@ -156,13 +192,34 @@ const decoded = (text: string): string => {
   }
 };
 
-/** Masks the values of query parameters that are credentials by their name, or by one of `names`. */
+/** Some APIs take the key as the user name, with no password. */
+const isTokenAlone = (username: string, password: string): boolean =>
+  password === '' && looksLikeToken(username);
+
+const USERINFO = /^(\s*[^/?#\\]*:\/\/)([^/?#\\]*)@/;
+
+function maskUserinfo(url: string, mask: (value: string) => string): string {
+  return url.replace(USERINFO, (_, scheme: string, userinfo: string) => {
+    const colon = userinfo.indexOf(':');
+    const username = colon === -1 ? userinfo : userinfo.slice(0, colon);
+    const password = colon === -1 ? '' : userinfo.slice(colon + 1);
+    const shownName = isTokenAlone(username, password) ? mask(username) : username;
+    const shownPassword = hasLiteralText(password) ? mask(password) : password;
+    return `${scheme}${shownName}${colon === -1 ? '' : ':'}${shownPassword}@`;
+  });
+}
+
+/** An address in an address in an address: what is deeper is taken for a credential. */
+const MAX_ADDRESS_DEPTH = 4;
+
+/** Masks the values of query parameters, and of a fragment written like them, that are credentials by their name, or by one of `names`. */
 function maskQuery(
   url: string,
   mask: (value: string) => string,
-  names: readonly string[] = []
+  names: readonly string[] = [],
+  depth = 0
 ): string {
-  const start = /[?&]([^=&#?]+)=/g;
+  const start = /[?&#]([^=&#?]+)=/g;
   let shown = '';
   let copied = 0;
   let end = 0;
@@ -182,7 +239,8 @@ function maskQuery(
       names.includes(name) ||
       // The beginning tells a token, and a long address would be read again for every name in it.
       isCredentialName(name, value.slice(0, 400)) ||
-      maskQuery(encoded, mask, names) !== encoded;
+      (encoded.includes('=') &&
+        (depth === MAX_ADDRESS_DEPTH || maskQuery(encoded, mask, names, depth + 1) !== encoded));
     if (!isCredential) continue;
     shown += url.slice(copied, from) + mask(value);
     copied = end;
@@ -205,7 +263,8 @@ export function historyTemplate(request: HttpRequestTemplate): HistoryTemplate {
   const { body } = template;
   const isBodyLeftOut =
     body !== undefined &&
-    (JSON.stringify(template).length > MAX_TEMPLATE_CHARS || literals.hasUnmasked(body));
+    // What it finds is masked elsewhere too, so it comes first.
+    (literals.hasUnmasked(body) || JSON.stringify(template).length > MAX_TEMPLATE_CHARS);
   return {
     template: isBodyLeftOut ? { ...template, body: undefined } : template,
     isBodyLeftOut,
@@ -222,9 +281,20 @@ export function historyUrl(
   const keyName = auth?.kind === 'api-key' && auth.placement === 'query' ? [auth.name.trim()] : [];
   const findHidden = createSecretFinder(hidden.map(value => ({ name: '', value })));
   return maskSecrets(
-    maskQuery(url, () => SECRET_MASK, keyName),
+    maskQuery(
+      maskUserinfo(url, () => SECRET_MASK),
+      () => SECRET_MASK,
+      keyName
+    ),
     findHidden
   );
+}
+
+/** Whether a body holds a credential itself, which would be saved and synced as plain text. A long one is not read. */
+export function holdsTypedCredential(body: HttpBody | undefined): boolean {
+  if (!body || JSON.stringify(body).length > MAX_TEMPLATE_CHARS) return false;
+  const literals = new LiteralMask();
+  return literals.hasUnmasked(literals.body(body)) || literals.hidden.length > 0;
 }
 
 /** Whether an earlier request has gaps where its credentials were. */
