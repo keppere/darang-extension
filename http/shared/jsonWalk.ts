@@ -112,7 +112,7 @@ export function walkJson(text: string, visitor: JsonVisitor): JsonWalkEnd {
       }
       default: {
         const end = endOfWord(text, position);
-        const word = text.slice(position, Math.min(end, position + 400));
+        const word = text.slice(position, end);
         const isMasked = word.includes(MASK_CHARACTER);
         if (!isMasked && !NUMBER_OR_WORD.test(word)) {
           return end === text.length && takesValue && isObject.length > 0 ? 'cut-off' : 'invalid';

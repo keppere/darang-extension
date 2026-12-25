@@ -53,14 +53,12 @@ export function SaveToCollection({ requestRef }: { requestRef: RequestRef }) {
           data-testid="http-save-to-collection"
           disabled={isSaving}
           value=""
+          placeholder="Save to a collection…"
           options={[
-            { value: '', label: 'Save to a collection…', disabled: true },
             { value: NEW, label: 'New collection' },
             ...collections.map(({ id, name }) => ({ value: id, label: name }))
           ]}
-          onChange={event => {
-            if (event.target.value !== '') void save(event.target.value);
-          }}
+          onChange={event => void save(event.target.value)}
         />
       </div>
       {error && <span className="text-error truncate text-xs">{error}</span>}

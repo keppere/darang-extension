@@ -1,13 +1,15 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { Download } from 'lucide-react';
+import { Check, Download } from 'lucide-react';
 import { Button, Input, SegmentedControl } from '@host/renderer/ui';
 import { formatBytesKB, isMac } from '@host/renderer/platform';
 import { hostDialogs } from '@host/renderer/uiState';
 import { bodyFormatOf, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
+import { SECRET_MASK } from '@ext/http/shared/markedText';
 import type { HttpBodyView, HttpReply } from '@ext/http/shared/send.types';
 import { errorMessage } from '@shared/utils/errors';
 import { httpApi } from '@ext/http/renderer/http.api';
 import { CopyButton } from '../CopyButton';
+import { useBriefly } from '../useBriefly';
 import { BodyPreview } from '../preview/BodyPreview';
 import { previewKindOf } from '../preview/previewKind';
 import { suggestedFileName } from '../replyTexts';
@@ -19,27 +21,36 @@ import { useBodyView } from './useBodyView';
 
 type Mode = 'pretty' | 'raw' | 'preview';
 
+const HOLDS_SECRET = {
+  title: 'Save a body that holds a secret?',
+  message:
+    'The server repeats a secret of the environment in this body. It is hidden here, but the file gets the body as it came, with the secret in plain text.',
+  confirmText: 'Save'
+};
+
 function SaveButton({ reply }: { reply: HttpReply }) {
+  const [isSaved, markSaved] = useBriefly();
   const save = async () => {
     const { replyId, body, headers, hops } = reply;
     const disposition = headers.find(({ name }) => /^content-disposition$/i.test(name))?.value;
     const url = hops.at(-1)?.url ?? '';
     try {
       const { contentType } = body;
-      await httpApi.saveBody(replyId, suggestedFileName({ url, disposition, contentType }));
+      if (body.firstPart?.text.includes(SECRET_MASK) && !(await hostDialogs.confirm(HOLDS_SECRET)))
+        return;
+      const isWritten = await httpApi.saveBody(
+        replyId,
+        suggestedFileName({ url, disposition, contentType })
+      );
+      if (isWritten) markSaved();
     } catch (err) {
       await hostDialogs.alert({ title: 'The body was not saved', message: errorMessage(err) });
     }
   };
+  const title = isSaved ? 'Saved' : 'Save the body to a file';
   return (
-    <Button
-      variant="icon"
-      size="sm"
-      title="Save the body to a file"
-      aria-label="Save the body to a file"
-      onClick={() => void save()}
-    >
-      <Download size={13} />
+    <Button variant="icon" size="sm" title={title} aria-label={title} onClick={() => void save()}>
+      {isSaved ? <Check size={13} /> : <Download size={13} />}
     </Button>
   );
 }
@@ -88,14 +99,16 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
   let view: HttpBodyView | undefined;
   if (path !== '') view = { kind: 'filter', path };
   else if (mode === 'pretty' && format) view = { kind: 'formatted', format };
-  const opened = useBodyView(replyId, view);
+  const hasBody = body.savedTo === undefined && body.size > 0;
+  const opened = useBodyView(replyId, hasBody ? view : undefined);
   const isText = mode === 'pretty' || mode === 'raw';
   const isFallback = opened.kind === 'failed' && path === '';
   const bodyId = opened.kind === 'ready' ? opened.bodyId : isFallback ? replyId : undefined;
 
-  const search = useBodySearch(isText ? bodyId : undefined, query);
+  const search = useBodySearch(isText && hasBody ? bodyId : undefined, query);
   const searchKey = JSON.stringify([bodyId, query]);
-  const at = position.key === searchKey ? Math.min(position.at, search.matches.length - 1) : 0;
+  const lastMatch = Math.max(0, search.matches.length - 1);
+  const at = position.key === searchKey ? Math.min(position.at, lastMatch) : 0;
   const move = (step: 1 | -1) => {
     const count = search.matches.length;
     if (count > 0) setPosition({ key: searchKey, at: (at + step + count) % count });
@@ -113,8 +126,11 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    const isFind = event.key.toLowerCase() === 'f' && (isMac ? event.metaKey : event.ctrlKey);
-    if (!isFind || !isText) return;
+    const [isWanted, isOther] = isMac
+      ? [event.metaKey, event.ctrlKey]
+      : [event.ctrlKey, event.metaKey];
+    const isPlain = isWanted && !isOther && !event.shiftKey && !event.altKey;
+    if (event.key.toLowerCase() !== 'f' || !isPlain || !isText) return;
     event.preventDefault();
     event.stopPropagation();
     searchField.current?.focus();
@@ -148,11 +164,14 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
             />
           </div>
         )}
-        {path !== '' && opened.kind === 'ready' && opened.count !== undefined && (
-          <span role="status" className="text-text-muted text-xs whitespace-nowrap">
-            {opened.count === 1 ? '1 value' : `${opened.count.toLocaleString()} values`}
-          </span>
-        )}
+        {path !== '' &&
+          opened.kind === 'ready' &&
+          !opened.isPending &&
+          opened.count !== undefined && (
+            <span role="status" className="text-text-muted text-xs whitespace-nowrap">
+              {opened.count === 1 ? '1 value' : `${opened.count.toLocaleString()} values`}
+            </span>
+          )}
         <div className="ml-auto flex items-center gap-1">
           {isText && (
             <BodySearchBar
@@ -174,6 +193,9 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
         <p role="alert" className="text-text-secondary shrink-0 px-3 py-1.5 text-xs">
           {opened.message}
         </p>
+      )}
+      {isText && opened.kind === 'loading' && (
+        <p className="text-text-muted p-4 text-xs">Formatting the body…</p>
       )}
       {isText && bodyId !== undefined && (
         <BodyText

@@ -52,13 +52,16 @@ export type ExportNote =
   | { kind: 'oauth2-omitted' }
   | { kind: 'unsupported-auth-omitted' }
   | { kind: 'unsupported-body-omitted' }
+  | { kind: 'unsupported-parts-omitted'; count: number }
   | { kind: 'basic-username-colon' }
   | { kind: 'multipart-part-name-equals'; name: string }
   | { kind: 'content-type-dropped'; name: string }
   | { kind: 'header-dropped'; name: string }
   | { kind: 'restricted-header-omitted'; name: string }
   | { kind: 'unsupported-items-skipped'; count: number }
-  | { kind: 'folders-flattened'; count: number };
+  | { kind: 'folders-flattened'; count: number }
+  /** The command takes them to an address the environment does not list. */
+  | { kind: 'secrets-to-other-origin'; origin: string; names: readonly string[] };
 
 export type CollectionImportResult =
   | {
@@ -181,6 +184,8 @@ export function exportNoteText(note: ExportNote): string {
       return 'Omitted unsupported sign-in settings from the exported command.';
     case 'unsupported-body-omitted':
       return 'Omitted an unsupported request body from the exported command.';
+    case 'unsupported-parts-omitted':
+      return `Omitted ${plural(note.count, 'unsupported part', 'unsupported parts')} of the request body from the exported command.`;
     case 'basic-username-colon':
       return 'Omitted Basic authentication because cURL cannot represent a username containing a colon.';
     case 'multipart-part-name-equals':
@@ -195,6 +200,8 @@ export function exportNoteText(note: ExportNote): string {
       return `Skipped ${plural(note.count, 'unsupported item', 'unsupported items')} during export.`;
     case 'folders-flattened':
       return `Flattened ${plural(note.count, 'deeply nested folder', 'deeply nested folders')} at the maximum nesting depth.`;
+    case 'secrets-to-other-origin':
+      return `Check the address before you run it: ${note.origin} is not an address of this environment, and the command sends ${note.names.join(', ')} there.`;
     default:
       return note satisfies never;
   }

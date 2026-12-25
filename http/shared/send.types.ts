@@ -135,6 +135,8 @@ export interface HttpReply {
   };
   /** Why the redirect this reply asks for was not followed. */
   stoppedRedirect?: RedirectStop;
+  /** A 401 to the token of the request's OAuth 2.0 sign-in. */
+  isSignInRefused?: true;
 }
 
 export type HttpSendOutcome =
@@ -168,7 +170,7 @@ export interface HttpSignInRequest extends HttpSignInTarget {
 
 /** The window never gets a token, only this. */
 export interface HttpSignInStatus {
-  /** There is a token, or a way to get one without the user. */
+  /** There is a token that can be used or renewed. */
   isSignedIn: boolean;
   /** When the current token ends, in milliseconds. */
   expiresAt?: number;

@@ -8,7 +8,7 @@ import type {
   HttpVariable
 } from '@ext/http/shared/collection.types';
 import type { SecretValue } from '@ext/http/shared/environment';
-import { holdsLiteralCredential } from '@ext/http/shared/headers';
+import { holdsLiteralCredential, isCredentialHeader } from '@ext/http/shared/headers';
 import { hasLiteralText, parseTemplate } from '@ext/http/shared/variables';
 import { isCredentialName, looksLikeToken } from './credentialNames';
 import { moveBodySecrets } from './moveBodySecrets';
@@ -109,7 +109,14 @@ function moveCookieHeaderValue(value: string, allocator: SecretAllocator): strin
 }
 
 export function moveHeaderSecret(header: HttpField, allocator: SecretAllocator): HttpField {
-  if (!holdsLiteralCredential(header)) return header;
+  if (!holdsLiteralCredential(header)) {
+    // `X-CSRF-Token-Value` and its like: no header Darang knows, and still a credential by its name.
+    return !isCredentialHeader(header.name) &&
+      isCredentialName(header.name, header.value) &&
+      hasLiteralText(header.value)
+      ? { ...header, value: replaceLiteralStretches(header.value.trim(), header.name, allocator) }
+      : header;
+  }
   const lower = header.name.trim().toLowerCase();
   if (lower === 'cookie') {
     return { ...header, value: moveCookieHeaderValue(header.value, allocator) };
@@ -139,6 +146,10 @@ function moveUrlUserinfo(url: string, allocator: SecretAllocator): string {
   if (colon !== -1) {
     const user = userinfo.slice(0, colon);
     const password = userinfo.slice(colon + 1);
+    if (password === '' && looksLikeToken(safeDecodePercent(user))) {
+      const token = replaceLiteralStretches(user, 'urlToken', allocator, safeDecodePercent);
+      return `${prefix}${token}:@${rest}`;
+    }
     if (!hasLiteralText(password)) return url;
     const replaced = replaceLiteralStretches(password, 'urlPassword', allocator, safeDecodePercent);
     return `${prefix}${user}:${replaced}@${rest}`;

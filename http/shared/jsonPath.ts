@@ -14,6 +14,8 @@ interface JsonNode {
   keys?: [start: number, end: number][];
   /** For an object or an array. */
   children?: JsonNode[];
+  /** Several texts, one after another: no value of its own. */
+  isSequence?: true;
 }
 
 type Scalar = string | number | boolean | null;
@@ -37,8 +39,16 @@ export class JsonPathError extends Error {}
 
 const NAME = /[\p{L}\p{N}_$-]+/uy;
 const INTEGER = /-?\d{1,15}/y;
-const NUMBER = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const WORD = /(?:true|false|null)\b/y;
+const UNICODE_ESCAPE = /u([\da-fA-F]{4})/y;
+const ESCAPES: Readonly<Record<string, string>> = {
+  b: '\b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t'
+};
 const COMPARISON = /==|!=|<=|>=|<|>/y;
 
 class PathParser {
@@ -139,8 +149,20 @@ class PathParser {
         this.position = at + 1;
         return value;
       }
-      if (character === '\\') at++;
-      value += this.text[at] ?? '';
+      if (character !== '\\') {
+        value += character;
+        continue;
+      }
+      at++;
+      UNICODE_ESCAPE.lastIndex = at;
+      const code = UNICODE_ESCAPE.exec(this.text)?.[1];
+      if (code !== undefined) {
+        value += String.fromCharCode(parseInt(code, 16));
+        at += code.length;
+      } else {
+        const escaped = this.text[at] ?? '';
+        value += ESCAPES[escaped] ?? escaped;
+      }
     }
     throw new JsonPathError('A quote in the filter is not closed.');
   }
@@ -196,7 +218,9 @@ function readTree(text: string): JsonNode {
     throw new JsonPathError('This reply is not complete JSON, so it cannot be filtered.');
   }
   // One text per line is searched like a list of them.
-  return roots.length === 1 ? roots[0] : { start: 0, end: text.length, children: roots };
+  return roots.length === 1
+    ? roots[0]
+    : { start: 0, end: text.length, children: roots, isSequence: true };
 }
 
 class Evaluation {
@@ -229,7 +253,6 @@ class Evaluation {
   private *withDescendants(root: JsonNode): Generator<JsonNode> {
     const pending = [root];
     for (let node = pending.pop(); node; node = pending.pop()) {
-      this.visit();
       yield node;
       const { children = [] } = node;
       for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
@@ -237,11 +260,13 @@ class Evaluation {
   }
 
   private select(node: JsonNode, selector: Selector, found: JsonNode[]): void {
+    // Also where there is nothing to select: a path can ask for that millions of times.
+    this.visit();
     const { children, keys } = node;
     if (!children) return;
     switch (selector.kind) {
       case 'name':
-        this.visit(keys?.length);
+        this.visit(keys?.length ?? 0);
         keys?.forEach(([start, end], index) => {
           if (this.textAt(start, end) === selector.name) found.push(children[index]);
         });
@@ -343,7 +368,9 @@ export interface JsonPathResult {
 export function filterJson(text: string, path: string): JsonPathResult {
   if (path.length > MAX_PATH_LENGTH) throw new JsonPathError('The filter is too long.');
   const steps = new PathParser(path.trim()).parse();
-  const found = new Evaluation(text).run(readTree(text), steps);
+  const found = new Evaluation(text)
+    .run(readTree(text), steps)
+    .flatMap(node => (node.isSequence && node.children) || [node]);
   let length = 0;
   for (const { start, end } of found) length += end - start + 1;
   const tooMuch = 'The filter finds too much to show. Make it more specific.';

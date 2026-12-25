@@ -3,6 +3,7 @@ import type { HttpEnvironment } from '../shared/environment';
 import { DEFAULT_NETWORK, type SecretValue } from '../shared/environment';
 import type { HttpEnvironmentChange, NewSecrets } from '../shared/environmentSummary';
 import { networkFormOf } from '../shared/networkForm';
+import { allowedOriginsOf } from '../shared/origins';
 import {
   writeCurlWithValues,
   curlNotes,
@@ -86,7 +87,10 @@ export function createTransfers({
     return {
       environmentId: id,
       secretCount: saved.secrets.length,
-      names: secrets.map(({ name }, index) => [name, names[index]])
+      names: secrets.flatMap(({ name }, index) => {
+        const given = names[index].trim();
+        return saved.secrets.some(kept => kept.name === given) ? [[name, given]] : [];
+      })
     };
   }
 
@@ -120,6 +124,9 @@ export function createTransfers({
       const { environmentId } = target;
       if (secrets.length === 0) return { environmentId, secretCount: 0, names: [] };
       const given = await addSecrets({ environmentId, secrets, reservedNames: reserved });
+      if (given.length !== secrets.length) {
+        throw new Error('The names of the stored secrets do not match those of the import.');
+      }
       return {
         environmentId,
         secretCount: new Set(given).size,
@@ -138,7 +145,11 @@ export function createTransfers({
         collection: { variables: collectionVariables }
       });
       const auth = effectiveAuth(request.auth, environment);
-      const result = writeCurlWithValues({ ...request, auth }, scope);
+      const result = writeCurlWithValues(
+        { ...request, auth },
+        scope,
+        environment && allowedOriginsOf(environment)
+      );
       if (!result.ok) return result;
       copyText(result.command);
       return { ok: true, notes: curlNotes(result.notes) };

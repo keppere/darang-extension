@@ -1,4 +1,5 @@
 import type { LeaseTunnel, TunnelLease } from '@host/main/dbTunnels';
+import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { Logger } from '@shared/utils/logger';
 import { routeItemId } from '../shared/route';
@@ -48,6 +49,9 @@ export function createTunnelDesk(
 ): TunnelDesk {
   const dials = new Map<number, Dial>();
   let isClosed = false;
+  /** What the host makes of the error, if it was the tunnel that broke. */
+  const release = (held: TunnelLease | undefined, error?: Error): Promise<Error | undefined> =>
+    bestEffort(async () => held?.release(error), 'give a tunnel back', log);
 
   async function dial({
     dialId,
@@ -75,7 +79,7 @@ export function createTunnelDesk(
       if (!isWanted()) return;
       const opened = await lease(route, target);
       if (!isWanted()) {
-        void opened.release();
+        void release(opened);
         return;
       }
       opening.lease = opened;
@@ -96,11 +100,11 @@ export function createTunnelDesk(
     const ended = dials.get(dialId);
     dials.delete(dialId);
     if (!failure) {
-      void ended?.lease?.release();
+      void release(ended?.lease);
       return;
     }
     const error = Object.assign(new Error(failure.message), { code: failure.code });
-    const explained = await ended?.lease?.release(error);
+    const explained = await release(ended?.lease, error);
     if (isClosed) return;
     const isTunnels = ended !== undefined && explained !== undefined && explained !== error;
     post({ dialId, problem: isTunnels ? lossText(ended.name, explained.message) : undefined });
@@ -123,7 +127,7 @@ export function createTunnelDesk(
     },
     closeAll() {
       isClosed = true;
-      for (const { lease: held } of dials.values()) void held?.release();
+      for (const { lease: held } of dials.values()) void release(held);
       dials.clear();
     }
   };

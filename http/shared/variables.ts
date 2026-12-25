@@ -36,13 +36,16 @@ export type FillProblem = (
   /** Nobody signed in yet, or the sign-in has ended. */
   | { kind: 'not-signed-in' }
   | { kind: 'unsafe-sign-in-address' }
+  /** The sign-in address has a parameter that Darang sets. */
+  | { kind: 'sign-in-field-in-address'; name: string }
   | { kind: 'invalid-redirect-address' }
 ) & {
   /** The header, parameter or form field it is in. */
   fieldId?: string;
 };
 
-export type SignInField = 'key-name' | 'sign-in-address' | 'token-address' | 'client-id';
+export type SignInField =
+  'key-name' | 'key-value' | 'token' | 'sign-in-address' | 'token-address' | 'client-id';
 
 /** A template that was filled in, or everything that stops it from being sent. */
 export type Filled<T> = { ok: true; value: T } | { ok: false; problems: FillProblem[] };

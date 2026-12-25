@@ -49,7 +49,10 @@ const forget = (preview: ImportPreview): void =>
 
 /** Opens the dialog. A preview is one that was read already. */
 export function openImport(context: ImportContext = {}, preview?: ImportPreview): void {
-  if (current()?.busy) return;
+  if (current()?.busy) {
+    if (preview) forget(preview);
+    return;
+  }
   closeImport();
   const own = { ...context, environmentId: startEnvironmentOf(context) };
   useImportStore.setState({
@@ -112,7 +115,8 @@ export async function saveImport(): Promise<void> {
   if (!session?.read || session.busy) return;
   const { context, stored: alreadyStored } = session;
   const { preview, form } = session.read;
-  if (formProblem(preview, form, context)) return;
+  const { environments } = useEnvironmentsStore.getState();
+  if (formProblem(preview, form, context, alreadyStored ? undefined : environments)) return;
   patch(context, { busy: 'saving', error: undefined });
   const toStore = secretsToStore(preview, form, {
     reservedNames: preview.kind === 'request' ? reservedNamesIn(context, form) : [],
@@ -121,7 +125,7 @@ export async function saveImport(): Promise<void> {
   const steps = {
     store: httpApi.storeImportSecrets,
     take: httpApi.takeImport,
-    save: saveImported(context, form)
+    save: saveImported(context, form, preview)
   };
   const outcome = await runImport(preview, toStore, steps, alreadyStored);
   if (outcome.stored && !alreadyStored) await useEnvironmentsStore.getState().load();
@@ -129,6 +133,12 @@ export async function saveImport(): Promise<void> {
     patch(context, { busy: undefined });
     closeImport();
   } else {
-    patch(context, { busy: undefined, error: outcome.message, stored: outcome.stored });
+    patch(context, {
+      busy: undefined,
+      error: outcome.message,
+      stored: outcome.stored,
+      // They are sealed by now, and are not asked for again.
+      read: { preview, form: outcome.stored ? { ...form, typedValues: {} } : form }
+    });
   }
 }

@@ -47,8 +47,11 @@ function allocateEnvSecret(
 /** Reads an environment JSON file (`name`, `values`) into Darang variables and secrets. */
 export function readEnvironmentJson(text: unknown): EnvironmentImportResult {
   const parsed = parseBoundedJson(text);
-  if (!parsed.ok) return parsed;
-  const root = parsed.value;
+  return parsed.ok ? readEnvironmentRoot(parsed.value) : parsed;
+}
+
+/** The same, for a text that was parsed already: one of 20 MB takes a while. */
+export function readEnvironmentRoot(root: unknown): EnvironmentImportResult {
   if (!isRecord(root) || !Array.isArray(root.values)) {
     return { ok: false, message: 'The JSON is not an environment document.' };
   }

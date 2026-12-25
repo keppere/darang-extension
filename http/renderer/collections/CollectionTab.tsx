@@ -14,7 +14,8 @@ import { CollectionSettings } from './CollectionSettings';
 import { showSettings, useCollectionView } from './collectionViews.store';
 import { EnvironmentPicker } from './EnvironmentPicker';
 import { importDropHandlers } from '../transfer/fileDrop';
-import { collectionTransferItems, TransferButton } from '../transfer/transferMenu';
+import { TransferButton } from '../transfer/TransferButton';
+import { collectionTransferItems } from '../transfer/transferMenu';
 
 interface CollectionBodyProps {
   collectionId: string;

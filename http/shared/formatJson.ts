@@ -4,7 +4,8 @@ const MAX_INDENT = 50;
 /** Text of brackets alone grows many times over when each gets a line. */
 export const MAX_FORMATTED_CHARS = 40_000_000;
 
-class TooLong extends Error {}
+/** Ends the formatting of a text that would pass `MAX_FORMATTED_CHARS`. */
+export class TooLong extends Error {}
 
 const INDENTS = Array.from({ length: MAX_INDENT + 1 }, (_, depth) => `\n${'  '.repeat(depth)}`);
 

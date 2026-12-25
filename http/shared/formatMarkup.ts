@@ -1,4 +1,4 @@
-import { MAX_FORMATTED_CHARS } from './formatJson';
+import { MAX_FORMATTED_CHARS, TooLong } from './formatJson';
 
 type Token =
   | { kind: 'open' | 'close' | 'single'; name: string; text: string }
@@ -93,11 +93,7 @@ function* tokensOf(text: string, isHtml: boolean): Generator<Token> {
   }
 }
 
-/**
- * XML or HTML with a line for each element; one that holds only a short text keeps it on its line. `undefined` when it has no
- * markup or would become too long. It is for reading: spaces between elements are not kept.
- */
-export function formatMarkup(text: string, { isHtml }: { isHtml: boolean }): string | undefined {
+function layOut(text: string, { isHtml }: { isHtml: boolean }): string | undefined {
   const lines: string[] = [];
   let length = 0;
   let depth = 0;
@@ -105,13 +101,20 @@ export function formatMarkup(text: string, { isHtml }: { isHtml: boolean }): str
   let previous: Token['kind'] | undefined;
   /** The last line is an open tag, with its text perhaps, that its close tag may join. */
   let openName: string | undefined;
+  const count = (added: number): void => {
+    length += added;
+    if (length > MAX_FORMATTED_CHARS) throw new TooLong();
+  };
   const add = (line: string): void => {
     const indented = '  '.repeat(Math.min(depth, MAX_INDENT)) + line;
     lines.push(indented);
-    length += indented.length + 1;
+    count(indented.length + 1);
+  };
+  const join = (added: string): void => {
+    lines[lines.length - 1] += added;
+    count(added.length);
   };
   for (const token of tokensOf(text, isHtml)) {
-    if (length > MAX_FORMATTED_CHARS) return undefined;
     if (token.kind !== 'text') hasMarkup = true;
     switch (token.kind) {
       case 'open':
@@ -121,7 +124,7 @@ export function formatMarkup(text: string, { isHtml }: { isHtml: boolean }): str
         break;
       case 'close':
         depth = Math.max(0, depth - 1);
-        if (openName === token.name) lines[lines.length - 1] += token.text;
+        if (openName === token.name) join(token.text);
         else add(token.text);
         openName = undefined;
         break;
@@ -129,7 +132,7 @@ export function formatMarkup(text: string, { isHtml }: { isHtml: boolean }): str
         const shown = token.text.trim();
         if (shown === '') continue;
         if (openName !== undefined && previous === 'open' && !shown.includes('\n')) {
-          lines[lines.length - 1] += shown;
+          join(shown);
         } else {
           for (const line of shown.split('\n')) add(line.trim());
           openName = undefined;
@@ -147,4 +150,17 @@ export function formatMarkup(text: string, { isHtml }: { isHtml: boolean }): str
     previous = token.kind;
   }
   return hasMarkup ? lines.join('\n') : undefined;
+}
+
+/**
+ * XML or HTML with a line for each element; one that holds only a short text keeps it on its line. `undefined` when it has no
+ * markup or would become too long. It is for reading: spaces between elements are not kept.
+ */
+export function formatMarkup(text: string, options: { isHtml: boolean }): string | undefined {
+  try {
+    return layOut(text, options);
+  } catch (err) {
+    if (err instanceof TooLong) return undefined;
+    throw err;
+  }
 }

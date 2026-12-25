@@ -4,7 +4,8 @@ import { CollectionGate } from '../collections/CollectionGate';
 import { isScratch } from '../collections/collections.store';
 import { showInCollection } from '../collections/collectionTabs';
 import { EnvironmentPicker } from '../collections/EnvironmentPicker';
-import { curlItems, TransferButton } from '../transfer/transferMenu';
+import { TransferButton } from '../transfer/TransferButton';
+import { curlItems } from '../transfer/transferMenu';
 import { RequestPane } from './RequestPane';
 import { SaveToCollection } from './SaveToCollection';
 

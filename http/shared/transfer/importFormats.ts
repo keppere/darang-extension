@@ -5,8 +5,8 @@ import { checkByteLimit, parseBoundedJson, type BoundedJsonResult } from './boun
 import type { ImportedEnvironment, ImportNote } from './importResult';
 import { looksLikeCurl } from './looksLikeCurl';
 import { parseCurl } from './parseCurl';
-import { readCollectionJson } from './readCollectionJson';
-import { readEnvironmentJson } from './readEnvironmentJson';
+import { readCollectionRoot } from './readCollectionJson';
+import { readEnvironmentRoot } from './readEnvironmentJson';
 import { looksLikeOpenApi, readOpenApi } from './readOpenApi';
 import { splitUrlQueryAndFragment } from './textHelpers';
 
@@ -42,7 +42,7 @@ interface ImportFormat {
   label: string;
   /** By the shape of the content: a file's name says nothing. */
   matches(source: ImportSource): boolean;
-  read(text: string): ReadDraft;
+  read(source: ImportSource): ReadDraft;
 }
 
 const isJson = ({ json }: ImportSource, test: (root: Record<string, unknown>) => boolean) =>
@@ -62,7 +62,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
   {
     label: 'cURL command',
     matches: ({ text }) => looksLikeCurl(text),
-    read(text) {
+    read({ text }) {
       const result = parseCurl(text);
       if (!result.ok) return result;
       const { request, secrets, notes } = result;
@@ -79,8 +79,9 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
         source,
         ({ info, item }) => isRecord(info) && (Array.isArray(item) || 'schema' in info)
       ),
-    read(text) {
-      const result = readCollectionJson(text);
+    read({ json }) {
+      if (!json.ok) return json;
+      const result = readCollectionRoot(json.value);
       if (!result.ok) return result;
       const { collection, secrets, notes } = result;
       const name = result.name || 'Imported collection';
@@ -93,8 +94,9 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
   {
     label: 'Environment JSON',
     matches: source => isJson(source, ({ values }) => Array.isArray(values)),
-    read(text) {
-      const result = readEnvironmentJson(text);
+    read({ json }) {
+      if (!json.ok) return json;
+      const result = readEnvironmentRoot(json.value);
       if (!result.ok) return result;
       const { environment, secrets, notes } = result;
       return {
@@ -106,7 +108,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
   {
     label: 'OpenAPI 3 (JSON or YAML)',
     matches: ({ text }) => looksLikeOpenApi(text),
-    read(text) {
+    read({ text }) {
       const result = readOpenApi(text);
       if (!result.ok) return result;
       const { collection, environments, secrets, notes } = result;
@@ -128,7 +130,7 @@ export function readImport(input: string): ReadDraft {
   if (sizeProblem) return { ok: false, message: sizeProblem };
   const source: ImportSource = { text, json: parseBoundedJson(text) };
   const format = IMPORT_FORMATS.find(({ matches }) => matches(source));
-  if (format) return format.read(text);
+  if (format) return format.read(source);
   if (/^\s*[[{]/.test(text) && !source.json.ok) return source.json;
   const labels = IMPORT_FORMATS.map(({ label }) => label).join(', ');
   return { ok: false, message: `Darang does not know this format. It reads: ${labels}.` };

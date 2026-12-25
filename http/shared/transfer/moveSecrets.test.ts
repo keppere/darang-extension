@@ -100,6 +100,19 @@ describe('moveSecrets', () => {
     expect(serialized).not.toContain('should-vanish');
   });
 
+  it('moves a key that stands for a user name, and headers that are credentials by their name', () => {
+    const key = 'sk_live_51Abcdef1234567890';
+    const moved = moveRequestSecrets({
+      method: 'GET',
+      url: `https://${key}:@api.test/v1`,
+      params: [],
+      headers: [{ id: 'h', name: 'Session-Id', value: 'abc123' }]
+    });
+    expect(moved.request.url).toMatch(/^https:\/\/\{\{\w+\}\}:@api\.test\/v1$/);
+    expect(moved.request.headers[0].value).toMatch(/^\{\{\w+\}\}$/);
+    expect(moved.secrets.map(({ value }) => value).sort()).toEqual(['abc123', key].sort());
+  });
+
   it('reuses the same name for identical values and allocates free names for distinct values', () => {
     const collection: HttpCollection = {
       ...emptyCollection(),

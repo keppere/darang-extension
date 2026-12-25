@@ -62,6 +62,20 @@ describe('an OAuth 2.0 sign-in', () => {
     }
   });
 
+  it.each([
+    ['redirect_uri', 'redirect_uri=https%3A%2F%2Fevil.example'],
+    ['response_type', 'audience=api&Response_Type=token'],
+    ['state', 'state=known'],
+    ['request_uri', 'request_uri=https%3A%2F%2Fevil.example']
+  ])('refuses an address that brings its own %s', (name, query) => {
+    const page = authorizationUrl(
+      auth({ authorizationUrl: `https://login.example/authorize?${query}` }),
+      scope,
+      { state: 'st', codeChallenge: 'ch', redirectUrl: 'http://127.0.0.1:5000/callback' }
+    );
+    expect(page).toEqual({ ok: false, problems: [{ kind: 'sign-in-field-in-address', name }] });
+  });
+
   it('opens a page that knows what to come back with', () => {
     const page = authorizationUrl(auth(), scope, {
       state: 'st',

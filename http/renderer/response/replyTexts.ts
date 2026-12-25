@@ -1,4 +1,5 @@
 import { baseNameOf } from '@ext/http/shared/fileGrants';
+import { safeFileName } from '@ext/http/shared/fileName';
 import type { RedirectStop } from '@ext/http/shared/redirects';
 import type { HttpBodyProblem, HttpTimings, RequestProblem } from '@ext/http/shared/send.types';
 import { formatBytesKB } from '@host/renderer/platform';
@@ -95,8 +96,20 @@ export function failureHint(message: string): string | undefined {
   return undefined;
 }
 
+/** `filename*=UTF-8''…`, for a name that is not plain ASCII. */
+function encodedNameIn(disposition: string): string | undefined {
+  const encoded = /(?:^|[;\s])filename\*\s*=\s*utf-8'[^']*'([^;\s]+)/i.exec(disposition)?.[1];
+  try {
+    return encoded && decodeURIComponent(encoded);
+  } catch {
+    // Not UTF-8 after all: there is mostly a plain name beside it.
+    return undefined;
+  }
+}
+
 const fileNameIn = (disposition: string): string | undefined =>
-  /filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]+))/i
+  encodedNameIn(disposition) ??
+  /(?:^|[;\s])filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]+))/i
     .exec(disposition)
     ?.slice(1)
     .find(name => name !== undefined && name !== '');
@@ -127,14 +140,14 @@ export function suggestedFileName({
   disposition?: string;
   contentType?: string;
 }): string {
-  const named = fileNameIn(disposition);
-  if (named !== undefined) return baseNameOf(named);
+  const named = safeFileName(baseNameOf(fileNameIn(disposition) ?? ''), '');
+  if (named !== '') return named;
   const last = url
     .replace(/^[a-z]+:\/\/[^/]*/i, '')
     .replace(/[?#].*$/s, '')
     .split('/')
     .at(-1);
   // A variable's name or a mask is no name for a file.
-  const name = last && !/[{}•]/.test(last) ? last : 'reply';
+  const name = safeFileName(last && !/[{}•]/.test(last) ? baseNameOf(last) : '', 'reply');
   return name.includes('.') ? name : name + extensionFor(contentType);
 }

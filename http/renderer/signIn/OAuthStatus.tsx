@@ -6,6 +6,10 @@ import { useOAuthSignIn } from './useOAuthSignIn';
 const timeOf = (milliseconds: number): string =>
   new Date(milliseconds).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+/** The section is often too low for the last line of it. */
+const showWhole = (element: HTMLElement | null): void =>
+  element?.scrollIntoView({ block: 'nearest' });
+
 export interface OAuthStatusProps {
   target: HttpSignInTarget;
   /** The client secret was typed and is no secret of the environment yet: a sign-in would go without it. */
@@ -30,7 +34,9 @@ export function OAuthStatus({ target, isSecretUnsaved }: OAuthStatusProps) {
           {isRunning
             ? 'Waiting for the sign-in…'
             : !status?.isSignedIn
-              ? 'Not signed in.'
+              ? status?.renewsItself
+                ? 'Signs in by itself when you send.'
+                : 'Not signed in.'
               : status.renewsItself || status.expiresAt === undefined
                 ? 'Signed in.'
                 : `Signed in until ${timeOf(status.expiresAt)}.`}
@@ -55,8 +61,12 @@ export function OAuthStatus({ target, isSecretUnsaved }: OAuthStatusProps) {
           </Button>
         )}
       </div>
-      {error && <p className="text-error">{error}</p>}
-      {ask && <AskPanel key={ask.origin} ask={ask} onAnswer={signIn.answer} />}
+      {error && (
+        <p ref={showWhole} role="alert" className="text-error">
+          {error}
+        </p>
+      )}
+      {ask && <AskPanel key={ask.origin} ask={ask} isSignIn onAnswer={signIn.answer} />}
     </div>
   );
 }

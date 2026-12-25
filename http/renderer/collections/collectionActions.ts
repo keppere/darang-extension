@@ -76,8 +76,8 @@ export async function askToDelete(collectionId: string, item: HttpItem): Promise
     title: `Delete ${item.name}?`,
     message:
       below > 0
-        ? `"${item.name}" and ${others} in it are deleted. This cannot be undone.`
-        : `"${item.name}" is deleted. This cannot be undone.`,
+        ? `"${item.name}" and ${others} in it will be deleted. This cannot be undone.`
+        : `"${item.name}" will be deleted. This cannot be undone.`,
     confirmText: 'Delete',
     isDangerous: true
   });

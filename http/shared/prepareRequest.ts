@@ -23,6 +23,10 @@ export type Prepared =
 
 const METHOD = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,40}$/;
 
+/** `CONNECT` asks a proxy for a tunnel, which is no request. */
+export const canSendMethod = (method: string): boolean =>
+  METHOD.test(method) && method.toUpperCase() !== 'CONNECT';
+
 interface FilledBody {
   pieces: BodyPiece[];
   contentType: string;
@@ -92,7 +96,7 @@ export function prepareRequest(
 
   const method = request.method.trim();
   // CONNECT would turn the connection into a tunnel.
-  if (!METHOD.test(method) || method.toUpperCase() === 'CONNECT') {
+  if (!canSendMethod(method)) {
     problems.push({ kind: 'invalid-method', place: 'method' });
   }
   // One that an own header replaces needs no token.

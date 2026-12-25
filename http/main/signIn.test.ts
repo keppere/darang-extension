@@ -339,6 +339,22 @@ describe('a request that signs in with OAuth 2.0', () => {
     expect(provider.asked).toHaveLength(1);
   });
 
+  it('says that the server refused the token, and that a client has none before it asks', async () => {
+    const { runner, signIns } = start();
+    const url = await serve((_request, response) => {
+      response.statusCode = 401;
+      response.end();
+    });
+    const client = byClient();
+    expect(await signIns.status(client)).toMatchObject({ isSignedIn: false, renewsItself: true });
+    const { sending } = await echo();
+    const refused = sending('a', client);
+    await runner.send({ ...refused, request: { ...refused.request, url } });
+    const outcome = await runner.answer({ sendId: 'a', isAllowed: true });
+    expect(outcome).toMatchObject({ reply: { status: 401, isSignInRefused: true } });
+    expect(await signIns.status(client)).toMatchObject({ isSignedIn: true });
+  });
+
   it('says that the user must sign in, and sends nothing', async () => {
     const { runner } = start();
     const { sending } = await echo();

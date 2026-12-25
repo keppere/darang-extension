@@ -21,7 +21,7 @@ const request = (parts: Partial<HttpRequestTemplate>): HttpRequestTemplate => ({
 });
 
 function commandOf(parts: Partial<HttpRequestTemplate>) {
-  const result = writeCurlWithValues(request(parts), scope);
+  const result = writeCurlWithValues(request(parts), scope, new Set(['https://api.example.com']));
   if (!result.ok) throw new Error(result.message);
   return result;
 }
@@ -44,6 +44,20 @@ describe('writeCurlWithValues', () => {
     expect(command).toContain(`-H 'Authorization: Bearer s'\\''$(id) &1'`);
     expect(command).toContain(`-H 'Content-Type: application/json'`);
     expect(command).toContain(`--data-raw '{"t":"s'\\''$(id) &1"}'`);
+  });
+
+  it('says that it left out a part it does not know', () => {
+    const { command, notes } = commandOf({
+      body: {
+        kind: 'multipart',
+        parts: [
+          { kind: 'text', id: 'p1', name: 'user', value: 'me' },
+          { kind: 'unsupported', id: 'p2', original: { kind: 'later' } }
+        ]
+      }
+    });
+    expect(command).toContain(`--form-string 'user=me'`);
+    expect(notes).toEqual([{ kind: 'unsupported-parts-omitted', count: 1 }]);
   });
 
   it('keeps the parts of a form apart, without a boundary or a path', () => {
@@ -82,6 +96,14 @@ describe('writeCurlWithValues', () => {
     });
     expect(notes).toEqual([{ kind: 'oauth2-omitted' }]);
     expect(command).not.toContain('Authorization');
+  });
+
+  it('warns when it takes secrets to an address the environment does not list', () => {
+    const auth = { kind: 'bearer', token: '{{token}}' } as const;
+    expect(commandOf({ url: 'https://other.test/x', auth }).notes).toEqual([
+      { kind: 'secrets-to-other-origin', origin: 'https://other.test', names: ['token'] }
+    ]);
+    expect(commandOf({ url: 'https://other.test/x' }).notes).toEqual([]);
   });
 
   it('says what has no value, and never what a secret is', () => {
