@@ -8,6 +8,8 @@ import { originOf } from './origins';
 import { createVariableScope } from './variables';
 
 export interface EnvironmentProblem {
+  /** The part of the entry that is wrong; its name, when absent. */
+  entryPart?: 'value';
   field: 'baseUrl' | 'variables' | 'secrets' | 'allowedOrigins';
   /** The variable or secret it is about. */
   entryId?: string;
@@ -24,16 +26,23 @@ function nameProblem(name: string): string | undefined {
     : 'A name is at most 200 characters, holds no braces and does not start with $.';
 }
 
+/** Where only the use of a secret matters, its value is left out. */
+const withPlaceholders = (secrets: readonly HttpSecretName[]): HttpSecret[] =>
+  secrets.map(({ id, name }) => ({ id, name: name.trim(), value: 'secret' }));
+
 function baseUrlProblem(
   baseUrl: string,
   variables: readonly HttpVariable[],
   secrets: readonly HttpSecretName[]
 ): string | undefined {
   if (baseUrl.trim() === '') return undefined;
-  // Only whether a secret is used matters here, so its value is not needed.
-  const named = secrets.map(({ id, name }) => ({ id, name, value: 'secret' }));
-  const environment = { baseUrl, variables: [...variables], secrets: named };
-  const filled = fillUrl(baseUrl, [], createVariableScope({ environment }));
+  const environment = {
+    baseUrl: baseUrl.trim(),
+    variables: variables.map(variable => ({ ...variable, name: variable.name.trim() })),
+    secrets: withPlaceholders(secrets)
+  };
+  // As a request uses it, so that what saves can also be sent.
+  const filled = fillUrl('{{baseUrl}}', [], createVariableScope({ environment }));
   return filled.ok ? undefined : fillProblemText(filled.problems[0]);
 }
 
@@ -91,7 +100,9 @@ export function changedSecrets(
   const storedById = new Map(stored.map(secret => [secret.id, secret]));
   const gone = new Set([...removedSecretIds, ...secrets.map(({ id }) => id)]);
   const result = stored.filter(({ id }) => !gone.has(id));
-  for (const { id, name, value } of secrets) {
+  const changes = new Map(secrets.map(secret => [secret.id, secret]));
+  for (const id of removedSecretIds) changes.delete(id);
+  for (const { id, name, value } of changes.values()) {
     const current = storedById.get(id);
     const next = value ?? current?.value;
     if (next === undefined || next === '') return { ok: false, withoutValue: name.trim() };
@@ -104,6 +115,9 @@ export function changedSecrets(
 export function isLocalOnlyEnvironment(
   environment: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets'>
 ): boolean {
-  const filled = fillUrl(environment.baseUrl, [], createVariableScope({ environment }));
+  // A secret cannot be part of the host, but its value could make the rest of the URL invalid.
+  const secrets = withPlaceholders(environment.secrets);
+  const scope = createVariableScope({ environment: { ...environment, secrets } });
+  const filled = fillUrl('{{baseUrl}}', [], scope);
   return filled.ok && isLoopbackHost(new URL(filled.value.origin).hostname);
 }

@@ -70,7 +70,7 @@ export function draftProblems(draft: EnvironmentDraft): EnvironmentProblem[] {
       allowedOrigins: originLines(draft.allowedOrigins)
     }),
     ...withoutValue.map(({ id }): EnvironmentProblem => {
-      return { field: 'secrets', entryId: id, message: 'Enter a value.' };
+      return { field: 'secrets', entryId: id, entryPart: 'value', message: 'Enter a value.' };
     })
   ];
 }

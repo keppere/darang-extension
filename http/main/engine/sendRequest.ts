@@ -107,9 +107,11 @@ export async function sendRequest(
   });
 
   /** Asks, and notes a yes. Resolves to whether to go on. */
-  async function approve(question: HttpAsk): Promise<boolean> {
-    if (!(await ask(question))) return false;
+  async function approve(question: Omit<HttpAsk, 'canRemember'>): Promise<boolean> {
     const { origin, secrets: names, sendsFiles } = question;
+    // A redirect can put a secret in the host.
+    const shown = maskSecrets(origin, findSecrets);
+    if (!(await ask({ ...question, origin: shown, canRemember: shown === origin }))) return false;
     approvals.push({ origin, secrets: names, includesFiles: sendsFiles });
     return true;
   }

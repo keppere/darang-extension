@@ -108,11 +108,16 @@ async function openEnvironment(
   return { ...opened, environment: parsed.environment };
 }
 
-/** An environment with its secrets, for filling in a request. */
-export async function openForSending(id: string): Promise<HttpEnvironment> {
+async function unlocked(): Promise<{ userId: string; secretKey: string }> {
   const userId = await requireUserId();
   const secretKey = await secretKeyService.getSecretKey();
   if (!secretKey) throw new Error('Unlock your master secret key first.');
+  return { userId, secretKey };
+}
+
+/** An environment with its secrets, for filling in a request. */
+export async function openForSending(id: string): Promise<HttpEnvironment> {
+  const { userId, secretKey } = await unlocked();
   return (await openEnvironment(userId, id, secretKey)).environment;
 }
 
@@ -127,42 +132,61 @@ function inTurn<T>(write: () => Promise<T>): Promise<T> {
 
 /** Waits for a key change to end first, so the row is sealed under the key that will open it. */
 async function prepareWrite(): Promise<{ userId: string; secretKey: string }> {
-  const userId = await requireUserId();
   await waitForRotation();
-  const secretKey = await secretKeyService.getSecretKey();
-  if (!secretKey) throw new Error('Unlock your master secret key first.');
-  return { userId, secretKey };
+  return unlocked();
+}
+
+/** The environment a change makes, checked. Secrets the change has no value for keep the stored one. */
+function changedEnvironment(
+  stored: OpenedEnvironment | undefined,
+  change: HttpEnvironmentChange
+): HttpEnvironment {
+  const secrets = changedSecrets(stored?.environment.secrets ?? [], change);
+  if (!secrets.ok) throw new Error(`Enter a value for the secret "${secrets.withoutValue}".`);
+  const parsed = parseEnvironment({
+    ...stored?.environment,
+    baseUrl: change.baseUrl.trim(),
+    variables: change.variables.map(variable => ({ ...variable, name: variable.name.trim() })),
+    secrets: secrets.secrets,
+    allowedOrigins: change.allowedOrigins
+  });
+  if (!parsed.ok) throw new Error('This environment could not be saved.');
+  const [problem] = environmentProblems(parsed.environment);
+  if (problem) throw new Error(problem.message);
+  return parsed.environment;
+}
+
+/** What the dialog would save, for its Test button. */
+export async function openChanged(change: HttpEnvironmentChange): Promise<HttpEnvironment> {
+  if (change.id === undefined) return changedEnvironment(undefined, change);
+  const { userId, secretKey } = await unlocked();
+  return changedEnvironment(await openEnvironment(userId, change.id, secretKey), change);
 }
 
 export function saveEnvironment(change: HttpEnvironmentChange): Promise<{ id: string }> {
   return inTurn(async () => {
     const { userId, secretKey } = await prepareWrite();
-    const stored = change.id ? await openEnvironment(userId, change.id, secretKey) : undefined;
+    const stored =
+      change.id === undefined ? undefined : await openEnvironment(userId, change.id, secretKey);
     const name = change.name.trim();
     if (name === '') throw new Error('Give the environment a name.');
-    const secrets = changedSecrets(stored?.environment.secrets ?? [], change);
-    if (!secrets.ok) throw new Error(`Enter a value for the secret "${secrets.withoutValue}".`);
-
-    const parsed = parseEnvironment({
-      ...stored?.environment,
-      baseUrl: change.baseUrl.trim(),
-      variables: change.variables,
-      secrets: secrets.secrets,
-      allowedOrigins: change.allowedOrigins
-    });
-    if (!parsed.ok) throw new Error('This environment could not be saved.');
-    const { environment } = parsed;
-    const [problem] = environmentProblems(environment);
-    if (problem) throw new Error(problem.message);
-    environment.allowedOrigins = [
-      ...new Set(environment.allowedOrigins.flatMap(entry => originOf(entry) ?? []))
-    ];
-
+    const environment = changedEnvironment(stored, change);
     const row = {
-      id: change.id ?? randomUUID(),
+      id: stored?.row.id ?? randomUUID(),
       name,
       kind: HTTP_CONNECTION_KIND,
-      config: { ...environment, environment: change.environment, color: change.color },
+      // Over what is stored, not over what was read from it: that can be shaped to fit this version.
+      config: {
+        ...stored?.fields,
+        baseUrl: environment.baseUrl,
+        variables: environment.variables,
+        secrets: environment.secrets,
+        allowedOrigins: [
+          ...new Set(environment.allowedOrigins.flatMap(entry => originOf(entry) ?? []))
+        ],
+        environment: change.environment,
+        color: change.color
+      },
       projectIds: (stored?.row.projects ?? change.projects ?? []).map(project => project.id),
       localOnly: isLocalOnlyEnvironment(environment)
     };

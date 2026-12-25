@@ -23,7 +23,8 @@ const sending = (url: string, more: Partial<HttpSendRequest> = {}): HttpSendRequ
 function runner(openEnvironment = async () => environment()) {
   const engine = {
     call: vi.fn(async (): Promise<never> => ({ kind: 'cancelled' }) as never),
-    cancel: vi.fn()
+    cancel: vi.fn(),
+    discard: vi.fn()
   };
   const allowOrigin = vi.fn(async () => {});
   return {
@@ -68,12 +69,33 @@ describe('createRequestRunner', () => {
   it('takes an answer once, and only to a question that was asked', async () => {
     const { send, answer, engine, allowOrigin } = runner();
     await expect(answer({ sendId: 'a', isAllowed: true })).rejects.toThrow('ended');
-    const ask = { origin: 'https://other.example', secrets: ['key'] };
-    engine.call.mockResolvedValueOnce({ kind: 'ask', ask } as never);
-    await send(sending('https://other.example'));
-    await answer({ sendId: 'a', isAllowed: false, remember: true });
+    for (const [canRemember, isAllowed] of [
+      [true, false],
+      [false, true]
+    ]) {
+      const ask = { origin: 'https://other.example', secrets: ['key'], canRemember };
+      engine.call.mockResolvedValueOnce({ kind: 'ask', ask } as never);
+      await send(sending('https://other.example'));
+      await answer({ sendId: 'a', isAllowed, remember: true });
+    }
     expect(allowOrigin).not.toHaveBeenCalled();
     await expect(answer({ sendId: 'a', isAllowed: true })).rejects.toThrow('ended');
+  });
+
+  it('tests an environment with one request, and takes any answer as a yes', async () => {
+    const { test, engine } = runner();
+    const reply = { replyId: 'r', status: 404, statusText: 'Not Found', timings: { total: 12.4 } };
+    engine.call.mockResolvedValueOnce({ kind: 'reply', reply } as never);
+    expect(await test(environment())).toEqual({
+      success: true,
+      latencyMs: 12,
+      note: 'The server answered 404 Not Found.'
+    });
+    expect(engine.discard).toHaveBeenCalledWith(['r']);
+    engine.call.mockResolvedValueOnce({ kind: 'failed', message: 'no', hops: [] } as never);
+    expect(await test(environment())).toEqual({ success: false, error: 'no' });
+    expect(await test({ ...environment(), baseUrl: '' })).toMatchObject({ success: false });
+    expect(engine.call).toHaveBeenCalledTimes(2);
   });
 
   it('previews a request without its secrets', async () => {

@@ -181,6 +181,7 @@ describe('http environments', () => {
       baseUrl: 'https://old.example.com',
       secrets: [{ id: 's1', name: 'apiToken', value: SECRET }],
       network: { proxy: { kind: 'manual', url: 'http://proxy:8080', password: 'pw' } },
+      auth: { kind: 'passkey', with: 'a newer version' },
       addedLater: { by: 'a newer version' }
     });
     await save(change({ id: 'e1', secrets: [{ id: 's1', name: 'token' }] }));
@@ -188,6 +189,7 @@ describe('http environments', () => {
       baseUrl: 'https://api.example.com/v1',
       secrets: [{ id: 's1', name: 'token', value: SECRET }],
       network: { proxy: { kind: 'manual', url: 'http://proxy:8080', password: 'pw' } },
+      auth: { kind: 'passkey', with: 'a newer version' },
       addedLater: { by: 'a newer version' }
     });
     const listed = JSON.stringify(await list());
@@ -219,6 +221,20 @@ describe('http environments', () => {
     expect(storedRow(id)).toMatchObject({ isLocalOnly: 1, isDirty: 0 });
     await save(change({ id, secrets: [] }));
     expect(storedRow(id)).toMatchObject({ isLocalOnly: 0, isDirty: 1 });
+  });
+
+  it('refuses an id that names nothing, and trims names', async () => {
+    await expect(save(change({ id: '' }))).rejects.toThrow('no longer exists');
+    const { id } = await save(
+      change({
+        baseUrl: ' https://{{host}}/ ',
+        variables: [{ id: 'v1', name: ' host ', value: 'a.example' }]
+      })
+    );
+    expect(sealedFields(id)).toMatchObject({
+      baseUrl: 'https://{{host}}/',
+      variables: [{ name: 'host' }]
+    });
   });
 
   it('changes the workspaces and nothing else', async () => {
@@ -263,7 +279,7 @@ describe('http environments', () => {
 describe('sending with an environment', () => {
   it('gives the engine the secrets, and remembers an origin the user agreed to', async () => {
     const { id } = await save(change());
-    const ask = { origin: 'https://other.example', secrets: ['apiToken'] };
+    const ask = { origin: 'https://other.example', secrets: ['apiToken'], canRemember: true };
     engineMock.call.mockResolvedValueOnce({ kind: 'ask', ask });
     engineMock.call.mockResolvedValueOnce({ kind: 'cancelled' });
     const request = {

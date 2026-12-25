@@ -22,6 +22,8 @@ export interface HttpAsk {
   sendsFiles: boolean;
   /** The server sent the request on to this origin, as opposed to the user's own URL. */
   isRedirect: boolean;
+  /** Not when the origin itself holds a secret, which is masked here. */
+  canRemember: boolean;
 }
 
 export interface HttpTimings {

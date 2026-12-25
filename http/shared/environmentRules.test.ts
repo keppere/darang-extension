@@ -29,9 +29,11 @@ describe('environmentProblems', () => {
     ['another scheme', 'ftp://example.com'],
     ['a password', 'https://ada:pw@example.com'],
     ['an unknown variable', 'https://{{nowhere}}.example.com'],
-    ['itself', 'https://example.com/{{baseUrl}}']
+    ['itself', 'https://example.com/{{baseUrl}}'],
+    ['the whole address in a variable', '{{root}}']
   ])('refuses a base URL with %s', (_what, baseUrl) => {
-    expect(problems({ baseUrl })).toMatchObject([{ field: 'baseUrl' }]);
+    const variables = [variable('root', 'https://example.com')];
+    expect(problems({ baseUrl, variables })).toMatchObject([{ field: 'baseUrl' }]);
   });
 
   it('refuses a secret in the host, which the network can see', () => {
@@ -94,6 +96,16 @@ describe('changedSecrets', () => {
     expect(result).toEqual({ ok: true, secrets: [stored[1]] });
   });
 
+  it('keeps a secret removed that is also changed, and takes an id once', () => {
+    const removed = { secrets: [{ id: 's-token', name: 'token' }], removedSecretIds: ['s-token'] };
+    expect(changedSecrets(stored, removed)).toEqual({ ok: true, secrets: [stored[1]] });
+    const twice = [1, 2].map(number => ({ id: 's-key', name: `key${number}` }));
+    expect(changedSecrets(stored, { secrets: twice, removedSecretIds: [] })).toEqual({
+      ok: true,
+      secrets: [stored[0], { id: 's-key', name: 'key2', value: 'two' }]
+    });
+  });
+
   it('refuses a new secret without a value', () => {
     const change = { secrets: [{ id: 'new', name: 'pin' }], removedSecretIds: [] };
     expect(changedSecrets(stored, change)).toEqual({ ok: false, withoutValue: 'pin' });
@@ -114,6 +126,15 @@ describe('isLocalOnlyEnvironment', () => {
   it('looks at the address the variables make', () => {
     expect(isLocal('http://{{host}}:3000', 'localhost')).toBe(true);
     expect(isLocal('http://{{host}}:3000', 'api.example.com')).toBe(false);
+  });
+
+  it('is not misled by the value of a secret in the path', () => {
+    const environment = {
+      baseUrl: 'http://localhost:3000/{{token}}',
+      variables: [],
+      secrets: [secret('token', '..')]
+    };
+    expect(isLocalOnlyEnvironment(environment)).toBe(true);
   });
 
   it('syncs an environment without a base URL', () => {

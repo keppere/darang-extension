@@ -1,6 +1,7 @@
 import { Braces, Globe, KeyRound, Link } from 'lucide-react';
 import type { ConnectionKind, SectionErrors } from '@host/renderer/connectionDialog';
 import { useEnvironmentsStore } from '../environments.store';
+import { httpApi } from '../http.api';
 import {
   changeFromDraft,
   draftProblems,
@@ -22,9 +23,9 @@ const SECTION_OF = {
 
 export function validateEnvironmentDraft(draft: EnvironmentDraft): SectionErrors {
   const errors: SectionErrors = {};
-  for (const { field, entryId, message } of draftProblems(draft)) {
+  for (const { field, entryId, entryPart, message } of draftProblems(draft)) {
     const section = (errors[SECTION_OF[field]] ??= {});
-    section[entryId ?? field] ??= message;
+    section[entryPart ? `${entryId}:${entryPart}` : (entryId ?? field)] ??= message;
   }
   return errors;
 }
@@ -61,10 +62,10 @@ export const HTTP_ENVIRONMENT_KIND: ConnectionKind<EnvironmentDraft> & { id: 'ht
   ],
   validate: validateEnvironmentDraft,
   sectionForStep: () => 'address',
-  test: async () => ({
-    success: false,
-    error: 'This build cannot send requests yet, so there is nothing to test.'
-  }),
+  test: (draft, identity, ctx) =>
+    httpApi.testEnvironment(
+      changeFromDraft(draft, identity, ctx.configId ? { id: ctx.configId } : {})
+    ),
   save: (draft, identity, ctx) =>
     useEnvironmentsStore
       .getState()
@@ -76,6 +77,6 @@ export const HTTP_ENVIRONMENT_KIND: ConnectionKind<EnvironmentDraft> & { id: 'ht
         )
       ),
   suggestName: draft =>
-    URL.canParse(draft.baseUrl) ? new URL(draft.baseUrl).host : 'New environment',
+    (URL.canParse(draft.baseUrl) && new URL(draft.baseUrl).host) || 'New environment',
   afterSave: () => {}
 };

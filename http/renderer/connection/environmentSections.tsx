@@ -176,6 +176,7 @@ export function EnvironmentSecretsSection({ draft, patch, errors }: Props) {
                 value={secret.value ?? ''}
                 onChange={e => change({ value: e.target.value || undefined })}
                 placeholder={secret.isSaved ? 'Saved. Type to replace it.' : 'value'}
+                error={errors[`${secret.id}:value`]}
                 className="font-mono text-xs"
               />
             </div>

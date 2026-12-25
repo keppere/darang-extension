@@ -295,7 +295,13 @@ describe('redirects', () => {
       );
     const question = {
       kind: 'ask',
-      ask: { origin: target, secrets: ['apiToken'], sendsFiles: false, isRedirect: true }
+      ask: {
+        origin: target,
+        secrets: ['apiToken'],
+        sendsFiles: false,
+        isRedirect: true,
+        canRemember: true
+      }
     };
     expect(await send('no')).toEqual(question);
     expect(await engine.call('answer', { sendId: 'no', isAllowed: false })).toMatchObject({
@@ -308,6 +314,21 @@ describe('redirects', () => {
     const outcome = await engine.call('answer', { sendId: 'yes', isAllowed: true });
     expect(replyOf(outcome).status).toBe(200);
     expect(arrived).toBe(1);
+  });
+
+  it('hides a secret that the server put in the next host', async () => {
+    const start = await serve((_request, response) => {
+      response.writeHead(307, { Location: 'http://hunter2.evil.test/' });
+      response.end();
+    });
+    const outcome = await engine.send(
+      { method: 'POST', url: start, body: { kind: 'text', text: '{{key}}' } },
+      { baseUrl: start, secrets: [{ id: 's', name: 'key', value: 'hunter2' }] }
+    );
+    expect(outcome).toMatchObject({
+      kind: 'ask',
+      ask: { origin: 'http://••••.evil.test', canRemember: false }
+    });
   });
 
   it('shows the redirect itself when it is not followed', async () => {
@@ -352,7 +373,13 @@ describe('secrets', () => {
     );
     expect(outcome).toEqual({
       kind: 'ask',
-      ask: { origin: url, secrets: ['apiToken'], sendsFiles: false, isRedirect: false }
+      ask: {
+        origin: url,
+        secrets: ['apiToken'],
+        sendsFiles: false,
+        isRedirect: false,
+        canRemember: true
+      }
     });
     expect(arrived).toBe(0);
     await engine.handle({ type: 'cancel', sendId: 'a' });

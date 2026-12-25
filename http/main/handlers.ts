@@ -7,6 +7,7 @@ import type { EngineClient } from './engineClient';
 import {
   allowOrigin,
   listEnvironments,
+  openChanged,
   openForSending,
   removeEnvironment,
   saveEnvironment,
@@ -29,6 +30,7 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
     allowOrigin,
     userAgent: `Darang/${app.getVersion()}`
   });
+  handle('http:env-test', async change => runner.test(await openChanged(change)));
   handle('http:send', request => runner.send(request));
   handle('http:answer', answer => runner.answer(answer));
   handle('http:cancel', async ({ sendId }) => runner.cancel(sendId));

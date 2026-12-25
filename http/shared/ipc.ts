@@ -1,3 +1,4 @@
+import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
 import type {
   HttpEnvironmentChange,
   HttpEnvironmentSummary,
@@ -19,6 +20,8 @@ declare module '@shared/types/ipc.types' {
     'http:env-list': { req: void; res: HttpEnvironmentSummary[] };
     /** Creates or changes an environment, and answers with its id. */
     'http:env-save': { req: HttpEnvironmentChange; res: { id: string } };
+    /** Sends one request to the base URL of what the dialog holds. Saves nothing. */
+    'http:env-test': { req: HttpEnvironmentChange; res: ConnectionTestResult };
     'http:env-set-projects': { req: { id: string; projects: ProjectLink[] }; res: void };
     'http:env-delete': { req: { id: string }; res: void };
     /** Fills in and sends a request. A question is an outcome too: `http:answer` gives the next one. */

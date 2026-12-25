@@ -4,7 +4,10 @@ import type { HttpSecret } from './environment';
 
 export const HTTP_CONNECTION_KIND = 'http';
 
-export type ProjectLink = { id: string; name: string };
+export interface ProjectLink {
+  id: string;
+  name: string;
+}
 
 /** A secret as the window knows it. Its value stays in main. */
 export type HttpSecretName = Pick<HttpSecret, 'id' | 'name'>;

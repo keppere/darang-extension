@@ -137,7 +137,7 @@ describe('the environment form', () => {
     expect(errors).toEqual({
       address: { baseUrl: expect.any(String) },
       variables: { v1: 'Enter a name.' },
-      secrets: { s1: 'Enter a value.' }
+      secrets: { 's1:value': 'Enter a value.' }
     });
   });
 

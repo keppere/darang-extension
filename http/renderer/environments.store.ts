@@ -21,6 +21,9 @@ interface EnvironmentsStore {
   remove: (id: string) => Promise<void>;
 }
 
+/** The latest load wins: an earlier one that ends later is out of date, or another account's. */
+let latestLoad = 0;
+
 /** The saved HTTP environments, without their secret values. */
 export const useEnvironmentsStore = create<EnvironmentsStore>((set, get) => ({
   environments: [],
@@ -28,13 +31,15 @@ export const useEnvironmentsStore = create<EnvironmentsStore>((set, get) => ({
   load: async () => {
     // No bridge (unit tests, a preload from an older build): nothing to load.
     if (!extensionIpcAvailable()) return;
+    const thisLoad = ++latestLoad;
     try {
       const environments = await httpApi.listEnvironments();
+      if (thisLoad !== latestLoad) return;
       set({ environments: [...environments].sort((a, b) => a.name.localeCompare(b.name)) });
     } catch (err) {
       // Show nothing rather than what belongs to whoever was signed in before.
       log.error('Failed to load HTTP environments', err);
-      set({ environments: [] });
+      if (thisLoad === latestLoad) set({ environments: [] });
     }
   },
 
