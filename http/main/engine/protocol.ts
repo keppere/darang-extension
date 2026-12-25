@@ -1,3 +1,4 @@
+import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environment';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
 import type { HttpBodyPart, HttpSendOutcome } from '@ext/http/shared/send.types';
@@ -7,6 +8,8 @@ export interface EngineRequest {
   request: PreparedRequest;
   connection: ConnectionOptions;
   allowedOrigins: readonly string[];
+  /** The environment whose cookies it uses and changes. Without one, it has none. */
+  cookieJarId?: string;
   /** To find them in what a server writes. */
   secrets: readonly SecretValue[];
   maxBodyBytes: number;
@@ -21,6 +24,9 @@ export interface EngineCalls {
   read: { params: { replyId: string; start: number; length: number }; result: HttpBodyPart };
   'read-bytes': { params: { replyId: string; maxBytes: number }; result: Uint8Array };
   copy: { params: { replyId: string; destination: string }; result: void };
+  cookies: { params: { jarId: string }; result: CookieSummary[] };
+  /** `undefined` when the cookie is gone. */
+  'cookie-value': { params: { jarId: string; cookieId: string }; result: string | undefined };
 }
 
 export type EngineCall = {
@@ -37,7 +43,9 @@ export type EngineCommand =
   | { type: 'start'; bodyFolder: string }
   | EngineCall
   | { type: 'cancel'; sendId: string }
-  | { type: 'discard'; replyIds: string[] };
+  | { type: 'discard'; replyIds: string[] }
+  /** One cookie of a jar, or all of them. */
+  | { type: 'forget-cookies'; jarId: string; cookieId?: string };
 
 /** worker → main, one for each call. */
 export type EngineAnswer =

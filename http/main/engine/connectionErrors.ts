@@ -5,8 +5,17 @@ function rootOf(err: unknown): unknown {
   return err instanceof AggregateError && err.errors.length > 0 ? err.errors[0] : err;
 }
 
+/** An error whose message is for the user as it is. */
+export class ExplainedError extends Error {}
+
+const asSentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** What to tell the user about a connection that failed. `host` is the one that was dialled, with its port. */
 export function connectionErrorText(err: unknown, host: string): string {
+  return asSentence(explain(err, host));
+}
+
+function explain(err: unknown, host: string): string {
   const root = rootOf(err);
   const code = errorCode(root) ?? errorCode(err);
   switch (code) {
@@ -40,6 +49,12 @@ export function connectionErrorText(err: unknown, host: string): string {
     case 'ERR_SSL_WRONG_VERSION_NUMBER':
     case 'EPROTO':
       return `${host} does not speak HTTPS on this port. Try http://.`;
+    case 'ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED':
+    case 'ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED':
+      return `${host} asks for a client certificate.`;
+    case 'ERR_SSL_TLSV1_ALERT_UNKNOWN_CA':
+    case 'ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE':
+      return `${host} refused the client certificate.`;
     case 'HPE_HEADER_OVERFLOW':
       return `The reply of ${host} has more headers than Darang reads.`;
     default:

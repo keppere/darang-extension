@@ -1,5 +1,6 @@
 import type { ExtensionManifest } from '@host/shared/extension';
 import { COLLECTION_TYPE } from './shared/collectionDocument';
+import { HTTP_LOCAL_TABLES } from './shared/localTables';
 import { HTTP_CONNECTION_KIND } from './shared/environmentSummary';
 
 export const manifest: ExtensionManifest = {
@@ -11,6 +12,7 @@ export const manifest: ExtensionManifest = {
   // Keeps startup: saved environments are listed on Home and in the sidebar at boot, and open collections are restored.
   activation: ['startup'],
   workers: { 'http-worker': 'main/http.worker.ts' },
+  localTables: HTTP_LOCAL_TABLES,
   ipc: { prefixes: ['http:'] },
   documentKinds: [COLLECTION_TYPE],
   connectionKinds: [

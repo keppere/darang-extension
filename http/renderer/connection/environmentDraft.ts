@@ -8,6 +8,13 @@ import type {
   ProjectLink
 } from '@ext/http/shared/environmentSummary';
 
+import {
+  emptyNetworkDraft,
+  networkDraftOf,
+  networkFormFromDraft,
+  type NetworkDraft
+} from './networkDraft';
+
 /** A secret in the form. Main keeps a saved one's value, so the form only says that it has one. */
 export interface SecretDraft extends HttpSecretChange {
   isSaved: boolean;
@@ -21,10 +28,21 @@ export interface EnvironmentDraft {
   removedSecretIds: string[];
   /** One address per line. */
   allowedOrigins: string;
+  network: NetworkDraft;
+  /** Files of the saved environment to choose again on this device. */
+  unpickedFiles: string[];
 }
 
 export function emptyEnvironmentDraft(): EnvironmentDraft {
-  return { baseUrl: '', variables: [], secrets: [], removedSecretIds: [], allowedOrigins: '' };
+  return {
+    baseUrl: '',
+    variables: [],
+    secrets: [],
+    removedSecretIds: [],
+    allowedOrigins: '',
+    network: emptyNetworkDraft(),
+    unpickedFiles: []
+  };
 }
 
 export function draftFromEnvironment(environment: HttpEnvironmentSummary): {
@@ -37,7 +55,9 @@ export function draftFromEnvironment(environment: HttpEnvironmentSummary): {
       variables: environment.variables,
       secrets: environment.secrets.map(secret => ({ ...secret, isSaved: true })),
       removedSecretIds: [],
-      allowedOrigins: environment.allowedOrigins.join('\n')
+      allowedOrigins: environment.allowedOrigins.join('\n'),
+      network: networkDraftOf(environment.network),
+      unpickedFiles: environment.unpickedFiles
     },
     identity: {
       name: environment.name,
@@ -67,7 +87,8 @@ export function draftProblems(draft: EnvironmentDraft): EnvironmentProblem[] {
       baseUrl: draft.baseUrl,
       variables: draft.variables.filter(variable => !isBlankVariable(variable)),
       secrets,
-      allowedOrigins: originLines(draft.allowedOrigins)
+      allowedOrigins: originLines(draft.allowedOrigins),
+      network: networkFormFromDraft(draft.network)
     }),
     ...withoutValue.map(({ id }): EnvironmentProblem => {
       return { field: 'secrets', entryId: id, entryPart: 'value', message: 'Enter a value.' };
@@ -95,6 +116,7 @@ export function changeFromDraft(
       .filter(secret => !isBlankSecret(secret))
       // An emptied field means "keep it": a saved secret is removed with its button.
       .map(({ id, name, value }) => ({ id, name: name.trim(), value: value || undefined })),
-    removedSecretIds: draft.removedSecretIds
+    removedSecretIds: draft.removedSecretIds,
+    network: networkFormFromDraft(draft.network)
   };
 }

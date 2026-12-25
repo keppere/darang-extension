@@ -1,4 +1,4 @@
-import { Braces, Globe, KeyRound, Link } from 'lucide-react';
+import { Braces, Globe, KeyRound, Link, Network } from 'lucide-react';
 import type { ConnectionKind, SectionErrors } from '@host/renderer/connectionDialog';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
@@ -8,6 +8,8 @@ import {
   emptyEnvironmentDraft,
   type EnvironmentDraft
 } from './environmentDraft';
+import { EnvironmentNetworkSection } from './EnvironmentNetworkSection';
+import { changedSettings } from './networkDraft';
 import {
   EnvironmentAddressSection,
   EnvironmentSecretsSection,
@@ -18,7 +20,8 @@ const SECTION_OF = {
   baseUrl: 'address',
   allowedOrigins: 'address',
   variables: 'variables',
-  secrets: 'secrets'
+  secrets: 'secrets',
+  proxyUrl: 'network'
 } as const;
 
 export function validateEnvironmentDraft(draft: EnvironmentDraft): SectionErrors {
@@ -58,6 +61,13 @@ export const HTTP_ENVIRONMENT_KIND: ConnectionKind<EnvironmentDraft> & { id: 'ht
       icon: KeyRound,
       Component: EnvironmentSecretsSection,
       summary: draft => count(draft.secrets)
+    },
+    {
+      id: 'network',
+      label: 'Network',
+      icon: Network,
+      Component: EnvironmentNetworkSection,
+      summary: draft => changedSettings(draft.network)
     }
   ],
   validate: validateEnvironmentDraft,

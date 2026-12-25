@@ -1,4 +1,5 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
+import type { CookieSummary } from './cookieJar';
 import type {
   HttpEnvironmentChange,
   HttpEnvironmentSummary,
@@ -30,6 +31,15 @@ declare module '@shared/types/ipc.types' {
     'http:cancel': { req: { sendId: string }; res: void };
     /** What a request would send, secrets masked. Sends nothing. */
     'http:preview': { req: Omit<HttpSendRequest, 'sendId'>; res: HttpPreview };
+    /** An environment's cookies, without their values. They last until Darang closes. */
+    'http:cookies-list': { req: { environmentId: string }; res: CookieSummary[] };
+    /** The value of one cookie, for the user who asked to see it. */
+    'http:cookie-reveal': {
+      req: { environmentId: string; cookieId: string };
+      res: string | undefined;
+    };
+    /** Removes one cookie, or all of them without a `cookieId`. */
+    'http:cookies-remove': { req: { environmentId: string; cookieId?: string }; res: void };
     /** Part of a text body, secrets masked. */
     'http:read-body': {
       req: { replyId: string; start: number; length: number };
@@ -37,6 +47,11 @@ declare module '@shared/types/ipc.types' {
     };
     /** A whole body that is not text, for showing an image. */
     'http:read-image': { req: { replyId: string }; res: Uint8Array };
+    /**
+     * Asks for a file, and notes that this request may send it from this device. Without a request, it is for the
+     * environment being edited, which may use it once saved. Answers with its path, or nothing when none was picked.
+     */
+    'http:pick-file': { req: { requestId?: string }; res: string | undefined };
     /** Asks where to save the body, as the server sent it. Answers whether it was saved. */
     'http:save-body': { req: { replyId: string; suggestedName: string }; res: boolean };
     /** Deletes bodies nobody shows any more. */

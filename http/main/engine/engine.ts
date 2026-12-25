@@ -1,7 +1,7 @@
-import type { SecureContext } from 'node:tls';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { Logger } from '@shared/utils/logger';
+import { CookieJar } from '@ext/http/shared/cookieJar';
 import type { HttpSendOutcome } from '@ext/http/shared/send.types';
 import { BodyStore } from './bodyStore';
 import type {
@@ -12,6 +12,7 @@ import type {
   EngineRequest
 } from './protocol';
 import { RequestQueue } from './requestQueue';
+import type { Trust } from './secureContext';
 import { sendRequest } from './sendRequest';
 
 /** A question nobody answers is taken as a no. */
@@ -84,15 +85,23 @@ class ActiveSend {
 
 export interface EngineDeps {
   post(answer: EngineAnswer): void;
-  secureContext(): SecureContext;
+  trust: Trust;
   log: Logger;
 }
 
 /** What the worker does with each command, apart from the process it runs in. */
-export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
+export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const queue = new RequestQueue();
   const sends = new Map<string, ActiveSend>();
   let bodies: BodyStore | undefined;
+
+  /** In memory only: cookies are gone when the app closes. */
+  const jars = new Map<string, CookieJar>();
+  const jarOf = (id: string): CookieJar => {
+    const jar = jars.get(id) ?? new CookieJar();
+    jars.set(id, jar);
+    return jar;
+  };
 
   const store = (): BodyStore => {
     if (!bodies) throw new Error('The engine has not started.');
@@ -101,7 +110,7 @@ export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
 
   function start(sendId: string, request: EngineRequest): Promise<HttpSendOutcome> {
     if (sends.has(sendId)) throw new Error('This request is already being sent.');
-    const deps = { bodies: store(), queue, secureContext };
+    const deps = { bodies: store(), queue, trust, jarOf };
     const send: ActiveSend = new ActiveSend(
       (self, signal) => sendRequest(request, deps, { signal, ask: question => self.ask(question) }),
       () => {
@@ -128,6 +137,10 @@ export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
         return store().readBytes(call.params.replyId, call.params.maxBytes);
       case 'copy':
         return store().copyTo(call.params.replyId, call.params.destination);
+      case 'cookies':
+        return jars.get(call.params.jarId)?.list(Date.now()) ?? [];
+      case 'cookie-value':
+        return jars.get(call.params.jarId)?.reveal(call.params.cookieId);
       default:
         return call satisfies never;
     }
@@ -144,6 +157,10 @@ export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
         return;
       case 'discard':
         await bestEffort(store().discard(command.replyIds), 'remove replies', log);
+        return;
+      case 'forget-cookies':
+        if (command.cookieId === undefined) jars.delete(command.jarId);
+        else jars.get(command.jarId)?.remove(command.cookieId);
         return;
       case 'call':
         try {

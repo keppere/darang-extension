@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_NETWORK } from './environment';
+import { networkFormOf } from './networkForm';
 import { changedSecrets, environmentProblems, isLocalOnlyEnvironment } from './environmentRules';
 
 const variable = (name: string, value = 'x', enabled?: boolean) => ({
@@ -9,7 +11,14 @@ const variable = (name: string, value = 'x', enabled?: boolean) => ({
 });
 const secret = (name: string, value = 'hidden') => ({ id: `s-${name}`, name, value });
 const problems = (change: Partial<Parameters<typeof environmentProblems>[0]>) =>
-  environmentProblems({ baseUrl: '', variables: [], secrets: [], allowedOrigins: [], ...change });
+  environmentProblems({
+    baseUrl: '',
+    variables: [],
+    secrets: [],
+    allowedOrigins: [],
+    network: networkFormOf(DEFAULT_NETWORK),
+    ...change
+  });
 
 describe('environmentProblems', () => {
   it('accepts an environment with everything set, and an empty one', () => {

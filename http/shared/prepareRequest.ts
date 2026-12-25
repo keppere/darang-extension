@@ -1,8 +1,10 @@
 import type { HttpBody, HttpRequestTemplate } from './collection.types';
 import { fillForm } from './fillForm';
+import { fillMultipart } from './fillMultipart';
 import { fillUrl } from './fillUrl';
 import { fillHeaders, isHeaderValue, type OutgoingHeader } from './headers';
 import { plainText, type MarkedText } from './markedText';
+import type { BodyPiece } from './requestBody';
 import type { RequestProblem } from './send.types';
 import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
 
@@ -12,7 +14,7 @@ export interface PreparedRequest {
   url: MarkedText;
   origin: string;
   headers: OutgoingHeader[];
-  body?: MarkedText;
+  body?: BodyPiece[];
 }
 
 export type Prepared =
@@ -21,27 +23,44 @@ export type Prepared =
 const METHOD = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,40}$/;
 
 interface FilledBody {
-  content: MarkedText;
+  pieces: BodyPiece[];
   contentType: string;
 }
 
 function fillBody(body: HttpBody, scope: VariableScope): Filled<FilledBody> {
-  const withType = (content: Filled<MarkedText>, contentType: string): Filled<FilledBody> =>
-    content.ok ? { ok: true, value: { content: content.value, contentType } } : content;
+  const asText = (content: Filled<MarkedText>, contentType: string): Filled<FilledBody> =>
+    content.ok
+      ? {
+          ok: true,
+          value: { pieces: [{ kind: 'text', content: content.value }], contentType }
+        }
+      : content;
+  const typed = (contentType: string | undefined, fallback: string): string | undefined => {
+    const type = contentType?.trim() || fallback;
+    return isHeaderValue(type) ? type : undefined;
+  };
+  const badType: Filled<FilledBody> = { ok: false, problems: [{ kind: 'invalid-header-value' }] };
   switch (body.kind) {
     case 'json':
-      return withType(fillText(body.text, scope), 'application/json');
+      return asText(fillText(body.text, scope), 'application/json');
     case 'text': {
-      const contentType = body.contentType?.trim() || 'text/plain; charset=utf-8';
-      if (!isHeaderValue(contentType)) {
-        return { ok: false, problems: [{ kind: 'invalid-header-value' }] };
-      }
-      return withType(fillText(body.text, scope), contentType);
+      const contentType = typed(body.contentType, 'text/plain; charset=utf-8');
+      return contentType ? asText(fillText(body.text, scope), contentType) : badType;
     }
     case 'form':
-      return withType(fillForm(body.fields, scope), 'application/x-www-form-urlencoded');
-    case 'multipart':
-    case 'file':
+      return asText(fillForm(body.fields, scope), 'application/x-www-form-urlencoded');
+    case 'multipart': {
+      const boundary = `----darang-${crypto.randomUUID()}`;
+      const pieces = fillMultipart(body.parts, boundary, scope);
+      if (!pieces.ok) return pieces;
+      const contentType = `multipart/form-data; boundary=${boundary}`;
+      return { ok: true, value: { pieces: pieces.value, contentType } };
+    }
+    case 'file': {
+      const contentType = typed(body.contentType, 'application/octet-stream');
+      if (!contentType) return badType;
+      return { ok: true, value: { pieces: [{ kind: 'file', path: body.path }], contentType } };
+    }
     case 'unsupported':
       return { ok: false, problems: [{ kind: 'unsupported-body' }] };
     default:
@@ -68,12 +87,16 @@ export function prepareRequest(request: HttpRequestTemplate, scope: VariableScop
   const body = request.body && valueOf(fillBody(request.body, scope), 'body');
   if (problems.length > 0 || !url || !headers) return { ok: false, problems };
 
-  const hasContentType = headers.some(({ name }) => name.toLowerCase() === 'content-type');
-  if (body && !hasContentType) {
-    headers.push({ name: 'Content-Type', value: plainText(body.contentType) });
+  const isContentType = ({ name }: OutgoingHeader): boolean =>
+    name.toLowerCase() === 'content-type';
+  // One the user typed cannot name the boundary between the parts, and no server could read the body.
+  const sent =
+    request.body?.kind === 'multipart' ? headers.filter(h => !isContentType(h)) : headers;
+  if (body && !sent.some(isContentType)) {
+    sent.push({ name: 'Content-Type', value: plainText(body.contentType) });
   }
   return {
     ok: true,
-    request: { method, url: url.url, origin: url.origin, headers, body: body?.content }
+    request: { method, url: url.url, origin: url.origin, headers: sent, body: body?.pieces }
   };
 }

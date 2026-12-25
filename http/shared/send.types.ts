@@ -8,11 +8,15 @@ export interface HttpSendRequest {
   sendId: string;
   /** Without one, there are no secrets and the connection has the default settings. */
   environmentId?: string;
+  /** The request the user picked files for. Without it, a body with a file is refused. */
+  requestId?: string;
   request: HttpRequestTemplate;
   collectionVariables: HttpVariable[];
 }
 
-export type RequestProblem = FillProblem & { place: 'method' | 'url' | 'header' | 'body' };
+export type RequestProblem = FillProblem & {
+  place: 'method' | 'url' | 'header' | 'body' | 'environment';
+};
 
 /** A question that must be answered before anything more is sent. */
 export interface HttpAsk {
@@ -49,6 +53,8 @@ export interface HttpTlsInfo {
   subject: string;
   issuer: string;
   validTo: string;
+  /** Why the certificate would not have passed, when the environment does not check them. */
+  problem?: string;
 }
 
 /** One request of a send, with its secrets masked. */
@@ -59,6 +65,8 @@ export interface HttpHop {
   headers: ShownHeader[];
   /** Taken out because the redirect led elsewhere. */
   droppedHeaders: string[];
+  /** The proxy it went through. */
+  proxy?: string;
   status?: number;
   timings: HttpTimings;
 }

@@ -18,6 +18,8 @@ export type FillProblem = (
   | { kind: 'invalid-header-value' }
   | { kind: 'invalid-url' }
   | { kind: 'invalid-method' }
+  /** A file nobody picked for this request on this device. The path is empty when none was chosen at all. */
+  | { kind: 'file-not-picked'; path: string }
   /** A body this version cannot send. */
   | { kind: 'unsupported-body' }
   | { kind: 'unsupported-scheme' }

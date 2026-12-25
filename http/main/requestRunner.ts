@@ -11,13 +11,16 @@ import { maskHeader } from '../shared/headers';
 import { maskMarked, secretNamesIn } from '../shared/markedText';
 import { allowedOriginsOf, secretsToApprove } from '../shared/origins';
 import { fillProblemText } from '../shared/fillProblemText';
+import { shownBody, textsOf } from '../shared/requestBody';
+import { ungrantedCertificates, ungrantedFiles } from '../shared/fileGrants';
 import { prepareRequest, type Prepared, type PreparedRequest } from '../shared/prepareRequest';
 import type {
   HttpAnswer,
   HttpAsk,
   HttpPreview,
   HttpSendOutcome,
-  HttpSendRequest
+  HttpSendRequest,
+  RequestProblem
 } from '../shared/send.types';
 import { createVariableScope } from '../shared/variables';
 import type { HttpRequestSettings } from '../shared/collection.types';
@@ -33,6 +36,11 @@ export const MAX_BODY_BYTES = 200 * 1024 * 1024;
 export interface RequestRunnerDeps {
   engine: Pick<EngineClient, 'call' | 'cancel' | 'discard'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
+  /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
+  grantedFiles: {
+    ofRequest(requestId: string): string[];
+    ofEnvironment(environmentId: string): string[];
+  };
   allowOrigin(environmentId: string, origin: string): Promise<void>;
   userAgent: string;
   log: Pick<Logger, 'debug'>;
@@ -44,7 +52,10 @@ export interface RequestRunner {
   cancel(sendId: string): void;
   preview(request: Omit<HttpSendRequest, 'sendId'>): Promise<HttpPreview>;
   /** Whether anything answers at an environment's base URL. */
-  test(environment: HttpEnvironment): Promise<ConnectionTestResult>;
+  test(
+    environment: HttpEnvironment,
+    grantedFiles: readonly string[]
+  ): Promise<ConnectionTestResult>;
 }
 
 interface RunningSend {
@@ -91,6 +102,18 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     };
   }
 
+  const certificateProblems = (
+    environment: HttpEnvironment | undefined,
+    granted: readonly string[]
+  ): RequestProblem[] =>
+    environment
+      ? ungrantedCertificates(environment.network, granted).map(path => ({
+          kind: 'file-not-picked',
+          path,
+          place: 'environment'
+        }))
+      : [];
+
   /** Waits for the next outcome of a send. A paused one stays known, for its answer. */
   async function nextOutcome(
     sendId: string,
@@ -122,13 +145,27 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       const send: RunningSend = { environmentId, isCancelled: false };
       sends.set(sendId, send);
       return nextOutcome(sendId, send, async () => {
+        const { requestId, request } = sending;
+        const granted = requestId ? deps.grantedFiles.ofRequest(requestId) : [];
+        const files = ungrantedFiles(request.body, granted).map((path): RequestProblem => {
+          return { kind: 'file-not-picked', path, place: 'body' };
+        });
         const { environment, prepared } = await prepare(sending);
+        const { environmentId } = sending;
+        const environmentGrants = environmentId
+          ? deps.grantedFiles.ofEnvironment(environmentId)
+          : [];
+        files.push(...certificateProblems(environment, environmentGrants));
         if (send.isCancelled) return { kind: 'cancelled' };
-        if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
-        const { settings } = sending.request;
+        if (!prepared.ok) return { kind: 'problems', problems: [...prepared.problems, ...files] };
+        if (files.length > 0) return { kind: 'problems', problems: files };
+        const { settings } = request;
         return engine.call('send', {
           sendId,
-          request: engineRequest(prepared.request, settings, environment, MAX_BODY_BYTES)
+          request: {
+            ...engineRequest(prepared.request, settings, environment, MAX_BODY_BYTES),
+            cookieJarId: environmentId
+          }
         });
       });
     },
@@ -162,11 +199,15 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       engine.cancel(sendId);
     },
 
-    async test(environment) {
+    async test(environment, grantedFiles) {
       const template = { method: 'GET', url: '{{baseUrl}}', params: [], headers: [] };
       if (environment.baseUrl === '') return { success: false, error: 'Enter a base URL to test.' };
       const prepared = prepareRequest(template, createVariableScope({ environment }));
-      if (!prepared.ok) return { success: false, error: fillProblemText(prepared.problems[0]) };
+      const [problem] = prepared.ok
+        ? certificateProblems(environment, grantedFiles)
+        : prepared.problems;
+      if (problem) return { success: false, error: fillProblemText(problem) };
+      if (!prepared.ok) return { success: false, error: 'This environment cannot be tested.' };
       const settings = { timeoutMs: TEST_TIMEOUT_MS, followRedirects: false };
       const outcome = await engine.call('send', {
         sendId: randomUUID(),
@@ -190,14 +231,14 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       const names = secretNamesIn(
         url,
         ...headers.map(({ value }) => value),
-        ...(body ? [body] : [])
+        ...textsOf(body ?? [])
       );
       return {
         ok: true,
         method,
         url: maskMarked(url),
         headers: headers.map(maskHeader),
-        body: body && maskMarked(body),
+        body: body && shownBody(body),
         secretsToApprove: secretsToApprove(origin, names, {
           allowedOrigins: environment ? allowedOriginsOf(environment) : new Set()
         })

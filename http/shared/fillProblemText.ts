@@ -1,3 +1,4 @@
+import { baseNameOf } from './fileGrants';
 import type { FillProblem } from './variables';
 
 const reference = (name: string): string => `{{${name}}}`;
@@ -24,6 +25,10 @@ export function fillProblemText(problem: FillProblem): string {
       return 'This is not a valid URL.';
     case 'invalid-method':
       return 'This is not a method Darang can send.';
+    case 'file-not-picked':
+      return problem.path === ''
+        ? 'Choose a file to send.'
+        : `Pick "${baseNameOf(problem.path)}" again: Darang only uses files you picked on this device.`;
     case 'unsupported-body':
       return 'This version of Darang cannot send this kind of body.';
     case 'unsupported-scheme':

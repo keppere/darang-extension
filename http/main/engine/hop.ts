@@ -1,11 +1,21 @@
 import http from 'node:http';
-import https from 'node:https';
 import type { Socket } from 'node:net';
-import type { SecureContext, TLSSocket } from 'node:tls';
+import { pipeline, Readable } from 'node:stream';
+import type { TLSSocket } from 'node:tls';
 import type { OutgoingHeader } from '@ext/http/shared/headers';
 import type { MarkedText } from '@ext/http/shared/markedText';
 import type { HttpTimings, HttpTlsInfo } from '@ext/http/shared/send.types';
-import { connectionErrorText } from './connectionErrors';
+import { connectionErrorText, ExplainedError } from './connectionErrors';
+import type { SendNetwork } from './network';
+import {
+  connectThrough,
+  dialledHost,
+  proxyError,
+  proxyRequestOptions,
+  requesterFor,
+  type Closable
+} from './proxy';
+import type { OpenedBody } from './requestBody';
 
 /** Enough for any real server; Node's own limit of 16 KB is not. */
 const MAX_HEADER_BYTES = 256 * 1024;
@@ -15,10 +25,10 @@ export interface HopOptions {
   url: MarkedText;
   /** Everything to send, `Host` and `Content-Length` included. */
   headers: readonly OutgoingHeader[];
-  body?: string;
+  body?: OpenedBody;
   timeoutMs?: number;
-  /** For `https`. */
-  secureContext(): SecureContext;
+  network: SendNetwork;
+  usesClientCertificate: boolean;
   signal: AbortSignal;
 }
 
@@ -49,7 +59,7 @@ export class HopError extends Error {
 }
 
 /** Why a hop was stopped from here, also while the body was arriving. */
-export class TimeoutError extends Error {}
+export class TimeoutError extends ExplainedError {}
 
 function tlsInfoOf(socket: Socket): HttpTlsInfo | undefined {
   if (!('getPeerCertificate' in socket)) return undefined;
@@ -63,7 +73,9 @@ function tlsInfoOf(socket: Socket): HttpTlsInfo | undefined {
     cipher: tls.getCipher()?.name ?? '',
     subject: nameOf(subject),
     issuer: nameOf(issuer),
-    validTo: valid_to ?? ''
+    validTo: valid_to ?? '',
+    // Set when it was not checked, or would not have passed.
+    problem: tls.authorized ? undefined : String(tls.authorizationError ?? 'not trusted')
   };
 }
 
@@ -74,8 +86,8 @@ class Clock {
     Record<'dns' | 'connect' | 'tls' | 'sent' | 'head' | 'end', number>
   > = {};
 
-  mark(step: keyof Clock['marks']): void {
-    this.marks[step] ??= performance.now();
+  mark(step: keyof Clock['marks'], at = performance.now()): void {
+    this.marks[step] ??= at;
   }
 
   timings(): HttpTimings {
@@ -126,37 +138,28 @@ export async function performHop<T>(
       )
     : undefined;
   const signal = AbortSignal.any([options.signal, limit.signal]);
-  let request: http.ClientRequest | undefined;
-  let response: http.IncomingMessage | undefined;
-  const stop = (): void => {
-    request?.destroy(signal.reason as Error);
-    response?.destroy(signal.reason as Error);
+  const opened: Closable[] = [];
+  const open = (closable: Closable): void => {
+    opened.push(closable);
+    if (signal.aborted) closable.destroy(signal.reason as Error);
   };
+  const stop = (): void => opened.forEach(closable => closable.destroy(signal.reason as Error));
   signal.addEventListener('abort', stop, { once: true });
   try {
     signal.throwIfAborted();
     const target = new URL(url.text);
-    const isSecure = target.protocol === 'https:';
-    request = (isSecure ? https : http).request({
-      hostname: target.hostname.replace(/^\[|\]$/g, ''),
-      port: target.port || undefined,
-      path: `${target.pathname}${target.search}`,
-      method: options.method,
-      headers: headerLists(options.headers),
-      agent: false,
-      maxHeaderSize: MAX_HEADER_BYTES,
-      // Said outright: an environment variable can turn the default off.
-      ...(isSecure && { rejectUnauthorized: true, secureContext: options.secureContext() })
-    });
-    const reply = await replyTo(request, options.body, clock);
-    response = reply.response;
+    const request = await startRequest(options, target, clock, open);
+    open(request);
+    const { response, tls } = await replyTo(request, options.body, clock);
+    open(response);
     const head: ReplyHead = {
       status: response.statusCode ?? 0,
       statusText: response.statusMessage ?? '',
       httpVersion: response.httpVersion,
       rawHeaders: response.rawHeaders,
       headers: response.headers,
-      tls: reply.tls
+      // To an HTTPS proxy, plain HTTP goes over TLS that is not the server's.
+      tls: target.protocol === 'https:' ? tls : undefined
     };
     const value = await read(head, response as AsyncIterable<Buffer>, signal);
     clock.mark('end');
@@ -165,7 +168,7 @@ export async function performHop<T>(
     options.signal.throwIfAborted();
     const reason = limit.signal.aborted ? limit.signal.reason : err;
     throw new HopError(
-      reason instanceof TimeoutError
+      reason instanceof ExplainedError
         ? reason.message
         : connectionErrorText(reason, new URL(url.text).host),
       clock.timings()
@@ -173,16 +176,76 @@ export async function performHop<T>(
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);
-    request?.destroy();
+    opened.forEach(closable => closable.destroy());
   }
+}
+
+/** Opens the way to the server: directly, or through the proxy, and then never around it. */
+async function startRequest(
+  { method, headers, network, usesClientCertificate }: HopOptions,
+  target: URL,
+  clock: Clock,
+  open: (closable: Closable) => void
+): Promise<http.ClientRequest> {
+  const isSecure = target.protocol === 'https:';
+  const proxy = network.proxyFor(target);
+  const common = {
+    path: `${target.pathname}${target.search}`,
+    method,
+    headers: headerLists(headers),
+    maxHeaderSize: MAX_HEADER_BYTES
+  };
+  if (proxy && isSecure) {
+    const { socket, connectedAt } = await connectThrough(
+      proxy,
+      target,
+      network,
+      usesClientCertificate,
+      open
+    );
+    clock.mark('connect', connectedAt);
+    clock.mark('tls');
+    return http.request({
+      ...common,
+      headers: { ...common.headers, Connection: 'close' },
+      // With `agent: false`, Node ignores this and dials the target itself.
+      createConnection: () => socket
+    });
+  }
+  if (proxy) {
+    const toProxy = proxyRequestOptions(proxy, network);
+    const request = requesterFor(proxy.url).request({
+      ...common,
+      ...toProxy,
+      path: `${target.origin}${common.path}`,
+      headers: { ...common.headers, ...toProxy.headers }
+    });
+    // Before a reply, what fails is the way to the proxy.
+    request.prependOnceListener('error', err => {
+      request.emit('proxy-error', proxyError(proxy, err));
+    });
+    return request;
+  }
+  return requesterFor(target).request({
+    ...common,
+    hostname: dialledHost(target),
+    port: target.port || undefined,
+    agent: false,
+    // Said outright: an environment variable can turn the default off.
+    ...(isSecure && {
+      rejectUnauthorized: network.verifiesCertificates,
+      secureContext: network.secureContext(usesClientCertificate)
+    })
+  });
 }
 
 function replyTo(
   request: http.ClientRequest,
-  body: string | undefined,
+  body: OpenedBody | undefined,
   clock: Clock
 ): Promise<{ response: http.IncomingMessage; tls?: HttpTlsInfo }> {
   return new Promise((resolve, reject) => {
+    request.once('proxy-error', reject);
     request.on('error', reject);
     // For a request that ends without either; after them, it changes nothing.
     request.once('close', () => reject(new Error('the connection closed')));
@@ -199,6 +262,13 @@ function replyTo(
       socket.once('secureConnect', () => clock.mark('tls'));
     });
     request.once('finish', () => clock.mark('sent'));
-    request.end(body);
+    if (!body) {
+      request.end();
+      return;
+    }
+    // A file that cannot be read ends the request; its error is the reason.
+    pipeline(Readable.from(body.chunks()), request, err => {
+      if (err) reject(err);
+    });
   });
 }

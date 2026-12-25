@@ -1,10 +1,14 @@
+import { certificateFilesOf, type HttpNetworkSettings } from './environment';
 import type { HttpBody } from './collection.types';
 
-/** A file the user picked on this device for one request. */
-export interface FileGrant {
-  requestId: string;
-  path: string;
-}
+/** Also of a path from another system: collections travel. */
+export const baseNameOf = (path: string): string => path.slice(path.search(/[^/\\]*$/));
+
+/** The certificate files of an environment that nobody picked for it here. Environments sync, and so do these paths. */
+export const ungrantedCertificates = (
+  network: HttpNetworkSettings,
+  granted: readonly string[]
+): string[] => certificateFilesOf(network).filter(path => !granted.includes(path));
 
 /** The files a body would send. An empty path is a field whose file was not chosen yet. */
 export function filesOf(body: HttpBody | undefined): string[] {
@@ -27,16 +31,9 @@ export function filesOf(body: HttpBody | undefined): string[] {
 }
 
 /**
- * The files a request names that the user has not picked for it here. A collection can come from someone else, so a path
- * in it is no permission. Paths compare exactly, and hold no variables.
+ * The files a body names that the user has not picked for this request here. A collection can come from someone else, so
+ * a path in it is no permission. Paths compare exactly, and hold no variables.
  */
-export function ungrantedFiles(
-  requestId: string,
-  body: HttpBody | undefined,
-  grants: readonly FileGrant[]
-): string[] {
-  const granted = new Set(
-    grants.filter(grant => grant.requestId === requestId).map(grant => grant.path)
-  );
-  return filesOf(body).filter(path => path === '' || !granted.has(path));
+export function ungrantedFiles(body: HttpBody | undefined, granted: readonly string[]): string[] {
+  return [...new Set(filesOf(body))].filter(path => path === '' || !granted.includes(path));
 }
