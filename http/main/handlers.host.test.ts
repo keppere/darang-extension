@@ -175,7 +175,9 @@ beforeEach(async () => {
   keychain.clear();
   syncMock.triggerSync.mockClear();
   dbRef.db = openDb();
-  handlers = registerHttpHandlers(createExtensionIpc(manifest), engineMock);
+  handlers = registerHttpHandlers(createExtensionIpc(manifest), engineMock, () =>
+    expect.fail('no script runs here')
+  );
   await secretKeyService.setSecretKey(KEY);
 });
 

@@ -14,6 +14,8 @@ interface TypedScript {
 /** The last texts of each editor. A change can still be based on one before the last. */
 const typed = new Map<string, readonly TypedScript[]>();
 const KEPT_PER_EDITOR = 20;
+/** By editor, the script from elsewhere that was emptied last: undoing that brings it back. */
+const emptied = new Map<string, string>();
 
 const withPlainLineEnds = (text: string): string =>
   text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -32,8 +34,12 @@ export function originOf(text: string): string | undefined {
 
 /** Notes a change the user made in an editor. `editor` names it: the request, and which of its scripts. */
 export function noteTyped(editor: string, before: string, after: string): void {
-  if (isBlankScript(after)) return;
-  const origin = originOf(before);
+  const origin = isBlankScript(before) ? emptied.get(editor) : originOf(before);
+  if (isBlankScript(after)) {
+    if (origin === undefined) emptied.delete(editor);
+    else emptied.set(editor, origin);
+    return;
+  }
   // Undone: it is the script from elsewhere again.
   if (origin !== undefined && isSameScript(origin, after)) return;
   const others = (typed.get(editor) ?? []).filter(({ text }) => text !== after);

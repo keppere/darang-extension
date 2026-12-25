@@ -25,9 +25,20 @@ it('does not take over what another device added to a script typed here', () => 
   expect(originOf('mine(); theirs();')).toBe('mine(); theirs()');
 });
 
-it('starts anew in an emptied editor', () => {
+it('does not take over a script from elsewhere by emptying the editor and undoing that', () => {
   noteTyped('r3/after', 'foreign()', '');
-  noteTyped('r3/after', '', 'fresh()');
+  noteTyped('r3/after', '', 'foreign()');
+  expect(originOf('foreign()')).toBe('foreign()');
+  noteTyped('r3/after', 'foreign()', 'foreign(); a()');
+  noteTyped('r3/after', 'foreign(); a()', '');
+  noteTyped('r3/after', '', 'foreign(); a()');
+  expect(originOf('foreign(); a()')).toBe('foreign()');
+});
+
+it('starts anew in an editor that was emptied of the user’s own script', () => {
+  noteTyped('r5/after', '', 'own()');
+  noteTyped('r5/after', 'own()', '');
+  noteTyped('r5/after', '', 'fresh()');
   expect(originOf('fresh()')).toBeUndefined();
 });
 
