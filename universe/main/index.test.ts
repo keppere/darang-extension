@@ -21,7 +21,7 @@ describe('universeMain', () => {
       ipc: { handle: vi.fn(), trustedHandle: vi.fn() },
       log: createLogger('test', { write: () => undefined }, 'error'),
       sessions: { onCloseAll: () => ({ dispose: () => undefined }) },
-      tunnels: { register: () => ({ dispose: () => undefined }) },
+      tunnels: { register: () => ({ dispose: () => undefined }), lease: vi.fn() },
       dialects: {
         register: noop,
         callOp: unusedCallOp,

@@ -72,6 +72,9 @@ registered **first** in `activate` (the AI action handlers and anything else tha
 - The host reads packs through `kindRendererPacks()` (by `core.order`) and `kindRendererPack(id)`; a kind that is not installed
   is simply absent (its saved rows stay in the database). The sections use `@host/renderer/connectionDialog`, `query`
   (`connectionsTunnelledThrough`), `workspaceScope` and `files`; a kind's own prompt in the dialog is `ctx.askInDialog`.
+- A kind whose items reach their server through a saved host or cluster sets `route` on its `KindItem`s, so
+  `connectionsTunnelledThrough` lists them under that host or cluster, and borrows the tunnel in main with
+  `ctx.tunnels.lease(route, target)`: once per request, `release(failure)` after it with the error it ended in, if any.
 - The assistant is offered the items as `AIAppContext.remotes` (`kind`, id, name, tag, and `readOnly` for a kind that has the
   switch). An action handler (`open_ssh`) is registered with `ctx.aiActions.register` after the kind; its `run` imports its module
   so `activate` stays loadable in plain Node, and checks that the id is in the selected workspace.
