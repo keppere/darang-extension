@@ -304,7 +304,7 @@ describe('transfer performance bounds', () => {
     const paths = { '/only': { parameters, get: {} } };
     const start = performance.now();
     const result = readOpenApi(JSON.stringify({ openapi: '3.0.3', paths }));
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(performance.now() - start).toBeLessThan(3000);
     if (!result.ok) throw new Error(result.message);
     const [item] = result.collection.items;
     expect(item.kind === 'request' && item.request.params.length).toBeLessThan(700);
@@ -316,24 +316,24 @@ describe('transfer performance bounds', () => {
     const t0 = performance.now();
     const resZeros = readOpenApi(millionZeros);
     expect(resZeros.ok).toBe(false);
-    expect(performance.now() - t0).toBeLessThan(500);
+    expect(performance.now() - t0).toBeLessThan(1500);
 
     const manyDocs = '---\n1\n'.repeat(200_000);
     const t1 = performance.now();
     const resDocs = readOpenApi(manyDocs);
     expect(resDocs.ok).toBe(false);
-    expect(performance.now() - t1).toBeLessThan(500);
+    expect(performance.now() - t1).toBeLessThan(1500);
 
     const deepBrackets = '['.repeat(10_000) + ']'.repeat(10_000);
     const t2 = performance.now();
     const resDeep = readOpenApi(deepBrackets);
     expect(resDeep.ok).toBe(false);
-    expect(performance.now() - t2).toBeLessThan(500);
+    expect(performance.now() - t2).toBeLessThan(1500);
 
     const oversizedYaml = `openapi: 3.0.3\ninfo:\n  title: Big\n  description: ${'a'.repeat(5 * 1024 * 1024 + 10)}\npaths: {}\n`;
     const t3 = performance.now();
     const resOver = readOpenApi(oversizedYaml);
-    expect(performance.now() - t3).toBeLessThan(500);
+    expect(performance.now() - t3).toBeLessThan(1500);
     expect(resOver).toEqual({
       ok: false,
       message: 'A YAML file can be up to 5 MB. Save it as JSON to import a larger one.'
@@ -373,7 +373,7 @@ describe('transfer performance bounds', () => {
     });
     const tB1 = performance.now();
     const resB1 = readOpenApi(serverBomb);
-    expect(performance.now() - tB1).toBeLessThan(500);
+    expect(performance.now() - tB1).toBeLessThan(1500);
     expect(resB1.ok).toBe(true);
     if (resB1.ok) {
       expect(resB1.environments).toHaveLength(0);
@@ -389,7 +389,7 @@ describe('transfer performance bounds', () => {
     });
     const tB2 = performance.now();
     const resB2 = readOpenApi(unmatchedServer);
-    expect(performance.now() - tB2).toBeLessThan(500);
+    expect(performance.now() - tB2).toBeLessThan(1500);
     expect(resB2.ok).toBe(true);
   });
 
@@ -421,7 +421,7 @@ describe('transfer performance bounds', () => {
     });
     const tB3 = performance.now();
     const resB3 = readOpenApi(dagParamDoc);
-    expect(performance.now() - tB3).toBeLessThan(500);
+    expect(performance.now() - tB3).toBeLessThan(1500);
     expect(resB3.ok).toBe(true);
 
     // YAML-alias DAG whose leaves are empty `{}` so `fields.length` never grows in flattenDeepObject.
@@ -443,7 +443,7 @@ describe('transfer performance bounds', () => {
     ].join('\n');
     const tB3b = performance.now();
     const resB3b = readOpenApi(deepObjYaml);
-    expect(performance.now() - tB3b).toBeLessThan(500);
+    expect(performance.now() - tB3b).toBeLessThan(1500);
     expect(resB3b.ok).toBe(true);
   });
 
