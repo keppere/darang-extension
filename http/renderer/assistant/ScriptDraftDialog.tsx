@@ -1,3 +1,4 @@
+import { SCRIPT_PHASE_LABELS } from '@ext/http/shared/scripts/scriptTexts';
 import { Button, Dialog } from '@host/renderer/ui';
 import { ScriptToRead } from '../request/scripts/ScriptToRead';
 import type { ScriptDraft } from './drafts.store';
@@ -10,6 +11,7 @@ interface ScriptDraftDialogProps {
 /** A script of the assistant, to be read before it is saved. It is not allowed to run by that. */
 export function ScriptDraftDialog({ draft, onAnswer }: ScriptDraftDialogProps) {
   const { requestName, phase, text, replaced } = draft;
+  const label = SCRIPT_PHASE_LABELS[phase];
   const isReplacing = replaced !== undefined;
   return (
     <Dialog
@@ -24,11 +26,11 @@ export function ScriptDraftDialog({ draft, onAnswer }: ScriptDraftDialogProps) {
           The assistant wrote this script. {isReplacing && 'It replaces the one that is there. '}
           Saving it does not run it: Darang asks you to allow it the next time you send the request.
         </p>
-        <ScriptToRead script={{ phase, text, requestNames: [requestName] }} />
+        <ScriptToRead label={label} text={text} requestNames={[requestName]} />
         {isReplacing && (
           <div className="flex flex-col gap-1" data-testid="http-draft-replaced">
             <p className="text-text-primary m-0 text-sm font-semibold">This one is replaced</p>
-            <ScriptToRead script={{ phase, text: replaced, requestNames: [requestName] }} />
+            <ScriptToRead label={label} text={replaced} requestNames={[requestName]} />
           </div>
         )}
       </Dialog.Body>

@@ -127,6 +127,7 @@ their tabs.
   is never inserted before the user chose what to do with it.
 - **A preview loads, runs and follows nothing.** Three things see to it, each on its own: `previewDocument` strips the page, its policy
   allows no address, and the frame has an empty `sandbox`. `e2e/http-response.spec.ts` in the host counts hits on a server.
+- **A file of the user that cannot be written is explained by `writeProblemText`** (`shared/fileProblem.ts`), which never names our unfinished file.
 - The history has no reply, no cookie and no credential: main masks what was typed into a request as well as secrets. A new place for
   a credential in a request needs its line in `historyTemplate`. A text body that is no JSON and names a credential is left out whole.
   Writing it never fails a send.
@@ -190,6 +191,8 @@ their tabs.
   it (`isSameScript`). A script from elsewhere stays one whatever is typed into it, until it is allowed: `originOf` follows it from text to text, also when an undo brings it back.
 - Everything that sends goes through `ensureScriptsAllowed` first (`startSend`, `prepareRun`). It allows exactly the texts it showed, whole, with
   characters that cannot be seen named (`shownScript`).
+- A script before the request that fails, or waits at its top level for what never happens, stops the send. After the reply it is a warning.
+- Scripts an import kept (`importedScripts`) never run, and are in no count of scripts. `ImportedScripts.tsx` shows them, `importedScriptsOf` reads them.
 - A script changes the template, not the filled-in request: a secret is `{{name}}` to it and is filled in afterwards. Captured values are plain
   text to it, so `SendScripts.marked` finds them again in what is sent, and `mayHold` names all it could read: the user is asked about them before
   the request goes to another server.

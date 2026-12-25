@@ -1,4 +1,3 @@
-import { isRecord } from '@shared/utils/guards';
 import { scriptTextsOf } from '@ext/http/shared/scripts/scriptTexts';
 import type {
   HttpAuth,
@@ -12,6 +11,7 @@ import type {
   HttpRequestItem
 } from '@ext/http/shared/collection.types';
 import { MAX_IMPORT_DEPTH } from './bounds';
+import { importedScriptsOf } from './importedScripts';
 import type { CollectionExportResult, ExportNote } from './importResult';
 import { encodeTemplateQueryPart, splitUrlQueryAndFragment } from './textHelpers';
 import { writeSigningAuth } from './signingAuthJson';
@@ -178,16 +178,10 @@ function exportBody(body: HttpBody | undefined): Record<string, unknown> | undef
 }
 
 function readImportedScripts(source: unknown): ExportEvent[] | undefined {
-  if (!isRecord(source) || !Array.isArray(source.importedScripts)) return undefined;
-  const events: ExportEvent[] = [];
-  for (const entry of source.importedScripts) {
-    if (!isRecord(entry)) continue;
-    if (typeof entry.listen !== 'string' || typeof entry.text !== 'string') continue;
-    events.push({
-      listen: entry.listen,
-      script: { type: 'text/javascript', exec: entry.text.split('\n') }
-    });
-  }
+  const events = importedScriptsOf(source).map(({ listen, text }): ExportEvent => ({
+    listen,
+    script: { type: 'text/javascript', exec: text.split('\n') }
+  }));
   return events.length > 0 ? events : undefined;
 }
 

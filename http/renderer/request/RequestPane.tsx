@@ -28,6 +28,7 @@ import type { HttpLiveChange } from '@ext/http/shared/live.types';
 import { scriptTextsOf } from '@ext/http/shared/scripts/scriptTexts';
 import { socketUrl, withSocketOfUrl } from '@ext/http/shared/socketRequest';
 import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
+import { importedScriptsOf } from '@ext/http/shared/transfer/importedScripts';
 import { Badge, Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
 import { useCollectionView } from '../collections/collectionViews.store';
@@ -135,6 +136,7 @@ interface SectionTabsProps {
 }
 
 function SectionTabs({ section, onChoose, item, problems }: SectionTabsProps) {
+  const hasImported = importedScriptsOf(item).length > 0;
   return (
     <Tabs value={section} onChange={value => isSection(value) && onChoose(value)}>
       {sectionsOf(item.request).map(({ id, label }) => {
@@ -144,6 +146,16 @@ function SectionTabs({ section, onChoose, item, problems }: SectionTabsProps) {
           <Tab key={id} value={id} className="px-2.5! whitespace-nowrap">
             {label}
             {count > 0 && <span className="text-text-muted ml-1 text-xs">{count}</span>}
+            {id === 'scripts' && hasImported && (
+              <span
+                className="text-text-muted ml-1"
+                role="img"
+                aria-label="Has scripts from an import, which do not run"
+                title="Has scripts from an import, which do not run"
+              >
+                •
+              </span>
+            )}
             {hasProblem && (
               <span
                 className="text-error ml-1"
@@ -322,7 +334,9 @@ function SectionView({
     scripts: () => (
       <ScriptsSection
         requestId={requestId}
+        requestName={item.name}
         scripts={item.scripts}
+        imported={importedScriptsOf(item)}
         isSocket={socket !== undefined}
         onChange={(phase, text) =>
           editCollection(collectionId, now => editScript(now, requestId, phase, text))

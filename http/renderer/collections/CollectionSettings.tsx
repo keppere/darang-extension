@@ -3,12 +3,14 @@ import { X } from 'lucide-react';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { editDocs, findItem, renameItem } from '@ext/http/shared/collectionEdits';
 import { isCredentialName } from '@ext/http/shared/transfer/credentialNames';
+import { importedScriptsOf } from '@ext/http/shared/transfer/importedScripts';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { Button } from '@host/renderer/ui';
 import { useEnvironmentsStore } from '../environments.store';
 import { DocsSection } from '../request/DocsSection';
 import { FieldTable } from '../request/FieldTable';
 import { NameField } from '../request/NameField';
+import { ImportedScripts } from '../request/scripts/ImportedScripts';
 import { variableHints } from '../request/variableMarks';
 import { SignInSection } from '../signIn/SignInSection';
 import { editCollection } from './collections.store';
@@ -115,6 +117,10 @@ export function CollectionSettings({
               </div>
             </>
           )}
+          <ImportedScripts
+            scripts={importedScriptsOf(folder ?? collection)}
+            ownerName={folder?.name ?? 'This collection'}
+          />
         </>
       )}
     </div>

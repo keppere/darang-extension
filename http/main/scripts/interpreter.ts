@@ -12,6 +12,7 @@ import type { Logger } from '@shared/utils/logger';
 import type { ScriptInput, ScriptOutcome } from '@ext/http/shared/scripts/script.types';
 import { SCRIPT_LIMITS } from '@ext/http/shared/scripts/scriptLimits';
 import { GUEST_API, type GuestInput } from './guestApi';
+import { withHelp } from './missingGlobals';
 import { createHostCalls, type HostAnswer, type HostArgument, type HostCalls } from './hostCalls';
 
 /** Strict mode, and a script whose top level may `await`. `import` statements stay a syntax error. */
@@ -30,6 +31,7 @@ const TOO_DEEP = 'The script or the data it reads is nested too deeply.';
 const TIME_OVER = `The script was stopped: it ran for more than ${SCRIPT_LIMITS.timeMs / 1000} seconds.`;
 const OUT_OF_MEMORY = `The script needs more than the ${SCRIPT_LIMITS.memoryBytes / 1024 / 1024} MB of memory it may have.`;
 const BROKEN = 'The script could not be run to its end.';
+const WAITS_FOR_EVER = 'The script waited for something that never happens, and ended there.';
 
 export type RunScript = (input: ScriptInput) => Promise<ScriptOutcome>;
 
@@ -147,11 +149,12 @@ function lineIn(stack: string, code: string): number | undefined {
   return line >= 1 && line <= code.split('\n').length ? line : undefined;
 }
 
-/** What the interpreter says of its own limits, in words for the user. */
-function worded(text: string): string {
+/** What the interpreter says of its own limits, in words for the user. `line` is the one it stopped in. */
+function worded(text: string, line = ''): string {
   if (text === 'InternalError: out of memory') return OUT_OF_MEMORY;
   if (/^(?:InternalError|SyntaxError): stack overflow$/.test(text)) return TOO_DEEP;
-  const message = text.trim() === '' ? 'The script threw an error without a message.' : text;
+  const message =
+    text.trim() === '' ? 'The script threw an error without a message.' : withHelp(text, line);
   return message.length > SCRIPT_LIMITS.failureMessage
     ? `${message.slice(0, SCRIPT_LIMITS.failureMessage - 1)}…`
     : message;
@@ -205,12 +208,17 @@ export async function createScriptRunner(
         const line = lineIn(stack, code);
         outcome = {
           status: 'failed',
-          message: isOutOfMemory ? OUT_OF_MEMORY : worded(text),
+          message: isOutOfMemory
+            ? OUT_OF_MEMORY
+            : worded(text, line === undefined ? '' : code.split('\n')[line - 1]),
           ...(line === undefined ? {} : { line }),
           ...host.record()
         };
+      } else if (isPending && input.phase === 'before') {
+        // What comes after the `await` may be the signature: without it, the request is not the one that was meant.
+        outcome = { status: 'failed', message: WAITS_FOR_EVER, ...host.record() };
       } else {
-        if (isPending) host.warn('The script waited for something that never happens, and ended.');
+        if (isPending) host.warn(WAITS_FOR_EVER);
         outcome = { status: 'ok', ...host.changes(), ...host.record() };
       }
     } catch (err) {

@@ -114,7 +114,10 @@ function headerProblem({ type, version, layout }: JsonRecord): string | undefine
 
 function itemProblem(path: string, { kind, id, ...record }: JsonRecord): string | undefined {
   if (typeof kind !== 'string' || kind === '') return 'has no "kind"';
-  if (typeof id !== 'string' || id === '') return 'has no "id"';
+  if (typeof id === 'number') return '"id" has to be a text. Put it in quotes';
+  if (typeof id !== 'string' || id === '') {
+    return 'has no "id". Add a line such as "id: my-request", with a text that no other file here has';
+  }
   if (isFolderFile(path) && kind === 'request') return 'holds a request, and has to hold a folder';
   // An item of an unknown kind has a shape that is not known either.
   return kind === 'folder' || kind === 'request' ? shapeProblem(record) : undefined;

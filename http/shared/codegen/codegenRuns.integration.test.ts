@@ -244,6 +244,37 @@ describe('generated code runs against a local HTTP server', () => {
     }
   }, 60_000);
 
+  it('signs in with a password outside ASCII that is written in place of its variable', async () => {
+    const request = {
+      method: 'GET',
+      url: `${baseUrl}/basic`,
+      params: [],
+      headers: [],
+      auth: { kind: 'basic', username: '{{user}}', password: '{{pass}}' }
+    } as const;
+    for (const [user, password] of [
+      ['ada', 'pw-ünï'],
+      ['zażółć', '日本 😀'],
+      ['ada', 'plain']
+    ]) {
+      for (const [target, program, extension] of [
+        ['javascript', 'node', 'mjs'],
+        ['python', 'python3', 'py']
+      ] as const) {
+        const generated = generateCode(target, { ...request, params: [], headers: [] });
+        if (!generated.ok) throw new Error(generated.message);
+        const file = join(tempDir, `basic.${extension}`);
+        const code = generated.code.replace('{{user}}', user).replace('{{pass}}', password);
+        await writeFile(file, code, 'utf8');
+        lastRequest = undefined;
+        await execFileAsync(program, [file], { cwd: tempDir });
+        expect(recorded()?.headers.authorization, `${target} ${user}`).toBe(
+          `Basic ${Buffer.from(`${user}:${password}`, 'utf8').toString('base64')}`
+        );
+      }
+    }
+  }, 60_000);
+
   it('round-trips every nasty string through Python 3', async () => {
     const scriptLines = ['import json', 'results = []'];
     const expectedCodePoints = NASTY_STRINGS.map(value => {

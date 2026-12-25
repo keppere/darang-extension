@@ -12,6 +12,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { writeProblemText } from '@ext/http/shared/fileProblem';
 import { formatBody, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
 import type { BodyIndexStep, BodySearchStep } from '@ext/http/shared/bodyRows';
 import { filterJson, JsonPathError } from '@ext/http/shared/jsonPath';
@@ -23,6 +24,7 @@ import { bestEffort } from '@shared/utils/async';
 import type { Logger } from '@shared/utils/logger';
 import type { HttpBodyPart, HttpBodyView, HttpOpenedBodyView } from '@ext/http/shared/send.types';
 import { indexPages, searchPages } from './bodyPages';
+import { ExplainedError } from './connectionErrors';
 import { longestSecretBytes, readMaskedPart, type TextFile } from './maskedPart';
 import type { ContentKind } from './contentKind';
 
@@ -52,6 +54,15 @@ interface KeptBody extends StoredBody {
   text: TextFile;
   /** Its text shown another way, by the id each is read under. */
   views: Map<string, { key: string; count?: number; text: TextFile }>;
+}
+
+/** For work on a file the user chose. `what` says what became of it, where nothing around the message does. */
+async function saving<T>(work: Promise<T>, what = 'The file was not saved. '): Promise<T> {
+  try {
+    return await work;
+  } catch (err) {
+    throw new ExplainedError(what + writeProblemText(err), { cause: err });
+  }
 }
 
 /** With its copy in UTF-8 and its views: they are files too. */
@@ -114,7 +125,7 @@ export class BodyStore {
   ): Promise<{ writer: BodyWriter; undo(): Promise<void> }> {
     const partial = `${destination}.${randomUUID().slice(0, 8)}.part`;
     this.onPartialFile(partial, false);
-    const file = await open(partial, 'wx').catch((err: unknown) => {
+    const file = await saving(open(partial, 'wx')).catch((err: unknown) => {
       this.onPartialFile(partial, true);
       throw err;
     });
@@ -126,10 +137,10 @@ export class BodyStore {
     };
     return {
       writer: {
-        write: chunk => file.writeFile(chunk),
+        write: chunk => saving(file.writeFile(chunk)),
         close: async () => {
-          await close();
-          await rename(partial, destination);
+          await saving(close());
+          await saving(rename(partial, destination));
           this.onPartialFile(partial, true);
         }
       },
@@ -321,7 +332,7 @@ export class BodyStore {
 
   async copyTo(replyId: string, destination: string): Promise<void> {
     this.find(replyId);
-    await copyFile(this.pathOf(replyId), destination);
+    await saving(copyFile(this.pathOf(replyId), destination), '');
   }
 
   async discard(replyIds: readonly string[]): Promise<void> {

@@ -1,6 +1,10 @@
 import { hostDialogs, writeHostClipboardText } from '@host/renderer/uiState';
 import { errorMessage } from '@shared/utils/errors';
-import type { HttpCollection, HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import type {
+  HttpCollection,
+  HttpRequestTemplate,
+  HttpScripts
+} from '@ext/http/shared/collection.types';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import { signInOf } from '@ext/http/shared/signIn';
 import type { CopiedCurl } from '@ext/http/shared/transfer/curlWithValues';
@@ -12,18 +16,22 @@ import { httpApi } from '../http.api';
 import type { RequestRef } from '../request/sends.store';
 
 /** A request with the sign-in it gets from the folders and the collection around it: a command or a program stands alone. */
-export function standaloneRequest({
-  collectionId,
-  requestId
-}: RequestRef):
-  { name: string; collection: HttpCollection; request: HttpRequestTemplate } | undefined {
+export function standaloneRequest({ collectionId, requestId }: RequestRef):
+  | {
+      name: string;
+      collection: HttpCollection;
+      request: HttpRequestTemplate;
+      scripts?: HttpScripts;
+    }
+  | undefined {
   const collection = getOpenCollection(collectionId)?.collection;
   const item = collection && findRequest(collection, requestId);
   if (!item) return undefined;
   return {
     name: item.name,
     collection,
-    request: { ...item.request, auth: signInOf(collection, requestId) }
+    request: { ...item.request, auth: signInOf(collection, requestId) },
+    scripts: item.scripts
   };
 }
 

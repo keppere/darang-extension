@@ -22,6 +22,7 @@ import {
   variableNameProblem,
   variableValueProblem
 } from '@ext/http/shared/scripts/scriptRules';
+import { withHelp } from './missingGlobals';
 
 /** What a script can pass: texts and bytes. Anything else arrives as `undefined`. */
 export type HostArgument = string | Uint8Array | undefined;
@@ -266,7 +267,9 @@ function replyCalls(body: ScriptBody, checks: ScriptCheck[]): [string, HostCall]
         const check = checks[Number(textIn(id))];
         if (!check || !open.delete(check)) throw new Error('This check is closed.');
         check.passed = result === 'passed';
-        check.message = check.passed ? '' : cut(textIn(message), SCRIPT_LIMITS.checkMessage);
+        check.message = check.passed
+          ? ''
+          : cut(withHelp(textIn(message)), SCRIPT_LIMITS.checkMessage);
       }
     ]
   ];

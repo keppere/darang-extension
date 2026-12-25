@@ -54,6 +54,8 @@ export interface TextFieldProps {
   value: string;
   placeholder?: string;
   hint?: string;
+  /** Shown in place of the hint. */
+  error?: string;
   multiline?: boolean;
   rows?: number;
   onChange: (value: string) => void;

@@ -549,6 +549,16 @@ describe('a request as code', () => {
     );
   });
 
+  it('says that the scripts of the request are not in it', async () => {
+    show({
+      ...blank,
+      items: blank.items.map(item => ({ ...item, scripts: { before: { text: 'sign()' } } }))
+    });
+    act(() => openRequestCode(REF));
+    render(<TransferDialogs />);
+    expect(await screen.findByText(/has scripts, which this code does not run/)).toBeTruthy();
+  });
+
   it('says why a request cannot be written as code', async () => {
     show(editRequest(blank, 'r1', request => ({ ...request, url: 'ftp://a.test' })));
     act(() => openRequestCode(REF));

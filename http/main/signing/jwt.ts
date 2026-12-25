@@ -1,6 +1,5 @@
 import { constants, createHmac, sign, type KeyObject } from 'node:crypto';
-import { isRecord } from '@shared/utils/guards';
-import type { JwtAlgorithm } from '@ext/http/shared/signing';
+import { readJwtPart, type JwtAlgorithm, type JwtPart } from '@ext/http/shared/signing';
 import { parsePemPrivateKey, type SigningFailure } from './common';
 
 export type JwtKey =
@@ -62,18 +61,10 @@ function isJwtAlgorithm(value: string): value is JwtAlgorithm {
 
 function parseJsonObject(
   text: string,
-  label: string
+  label: JwtPart
 ): { ok: true; value: Record<string, unknown> } | SigningFailure {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { ok: false, message: `The JWT ${label} is not valid JSON.` };
-  }
-  if (!isRecord(parsed)) {
-    return { ok: false, message: `The JWT ${label} must be a JSON object.` };
-  }
-  return { ok: true, value: parsed };
+  const read = readJwtPart(text, label);
+  return read.ok ? read : { ok: false, message: read.problem };
 }
 
 function decodeSecret(

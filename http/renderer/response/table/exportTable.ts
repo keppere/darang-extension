@@ -1,7 +1,7 @@
 import { showSaveFileDialog, writeLocalFile } from '@host/renderer/files';
 import { generateExportData } from '@host/renderer/query';
 import { hostDialogs } from '@host/renderer/uiState';
-import { errorMessage } from '@shared/utils/errors';
+import { writeProblemText } from '@ext/http/shared/fileProblem';
 import type { ReplyRows } from '@ext/http/shared/replyTable';
 import { rowsAsJson } from '@ext/http/shared/tableValues';
 import { gridOfRows } from './gridOfRows';
@@ -49,6 +49,6 @@ export async function exportTable(
     });
     if (filePath !== undefined) await writeLocalFile(filePath, await contentOf(table, id));
   } catch (err) {
-    await hostDialogs.alert({ title: 'The rows were not saved', message: errorMessage(err) });
+    await hostDialogs.alert({ title: 'The rows were not saved', message: writeProblemText(err) });
   }
 }

@@ -27,6 +27,7 @@ import {
   type Snapshot
 } from '@ext/http/shared/folder/snapshot';
 import { findPlacesOfSecrets } from '@ext/http/shared/transfer/exportedSecrets';
+import { writeProblemText } from '@ext/http/shared/fileProblem';
 import { writeWholeFile } from '../wholeFile';
 import { hasCollection, looksLikeItem, onDisk, scanFolder, type FolderScan } from './scanFolder';
 
@@ -250,7 +251,9 @@ export class FolderDesk {
       } catch (err) {
         const before =
           index === 0 ? '' : ` ${index} of ${writes.length} files were written before.`;
-        throw new Error(`${path} was not written. ${errorMessage(err)}${before}`, { cause: err });
+        throw new Error(`${path} was not written. ${writeProblemText(err)}${before}`, {
+          cause: err
+        });
       }
     }
     // After the writes: a stop in between leaves a request twice, which the next read says, and never none.
@@ -259,7 +262,7 @@ export class FolderDesk {
         await rm(onDisk(root, path), { force: true });
       } catch (err) {
         throw new Error(
-          `Everything was written, but ${path} could not be removed. Remove it yourself. ${errorMessage(err)}`,
+          `Everything was written, but ${path} could not be removed. Remove it yourself. ${writeProblemText(err)}`,
           { cause: err }
         );
       }

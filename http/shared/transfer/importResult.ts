@@ -67,6 +67,8 @@ export type ExportNote =
   | { kind: 'folders-flattened'; count: number }
   | { kind: 'checks-omitted'; count: number }
   | { kind: 'sockets-omitted'; count: number }
+  /** Of a request written as code. */
+  | { kind: 'scripts-not-run' }
   /** The command takes them to an address the environment does not list. */
   | { kind: 'secrets-to-other-origin'; origin: string; names: readonly string[] };
 
@@ -217,6 +219,8 @@ export function exportNoteText(note: ExportNote): string {
       return `Left out the checks, captured values and scripts of ${plural(note.count, 'request', 'requests')}, which this format has no place for.`;
     case 'sockets-omitted':
       return `Left out ${plural(note.count, 'WebSocket request', 'WebSocket requests')}, which this format has no place for.`;
+    case 'scripts-not-run':
+      return 'The request has scripts, which this code does not run: what they set or change is not in it.';
     case 'secrets-to-other-origin':
       return `Check the address before you run it: ${note.origin} is not an address of this environment, and the command sends ${note.names.join(', ')} there.`;
     default:

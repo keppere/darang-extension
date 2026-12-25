@@ -3,8 +3,9 @@ import { errorMessage } from '@shared/utils/errors';
 import type { HttpBodyProblem, HttpReply } from '@ext/http/shared/send.types';
 import { FIRST_PART_BYTES, type BodyStore, type BodyWriter } from './bodyStore';
 import { contentKindOf, type ContentKind } from './contentKind';
+import { ExplainedError } from './connectionErrors';
 import { decodeBody } from './decodeBody';
-import { TimeoutError, type HopControl, type ReplyHead } from './hop';
+import type { HopControl, ReplyHead } from './hop';
 import type { KnownSecrets } from './knownSecrets';
 import { longestSecretBytes } from './maskedPart';
 
@@ -101,7 +102,7 @@ async function receive(
     if (follower?.isStopped) return { size, start };
     const cause: unknown = hop.signal.aborted ? hop.signal.reason : err;
     const message =
-      cause instanceof TimeoutError
+      cause instanceof ExplainedError
         ? cause.message
         : ((await hop.explainLoss(cause)) ??
           `The body could not be read to its end: ${errorMessage(cause)}`);

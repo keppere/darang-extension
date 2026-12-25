@@ -40,6 +40,26 @@ describe('SignInFields', () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>('Claims').value).toBe('{}');
   });
 
+  it('marks claims of a JWT that are no JSON, unless a variable is in them', () => {
+    render(
+      <StrictMode>
+        <Editor initial={changeSignInKind({ kind: 'none' }, 'jwt')} onAuth={() => undefined} />
+      </StrictMode>
+    );
+    const claims = screen.getByLabelText('Claims');
+    const type = (value: string) => fireEvent.change(claims, { target: { value } });
+    type('{"sub": }');
+    expect(screen.getByText('The JWT claims are not valid JSON.')).toBeTruthy();
+    type('[1]');
+    expect(screen.getByText('The JWT claims are not a JSON object.')).toBeTruthy();
+    type('{"sub": {{id}}}');
+    expect(screen.queryByText(/The JWT claims are/)).toBeNull();
+    type('{"sub": 1}');
+    expect(screen.queryByText(/The JWT claims are/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('More header fields'), { target: { value: '{' } });
+    expect(screen.getByText('The JWT header is not valid JSON.')).toBeTruthy();
+  });
+
   it('keeps the password on the way from Digest to NTLM, and asks for a domain', () => {
     const onAuth = vi.fn();
     const digest = { kind: 'digest', username: 'ada', password: '{{key}}' } as const;
