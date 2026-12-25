@@ -1,5 +1,6 @@
 import { certificateFilesOf, type HttpNetworkSettings } from './environment';
 import type { HttpBody } from './collection.types';
+import type { RequestProblem } from './send.types';
 
 /** Also of a path from another system: collections travel. */
 export const baseNameOf = (path: string): string => path.slice(path.search(/[^/\\]*$/));
@@ -9,6 +10,17 @@ export const ungrantedCertificates = (
   network: HttpNetworkSettings,
   granted: readonly string[]
 ): string[] => certificateFilesOf(network).filter(path => !granted.includes(path));
+
+/** The same as problems of a request. */
+export const certificateProblems = (
+  network: HttpNetworkSettings,
+  granted: readonly string[]
+): RequestProblem[] =>
+  ungrantedCertificates(network, granted).map(path => ({
+    kind: 'file-not-picked',
+    path,
+    place: 'environment'
+  }));
 
 /** The files a body would send. An empty path is a field whose file was not chosen yet. */
 export function filesOf(body: HttpBody | undefined): string[] {

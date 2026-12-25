@@ -8,8 +8,11 @@ and requests are in `shared/`; the collection document and its editor come next.
 - `shared/` holds the rules, with no I/O: the collection format and its repair, variables, URLs, headers, redirects, cookies, secret
   marking, `environmentRules.ts` (what may be saved) and `ipc.ts` (the `http:` channels).
 - `main/environmentStore.ts` reads and writes environments as sealed rows of the host's `connections` table.
-- `main/requestRunner.ts` fills a request in and hands it to the engine; `main/engineClient.ts` runs the engine's process.
-- `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands, one `ActiveSend` each), `sendRequest.ts`
+- `main/requestRunner.ts` fills a request in; `main/exchange.ts` passes it to the engine and the engine's questions to the user
+  (`main/conversations.ts`, on both sides of the process); `main/engineClient.ts` runs the engine's process.
+- `main/signIn.ts` is OAuth 2.0: `oauthCallback.ts` waits for the browser on this device, `tokens.ts` asks for tokens and renews them,
+  `tokenStore.ts` keeps them sealed. The formats are in `shared/oauth.ts`, the other sign-ins in `shared/signIn.ts`.
+- `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands), `sendRequest.ts`
   (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`
   (the body: decoded, kept as a file, read in masked parts). `network.ts` reads an environment's proxy and certificates once per send,
   `proxy.ts` connects through the proxy, `requestBody.ts` streams what is sent.
@@ -37,6 +40,9 @@ and requests are in `shared/`; the collection document and its editor come next.
   `localhost`.
 - **A file is read only if the user picked it on this device** in the system's dialog (`main/fileGrants.ts`): for a request by its id,
   for an environment when it is saved. A path in a collection, a synced environment or an IPC call is a claim, not a permission.
+- **Tokens stay on this device**, in the host's `connection_secrets`, and the window gets only `HttpSignInStatus`. Token requests go
+  through the engine like any other, without redirects or cookies. A sign-in address reaches the system browser only after
+  `isSafeSignInAddress`: it can come from someone else's collection. Text of a token server is masked before it is shown.
 - Cookies live in the engine's process, one jar per environment, and go with it. A list has no values; one is revealed at a time.
 - Tests drive the engine against servers on this machine (`main/engine/testing/`); `e2e/http-environment.spec.ts` in the host does it
   through the packaged extension.

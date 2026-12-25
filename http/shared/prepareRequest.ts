@@ -3,7 +3,7 @@ import { fillForm } from './fillForm';
 import { fillMultipart } from './fillMultipart';
 import { fillUrl } from './fillUrl';
 import { fillHeaders, isHeaderValue, type OutgoingHeader } from './headers';
-import { fillSignIn } from './signIn';
+import { fillSignIn, tokenSignInOf } from './signIn';
 import { plainText, type MarkedText } from './markedText';
 import type { BodyPiece } from './requestBody';
 import type { RequestProblem } from './send.types';
@@ -90,7 +90,9 @@ export function prepareRequest(
   if (!METHOD.test(method) || method.toUpperCase() === 'CONNECT') {
     problems.push({ kind: 'invalid-method', place: 'method' });
   }
-  const signIn = valueOf(fillSignIn(request.auth, scope, accessToken), 'sign-in');
+  // One that an own header replaces needs no token.
+  const auth = request.auth?.kind === 'oauth2' ? tokenSignInOf(request) : request.auth;
+  const signIn = valueOf(fillSignIn(auth, scope, accessToken), 'sign-in');
   const params = [...request.params, ...(signIn?.params ?? [])];
   const url = valueOf(fillUrl(request.url, params, scope), 'url');
   const headers = valueOf(fillHeaders(request.headers, scope), 'header');

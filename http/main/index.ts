@@ -14,7 +14,10 @@ export const httpMain = defineMainExtension({
       import('./mainEngine')
     ]);
     const engine = createMainEngine(ctx);
-    registerHttpHandlers(ctx.ipc, engine);
-    ctx.sessions.onCloseAll(() => engine.close());
+    const { cancelAll } = registerHttpHandlers(ctx.ipc, engine);
+    ctx.sessions.onCloseAll(() => {
+      cancelAll();
+      engine.close();
+    });
   }
 });

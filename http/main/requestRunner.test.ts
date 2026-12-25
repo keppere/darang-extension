@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
 import type { HttpSendRequest } from '../shared/send.types';
+import { createExchange } from './exchange';
 import { createRequestRunner } from './requestRunner';
+import type { TokenOutcome } from './tokens';
 
 function environment(): HttpEnvironment {
   const parsed = parseEnvironment({
@@ -31,16 +33,23 @@ function runner(openEnvironment = async () => environment()) {
     ofRequest: (requestId: string) => (requestId === 'r1' ? ['/home/me/a.txt'] : []),
     ofEnvironment: () => []
   };
+  const accessToken = vi.fn(async (): Promise<TokenOutcome> => ({ kind: 'cancelled' }));
+  const sendThroughEngine = createExchange({
+    engine,
+    allowOrigin,
+    log: { debug() {} },
+    userAgent: 'Darang/1'
+  });
   return {
     engine,
     allowOrigin,
+    accessToken,
     ...createRequestRunner({
       engine,
+      sendThroughEngine,
+      signIns: { accessToken },
       openEnvironment,
-      grantedFiles,
-      allowOrigin,
-      log: { debug() {} },
-      userAgent: 'Darang/1'
+      grantedFiles
     })
   };
 }

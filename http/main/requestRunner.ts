@@ -1,31 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
-import { bestEffort } from '@shared/utils/async';
-import type { Logger } from '@shared/utils/logger';
-import {
-  connectionOptions,
-  environmentSecretValues,
-  type HttpEnvironment
-} from '../shared/environment';
-import { maskHeader } from '../shared/headers';
-import { maskMarked, secretNamesIn } from '../shared/markedText';
-import { allowedOriginsOf, secretsToApprove } from '../shared/origins';
+import type { HttpEnvironment, SecretValue } from '../shared/environment';
+import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
 import { fillProblemText } from '../shared/fillProblemText';
+import { maskHeader } from '../shared/headers';
+import { maskMarked, secretNamesIn, secretText, type MarkedText } from '../shared/markedText';
+import { allowedOriginsOf, secretsToApprove } from '../shared/origins';
+import { prepareRequest } from '../shared/prepareRequest';
 import { shownBody, textsOf } from '../shared/requestBody';
-import { ungrantedCertificates, ungrantedFiles } from '../shared/fileGrants';
-import { prepareRequest, type Prepared, type PreparedRequest } from '../shared/prepareRequest';
 import type {
   HttpAnswer,
-  HttpAsk,
   HttpPreview,
   HttpSendOutcome,
   HttpSendRequest,
   RequestProblem
 } from '../shared/send.types';
+import { tokenSignInOf } from '../shared/signIn';
 import { createVariableScope } from '../shared/variables';
-import type { HttpRequestSettings } from '../shared/collection.types';
-import type { EngineRequest } from './engine/protocol';
+import { Conversations, type Turn } from './conversations';
 import type { EngineClient } from './engineClient';
+import type { FinalOutcome, OpenEnvironment, SendThroughEngine } from './exchange';
+import { ACCESS_TOKEN, effectiveAuth, type SignIns } from './signIn';
 
 const TEST_TIMEOUT_MS = 15_000;
 /** A test looks at the status only. */
@@ -33,23 +28,31 @@ const MAX_TEST_BYTES = 64 * 1024;
 
 export const MAX_BODY_BYTES = 200 * 1024 * 1024;
 
+/** Stands for a token while a request is checked or shown. */
+const PLACEHOLDER_TOKEN = secretText('token', ACCESS_TOKEN);
+
+const NOBODY_TO_ASK: Turn = {
+  signal: new AbortController().signal,
+  ask: async () => ({ isAllowed: false })
+};
+
 export interface RequestRunnerDeps {
-  engine: Pick<EngineClient, 'call' | 'cancel' | 'discard'>;
+  engine: Pick<EngineClient, 'discard'>;
+  sendThroughEngine: SendThroughEngine;
+  signIns: Pick<SignIns, 'accessToken'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
   /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
   grantedFiles: {
     ofRequest(requestId: string): string[];
     ofEnvironment(environmentId: string): string[];
   };
-  allowOrigin(environmentId: string, origin: string): Promise<void>;
-  userAgent: string;
-  log: Pick<Logger, 'debug'>;
 }
 
 export interface RequestRunner {
   send(request: HttpSendRequest): Promise<HttpSendOutcome>;
   answer(answer: HttpAnswer): Promise<HttpSendOutcome>;
   cancel(sendId: string): void;
+  cancelAll(): void;
   preview(request: Omit<HttpSendRequest, 'sendId'>): Promise<HttpPreview>;
   /** Whether anything answers at an environment's base URL. */
   test(
@@ -58,165 +61,116 @@ export interface RequestRunner {
   ): Promise<ConnectionTestResult>;
 }
 
-interface RunningSend {
-  environmentId?: string;
-  isCancelled: boolean;
-  /** What it waits for, when it is paused. */
-  question?: HttpAsk;
-}
-
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
-  const { engine } = deps;
-  const sends = new Map<string, RunningSend>();
+  const sends = new Conversations<FinalOutcome>();
 
-  async function prepare({
+  async function open({
     environmentId,
     request,
     collectionVariables
-  }: Omit<HttpSendRequest, 'sendId'>): Promise<{
-    environment?: HttpEnvironment;
-    prepared: Prepared;
-  }> {
+  }: Omit<HttpSendRequest, 'sendId'>) {
     const environment = environmentId ? await deps.openEnvironment(environmentId) : undefined;
+    const opened: OpenEnvironment | undefined =
+      environmentId && environment ? { id: environmentId, environment } : undefined;
     const scope = createVariableScope({
       environment,
       collection: { variables: collectionVariables }
     });
-    return { environment, prepared: prepareRequest(request, scope) };
-  }
-
-  function engineRequest(
-    request: PreparedRequest,
-    settings: HttpRequestSettings | undefined,
-    environment: HttpEnvironment | undefined,
-    maxBodyBytes: number
-  ): EngineRequest {
     return {
-      request,
-      connection: connectionOptions(settings, environment),
-      allowedOrigins: environment ? [...allowedOriginsOf(environment)] : [],
-      secrets: environment ? environmentSecretValues(environment) : [],
-      maxBodyBytes,
-      userAgent: deps.userAgent
+      opened,
+      scope,
+      request: { ...request, auth: effectiveAuth(request.auth, environment) }
     };
   }
 
-  const certificateProblems = (
-    environment: HttpEnvironment | undefined,
-    granted: readonly string[]
-  ): RequestProblem[] =>
-    environment
-      ? ungrantedCertificates(environment.network, granted).map(path => ({
-          kind: 'file-not-picked',
-          path,
-          place: 'environment'
-        }))
-      : [];
-
-  /** Waits for the next outcome of a send. A paused one stays known, for its answer. */
-  async function nextOutcome(
-    sendId: string,
-    send: RunningSend,
-    next: () => Promise<HttpSendOutcome>
-  ): Promise<HttpSendOutcome> {
-    let isPaused = false;
-    try {
-      const outcome = await next();
-      if (send.isCancelled) {
-        // It was cancelled while this was on its way, and nobody will ask for the body.
-        if (outcome.kind === 'reply') engine.discard([outcome.reply.replyId]);
-        return { kind: 'cancelled' };
-      }
-      if (outcome.kind === 'ask') {
-        isPaused = true;
-        send.question = outcome.ask;
-      }
-      return outcome;
-    } finally {
-      if (!isPaused) sends.delete(sendId);
+  async function run(sending: HttpSendRequest, turn: Turn): Promise<FinalOutcome> {
+    const { sendId, requestId } = sending;
+    const { opened, scope, request } = await open(sending);
+    turn.signal.throwIfAborted();
+    const granted = requestId ? deps.grantedFiles.ofRequest(requestId) : [];
+    const problems = ungrantedFiles(request.body, granted).map((path): RequestProblem => ({
+      kind: 'file-not-picked',
+      path,
+      place: 'body'
+    }));
+    if (opened) {
+      const picked = deps.grantedFiles.ofEnvironment(opened.id);
+      problems.push(...certificateProblems(opened.environment.network, picked));
     }
+    const signIn = tokenSignInOf(request);
+    // Everything else must be right before a token is asked for.
+    const checked = prepareRequest(request, scope, signIn && PLACEHOLDER_TOKEN);
+    if (!checked.ok) problems.unshift(...checked.problems);
+    if (problems.length > 0) return { kind: 'problems', problems };
+
+    let accessToken: MarkedText | undefined;
+    const moreSecrets: SecretValue[] = [];
+    if (signIn) {
+      const outcome = await deps.signIns.accessToken(
+        { id: sendId, auth: signIn, opened, scope },
+        turn
+      );
+      if (outcome.kind === 'failed') return { kind: 'failed', message: outcome.message, hops: [] };
+      if (outcome.kind !== 'token') return outcome;
+      const value = outcome.token.accessToken;
+      accessToken = secretText(value, ACCESS_TOKEN);
+      moreSecrets.push({ name: ACCESS_TOKEN, value });
+    }
+    const prepared = signIn ? prepareRequest(request, scope, accessToken) : checked;
+    if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
+    return deps.sendThroughEngine(
+      {
+        id: sendId,
+        request: prepared.request,
+        settings: request.settings,
+        opened,
+        usesCookies: true,
+        maxBodyBytes: MAX_BODY_BYTES,
+        moreSecrets
+      },
+      turn
+    );
   }
 
   return {
-    async send(sending) {
-      const { sendId, environmentId } = sending;
-      if (sends.has(sendId)) throw new Error('This request is already being sent.');
-      const send: RunningSend = { environmentId, isCancelled: false };
-      sends.set(sendId, send);
-      return nextOutcome(sendId, send, async () => {
-        const { requestId, request } = sending;
-        const granted = requestId ? deps.grantedFiles.ofRequest(requestId) : [];
-        const files = ungrantedFiles(request.body, granted).map((path): RequestProblem => {
-          return { kind: 'file-not-picked', path, place: 'body' };
-        });
-        const { environment, prepared } = await prepare(sending);
-        const { environmentId } = sending;
-        const environmentGrants = environmentId
-          ? deps.grantedFiles.ofEnvironment(environmentId)
-          : [];
-        files.push(...certificateProblems(environment, environmentGrants));
-        if (send.isCancelled) return { kind: 'cancelled' };
-        if (!prepared.ok) return { kind: 'problems', problems: [...prepared.problems, ...files] };
-        if (files.length > 0) return { kind: 'problems', problems: files };
-        const { settings } = request;
-        return engine.call('send', {
-          sendId,
-          request: {
-            ...engineRequest(prepared.request, settings, environment, MAX_BODY_BYTES),
-            cookieJarId: environmentId
-          }
-        });
-      });
-    },
-
-    async answer({ sendId, isAllowed, shouldRemember }) {
-      const send = sends.get(sendId);
-      const question = send?.question;
-      if (!send || !question) throw new Error('This request has ended.');
-      send.question = undefined;
-      const outcome = await nextOutcome(sendId, send, () =>
-        engine.call('answer', { sendId, isAllowed })
-      );
-      // Only now: the call fails when the question was no longer open.
-      const { environmentId } = send;
-      if (isAllowed && shouldRemember && question.canRemember && environmentId) {
-        await bestEffort(
-          deps.allowOrigin(environmentId, question.origin),
-          'remember an allowed origin',
-          deps.log
-        );
-      }
-      return outcome;
-    },
-
-    cancel(sendId) {
-      const send = sends.get(sendId);
-      if (!send) return;
-      send.isCancelled = true;
-      // Nothing waits for a paused one.
-      if (send.question) sends.delete(sendId);
-      engine.cancel(sendId);
-    },
+    send: async sending =>
+      sends.start(sending.sendId, async turn => {
+        try {
+          return await run(sending, turn);
+        } catch (err) {
+          if (turn.signal.aborted) return { kind: 'cancelled' };
+          throw err;
+        }
+      }),
+    answer: async ({ sendId, ...answer }) => sends.answer(sendId, answer),
+    cancel: sendId => sends.cancel(sendId),
+    cancelAll: () => sends.cancelAll(),
 
     async test(environment, grantedFiles) {
       const template = { method: 'GET', url: '{{baseUrl}}', params: [], headers: [] };
       if (environment.baseUrl === '') return { success: false, error: 'Enter a base URL to test.' };
       const prepared = prepareRequest(template, createVariableScope({ environment }));
       const [problem] = prepared.ok
-        ? certificateProblems(environment, grantedFiles)
+        ? certificateProblems(environment.network, grantedFiles)
         : prepared.problems;
       if (problem) return { success: false, error: fillProblemText(problem) };
       if (!prepared.ok) return { success: false, error: 'This environment cannot be tested.' };
-      const settings = { timeoutMs: TEST_TIMEOUT_MS, followRedirects: false };
-      const outcome = await engine.call('send', {
-        sendId: randomUUID(),
-        request: engineRequest(prepared.request, settings, environment, MAX_TEST_BYTES)
-      });
+      const outcome = await deps.sendThroughEngine(
+        {
+          id: randomUUID(),
+          request: prepared.request,
+          settings: { timeoutMs: TEST_TIMEOUT_MS, followRedirects: false },
+          opened: { id: '', environment },
+          usesCookies: false,
+          maxBodyBytes: MAX_TEST_BYTES
+        },
+        NOBODY_TO_ASK
+      );
       if (outcome.kind === 'failed') return { success: false, error: outcome.message };
       if (outcome.kind !== 'reply') return { success: false, error: 'The test did not finish.' };
       const { replyId, status, statusText, timings } = outcome.reply;
-      engine.discard([replyId]);
+      deps.engine.discard([replyId]);
       return {
         success: true,
         latencyMs: Math.round(timings.total),
@@ -224,8 +178,10 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       };
     },
 
-    async preview(request) {
-      const { environment, prepared } = await prepare(request);
+    async preview(previewed) {
+      const { opened, scope, request } = await open(previewed);
+      const token = tokenSignInOf(request) && PLACEHOLDER_TOKEN;
+      const prepared = prepareRequest(request, scope, token);
       if (!prepared.ok) return { ok: false, problems: prepared.problems };
       const { method, url, origin, headers, body } = prepared.request;
       const names = secretNamesIn(
@@ -240,7 +196,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         headers: headers.map(maskHeader),
         body: body && shownBody(body),
         secretsToApprove: secretsToApprove(origin, names, {
-          allowedOrigins: environment ? allowedOriginsOf(environment) : new Set()
+          allowedOrigins: opened ? allowedOriginsOf(opened.environment) : new Set()
         })
       };
     }
