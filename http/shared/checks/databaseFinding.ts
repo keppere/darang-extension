@@ -1,5 +1,5 @@
 import type { DatabaseCheck } from '../collection.types';
-import { databaseText, twiceIn } from '../databaseText';
+import { databaseText } from '../databaseText';
 import { compareDecimals, isDecimal } from './decimal';
 
 /** What a query found, as the driver gave it. */
@@ -79,7 +79,7 @@ export function databaseFinding(
   const [row] = found.rows;
   if (!row || row.length === 0) return problem('The query finds no row.');
   // Rows come by column name, so one of the two values is lost, and nothing tells which.
-  if (twiceIn(found.columns) === found.columns[0]) {
+  if (found.columns.indexOf(found.columns[0], 1) !== -1) {
     return problem(`Two columns are called "${found.columns[0]}". Give one another name with AS.`);
   }
   const [value] = row;

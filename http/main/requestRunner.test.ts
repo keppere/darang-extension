@@ -156,6 +156,28 @@ describe('createRequestRunner', () => {
     expect(() => query.valueFor('key')).toThrow('is the secret "key"');
   });
 
+  it('asks no database for a request nobody watches', async () => {
+    const { sendUnattended, engine, runQuery } = runner();
+    const reply = { kind: 'reply', reply: { replyId: 'r', status: 200 } };
+    engine.call.mockResolvedValue(reply as never);
+    const check = {
+      id: 'c',
+      kind: 'database' as const,
+      connectionId: 'db',
+      query: { text: 'SELECT 1' },
+      measure: 'first-value' as const,
+      operator: 'equals' as const,
+      expected: '1'
+    };
+    const { signal } = new AbortController();
+    await sendUnattended(sending('{{baseUrl}}', { checks: [check] }), {
+      signal,
+      approve: async () => true
+    });
+    expect(engine.call).toHaveBeenCalled();
+    expect(runQuery).not.toHaveBeenCalled();
+  });
+
   it('asks where a download goes once nothing is wrong, and sends nothing without an answer', async () => {
     const { send, cancel, engine, recordEnd } = runner();
     const chooseFile = vi.fn(async (): Promise<string | undefined> => undefined);

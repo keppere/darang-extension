@@ -105,7 +105,8 @@ export async function runDatabaseChecks(
     return masked.length > MAX_SHOWN ? `${masked.slice(0, MAX_SHOWN)}…` : masked;
   };
   const results: HttpCheckResult[] = [];
-  for (const [index, check] of checks.entries()) {
+  // The first one too many says so for all of them.
+  for (const [index, check] of checks.slice(0, MAX_DATABASE_CHECKS + 1).entries()) {
     const filled = fillExpected(check.expected, input.scope);
     const expected: MarkedText | undefined = 'value' in filled ? filled.value : undefined;
     const known =
