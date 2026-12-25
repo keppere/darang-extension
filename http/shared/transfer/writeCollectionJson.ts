@@ -13,6 +13,7 @@ import type {
 import { MAX_IMPORT_DEPTH } from './bounds';
 import type { CollectionExportResult, ExportNote } from './importResult';
 import { encodeTemplateQueryPart, splitUrlQueryAndFragment } from './textHelpers';
+import { writeSigningAuth } from './signingAuthJson';
 
 const COLLECTION_SCHEMA_V21 = 'https://schema.darang.app/collection/v2.1.0/collection.json';
 
@@ -96,6 +97,11 @@ function exportAuth(auth: HttpAuth | undefined): Record<string, unknown> | undef
             : [])
         ]
       };
+    case 'digest':
+    case 'jwt':
+    case 'aws':
+    case 'oauth1':
+      return writeSigningAuth(auth);
     case 'unsupported':
       return auth.original;
     default:

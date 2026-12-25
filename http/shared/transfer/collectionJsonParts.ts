@@ -9,6 +9,7 @@ import type {
 import { checkByteLimit, checkJsonDepth, MAX_IMPORT_DEPTH, sanitizeRecord } from './bounds';
 import type { ImportedScript } from './importResult';
 import { readDescription, readScalarText } from './textHelpers';
+import { readSigningAuth } from './signingAuthJson';
 
 export interface CollectionReadContext {
   nextId: number;
@@ -132,6 +133,8 @@ export function readV2Auth(
       };
     }
     default: {
+      const signing = readSigningAuth(type, readAuthKv(value[type]));
+      if (signing) return signing;
       const name = type || 'unknown';
       bumpCount(ctx.unsupportedAuth, name);
       return { kind: 'unsupported', original: sanitizeRecord(value) };

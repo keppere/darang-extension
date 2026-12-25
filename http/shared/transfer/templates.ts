@@ -33,6 +33,7 @@ function mapAuth(auth: HttpAuth, change: Change): HttpAuth {
     case 'inherit':
       return auth;
     case 'basic':
+    case 'digest':
       return { ...auth, username: change(auth.username), password: change(auth.password) };
     case 'bearer':
       return { ...auth, token: change(auth.token) };
@@ -47,6 +48,31 @@ function mapAuth(auth: HttpAuth, change: Change): HttpAuth {
         clientSecret: change(auth.clientSecret),
         scope: change(auth.scope),
         ...(auth.redirectUrl === undefined ? {} : { redirectUrl: change(auth.redirectUrl) })
+      };
+    case 'jwt':
+      return {
+        ...auth,
+        key: change(auth.key),
+        claims: change(auth.claims),
+        ...(auth.header === undefined ? {} : { header: change(auth.header) })
+      };
+    case 'aws':
+      return {
+        ...auth,
+        accessKeyId: change(auth.accessKeyId),
+        secretAccessKey: change(auth.secretAccessKey),
+        sessionToken: change(auth.sessionToken),
+        region: change(auth.region),
+        service: change(auth.service)
+      };
+    case 'oauth1':
+      return {
+        ...auth,
+        consumerKey: change(auth.consumerKey),
+        consumerSecret: change(auth.consumerSecret),
+        token: change(auth.token),
+        tokenSecret: change(auth.tokenSecret),
+        ...(auth.realm === undefined ? {} : { realm: change(auth.realm) })
       };
     case 'unsupported':
       return { ...auth, original: mapRecord(auth.original, change) };

@@ -221,7 +221,7 @@ describe('parseCurl', () => {
         '--unix-socket /var/run/docker.sock --dns-servers 1.1.1.1 --doh-url https://dns.test/dns-query',
         '--keepalive-time 30 --local-port 4000-4010',
         '--proto =https --proto-default https --proto-redir =https',
-        '--aws-sigv4 aws:amz:us-east-1:s3',
+        '--aws-sigv4 goog4:goog:us-east-1:s3',
         '--variable host=evil.test',
         '--expand-header "X-Host: {{host}}"',
         '--expand-url https://{{host}}/nope',
@@ -304,7 +304,7 @@ describe('parseCurl', () => {
     }
   });
 
-  it('makes -T PUT unless -X overrides it, and notes --digest/--ntlm/--negotiate without making -u Basic', () => {
+  it('makes -T PUT unless -X overrides it, and notes --ntlm/--negotiate without making -u Basic', () => {
     const putUpload = parseCurl('curl -T /tmp/a.bin https://a.test/up');
     expect(putUpload.ok).toBe(true);
     if (putUpload.ok) expect(putUpload.request.method).toBe('PUT');
@@ -313,7 +313,7 @@ describe('parseCurl', () => {
     expect(postUpload.ok).toBe(true);
     if (postUpload.ok) expect(postUpload.request.method).toBe('POST');
 
-    for (const flag of ['--digest', '--ntlm', '--negotiate']) {
+    for (const flag of ['--ntlm', '--negotiate']) {
       const res = parseCurl(`curl -u alice:secret ${flag} https://a.test/auth`);
       expect(res.ok).toBe(true);
       if (!res.ok) continue;

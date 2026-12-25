@@ -75,9 +75,26 @@ export function validateAuth(auth: HttpAuth | undefined): string | undefined {
         return 'API key authentication cannot contain control characters.';
       }
       return undefined;
+    case 'digest':
+      if (hasControlChar(auth.username) || hasControlChar(auth.password)) {
+        return 'Digest credentials cannot contain control characters.';
+      }
+      return undefined;
+    case 'aws':
+      return [
+        auth.accessKeyId,
+        auth.secretAccessKey,
+        auth.sessionToken,
+        auth.region,
+        auth.service
+      ].some(value => hasControlChar(value))
+        ? 'The AWS sign-in cannot contain control characters.'
+        : undefined;
     case 'none':
     case 'inherit':
     case 'oauth2':
+    case 'jwt':
+    case 'oauth1':
     case 'unsupported':
       return undefined;
     default:
@@ -266,9 +283,11 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
   if (auth) {
     switch (auth.kind) {
       case 'basic':
+      case 'digest':
         if (auth.username.includes(':')) {
           notes.push({ kind: 'basic-username-colon' });
         } else {
+          if (auth.kind === 'digest') args.push('--digest');
           args.push(`-u ${quotePosix(`${auth.username}:${auth.password}`)}`);
         }
         break;
@@ -286,6 +305,19 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
         } else {
           extraQuery = { name: auth.name, value: auth.value };
         }
+        break;
+      case 'aws':
+        args.push(
+          `--aws-sigv4 ${quotePosix(`aws:amz:${auth.region}:${auth.service}`)}`,
+          `-u ${quotePosix(`${auth.accessKeyId}:${auth.secretAccessKey}`)}`
+        );
+        if (auth.sessionToken !== '') {
+          args.push(`-H ${quotePosix(`X-Amz-Security-Token: ${auth.sessionToken}`)}`);
+        }
+        break;
+      case 'jwt':
+      case 'oauth1':
+        notes.push({ kind: 'signed-sign-in-omitted' });
         break;
       case 'oauth2':
         notes.push({ kind: 'oauth2-omitted' });

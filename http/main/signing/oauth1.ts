@@ -1,4 +1,5 @@
 import { createHmac, sign } from 'node:crypto';
+import type { OAuth1SignatureMethod } from '@ext/http/shared/signing';
 import {
   codePointCompare,
   decodePercentUtf8,
@@ -11,8 +12,6 @@ import {
   type SignedHeader,
   type SigningFailure
 } from './common';
-
-export type OAuth1SignatureMethod = 'HMAC-SHA1' | 'HMAC-SHA256' | 'RSA-SHA1' | 'PLAINTEXT';
 
 export type OAuth1Placement = 'header' | 'query' | 'form';
 

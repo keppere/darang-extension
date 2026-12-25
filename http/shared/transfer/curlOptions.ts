@@ -78,7 +78,6 @@ export const LONG_CONNECTION_FLAGS = new Set([
 ]);
 
 export const LONG_UNSUPPORTED_AUTH_FLAGS: Readonly<Record<string, string>> = {
-  '--digest': 'digest',
   '--ntlm': 'ntlm',
   '--ntlm-wb': 'ntlm',
   '--negotiate': 'negotiate'

@@ -6,6 +6,7 @@ import { fillHeaders, isHeaderValue, type OutgoingHeader } from './headers';
 import { fillSignIn, SIGN_IN_PARAM, tokenSignInOf } from './signIn';
 import { plainText, type MarkedText } from './markedText';
 import type { BodyPiece } from './requestBody';
+import type { PreparedSigning } from './signing';
 import type { RequestProblem } from './send.types';
 import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
 
@@ -16,6 +17,8 @@ export interface PreparedRequest {
   origin: string;
   headers: OutgoingHeader[];
   body?: BodyPiece[];
+  /** Signs each hop. What it adds is not in `url` and `headers` yet. */
+  signing?: PreparedSigning;
 }
 
 export type Prepared =
@@ -120,8 +123,16 @@ export function prepareRequest(
   const hasOwn = (name: string): boolean =>
     sent.some(header => header.name.toLowerCase() === name.toLowerCase());
   sent.push(...(signIn?.headers ?? []).filter(({ name }) => !hasOwn(name)));
+  const signing = hasOwn('Authorization') ? undefined : signIn?.signing;
   return {
     ok: true,
-    request: { method, url: url.url, origin: url.origin, headers: sent, body: body?.pieces }
+    request: {
+      method,
+      url: url.url,
+      origin: url.origin,
+      headers: sent,
+      body: body?.pieces,
+      signing
+    }
   };
 }

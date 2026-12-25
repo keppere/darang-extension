@@ -14,10 +14,12 @@ import {
   headerToSave,
   ownSignIn,
   setSignIn,
+  SIGN_IN_CREDENTIALS,
   signInToSave,
   withCredential,
   type CredentialField,
-  type SecretsToSave
+  type SecretsToSave,
+  type SignInCredential
 } from '@ext/http/shared/credentialFields';
 import { holdsLiteralCredential } from '@ext/http/shared/headers';
 import { inheritsSignIn } from '@ext/http/shared/signIn';
@@ -99,8 +101,13 @@ const heldOf = (
 export const heldHeader = (held: HeldCredentials, { id, value }: HttpField): string | undefined =>
   heldOf(held, headerField(id), value);
 
-export const heldSignIn = (held: HeldCredentials, auth: HttpAuth | undefined): string | undefined =>
-  heldOf(held, 'sign-in', credentialOf(auth));
+export const heldSignIn = (
+  held: HeldCredentials,
+  auth: HttpAuth | undefined
+): Partial<Record<SignInCredential, string>> =>
+  Object.fromEntries(
+    SIGN_IN_CREDENTIALS.map(field => [field, heldOf(held, field, credentialOf(auth, field))])
+  );
 
 /** The headers as they were typed. */
 export const shownHeaders = (headers: readonly HttpField[], held: HeldCredentials): HttpField[] =>
@@ -122,7 +129,9 @@ export function changeHeaders(
   const held = getHeld(place);
   const savedById = new Map(request.headers.map(header => [header.id, header]));
   const shownById = new Map(shownHeaders(request.headers, held).map(row => [row.id, row]));
-  const nextHeld: Partial<Record<CredentialField, string>> = { 'sign-in': held['sign-in'] };
+  const nextHeld: Partial<Record<CredentialField, string>> = Object.fromEntries(
+    SIGN_IN_CREDENTIALS.map(field => [field, held[field]])
+  );
 
   const saved = headers.map(header => {
     const field = headerField(header.id);
@@ -147,19 +156,26 @@ export function changeHeaders(
   );
 }
 
-/** Changes everything of a sign-in but its credential. */
+/** Changes everything of a sign-in but its credentials. */
 export function changeSignIn({ collectionId, itemId }: CredentialPlace, auth: HttpAuth): void {
-  if (credentialOf(auth) === undefined) {
-    const place = { collectionId, itemId };
-    setHeld(place, { ...getHeld(place), 'sign-in': undefined });
-  }
+  const place = { collectionId, itemId };
+  const gone = SIGN_IN_CREDENTIALS.filter(field => credentialOf(auth, field) === undefined);
+  setHeld(place, {
+    ...getHeld(place),
+    ...Object.fromEntries(gone.map(field => [field, undefined]))
+  });
   editCollection(collectionId, collection => setSignIn(collection, itemId, auth));
 }
 
-export function changeCredential(place: CredentialPlace, auth: HttpAuth, text: string): void {
+export function changeCredential(
+  place: CredentialPlace,
+  auth: HttpAuth,
+  text: string,
+  field: SignInCredential = 'sign-in'
+): void {
   const { saved, held } = gateCredential(text);
-  setHeld(place, { ...getHeld(place), 'sign-in': held });
-  changeSignIn(place, withCredential(auth, saved));
+  setHeld(place, { ...getHeld(place), [field]: held });
+  changeSignIn(place, withCredential(auth, saved, field));
 }
 
 interface Unsaved extends SecretsToSave {
@@ -170,18 +186,18 @@ interface Unsaved extends SecretsToSave {
 function unsavedOf(collection: HttpCollection, place: CredentialPlace, held: HeldCredentials) {
   const unsaved: Unsaved[] = [];
   const auth = ownSignIn(collection, place.itemId);
-  const credential = auth && credentialOf(auth);
-  if (auth && credential !== undefined) {
-    const text = heldSignIn(held, auth) ?? credential;
-    if (hasLiteralText(text)) {
-      unsaved.push({ field: 'sign-in', text, ...signInToSave(auth, text) });
+  const typed = heldSignIn(held, auth);
+  for (const field of auth ? SIGN_IN_CREDENTIALS : []) {
+    const text = typed[field] ?? credentialOf(auth, field);
+    if (auth && text !== undefined && hasLiteralText(text)) {
+      unsaved.push({ field, text, ...signInToSave(auth, text, field) });
     }
   }
   const request = place.itemId === undefined ? undefined : findRequest(collection, place.itemId);
   for (const saved of request?.request.headers ?? []) {
-    const typed = heldHeader(held, saved);
-    const header = { ...saved, value: typed ?? saved.value };
-    if (typed === undefined && !holdsLiteralCredential(header)) continue;
+    const typedHeader = heldHeader(held, saved);
+    const header = { ...saved, value: typedHeader ?? saved.value };
+    if (typedHeader === undefined && !holdsLiteralCredential(header)) continue;
     unsaved.push({ field: headerField(header.id), text: header.value, ...headerToSave(header) });
   }
   return unsaved;
@@ -193,9 +209,12 @@ function writeTemplate(
   field: CredentialField,
   template: string
 ): HttpCollection {
-  if (field === 'sign-in') {
+  const signInField = SIGN_IN_CREDENTIALS.find(known => known === field);
+  if (signInField) {
     const auth = ownSignIn(collection, itemId);
-    return auth ? setSignIn(collection, itemId, withCredential(auth, template)) : collection;
+    return auth
+      ? setSignIn(collection, itemId, withCredential(auth, template, signInField))
+      : collection;
   }
   if (itemId === undefined) return collection;
   return editRequest(collection, itemId, request => ({

@@ -1,5 +1,9 @@
 import type { HttpAuth } from '@ext/http/shared/collection.types';
-import { credentialOf, withCredential } from '@ext/http/shared/credentialFields';
+import {
+  credentialOf,
+  SIGN_IN_CREDENTIALS,
+  withCredential
+} from '@ext/http/shared/credentialFields';
 
 export const SIGN_IN_LABELS: Record<HttpAuth['kind'], string> = {
   inherit: 'Inherit',
@@ -8,6 +12,10 @@ export const SIGN_IN_LABELS: Record<HttpAuth['kind'], string> = {
   bearer: 'Bearer token',
   'api-key': 'API key',
   oauth2: 'OAuth 2.0',
+  digest: 'Digest',
+  jwt: 'JWT, signed here',
+  aws: 'AWS Signature',
+  oauth1: 'OAuth 1.0',
   unsupported: 'Unknown to this version'
 };
 
@@ -18,7 +26,11 @@ export const SIGN_IN_KINDS: readonly EditableSignIn[] = [
   'basic',
   'bearer',
   'api-key',
-  'oauth2'
+  'oauth2',
+  'digest',
+  'jwt',
+  'aws',
+  'oauth1'
 ];
 
 function emptySignIn(kind: EditableSignIn): HttpAuth {
@@ -27,6 +39,7 @@ function emptySignIn(kind: EditableSignIn): HttpAuth {
     case 'inherit':
       return { kind };
     case 'basic':
+    case 'digest':
       return { kind, username: '', password: '' };
     case 'bearer':
       return { kind, token: '' };
@@ -42,11 +55,35 @@ function emptySignIn(kind: EditableSignIn): HttpAuth {
         clientSecret: '',
         scope: ''
       };
+    case 'jwt':
+      return { kind, algorithm: 'HS256', key: '', claims: '{}', lifetimeSeconds: 300 };
+    case 'aws':
+      return {
+        kind,
+        accessKeyId: '',
+        secretAccessKey: '',
+        sessionToken: '',
+        region: '',
+        service: ''
+      };
+    case 'oauth1':
+      return {
+        kind,
+        signatureMethod: 'HMAC-SHA1',
+        placement: 'header',
+        consumerKey: '',
+        consumerSecret: '',
+        token: '',
+        tokenSecret: ''
+      };
     default:
       return kind satisfies never;
   }
 }
 
-/** Another way to sign in, with the credential of the one before. */
+/** Another way to sign in, with the credentials of the one before. */
 export const changeSignInKind = (auth: HttpAuth, kind: EditableSignIn): HttpAuth =>
-  withCredential(emptySignIn(kind), credentialOf(auth) ?? '');
+  SIGN_IN_CREDENTIALS.reduce(
+    (next, field) => withCredential(next, credentialOf(auth, field) ?? '', field),
+    emptySignIn(kind)
+  );

@@ -179,7 +179,7 @@ function makeCases(): Array<{ label: string; collection: HttpCollection }> {
             request: {
               auth: {
                 kind: 'unsupported',
-                original: { type: 'awsv4', awsv4: [{ key: 'region', value: 'us-east-1' }] }
+                original: { type: 'edgegrid', edgegrid: [{ key: 'region', value: 'us-east-1' }] }
               }
             }
           })

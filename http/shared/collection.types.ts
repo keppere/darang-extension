@@ -1,3 +1,5 @@
+import type { JwtAlgorithm, OAuth1SignatureMethod } from './signing';
+
 /**
  * A collection of requests, saved as one JSON document. `items` is flat and every nested list entry has an id, because a
  * merge of two devices' edits works per id. The long-text keys are named `text` and `markdown`, which merge by character.
@@ -162,7 +164,55 @@ export type HttpAuth =
   | { kind: 'bearer'; token: string }
   | { kind: 'api-key'; placement: 'header' | 'query'; name: string; value: string }
   | HttpOAuth2
+  | HttpDigest
+  | HttpJwt
+  | HttpAwsSignature
+  | HttpOAuth1
   | Unsupported;
+
+export interface HttpDigest {
+  kind: 'digest';
+  username: string;
+  password: string;
+}
+
+/** A token this device signs, sent as `Bearer`. */
+export interface HttpJwt {
+  kind: 'jwt';
+  algorithm: JwtAlgorithm;
+  /** A shared secret, or a private key in PEM. */
+  key: string;
+  /** The shared secret is written in Base64. */
+  isKeyBase64?: boolean;
+  /** The text of a JSON object, and so is `header`. */
+  claims: string;
+  header?: string;
+  /** Adds `iat` and `exp` to claims that have none. */
+  lifetimeSeconds?: number;
+}
+
+/** AWS Signature Version 4. */
+export interface HttpAwsSignature {
+  kind: 'aws';
+  accessKeyId: string;
+  secretAccessKey: string;
+  /** Empty for a key that lasts. */
+  sessionToken: string;
+  region: string;
+  service: string;
+}
+
+export interface HttpOAuth1 {
+  kind: 'oauth1';
+  signatureMethod: OAuth1SignatureMethod;
+  placement: 'header' | 'query';
+  consumerKey: string;
+  /** A private key in PEM for `RSA-SHA1`. */
+  consumerSecret: string;
+  token: string;
+  tokenSecret: string;
+  realm?: string;
+}
 
 export interface HttpOAuth2 {
   kind: 'oauth2';

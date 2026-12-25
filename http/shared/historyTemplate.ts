@@ -70,6 +70,7 @@ class LiteralMask {
   auth(auth: HttpAuth): HttpAuth {
     switch (auth.kind) {
       case 'basic':
+      case 'digest':
         return {
           ...auth,
           username: isTokenAlone(auth.username, auth.password)
@@ -83,6 +84,25 @@ class LiteralMask {
         return { ...auth, value: this.mask(auth.value) };
       case 'oauth2':
         return { ...auth, clientSecret: this.mask(auth.clientSecret) };
+      case 'jwt':
+        return {
+          ...auth,
+          key: this.mask(auth.key),
+          claims: this.jsonText(auth.claims),
+          header: auth.header === undefined ? undefined : this.jsonText(auth.header)
+        };
+      case 'aws':
+        return {
+          ...auth,
+          secretAccessKey: this.mask(auth.secretAccessKey),
+          sessionToken: this.mask(auth.sessionToken)
+        };
+      case 'oauth1':
+        return {
+          ...auth,
+          consumerSecret: this.mask(auth.consumerSecret),
+          tokenSecret: this.mask(auth.tokenSecret)
+        };
       case 'none':
       case 'inherit':
       case 'unsupported':

@@ -12,6 +12,7 @@ import {
   SHORT_SKIP_VALUE_OPTIONS
 } from './curlOptions';
 import type { ImportNote } from './importResult';
+import { readAwsScheme, type CurlAuthScheme } from './curlSignIn';
 
 export interface ParsedCurlState {
   explicitMethod?: string;
@@ -19,6 +20,7 @@ export interface ParsedCurlState {
   useHead: boolean;
   hasUploadFile: boolean;
   hasUnsupportedAuth: boolean;
+  authScheme?: CurlAuthScheme;
   onlyFirstCommand: boolean;
   url?: string;
   urlQueries: string[];
@@ -97,6 +99,8 @@ function applySpecialOption(state: ParsedCurlState, opt: string, value: string):
       state.filePathsCleared++;
       return;
     case '--aws-sigv4':
+      state.authScheme = readAwsScheme(value);
+      if (state.authScheme) return;
       state.hasUnsupportedAuth = true;
       state.notes.push({ kind: 'unsupported-auth', name: 'aws-sigv4' });
       return;

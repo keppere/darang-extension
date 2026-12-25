@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import type { HttpAuth, HttpCollection } from '@ext/http/shared/collection.types';
-import { credentialOf, ownSignIn } from '@ext/http/shared/credentialFields';
+import { credentialOf, ownSignIn, SIGN_IN_CREDENTIALS } from '@ext/http/shared/credentialFields';
 import { signInAbove, type SignInSource } from '@ext/http/shared/signIn';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { useEnvironmentsStore } from '../environments.store';
@@ -65,13 +65,15 @@ export function SignInSection({ place, collection, environmentId, problem }: Sig
   const above = inherited(collection, itemId, environment);
   const used = auth.kind === 'inherit' ? above.auth : auth;
   const typed = heldSignIn(held, auth);
-  const isInCollection = typed === undefined && hasLiteralText(credentialOf(auth) ?? '');
+  const typedFields = SIGN_IN_CREDENTIALS.filter(field => typed[field] !== undefined);
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || typed === undefined || environmentId === undefined) return;
+    if (event.key !== 'Enter' || typedFields.length === 0 || environmentId === undefined) return;
     if (event.ctrlKey || event.metaKey || !(event.target instanceof HTMLInputElement)) return;
     // A failure leaves the note with its button, which says why when it is used.
-    void bestEffort(saveCredential(place, 'sign-in', environmentId), 'save a credential', log);
+    for (const field of typedFields) {
+      void bestEffort(saveCredential(place, field, environmentId), 'save a credential', log);
+    }
   };
   const isFromEnvironment = auth.kind === 'inherit' && used === environment?.auth;
   return (
@@ -84,14 +86,18 @@ export function SignInSection({ place, collection, environmentId, problem }: Sig
       />
       <SignInFields
         auth={auth}
-        typedCredential={typed}
+        typed={typed}
         onChange={next => changeSignIn(place, next)}
-        onCredentialChange={text => changeCredential(place, auth, text)}
-        credentialNote={
-          (typed !== undefined || isInCollection) && (
-            <CredentialNote place={place} field="sign-in" isInCollection={isInCollection} />
-          )
-        }
+        onCredentialChange={(field, text) => changeCredential(place, auth, text, field)}
+        credentialNote={field => {
+          const isInCollection =
+            typed[field] === undefined && hasLiteralText(credentialOf(auth, field) ?? '');
+          return (
+            (typed[field] !== undefined || isInCollection) && (
+              <CredentialNote place={place} field={field} isInCollection={isInCollection} />
+            )
+          );
+        }}
       />
       {used?.kind === 'oauth2' && (
         <OAuthStatus
@@ -100,7 +106,7 @@ export function SignInSection({ place, collection, environmentId, problem }: Sig
             auth: isFromEnvironment ? undefined : used,
             collectionVariables: collection.variables
           }}
-          isSecretUnsaved={typed !== undefined}
+          isSecretUnsaved={typedFields.length > 0}
         />
       )}
     </div>

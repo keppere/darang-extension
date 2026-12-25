@@ -1,4 +1,9 @@
-import { gateCredential, withCredential } from '@ext/http/shared/credentialFields';
+import {
+  credentialOf,
+  gateCredential,
+  SIGN_IN_CREDENTIALS,
+  withCredential
+} from '@ext/http/shared/credentialFields';
 import { SectionHeading, type SectionProps } from '@host/renderer/connectionDialog';
 import { Toggle } from '@host/renderer/ui';
 import { SignInFields } from '../signIn/SignInFields';
@@ -7,7 +12,7 @@ import type { EnvironmentDraft } from './environmentDraft';
 
 /** How requests sign in that say nothing else, and whether to ask before some of them. */
 export function EnvironmentSignInSection({
-  draft: { auth, typedCredential, asksBeforeChanges },
+  draft: { auth, typedCredentials, asksBeforeChanges },
   patch,
   identity
 }: SectionProps<EnvironmentDraft>) {
@@ -19,20 +24,27 @@ export function EnvironmentSignInSection({
         onChange={next =>
           patch({
             auth: next,
-            ...(next.kind === 'none' && { typedCredential: undefined })
+            typedCredentials: Object.fromEntries(
+              SIGN_IN_CREDENTIALS.filter(field => credentialOf(next, field) !== undefined).map(
+                field => [field, typedCredentials[field]]
+              )
+            )
           })
         }
       />
       <SignInFields
         auth={auth}
-        typedCredential={typedCredential}
+        typed={typedCredentials}
         onChange={next => patch({ auth: next })}
-        onCredentialChange={text => {
+        onCredentialChange={(field, text) => {
           const { saved, held } = gateCredential(text);
-          patch({ auth: withCredential(auth, saved), typedCredential: held });
+          patch({
+            auth: withCredential(auth, saved, field),
+            typedCredentials: { ...typedCredentials, [field]: held }
+          });
         }}
-        credentialNote={
-          typedCredential !== undefined && (
+        credentialNote={field =>
+          typedCredentials[field] !== undefined && (
             <span className="field__hint">It is added to Secrets when you save.</span>
           )
         }

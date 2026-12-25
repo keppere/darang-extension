@@ -15,6 +15,7 @@ import {
 import { tokenizeCurl } from './curlTokenizer';
 import type { RequestImportResult } from './importResult';
 import { moveRequestSecrets } from './moveSecrets';
+import { curlSignIn } from './curlSignIn';
 
 function handleLongOption(
   state: ParsedCurlState,
@@ -36,6 +37,10 @@ function handleLongOption(
   }
   if (name === '--location' || name === '--follow') {
     state.settings.followRedirects = true;
+    return index + 1;
+  }
+  if (name === '--digest') {
+    state.authScheme = { kind: 'digest' };
     return index + 1;
   }
   if (Object.hasOwn(LONG_UNSUPPORTED_AUTH_FLAGS, name)) {
@@ -204,7 +209,11 @@ export function parseCurl(input: unknown): RequestImportResult {
           : body
             ? 'POST'
             : 'GET');
-  const auth = state.hasUnsupportedAuth && state.auth?.kind === 'basic' ? undefined : state.auth;
+  const { auth, headers } = curlSignIn(
+    state.hasUnsupportedAuth && state.auth?.kind === 'basic' ? undefined : state.auth,
+    state.authScheme,
+    state.headers
+  );
   const hasSettings =
     state.settings.timeoutMs !== undefined || state.settings.followRedirects !== undefined;
 
@@ -212,7 +221,7 @@ export function parseCurl(input: unknown): RequestImportResult {
     method,
     url,
     params,
-    headers: state.headers,
+    headers,
     ...(body ? { body } : {}),
     ...(auth ? { auth } : {}),
     ...(hasSettings ? { settings: state.settings } : {})

@@ -45,6 +45,9 @@ export interface MoveSecretsOptions {
 const URL_USERINFO = /^([^/?#\\]*:\/\/)([^/?#\\]+)@([\s\S]*)$/;
 const AUTH_SCHEME = /^([A-Za-z][\w-]*)(\s+)([\s\S]+)$/;
 
+const moved = (template: string, name: string, allocator: SecretAllocator): string =>
+  hasLiteralText(template) ? replaceLiteralStretches(template, name, allocator) : template;
+
 export function moveAuthSecrets(
   auth: HttpAuth | undefined,
   allocator: SecretAllocator
@@ -78,6 +81,22 @@ export function moveAuthSecrets(
       return {
         ...auth,
         clientSecret: replaceLiteralStretches(auth.clientSecret, 'oauthClientSecret', allocator)
+      };
+    case 'digest':
+      return { ...auth, password: moved(auth.password, 'digestPassword', allocator) };
+    case 'jwt':
+      return { ...auth, key: moved(auth.key, 'jwtKey', allocator) };
+    case 'aws':
+      return {
+        ...auth,
+        secretAccessKey: moved(auth.secretAccessKey, 'awsSecretAccessKey', allocator),
+        sessionToken: moved(auth.sessionToken, 'awsSessionToken', allocator)
+      };
+    case 'oauth1':
+      return {
+        ...auth,
+        consumerSecret: moved(auth.consumerSecret, 'oauthConsumerSecret', allocator),
+        tokenSecret: moved(auth.tokenSecret, 'oauthTokenSecret', allocator)
       };
     case 'unsupported':
       return { ...auth, original: moveUnsupportedAuthSecrets(auth.original, allocator) };

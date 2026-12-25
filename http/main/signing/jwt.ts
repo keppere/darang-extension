@@ -1,24 +1,7 @@
 import { constants, createHmac, sign, type KeyObject } from 'node:crypto';
 import { isRecord } from '@shared/utils/guards';
+import type { JwtAlgorithm } from '@ext/http/shared/signing';
 import { parsePemPrivateKey, type SigningFailure } from './common';
-
-export const JWT_ALGORITHMS = [
-  'HS256',
-  'HS384',
-  'HS512',
-  'RS256',
-  'RS384',
-  'RS512',
-  'PS256',
-  'PS384',
-  'PS512',
-  'ES256',
-  'ES384',
-  'ES512',
-  'EdDSA'
-] as const;
-
-export type JwtAlgorithm = (typeof JWT_ALGORITHMS)[number];
 
 export type JwtKey =
   { kind: 'secret'; secret: string; encoding?: 'utf8' | 'base64' } | { kind: 'pem'; pem: string };

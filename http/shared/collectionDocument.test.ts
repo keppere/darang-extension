@@ -37,7 +37,7 @@ describe('reading and writing a collection', () => {
       version: 1,
       color: 'blue',
       variables: [{ id: 'v', name: 'host', value: 'a.test', enabled: false, hint: 1 }],
-      auth: { kind: 'jwt', algorithm: 'RS256' },
+      auth: { kind: 'hawk', algorithm: 'RS256' },
       items: [
         { ...folder('f'), docs: { markdown: '# F', pinned: true }, icon: 'x' },
         request('r', 'f', {
@@ -74,7 +74,7 @@ describe('reading and writing a collection', () => {
       items: [
         { ...folder('f'), auth: lookalike, future: lookalike },
         request('r', 'f', {
-          auth: { kind: 'jwt', nested: lookalike },
+          auth: { kind: 'hawk', nested: lookalike },
           body: { kind: 'multipart', parts: [{ id: 'p', ...lookalike }], future: lookalike },
           future: lookalike
         }),

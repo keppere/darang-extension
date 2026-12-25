@@ -103,6 +103,18 @@ export function decodePercentUtf8(text: string, plusAsSpace = false): string {
   return parts.join('');
 }
 
+/** A field of one line drops the line breaks of a key pasted into it, and a key inside JSON has them as `\\n`. */
+function withLineBreaks(pem: string): string {
+  const text = pem.trim().replaceAll('\\n', '\n');
+  const oneLine = /^(-----BEGIN [A-Z ]+-----)([A-Za-z0-9+/=\s]+)(-----END [A-Z ]+-----)$/.exec(
+    text
+  );
+  if (!oneLine) return text;
+  const [, begin, body, end] = oneLine;
+  const lines = body.replace(/\s+/g, '').match(/.{1,64}/g) ?? [];
+  return [begin, ...lines, end, ''].join('\n');
+}
+
 /** Parses an unencrypted PEM private key (PKCS#1, PKCS#8, or SEC1), refusing encrypted or invalid keys without echoing key text. */
 export function parsePemPrivateKey(pem: string): { ok: true; key: KeyObject } | SigningFailure {
   if (pem.trim() === '') {
@@ -118,7 +130,7 @@ export function parsePemPrivateKey(pem: string): { ok: true; key: KeyObject } | 
     return { ok: false, message: 'A private PEM key is required to sign, not a public key.' };
   }
   try {
-    return { ok: true, key: createPrivateKey({ key: pem, format: 'pem' }) };
+    return { ok: true, key: createPrivateKey({ key: withLineBreaks(pem), format: 'pem' }) };
   } catch {
     return {
       ok: false,

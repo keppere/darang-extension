@@ -9,14 +9,26 @@ import { hasLiteralText, parseTemplate, VARIABLE_REFERENCE } from './variables';
  * A collection is synced and exported as plain text, so a credential typed into one of its fields is held back from it
  * until it is a secret of an environment. These are the fields that have one: that of a sign-in, and headers by id.
  */
-export type CredentialField = 'sign-in' | `header:${string}`;
+export type CredentialField = SignInCredential | `header:${string}`;
+
+/** Most sign-ins have one. That of AWS has a session token too, and that of OAuth 1.0 the secret of its token. */
+export const SIGN_IN_CREDENTIALS = ['sign-in', 'sign-in-token'] as const;
+export type SignInCredential = (typeof SIGN_IN_CREDENTIALS)[number];
 
 export const headerField = (id: string): CredentialField => `header:${id}`;
 
-/** The template in the one field of a sign-in that takes a credential. */
-export function credentialOf(auth: HttpAuth | undefined): string | undefined {
+/** The template in a field of a sign-in that takes a credential; `undefined` when it has no such field. */
+export function credentialOf(
+  auth: HttpAuth | undefined,
+  field: SignInCredential = 'sign-in'
+): string | undefined {
+  if (field === 'sign-in-token') {
+    if (auth?.kind === 'aws') return auth.sessionToken;
+    return auth?.kind === 'oauth1' ? auth.tokenSecret : undefined;
+  }
   switch (auth?.kind) {
     case 'basic':
+    case 'digest':
       return auth.password;
     case 'bearer':
       return auth.token;
@@ -24,6 +36,12 @@ export function credentialOf(auth: HttpAuth | undefined): string | undefined {
       return auth.value;
     case 'oauth2':
       return auth.clientSecret;
+    case 'jwt':
+      return auth.key;
+    case 'aws':
+      return auth.secretAccessKey;
+    case 'oauth1':
+      return auth.consumerSecret;
     case undefined:
     case 'none':
     case 'inherit':
@@ -34,9 +52,18 @@ export function credentialOf(auth: HttpAuth | undefined): string | undefined {
   }
 }
 
-export function withCredential(auth: HttpAuth, credential: string): HttpAuth {
+export function withCredential(
+  auth: HttpAuth,
+  credential: string,
+  field: SignInCredential = 'sign-in'
+): HttpAuth {
+  if (field === 'sign-in-token') {
+    if (auth.kind === 'aws') return { ...auth, sessionToken: credential };
+    return auth.kind === 'oauth1' ? { ...auth, tokenSecret: credential } : auth;
+  }
   switch (auth.kind) {
     case 'basic':
+    case 'digest':
       return { ...auth, password: credential };
     case 'bearer':
       return { ...auth, token: credential };
@@ -44,6 +71,12 @@ export function withCredential(auth: HttpAuth, credential: string): HttpAuth {
       return { ...auth, value: credential };
     case 'oauth2':
       return { ...auth, clientSecret: credential };
+    case 'jwt':
+      return { ...auth, key: credential };
+    case 'aws':
+      return { ...auth, secretAccessKey: credential };
+    case 'oauth1':
+      return { ...auth, consumerSecret: credential };
     case 'none':
     case 'inherit':
     case 'unsupported':
@@ -96,14 +129,19 @@ function toSave(template: string, move: (allocator: SecretAllocator) => string):
   };
 }
 
-export const signInToSave = (auth: HttpAuth, credential: string): SecretsToSave =>
+export const signInToSave = (
+  auth: HttpAuth,
+  credential: string,
+  field: SignInCredential = 'sign-in'
+): SecretsToSave =>
   toSave(credential, allocator => {
-    // Its user name is saved already, so only the credential is looked at.
-    const alone: HttpAuth =
-      auth.kind === 'basic'
-        ? { ...auth, username: '', password: credential }
-        : withCredential(auth, credential);
-    return credentialOf(moveAuthSecrets(alone, allocator)) ?? '';
+    // The other fields are saved already, so only this credential is looked at.
+    let alone: HttpAuth =
+      auth.kind === 'basic' || auth.kind === 'digest' ? { ...auth, username: '' } : auth;
+    for (const each of SIGN_IN_CREDENTIALS) {
+      alone = withCredential(alone, each === field ? credential : '', each);
+    }
+    return credentialOf(moveAuthSecrets(alone, allocator), field) ?? '';
   });
 
 /** Keeps `Bearer`, and the names of cookies. A header that was renamed after its credential was typed is all secret. */

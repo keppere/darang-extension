@@ -1,6 +1,12 @@
 import { randomUUID } from 'crypto';
 import type { HttpAuth } from '../shared/collection.types';
-import { credentialOf, gateCredential, withCredential } from '../shared/credentialFields';
+import {
+  credentialOf,
+  gateCredential,
+  withCredential,
+  SIGN_IN_CREDENTIALS,
+  type SignInCredential
+} from '../shared/credentialFields';
 import type { DbEnvironment } from '@shared/types/connection.types';
 import {
   requestSync,
@@ -72,7 +78,14 @@ function closedSummary(
 /** For the window: without a credential that is no reference, and without what this version cannot read. */
 function shownSignIn(auth: HttpAuth | undefined): HttpAuth | undefined {
   if (auth?.kind === 'unsupported') return { kind: 'unsupported', original: {} };
-  return auth && withCredential(auth, gateCredential(credentialOf(auth) ?? '').saved);
+  return (
+    auth &&
+    SIGN_IN_CREDENTIALS.reduce<HttpAuth>(
+      (shown, field) =>
+        withCredential(shown, gateCredential(credentialOf(auth, field) ?? '').saved, field),
+      auth
+    )
+  );
 }
 
 function changedSignIn(
@@ -81,7 +94,9 @@ function changedSignIn(
 ): HttpAuth | undefined {
   if (!auth || auth.kind === 'unsupported') return stored;
   if (auth.kind === 'none' || auth.kind === 'inherit') return undefined;
-  if (gateCredential(credentialOf(auth) ?? '').held !== undefined) {
+  const isHeld = (field: SignInCredential): boolean =>
+    gateCredential(credentialOf(auth, field) ?? '').held !== undefined;
+  if (SIGN_IN_CREDENTIALS.some(isHeld)) {
     throw new Error('Keep the password, token or key of the sign-in as a secret.');
   }
   return auth;
