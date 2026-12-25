@@ -9,12 +9,12 @@ import type { CurlExportResult, ExportNote } from './importResult';
 import { encodeTemplateQueryPart, splitUrlQueryAndFragment } from './textHelpers';
 
 /** Matches RFC 9110 header/method tokens; rejects `@file`, whitespace, colons and control bytes. */
-const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+export const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 /** Matches plain `type/subtype` media types so multipart `;type=` cannot inject extra attributes. */
 const PLAIN_MEDIA_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
 const GLOB_CHARS = /[{}[\]]/;
 
-function hasControlChar(value: string, allowTab = false): boolean {
+export function hasControlChar(value: string, allowTab = false): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
     if (allowTab && code === 9) continue;
@@ -32,7 +32,7 @@ export function quotePosix(value: string): string {
   return `'${safe.replaceAll("'", "'\\''")}'`;
 }
 
-function checkUrlScheme(url: string): string | undefined {
+export function checkUrlScheme(url: string): string | undefined {
   const trimmed = url.trim();
   const schemeWithSlashes = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(trimmed);
   if (schemeWithSlashes) {
@@ -57,7 +57,7 @@ function checkUrlScheme(url: string): string | undefined {
   return undefined;
 }
 
-function validateAuth(auth: HttpAuth | undefined): string | undefined {
+export function validateAuth(auth: HttpAuth | undefined): string | undefined {
   if (!auth) return undefined;
   switch (auth.kind) {
     case 'basic':
@@ -85,14 +85,14 @@ function validateAuth(auth: HttpAuth | undefined): string | undefined {
   }
 }
 
-function formatPlainDecimalSeconds(timeoutMs: number): string {
+export function formatPlainDecimalSeconds(timeoutMs: number): string {
   if (timeoutMs === 0) return '0';
   const seconds = timeoutMs / 1000;
   if (seconds >= 1e15) return BigInt(Math.trunc(seconds)).toString();
   return seconds.toFixed(9).replace(/\.?0+$/, '');
 }
 
-function plainMediaType(contentType: string | undefined): string | undefined {
+export function plainMediaType(contentType: string | undefined): string | undefined {
   if (!contentType) return undefined;
   const trimmed = contentType.trim();
   return PLAIN_MEDIA_TYPE.test(trimmed) ? trimmed : undefined;
@@ -108,7 +108,7 @@ function isSafeFormValue(value: string): boolean {
   );
 }
 
-function appendQueryParams(
+export function appendQueryParams(
   baseUrl: string,
   params: readonly HttpField[],
   extraQuery?: { name: string; value: string }
@@ -135,7 +135,7 @@ function appendQueryParams(
   return `${beforeQuery}?${combined}${fragment}`;
 }
 
-function hasEnabledContentType(headers: readonly HttpField[]): boolean {
+export function hasEnabledContentType(headers: readonly HttpField[]): boolean {
   return headers.some(
     header => header.enabled !== false && header.name.trim().toLowerCase() === 'content-type'
   );

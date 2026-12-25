@@ -56,6 +56,7 @@ export type ExportNote =
   | { kind: 'multipart-part-name-equals'; name: string }
   | { kind: 'content-type-dropped'; name: string }
   | { kind: 'header-dropped'; name: string }
+  | { kind: 'restricted-header-omitted'; name: string }
   | { kind: 'unsupported-items-skipped'; count: number }
   | { kind: 'folders-flattened'; count: number };
 
@@ -188,6 +189,8 @@ export function exportNoteText(note: ExportNote): string {
       return `Dropped content type for "${note.name}" because it cannot be represented safely in cURL.`;
     case 'header-dropped':
       return `Dropped header "${note.name}" because its name is not a valid HTTP header token.`;
+    case 'restricted-header-omitted':
+      return `Omitted header "${note.name}" because the target HTTP client refuses to set it.`;
     case 'unsupported-items-skipped':
       return `Skipped ${plural(note.count, 'unsupported item', 'unsupported items')} during export.`;
     case 'folders-flattened':
