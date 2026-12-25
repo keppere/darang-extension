@@ -65,9 +65,9 @@ import { usePreview } from './usePreview';
 import { variableHints, type VariableHint } from './variableMarks';
 
 const SECTIONS: { id: SectionId; label: string }[] = [
+  { id: 'messages', label: 'Messages' },
   { id: 'params', label: 'Params' },
   { id: 'headers', label: 'Headers' },
-  { id: 'messages', label: 'Messages' },
   { id: 'body', label: 'Body' },
   { id: 'sign-in', label: 'Sign-in' },
   { id: 'checks', label: 'Checks' },
@@ -85,8 +85,8 @@ const OF_REPLY: ReadonlySet<SectionId> = new Set(['body', 'checks', 'captures', 
 const sectionsOf = ({ socket }: HttpRequestTemplate) =>
   SECTIONS.filter(({ id }) => !(socket ? OF_REPLY : OF_SOCKET).has(id));
 
-const firstSection = ({ socket, body }: HttpRequestTemplate): SectionId =>
-  socket ? 'messages' : body ? 'body' : 'params';
+/** Of one that is no WebSocket. */
+const firstSection = ({ body }: HttpRequestTemplate): SectionId => (body ? 'body' : 'params');
 
 const NO_PROBLEMS: readonly RequestProblem[] = [];
 
@@ -365,7 +365,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const captured = useCaptured(environmentId);
   const preview = usePreview(collection, requestId, environmentId, captured);
-  const [chosenSection, setSection] = useState<SectionId>(() => firstSection(item.request));
+  const [chosen, setChosen] = useState<{ section: SectionId; isSocket: boolean }>();
   const [unsavedUrl, setUnsavedUrl] = useState<UnsavedUrl>();
   const bodyDrafts = useRef<BodyDrafts>({});
   const hintOf = useMemo(
@@ -375,9 +375,11 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const problems = preview?.ok === false ? preview.problems : NO_PROBLEMS;
   const { request } = item;
   const { socket } = request;
-  const section = sectionsOf(request).some(({ id }) => id === chosenSection)
-    ? chosenSection
-    : firstSection(request);
+  const isSocket = socket !== undefined;
+  const [initial] = useState(() => firstSection(request));
+  // The sections of the one say nothing about the other.
+  const section = chosen?.isSocket === isSocket ? chosen.section : isSocket ? 'messages' : initial;
+  const setSection = (next: SectionId) => setChosen({ section: next, isSocket });
   const live = running?.live;
   const edits = useRequestEdits(requestRef, socket);
   const isUntouched = request.url === '' && ended?.result.kind !== 'problems';

@@ -1,4 +1,3 @@
-import { clamp } from '@shared/utils/math';
 import {
   LIVE_LIMITS,
   type LiveEntry,
@@ -91,7 +90,7 @@ export class LiveLog {
   /** The entries from `from` on, or from the first that is left. */
   read(from: number): LivePage {
     const { firstId, next: nextId } = this;
-    const start = clamp(Math.trunc(from) || 0, firstId, nextId);
+    const start = Math.min(Math.max(Math.trunc(from) || 0, firstId), nextId);
     const entries: LiveEntry[] = [];
     for (let id = start; id < nextId && entries.length < LIVE_LIMITS.page; id += 1) {
       const entry = this.entries.get(id);

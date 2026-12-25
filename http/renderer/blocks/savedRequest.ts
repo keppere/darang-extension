@@ -25,6 +25,7 @@ export interface CollectionSource {
 
 export const NO_COLLECTION =
   'The collection of this request is not here. It was deleted, or it is in another workspace.';
+const ONLY_IN_ITS_TAB = 'This request opens a WebSocket, which works only in its own tab.';
 const NO_REQUEST = 'This request is not in its collection any more.';
 export const NO_ENVIRONMENT = 'The environment of this request is not here. Choose another one.';
 
@@ -45,6 +46,7 @@ export function savedRequest(
   }
   const item = findRequest(parsed.collection, requestId);
   if (!item) return { kind: 'missing', message: NO_REQUEST };
+  if (item.request.socket) return { kind: 'missing', message: ONLY_IN_ITS_TAB };
   return {
     kind: 'found',
     collectionId,

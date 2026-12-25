@@ -12,12 +12,14 @@ import {
 import { showInCollection } from '../collections/collectionTabs';
 import { MethodLabel } from '../collections/MethodLabel';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
+import { LiveLogView } from '../live/LiveLogView';
 import { AskPanel } from '../request/AskPanel';
 import { hasHeldCredentials } from '../request/heldCredentials.store';
 import { sendingOf } from '../request/sendingOf';
 import {
   answerSend,
   cancelSend,
+  stopLive,
   dropSends,
   startSend,
   useRequestSend,
@@ -143,7 +145,11 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
             />
           )}
           {running ? (
-            <Button size="sm" icon={<Square size={12} />} onClick={() => cancelSend(blockRef)}>
+            <Button
+              size="sm"
+              icon={<Square size={12} />}
+              onClick={() => (running.live ? stopLive(blockRef) : cancelSend(blockRef))}
+            >
               Stop
             </Button>
           ) : (
@@ -185,10 +191,18 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
       )}
       {running && !running.ask && (
         <p role="status" className="text-text-secondary px-3 pb-3 text-xs">
-          Sending…
+          {running.live ? 'Receiving events…' : 'Sending…'}
         </p>
       )}
-      {ended ? (
+      {running?.live ? (
+        <div className="border-border-subtle flex h-80 flex-col border-t">
+          <LiveLogView
+            key={running.live.liveId}
+            liveId={running.live.liveId}
+            nextId={running.live.nextId}
+          />
+        </div>
+      ) : ended ? (
         <div
           className={`border-border-subtle flex h-80 flex-col border-t ${running ? 'opacity-50' : ''}`}
           data-testid="http-block-reply"
