@@ -1,5 +1,5 @@
 import { errorMessage } from '@shared/utils/errors';
-import { sleep } from '@shared/utils/async';
+import { sleep, untilAborted } from '@shared/utils/async';
 import type { Logger } from '@shared/utils/logger';
 import type { EndedRun } from '@ext/http/shared/run/exportRun';
 import type {
@@ -41,16 +41,6 @@ export interface CollectionRunInput {
   start: HttpRunStart;
   opened: OpenEnvironment | undefined;
   rows: RunRows | undefined;
-}
-
-/** Rejects when the signal aborts, without waiting for work that takes a moment to notice. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const leave = (): void => reject(signal.reason as Error);
-    if (signal.aborted) leave();
-    signal.addEventListener('abort', leave, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', leave));
-  });
 }
 
 const lengthOf = ({ failure, notes }: Pick<HttpRunEntry, 'failure' | 'notes'>): number =>
