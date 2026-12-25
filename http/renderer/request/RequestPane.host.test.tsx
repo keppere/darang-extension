@@ -45,7 +45,11 @@ vi.mock('@host/renderer/textEditor', () => ({
 
 import { serializeCollection } from '@ext/http/shared/collectionDocument';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
-import { getOpenCollection, showCollection } from '../collections/collections.store';
+import {
+  editCollection,
+  getOpenCollection,
+  showCollection
+} from '../collections/collections.store';
 import { chooseEnvironment } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { dropHeldCredentials } from './heldCredentials.store';
@@ -301,4 +305,16 @@ it('previews once the user stops typing', async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('marks the scripts part when an import kept some, and shows them there', async () => {
+  const collection = getOpenCollection('c1')!.collection;
+  const importedScripts = [{ listen: 'test', text: 'kept()' }];
+  const items = collection.items.map(item => ({ ...item, importedScripts }));
+  show();
+  expect(screen.queryByRole('img', { name: /scripts from an import/ })).toBeNull();
+  act(() => editCollection('c1', now => ({ ...now, items })));
+  expect(screen.getByRole('img', { name: /scripts from an import/ })).toBeTruthy();
+  goTo(/Scripts/);
+  expect((await screen.findByTestId('http-imported-scripts')).textContent).toContain('kept()');
 });

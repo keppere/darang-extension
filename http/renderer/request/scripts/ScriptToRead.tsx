@@ -1,5 +1,4 @@
-import { SCRIPT_PHASE_LABELS } from '@ext/http/shared/scripts/scriptTexts';
-import type { ReviewedScript } from './scriptReview.store';
+import type { ReactNode } from 'react';
 import { shownScript } from './shownScript';
 
 const lineCount = (text: string): string => {
@@ -7,21 +6,28 @@ const lineCount = (text: string): string => {
   return `${count.toLocaleString('en')} ${count === 1 ? 'line' : 'lines'}`;
 };
 
+export interface ScriptToReadProps {
+  /** When it runs, or was meant to. */
+  label: string;
+  text: string;
+  /** Of the requests that have it. */
+  requestNames: readonly string[];
+  action?: ReactNode;
+}
+
 /** A script from somewhere else, whole, for the user to read. */
-export function ScriptToRead({
-  script: { phase, text, requestNames }
-}: {
-  script: ReviewedScript;
-}) {
+export function ScriptToRead({ label, text, requestNames, action }: ScriptToReadProps) {
   const shown = shownScript(text);
-  const label = SCRIPT_PHASE_LABELS[phase];
   const names = requestNames.map(name => shownScript(name || 'Untitled')).join(', ');
   return (
     <section className="flex flex-col gap-1" data-testid="http-script-to-read">
       <h3 className="text-text-primary m-0 text-sm font-semibold break-words">{names}</h3>
-      <p className="text-text-secondary m-0 text-xs">
-        {label}, {lineCount(shown)}, {text.length.toLocaleString('en')} characters
-      </p>
+      <div className="flex items-center gap-1">
+        <p className="text-text-secondary m-0 text-xs">
+          {label}, {lineCount(shown)}, {text.length.toLocaleString('en')} characters
+        </p>
+        {action}
+      </div>
       {/* Whole and wrapped, so that nothing is out of sight in a box of its own. */}
       <pre
         role="region"

@@ -3,8 +3,10 @@ import type { ScriptPhase } from '@ext/http/shared/scripts/script.types';
 import { scriptDeclarations } from '@ext/http/shared/scripts/scriptApi';
 import { SCRIPT_EXAMPLES, withExample } from '@ext/http/shared/scripts/scriptExamples';
 import { SCRIPT_PHASE_LABELS } from '@ext/http/shared/scripts/scriptTexts';
+import type { ImportedScript } from '@ext/http/shared/transfer/importResult';
 import { Button } from '@host/renderer/ui';
 import { LazyTextBox } from '../LazyTextBox';
+import { ImportedScripts } from './ImportedScripts';
 import { isSameScript, noteTyped } from './typedScripts';
 
 const EXPOSED_AS: Record<ScriptPhase, string> = {
@@ -54,7 +56,7 @@ interface ScriptEditorProps {
 function ScriptEditor({ phase, text, onEdit, onSend }: ScriptEditorProps) {
   const label = SCRIPT_PHASE_LABELS[phase];
   return (
-    <section aria-label={label} className="flex min-h-48 flex-1 flex-col gap-1.5">
+    <section aria-label={label} className="flex min-h-48 shrink-0 grow flex-col gap-1.5">
       <div className="flex shrink-0 flex-wrap items-center gap-1">
         <h3 className="text-text-primary m-0 mr-auto text-xs font-semibold">{label}</h3>
         <span className="text-text-muted text-xs">Add an example:</span>
@@ -87,7 +89,10 @@ function ScriptEditor({ phase, text, onEdit, onSend }: ScriptEditorProps) {
 
 export interface ScriptsSectionProps {
   requestId: string;
+  requestName: string;
   scripts: HttpScripts | undefined;
+  /** Those an import kept, which never run. */
+  imported: readonly ImportedScript[];
   /** A WebSocket has no reply to run one after. */
   isSocket: boolean;
   onChange: (phase: ScriptPhase, text: string) => void;
@@ -97,7 +102,9 @@ export interface ScriptsSectionProps {
 /** The code of a request. What is typed here may run on this device without a question. */
 export function ScriptsSection({
   requestId,
+  requestName,
   scripts,
+  imported,
   isSocket,
   onChange,
   onSend
@@ -117,9 +124,11 @@ export function ScriptsSection({
     );
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    // As tall as what is in it, for the section around it to scroll: squeezed, one editor would lie over the other's help.
+    <div className="flex shrink-0 grow flex-col gap-4">
       {editorOf('before')}
       {!isSocket && editorOf('after')}
+      <ImportedScripts scripts={imported} ownerName={requestName} />
     </div>
   );
 }

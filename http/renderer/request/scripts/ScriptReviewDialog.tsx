@@ -1,3 +1,4 @@
+import { SCRIPT_PHASE_LABELS } from '@ext/http/shared/scripts/scriptTexts';
 import { Button, Dialog } from '@host/renderer/ui';
 import type { ReviewPurpose, ScriptReview } from './scriptReview.store';
 import { ScriptToRead } from './ScriptToRead';
@@ -39,8 +40,13 @@ export function ScriptReviewDialog({ review }: { review: ScriptReview }) {
             name. It has no access to files, and no network of its own.
           </p>
         </div>
-        {scripts.map(script => (
-          <ScriptToRead key={`${script.phase}:${script.text}`} script={script} />
+        {scripts.map(({ phase, text, requestNames }) => (
+          <ScriptToRead
+            key={`${phase}:${text}`}
+            label={SCRIPT_PHASE_LABELS[phase]}
+            text={text}
+            requestNames={requestNames}
+          />
         ))}
       </Dialog.Body>
       <Dialog.Footer>

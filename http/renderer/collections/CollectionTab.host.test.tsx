@@ -123,6 +123,14 @@ describe('the collection tab', () => {
     expect(rowNames()).toEqual(['Users', 'List', 'Health']);
   });
 
+  it('shows the scripts an import kept with it', () => {
+    const importedScripts = [{ listen: 'prerequest', text: 'forAll()' }];
+    show({ ...sample(), importedScripts } as HttpCollection);
+    renderTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Collection settings' }));
+    expect(screen.getByTestId('http-imported-scripts').textContent).toContain('forAll()');
+  });
+
   it('searches', () => {
     show(sample());
     renderTab();
