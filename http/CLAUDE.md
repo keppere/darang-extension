@@ -11,7 +11,8 @@ and requests are in `shared/`; the collection document and its editor come next.
 - `main/requestRunner.ts` fills a request in and hands it to the engine; `main/engineClient.ts` runs the engine's process.
 - `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands, one `ActiveSend` each), `sendRequest.ts`
   (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`
-  (the body: decoded, kept as a file, read in masked parts).
+  (the body: decoded, kept as a file, read in masked parts). `network.ts` reads an environment's proxy and certificates once per send,
+  `proxy.ts` connects through the proxy, `requestBody.ts` streams what is sent.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -30,6 +31,13 @@ and requests are in `shared/`; the collection document and its editor come next.
   `http:answer` gives the next one. An answer nobody gives is a no. An origin that holds a secret is never remembered.
 - A send ends in exactly one outcome, also after a cancel, a time limit or the end of the process, and gives back its place in the
   queue. Bodies are private files under `<userData>/http-replies/`, unmasked, and go with the process that made them.
+- **Network settings fail closed.** A proxy, CA file or client certificate that cannot be used stops the send: nothing goes around it.
+  A `createConnection` on a request needs `agent` left out, because with `agent: false` Node ignores it and dials the target itself. A
+  TLS connection to a proxy, or through one, always gets `identityOptions`: Node otherwise checks for the name in `Host`, or for
+  `localhost`.
+- **A file is read only if the user picked it on this device** in the system's dialog (`main/fileGrants.ts`): for a request by its id,
+  for an environment when it is saved. A path in a collection, a synced environment or an IPC call is a claim, not a permission.
+- Cookies live in the engine's process, one jar per environment, and go with it. A list has no values; one is revealed at a time.
 - Tests drive the engine against servers on this machine (`main/engine/testing/`); `e2e/http-environment.spec.ts` in the host does it
   through the packaged extension.
 - No other API client's product name in code, UI text, tests or fixtures.
