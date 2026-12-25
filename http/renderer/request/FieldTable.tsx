@@ -43,7 +43,7 @@ export function FieldTable({
     onChange([...fields, { id, name: '', value: '' }]);
   };
   const columns = hasDescriptions
-    ? 'grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)_1.75rem]'
+    ? 'grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_1.75rem] @lg:grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)_1.75rem]'
     : 'grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_1.75rem]';
   const listId = nameSuggestions && `http-${label.toLowerCase().replace(/\s+/g, '-')}-names`;
   return (
@@ -87,15 +87,17 @@ export function FieldTable({
                 onChange={event => change(field.id, { value: event.target.value })}
               />
               {hasDescriptions && (
-                <Input
-                  size="sm"
-                  aria-label={`Description of ${what}`}
-                  placeholder="Description"
-                  value={field.description ?? ''}
-                  onChange={event =>
-                    change(field.id, { description: event.target.value || undefined })
-                  }
-                />
+                <div className="hidden @lg:block">
+                  <Input
+                    size="sm"
+                    aria-label={`Description of ${what}`}
+                    placeholder="Description"
+                    value={field.description ?? ''}
+                    onChange={event =>
+                      change(field.id, { description: event.target.value || undefined })
+                    }
+                  />
+                </div>
               )}
               <Button
                 variant="icon"

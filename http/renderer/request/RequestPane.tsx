@@ -6,7 +6,7 @@ import type {
 } from '@ext/http/shared/collection.types';
 import { editDocs, editRequest, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
 import type { RequestProblem } from '@ext/http/shared/send.types';
-import { Tab, Tabs } from '@host/renderer/ui';
+import { Badge, Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
 import { useCollectionView } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
@@ -14,6 +14,7 @@ import { ResponsePane } from '../response/ResponsePane';
 import { SignInSection } from '../signIn/SignInSection';
 import { AskPanel } from './AskPanel';
 import { BodySection } from './BodySection';
+import { isProduction } from './confirmChange';
 import { DocsSection } from './DocsSection';
 import { HeadersSection } from './HeadersSection';
 import { NameField } from './NameField';
@@ -148,14 +149,17 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
       data-testid="http-request-pane"
       onKeyDown={handleKeyDown}
     >
-      <div className="flex shrink-0 flex-col gap-1 p-3 pb-1">
-        <NameField
-          label="Request name"
-          name={item.name}
-          onRename={name =>
-            editCollection(collectionId, current => renameItem(current, requestId, name))
-          }
-        />
+      <div className="@container flex shrink-0 flex-col gap-1 p-3 pb-1">
+        <div className="flex items-center gap-2">
+          <NameField
+            label="Request name"
+            name={item.name}
+            onRename={name =>
+              editCollection(collectionId, current => renameItem(current, requestId, name))
+            }
+          />
+          {isProduction(environment) && <Badge variant="error">Production</Badge>}
+        </div>
         <RequestBar
           requestRef={requestRef}
           request={request}
@@ -181,25 +185,27 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
         label="Resize the request and its reply"
         top={
           <>
-            <Tabs value={section} onChange={value => isSection(value) && setSection(value)}>
-              {SECTIONS.map(({ id, label }) => {
-                const count = countIn(id, item);
-                const hasProblem = problems.some(problem => sectionOf(problem) === id);
-                return (
-                  <Tab key={id} value={id}>
-                    {label}
-                    {count > 0 && <span className="text-text-muted ml-1 text-xs">{count}</span>}
-                    {hasProblem && (
-                      <span className="text-error ml-1" title="Something here cannot be sent">
-                        •
-                      </span>
-                    )}
-                  </Tab>
-                );
-              })}
-            </Tabs>
+            <div className="shrink-0 overflow-x-auto">
+              <Tabs value={section} onChange={value => isSection(value) && setSection(value)}>
+                {SECTIONS.map(({ id, label }) => {
+                  const count = countIn(id, item);
+                  const hasProblem = problems.some(problem => sectionOf(problem) === id);
+                  return (
+                    <Tab key={id} value={id} className="px-2.5! whitespace-nowrap">
+                      {label}
+                      {count > 0 && <span className="text-text-muted ml-1 text-xs">{count}</span>}
+                      {hasProblem && (
+                        <span className="text-error ml-1" title="Something here cannot be sent">
+                          •
+                        </span>
+                      )}
+                    </Tab>
+                  );
+                })}
+              </Tabs>
+            </div>
             <div
-              className="flex min-h-0 flex-1 flex-col overflow-auto p-3"
+              className="@container flex min-h-0 flex-1 flex-col overflow-auto p-3"
               data-testid={`http-section-${section}`}
             >
               {views[section]()}

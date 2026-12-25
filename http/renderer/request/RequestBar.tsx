@@ -1,6 +1,6 @@
 import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
-import { Badge, Button, Select } from '@host/renderer/ui';
+import { Button, Select } from '@host/renderer/ui';
 import { isProduction } from './confirmChange';
 import type { RequestRef } from './sends.store';
 import { UrlField } from './UrlField';
@@ -39,9 +39,8 @@ export function RequestBar({
     <div
       data-testid="http-request-bar"
       data-production={isMarked || undefined}
-      className={`flex items-start gap-2 rounded-md border p-1.5 ${isMarked ? 'border-error bg-error-subtle' : 'border-transparent'}`}
+      className={`flex flex-wrap items-start justify-between gap-2 rounded-md border p-1.5 ${isMarked ? 'border-error bg-error-subtle' : 'border-transparent'}`}
     >
-      {isMarked && <Badge>Production</Badge>}
       <div className="w-28 shrink-0">
         <Select
           size="sm"
@@ -52,7 +51,7 @@ export function RequestBar({
           onChange={event => onChange({ method: event.target.value })}
         />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="order-last min-w-0 basis-full @lg:order-none @lg:flex-1 @lg:basis-0">
         <UrlField
           key={requestRef.requestId}
           requestRef={requestRef}

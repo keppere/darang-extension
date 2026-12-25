@@ -41,7 +41,7 @@ export function CollectionSettings({
   const folder = item?.kind === 'folder' ? item : undefined;
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4"
+      className="@container flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4"
       data-testid="http-collection-settings"
     >
       <div className="flex items-center justify-between gap-2">
