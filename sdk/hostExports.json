@@ -418,6 +418,7 @@
       "warnStep"
     ],
     "@host/main/dbTunnels": [
+      "TUNNEL_LEASE_DIALECT",
       "getConnectionCapabilities"
     ],
     "@host/main/define": [

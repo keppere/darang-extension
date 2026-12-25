@@ -139,7 +139,7 @@ type TunnelMatch = (config: ConnectionConfig) => {
 interface TunnelledConnection extends HostConnectionSummary {
     tunnelTarget?: string;
 }
-/** The saved connections that reach their database through a saved host's or cluster's tunnel. */
+/** The saved connections, and other kinds' items with a `route`, that go through a saved host's or cluster's tunnel. */
 declare function connectionsTunnelledThrough(match: TunnelMatch): readonly TunnelledConnection[];
 /** `connectionsTunnelledThrough`, kept current. `match` must be stable (a module function, or memoised). */
 declare function useConnectionsTunnelledThrough(match: TunnelMatch | undefined): readonly TunnelledConnection[];

@@ -150,7 +150,7 @@ declare const SealedConnectionStore: {
 };
 
 /** Secrets of a saved connection kept on this device only (a sign-in token). They follow the master key by themselves. */
-declare const connectionSecrets: Pick<typeof ConnectionSecretStore, 'read' | 'write' | 'remove'>;
+declare const connectionSecrets: Readonly<Pick<typeof ConnectionSecretStore, 'read' | 'write' | 'remove'>>;
 /** Ask for a sync cycle after a local change to a sealed row (debounced by the sync service). */
 declare function requestSync(delayMs: number): void;
 

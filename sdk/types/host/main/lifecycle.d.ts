@@ -1,7 +1,7 @@
 import { MainExtension } from '@host/shared/extension';
 import { Logger } from '@shared/utils/logger';
 import { ExtensionIpc } from '@host/main/ipc';
-import { DbTunnelProvider } from '@host/main/dbTunnels';
+import { DbTunnelProvider, LeaseTunnel } from '@host/main/dbTunnels';
 import { MainAi } from '@host/main/ai';
 import { ForkOptions, UtilityProcess } from 'electron';
 import { D as DialectMainPack } from '../../chunks/dialectPacks-IgNfFOnb.js';
@@ -33,8 +33,10 @@ interface MainContext {
     sessions: {
         onCloseAll(closeAll: () => void): Disposable;
     };
+    /** `register` provides a way for connections to reach their server; `lease` borrows one for a request. */
     tunnels: {
         register(provider: DbTunnelProvider): Disposable;
+        lease: LeaseTunnel;
     };
     /** The assistant's access to the extension's kind and its tools for it. */
     ai: MainAi;

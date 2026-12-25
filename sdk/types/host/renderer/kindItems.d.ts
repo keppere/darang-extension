@@ -1,4 +1,4 @@
-import { DbEnvironment } from '@shared/types/connection.types';
+import { DbEnvironment, TunnelRoute } from '@shared/types/connection.types';
 
 /** One saved item of an extension kind (a remote host), as Home, the navigator and the assistant see it. */
 interface KindItem {
@@ -17,6 +17,8 @@ interface KindItem {
     readOnly?: boolean;
     /** Its secrets are sealed under a master key this device has not unlocked: it cannot be saved. */
     locked?: boolean;
+    /** The saved host or cluster it is reached through, for a kind whose items can be: that host or cluster lists it as a user. */
+    route?: TunnelRoute;
     /** Whether a search text (lower-cased, trimmed, not empty) finds it. */
     matches: (query: string) => boolean;
 }
