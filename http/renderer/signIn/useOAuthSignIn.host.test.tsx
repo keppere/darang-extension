@@ -79,8 +79,8 @@ it('goes on with a sign-in while something else is shown, and shows its end to w
   expect(back.current.error).toBe('The user said no.');
 });
 
-it('ends an earlier sign-in that listens at the same address, and one the user cancels', () => {
-  const at = (clientId: string) =>
+it('ends an earlier sign-in that listens at the same port, and one the user cancels', async () => {
+  const at = (clientId: string, path = '') =>
     renderHook(() =>
       useOAuthSignIn(
         {
@@ -94,19 +94,36 @@ it('ends an earlier sign-in that listens at the same address, and one the user c
             clientId,
             clientSecret: '',
             scope: '',
-            redirectUrl: 'http://127.0.0.1:8080/'
+            redirectUrl: `http://127.0.0.1:8080/${path}`
           }
         },
         clientId
       )
     ).result;
   httpApi.startSignIn.mockReturnValue(new Promise(() => undefined));
-  const [first, second] = [at('one'), at('two')];
+  const [first, second] = [at('one'), at('two', 'back')];
   act(() => first.current.start());
+  const freed = Promise.withResolvers<void>();
+  httpApi.cancel.mockReturnValueOnce(freed.promise);
   act(() => second.current.start());
   expect(first.current.isRunning).toBe(false);
   expect(second.current.isRunning).toBe(true);
+  expect(httpApi.startSignIn).toHaveBeenCalledOnce();
+  await act(async () => freed.resolve());
+  expect(httpApi.startSignIn).toHaveBeenCalledTimes(2);
   act(() => second.current.cancel());
   expect(second.current.isRunning).toBe(false);
   expect(httpApi.cancel).toHaveBeenCalledTimes(2);
+});
+
+it('does not forget a sign-in for a status that was read before it', async () => {
+  const early = Promise.withResolvers<HttpSignInStatus>();
+  httpApi.signInStatus.mockReturnValueOnce(early.promise);
+  const { result } = show('c');
+  const status = { isSignedIn: true, renewsItself: true };
+  httpApi.startSignIn.mockResolvedValueOnce({ kind: 'signed-in', status });
+  await act(async () => result.current.start());
+  expect(result.current.status).toEqual(status);
+  await act(async () => early.resolve(signedOut));
+  expect(result.current.status).toEqual(status);
 });

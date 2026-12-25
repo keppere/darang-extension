@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { HttpCollection, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
-import { placesOfSecrets } from './exportedSecrets';
+import { holdsKnownToken, placesOfSecrets } from './exportedSecrets';
 
 const TOKEN = 'ghp_123456789012345678901234567890123456';
 
@@ -51,4 +51,10 @@ it('says nothing about ids, references and plain text', () => {
     body: { kind: 'json', text: '{"id":"5f2b1c9e8d7a6b5c4d3e2f1a","password":"{{pw}}"}' }
   });
   expect(placesOfSecrets(quiet)).toEqual([]);
+});
+
+it('is done with a long hostile text at once', () => {
+  const started = performance.now();
+  for (const run of ['eyJ-', 'eyJ_eyJ.', 'sk-', 'ghp_-']) holdsKnownToken(run.repeat(100_000));
+  expect(performance.now() - started).toBeLessThan(1000);
 });

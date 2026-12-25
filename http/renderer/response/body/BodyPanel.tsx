@@ -28,6 +28,19 @@ const HOLDS_SECRET = {
   confirmText: 'Save'
 };
 
+/** Read to its end: only the start of a long body is here. */
+async function holdsSecret({ replyId, body }: HttpReply): Promise<boolean> {
+  if (!body.isText || body.firstPart === undefined) return false;
+  if (body.firstPart.text.includes(SECRET_MASK)) return true;
+  let from = body.firstPart.end < body.size ? 0 : undefined;
+  while (from !== undefined) {
+    const { matches, next } = await httpApi.searchBody(replyId, from, SECRET_MASK);
+    if (matches.length > 0) return true;
+    from = next;
+  }
+  return false;
+}
+
 function SaveButton({ reply }: { reply: HttpReply }) {
   const [isSaved, markSaved] = useBriefly();
   const save = async () => {
@@ -36,8 +49,7 @@ function SaveButton({ reply }: { reply: HttpReply }) {
     const url = hops.at(-1)?.url ?? '';
     try {
       const { contentType } = body;
-      if (body.firstPart?.text.includes(SECRET_MASK) && !(await hostDialogs.confirm(HOLDS_SECRET)))
-        return;
+      if ((await holdsSecret(reply)) && !(await hostDialogs.confirm(HOLDS_SECRET))) return;
       const isWritten = await httpApi.saveBody(
         replyId,
         suggestedFileName({ url, disposition, contentType })

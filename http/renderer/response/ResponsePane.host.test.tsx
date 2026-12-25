@@ -361,7 +361,7 @@ describe('the response pane', () => {
     await show(replyWith('PK', zip));
     expect(screen.getByTestId('http-body-binary').textContent).toContain('application/zip');
     press('Save the body to a file');
-    expect(api.saveBody).toHaveBeenCalledWith('raw', 'users');
+    await waitFor(() => expect(api.saveBody).toHaveBeenCalledWith('raw', 'users'));
     cleanup();
     await show(replyWith('PK', { ...zip, savedTo: '/home/me/users.zip' }));
     expect(screen.getByTestId('http-body-saved').textContent).toBe('Saved to /home/me/users.zip');
@@ -377,6 +377,21 @@ describe('the response pane', () => {
     press('Save the body to a file');
     await waitFor(() => expect(api.saveBody).toHaveBeenCalledOnce());
     expect(await screen.findByRole('button', { name: 'Saved' })).toBeTruthy();
+  });
+
+  it('looks for a hidden secret past the start of a long body', async () => {
+    const firstPart = { text: 'the start', start: 0, end: 9 };
+    await show(replyWith('the start', { size: 5_000_000, firstPart }));
+    api.searchBody.mockResolvedValueOnce({ matches: [], next: 1_000_000 });
+    api.searchBody.mockResolvedValueOnce({ matches: [{ start: 1, end: 5 }] as never });
+    confirm.mockResolvedValueOnce(false);
+    press('Save the body to a file');
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(api.searchBody.mock.calls).toEqual([
+      ['raw', 0, '••••'],
+      ['raw', 1_000_000, '••••']
+    ]);
+    expect(api.saveBody).not.toHaveBeenCalled();
   });
 
   it('leaves a download to the request it belongs to', () => {

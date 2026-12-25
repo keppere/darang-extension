@@ -80,6 +80,7 @@ describe('historyTemplate', () => {
     ['https://a.test/cb?a=1#id_token=s3cret', 'https://a.test/cb?a=1#id_token=••••'],
     ['https://me:s3cret@b.test/', 'https://me:••••@b.test/'],
     ['https://sk_live_s3cret51Abcdef12345678:@b.test/', 'https://••••:@b.test/'],
+    ['https://sk%5Flive_s3cret51Abcdef12345678@b.test/', 'https://••••@b.test/'],
     ['https://ann@b.test/#top', 'https://ann@b.test/#top']
   ])('masks what a fragment or a user name holds: %s', (url, shown) => {
     expect(historyTemplate(request({ url })).template.url).toBe(shown);
@@ -102,10 +103,22 @@ describe('historyTemplate', () => {
   it.each([
     '{"pass\\u0077ord": "p1"}',
     '{"password":                         "p1"}',
-    '{"secret": ["p1"], "id": {{id}}}'
+    '{"secret": ["p1"], "id": {{id}}}',
+    '{"count": {{n}}, "items": [{"secret": ["p1"]}]}',
+    '{"{{name}}": {{a}}{{b}}, "secret": ["{{x}}p1"]}'
   ])('leaves out a JSON text with a credential that it cannot mask: %s', text => {
     const sent = historyTemplate(request({ body: { kind: 'json', text } }));
     expect(sent).toMatchObject({ isBodyLeftOut: true, hidden: ['p1'] });
+  });
+
+  it.each([
+    '{"authorization": "Bearer {{t}}", "count": {{n}}}',
+    '{"headers": [{"authorization": "Basic {{t}}"}], "token": ["{{t}}"]}'
+  ])('leaves a JSON text alone whose credentials are references: %s', text => {
+    const body = { kind: 'json', text } as const;
+    const sent = historyTemplate(request({ body }));
+    expect(sent).toMatchObject({ template: { body }, isBodyLeftOut: false, hidden: [] });
+    expect(holdsTypedCredential(body)).toBe(false);
   });
 
   it('knows the credentials of a body that is too long to keep', () => {

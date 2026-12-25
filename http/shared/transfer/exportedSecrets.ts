@@ -6,7 +6,7 @@ import { isCredentialName } from './credentialNames';
 
 /** Tokens that say what they are by how they begin, whatever the name of their field: code hosts, clouds, payments, chats, JWTs. */
 const KNOWN_TOKEN =
-  /(?<![A-Za-z0-9])(?:gh[opsur]_|github_pat_|glpat-|sk[-_]|rk_live_|xox[abeoprs]-|AKIA|AIza|eyJ[\w-]{5,}\.eyJ)[\w-]{10,}/;
+  /(?<![A-Za-z0-9])(?:(?:gh[opsur]_|github_pat_|glpat-|rk_live_|xox[abeoprs]-|AKIA|ASIA|AIza)[\w-]{10}|sk[-_][\w-]{20})|(?<![\w-])eyJ[\w-]{5,}\.eyJ[\w-]{10}/;
 
 export const holdsKnownToken = (text: string): boolean => KNOWN_TOKEN.test(text);
 

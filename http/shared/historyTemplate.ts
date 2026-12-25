@@ -1,6 +1,6 @@
 import type { HttpAuth, HttpBody, HttpField, HttpRequestTemplate } from './collection.types';
 import { holdsLiteralCredential, isCredentialHeader } from './headers';
-import { walkJson, type JsonVisitor } from './jsonWalk';
+import { walkJson } from './jsonWalk';
 import { SECRET_MASK } from './markedText';
 import { createSecretFinder, maskSecrets } from './secretFinder';
 import { isCredentialName, looksLikeToken } from './transfer/credentialNames';
@@ -12,8 +12,14 @@ export const MAX_TEMPLATE_CHARS = 64 * 1024;
 /** `en` or `1` is no session, and would be masked wherever a URL has it. */
 const MIN_COOKIE_CHARS = 6;
 
-const nothing = (): void => undefined;
-const IGNORE_ALL: JsonVisitor = { open: nothing, close: nothing, key: nothing, scalar: nothing };
+/** Stands for a variable where JSON is read: right within a string, and as a number of its own. */
+const REFERENCE_AS_NUMBER = '90817263544536';
+
+const SCHEME_OF_REFERENCE = /^\s*(?:basic|bearer|digest|token|apikey)\s+(?=\{\{)/i;
+
+/** Whether a credential is typed in. `Bearer {{token}}` names one, and a mask hides one. */
+const holdsLiteral = (value: string): boolean =>
+  hasLiteralText(value.replace(SCHEME_OF_REFERENCE, '').replaceAll(SECRET_MASK, ''));
 
 export interface HistoryTemplate {
   template: HttpRequestTemplate;
@@ -37,7 +43,7 @@ class LiteralMask {
       .join('');
 
   field<T extends Pick<HttpField, 'name' | 'value'>>(field: T): T {
-    return isCredentialName(field.name, field.value) && hasLiteralText(field.value)
+    return isCredentialName(field.name, field.value) && holdsLiteral(field.value)
       ? { ...field, value: this.mask(field.value) }
       : field;
   }
@@ -109,9 +115,7 @@ class LiteralMask {
   /** Whether a body holds a credential where it cannot be masked for certain. */
   hasUnmasked(body: HttpBody): boolean {
     if (body.kind !== 'text' && body.kind !== 'json') return false;
-    const found = (jsonCredentials(body.text) ?? [...credentialsIn(body.text)]).filter(
-      value => value !== SECRET_MASK
-    );
+    const found = jsonCredentials(body.text) ?? [...credentialsIn(body.text)];
     this.hidden.push(...found);
     return found.length > 0;
   }
@@ -121,7 +125,7 @@ class LiteralMask {
     return text.replace(
       /"([^"\\\r\n]{1,100})"(\s{0,20}:\s{0,20})"((?:[^"\\]|\\.)*)"/g,
       (written, name: string, colon: string, value: string) =>
-        isCredentialName(name, value) && hasLiteralText(value)
+        isCredentialName(name, value) && holdsLiteral(value)
           ? `"${name}"${colon}"${this.mask(value)}"`
           : written
     );
@@ -141,7 +145,7 @@ function* credentialsIn(text: string): Generator<string> {
     ...text.matchAll(NAMED_VALUE)
   ]) {
     const value = values.find(Boolean) ?? '';
-    if (isCredentialName(name, value) && hasLiteralText(value)) yield value;
+    if (isCredentialName(name, value) && holdsLiteral(value)) yield value;
   }
 }
 
@@ -157,13 +161,11 @@ const unquoted = (written: string): string => {
 
 /** The credentials in a JSON text, in lists too; `undefined` for a text that is not JSON. */
 function jsonCredentials(text: string): string[] | undefined {
-  if (walkJson(text.replace(VARIABLE_REFERENCE, '0'), IGNORE_ALL) !== 'complete') return undefined;
-  // The values of variables are not known here, and are no credentials of the body.
-  const json = text.replace(VARIABLE_REFERENCE, SECRET_MASK);
+  const json = text.replace(VARIABLE_REFERENCE, REFERENCE_AS_NUMBER);
   const found: string[] = [];
   const names: string[] = [];
   let name = '';
-  walkJson(json, {
+  const end = walkJson(json, {
     open(kind) {
       names.push(name);
       if (kind === 'object') name = '';
@@ -175,12 +177,13 @@ function jsonCredentials(text: string): string[] | undefined {
       name = unquoted(json.slice(from, to));
     },
     scalar(from, to) {
-      const value = json[from] === '"' ? unquoted(json.slice(from, to)) : '';
-      const isTyped = value.replaceAll(SECRET_MASK, '').trim() !== '';
-      if (isTyped && isCredentialName(name, value)) found.push(value);
+      if (json[from] !== '"') return;
+      const value = unquoted(json.slice(from, to)).replaceAll(REFERENCE_AS_NUMBER, '{{x}}');
+      if (!isCredentialName(name, value) || !holdsLiteral(value)) return;
+      for (const part of parseTemplate(value)) if (part.kind === 'text') found.push(part.text);
     }
   });
-  return found;
+  return end === 'complete' ? found : undefined;
 }
 
 const decoded = (text: string): string => {
@@ -194,7 +197,7 @@ const decoded = (text: string): string => {
 
 /** Some APIs take the key as the user name, with no password. */
 const isTokenAlone = (username: string, password: string): boolean =>
-  password === '' && looksLikeToken(username);
+  password === '' && looksLikeToken(decoded(username));
 
 const USERINFO = /^(\s*[^/?#\\]*:\/\/)([^/?#\\]*)@/;
 
@@ -292,7 +295,9 @@ export function historyUrl(
 
 /** Whether a body holds a credential itself, which would be saved and synced as plain text. A long one is not read. */
 export function holdsTypedCredential(body: HttpBody | undefined): boolean {
-  if (!body || JSON.stringify(body).length > MAX_TEMPLATE_CHARS) return false;
+  if (!body) return false;
+  const isLong = 'text' in body && body.text.length > MAX_TEMPLATE_CHARS;
+  if (isLong || JSON.stringify(body).length > MAX_TEMPLATE_CHARS) return false;
   const literals = new LiteralMask();
   return literals.hasUnmasked(literals.body(body)) || literals.hidden.length > 0;
 }

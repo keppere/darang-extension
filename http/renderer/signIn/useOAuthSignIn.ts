@@ -19,8 +19,8 @@ interface SignInState {
   status?: HttpSignInStatus;
   /** Of the sign-in that is under way. */
   signInId?: string;
-  /** Where the browser comes back to, when the sign-in names it. */
-  redirectUrl?: string;
+  /** Of this device, where the browser comes back to, when the sign-in names one. */
+  port?: string;
   ask?: HttpAsk;
   error?: string;
 }
@@ -73,24 +73,34 @@ async function follow(
   change(key, { status, error: errorOf(outcome) });
 }
 
-function cancel(key: string): void {
+async function cancel(key: string): Promise<void> {
   const { signInId, status } = stateOf(key);
   if (!signInId) return;
   change(key, { status });
-  void bestEffort(httpApi.cancel(signInId), 'cancel a sign-in', log);
+  await bestEffort(httpApi.cancel(signInId), 'cancel a sign-in', log);
+}
+
+function portOf(target: HttpSignInTarget): string | undefined {
+  const address = target.auth?.kind === 'oauth2' ? target.auth.redirectUrl : undefined;
+  return address && URL.canParse(address) ? new URL(address).port || undefined : undefined;
 }
 
 function start(key: string, target: HttpSignInTarget): void {
   const { signInId: running, status } = stateOf(key);
   if (running) return;
-  const redirectUrl = target.auth?.kind === 'oauth2' ? target.auth.redirectUrl : undefined;
-  // Only one can listen at an address: an earlier one, of settings that were changed since, makes way.
-  for (const [other, state] of Object.entries(useSignInsStore.getState().signIns)) {
-    if (redirectUrl && state.redirectUrl === redirectUrl) cancel(other);
-  }
+  const port = portOf(target);
+  // Only one can listen at a port: an earlier one, of settings that were changed since, makes way.
+  const inTheWay = Object.entries(useSignInsStore.getState().signIns)
+    .filter(([, state]) => port !== undefined && state.port === port)
+    .map(([other]) => cancel(other));
   const signInId = crypto.randomUUID();
-  change(key, { status, signInId, redirectUrl });
-  void follow(key, signInId, httpApi.startSignIn({ ...target, signInId }));
+  change(key, { status, signInId, port });
+  const work = async (): Promise<HttpSignInOutcome> => {
+    if (inTheWay.length > 0) await Promise.all(inTheWay);
+    if (stateOf(key).signInId !== signInId) return { kind: 'cancelled' };
+    return httpApi.startSignIn({ ...target, signInId });
+  };
+  void follow(key, signInId, work());
 }
 
 function answer(key: string, given: { isAllowed: boolean; shouldRemember?: boolean }): void {
@@ -107,7 +117,8 @@ function answer(key: string, given: { isAllowed: boolean; shouldRemember?: boole
 async function forget(key: string, target: HttpSignInTarget): Promise<void> {
   try {
     await httpApi.forgetSignIn(target);
-    change(key, { ...stateOf(key), status: { isSignedIn: false, renewsItself: false } });
+    const status = await httpApi.signInStatus(target);
+    change(key, { ...stateOf(key), status });
   } catch (err) {
     change(key, { ...stateOf(key), error: errorMessage(err) });
   }
@@ -119,8 +130,11 @@ export function useOAuthSignIn(target: HttpSignInTarget, targetKey: string) {
   const readStatus = useEffectEvent(() => httpApi.signInStatus(target));
   useEffect(() => {
     let isCurrent = true;
+    const known = stateOf(targetKey).status;
     void bestEffort(readStatus(), 'read the sign-in status', log).then(status => {
-      if (isCurrent && status) change(targetKey, { ...stateOf(targetKey), status });
+      // A sign-in that ended meanwhile knows better.
+      const isNews = isCurrent && stateOf(targetKey).status === known;
+      if (isNews && status) change(targetKey, { ...stateOf(targetKey), status });
     });
     return () => {
       isCurrent = false;
@@ -134,7 +148,7 @@ export function useOAuthSignIn(target: HttpSignInTarget, targetKey: string) {
     isRunning: state.signInId !== undefined,
     start: () => start(targetKey, target),
     answer: (given: { isAllowed: boolean; shouldRemember?: boolean }) => answer(targetKey, given),
-    cancel: () => cancel(targetKey),
+    cancel: () => void cancel(targetKey),
     forget: () => forget(targetKey, target)
   };
 }
