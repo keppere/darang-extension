@@ -1,5 +1,4 @@
-/** The public suffix of a canonical host name: `co.uk` for `shop.example.co.uk`. */
-export type PublicSuffixLookup = (host: string) => string;
+import { getPublicSuffix } from 'tldts';
 
 export const isIpAddress = (host: string): boolean =>
   host.startsWith('[') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
@@ -12,43 +11,20 @@ export function canonicalHost(host: string): string | undefined {
 }
 
 /**
- * Reads a list in the format of publicsuffix.org, private section included: customers of one hosting domain must not
- * share cookies. A name no rule covers has its last label as suffix, as the format says. A name that ends in a dot (fully
- * qualified) keeps it, and one with an empty label is its own suffix.
+ * The public suffix of a canonical host name: `co.uk` for `shop.example.co.uk`. The list's private section counts too:
+ * customers of one hosting domain must not share cookies. A name that ends in a dot (fully qualified) keeps it, and one
+ * with an empty label is its own suffix.
  */
-export function parsePublicSuffixList(list: string): PublicSuffixLookup {
-  const suffixes = new Set<string>();
-  const wildcards = new Set<string>();
-  const exceptions = new Set<string>();
-  for (const line of list.split('\n')) {
-    const rule = line.trim().split(/\s/, 1)[0];
-    if (rule === '' || rule.startsWith('//')) continue;
-    const [target, name] = rule.startsWith('!')
-      ? [exceptions, rule.slice(1)]
-      : rule.startsWith('*.')
-        ? [wildcards, rule.slice(2)]
-        : [suffixes, rule];
-    const host = canonicalHost(name);
-    if (host !== undefined) target.add(host);
-  }
-  const suffixOf = (labels: readonly string[]): string => {
-    for (let index = 0; index < labels.length; index++) {
-      const candidate = labels.slice(index).join('.');
-      const parent = labels.slice(index + 1).join('.');
-      if (exceptions.has(candidate)) return parent;
-      if (suffixes.has(candidate) || wildcards.has(parent)) return candidate;
-    }
-    return labels[labels.length - 1];
-  };
-  return host => {
-    const end = host.endsWith('.') ? '.' : '';
-    const labels = host.slice(0, host.length - end.length).split('.');
-    return labels.includes('') ? host : suffixOf(labels) + end;
-  };
+export function publicSuffixOf(host: string): string {
+  const end = host.endsWith('.') ? '.' : '';
+  const name = host.slice(0, host.length - end.length);
+  if (name.split('.').includes('')) return host;
+  const suffix = getPublicSuffix(name, { allowPrivateDomains: true, extractHostname: false });
+  return suffix === null ? host : suffix + end;
 }
 
 /** The domain someone registered, or the host itself if it is an address or a public suffix. */
-export function registrableDomain(host: string, publicSuffixOf: PublicSuffixLookup): string {
+export function registrableDomain(host: string): string {
   if (isIpAddress(host)) return host;
   const suffix = publicSuffixOf(host);
   if (suffix === host) return host;

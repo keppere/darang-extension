@@ -1,8 +1,9 @@
-import type { SecureContext } from 'node:tls';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { Logger } from '@shared/utils/logger';
-import type { HttpSendOutcome } from '@ext/http/shared/send.types';
+import { CookieJar } from '@ext/http/shared/cookieJar';
+import type { HttpAsk, HttpSendOutcome } from '@ext/http/shared/send.types';
+import { Conversations } from '../conversations';
 import { BodyStore } from './bodyStore';
 import type {
   EngineAnswer,
@@ -12,87 +13,28 @@ import type {
   EngineRequest
 } from './protocol';
 import { RequestQueue } from './requestQueue';
+import type { Trust } from './secureContext';
 import { sendRequest } from './sendRequest';
-
-/** A question nobody answers is taken as a no. */
-const ANSWER_TIMEOUT_MS = 10 * 60_000;
-
-/** One send. It pauses at each question; whoever waits for it gets the question, then the next outcome. */
-class ActiveSend {
-  private readonly controller = new AbortController();
-  private outcome = Promise.withResolvers<HttpSendOutcome>();
-  private answered?: (isAllowed: boolean) => void;
-
-  constructor(
-    run: (send: ActiveSend, signal: AbortSignal) => Promise<HttpSendOutcome>,
-    onEnd: () => void
-  ) {
-    const { signal } = this.controller;
-    run(this, signal).then(
-      outcome => {
-        onEnd();
-        this.outcome.resolve(outcome);
-      },
-      (err: unknown) => {
-        onEnd();
-        this.outcome.resolve(
-          signal.aborted
-            ? { kind: 'cancelled' }
-            : { kind: 'failed', message: errorMessage(err), hops: [] }
-        );
-      }
-    );
-  }
-
-  next(): Promise<HttpSendOutcome> {
-    return this.outcome.promise;
-  }
-
-  ask(ask: Extract<HttpSendOutcome, { kind: 'ask' }>['ask']): Promise<boolean> {
-    const { signal } = this.controller;
-    if (signal.aborted) return Promise.reject(signal.reason as Error);
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => settle(false), ANSWER_TIMEOUT_MS);
-      const onAbort = (): void => {
-        clearTimeout(timer);
-        this.answered = undefined;
-        this.outcome = Promise.withResolvers();
-        reject(signal.reason as Error);
-      };
-      const settle = (isAllowed: boolean): void => {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', onAbort);
-        this.answered = undefined;
-        this.outcome = Promise.withResolvers();
-        resolve(isAllowed);
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-      this.answered = settle;
-      this.outcome.resolve({ kind: 'ask', ask });
-    });
-  }
-
-  answer(isAllowed: boolean): Promise<HttpSendOutcome> {
-    this.answered?.(isAllowed);
-    return this.next();
-  }
-
-  cancel(): void {
-    this.controller.abort(new Error('The request was cancelled.'));
-  }
-}
 
 export interface EngineDeps {
   post(answer: EngineAnswer): void;
-  secureContext(): SecureContext;
+  trust: Trust;
   log: Logger;
 }
 
 /** What the worker does with each command, apart from the process it runs in. */
-export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
+export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const queue = new RequestQueue();
-  const sends = new Map<string, ActiveSend>();
+  const sends = new Conversations<HttpSendOutcome>();
   let bodies: BodyStore | undefined;
+
+  /** In memory only: cookies are gone when the app closes. */
+  const jars = new Map<string, CookieJar>();
+  const jarOf = (id: string): CookieJar => {
+    const jar = jars.get(id) ?? new CookieJar();
+    jars.set(id, jar);
+    return jar;
+  };
 
   const store = (): BodyStore => {
     if (!bodies) throw new Error('The engine has not started.');
@@ -100,34 +42,36 @@ export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
   };
 
   function start(sendId: string, request: EngineRequest): Promise<HttpSendOutcome> {
-    if (sends.has(sendId)) throw new Error('This request is already being sent.');
-    const deps = { bodies: store(), queue, secureContext };
-    const send: ActiveSend = new ActiveSend(
-      (self, signal) => sendRequest(request, deps, { signal, ask: question => self.ask(question) }),
-      () => {
-        if (sends.get(sendId) === send) sends.delete(sendId);
+    const deps = { bodies: store(), queue, trust, jarOf };
+    return sends.start(sendId, async ({ signal, ask }): Promise<HttpSendOutcome> => {
+      try {
+        const isAllowed = async (question: HttpAsk) => (await ask(question)).isAllowed;
+        return await sendRequest(request, deps, { signal, ask: isAllowed });
+      } catch (err) {
+        if (signal.aborted) return { kind: 'cancelled' };
+        return { kind: 'failed', message: errorMessage(err), hops: [] };
       }
-    );
-    sends.set(sendId, send);
-    return send.next();
+    });
   }
 
   async function run(call: EngineCall): Promise<EngineCalls[keyof EngineCalls]['result']> {
     switch (call.method) {
       case 'send':
         return start(call.params.sendId, call.params.request);
-      case 'answer': {
-        const { sendId, isAllowed } = call.params;
-        const send = sends.get(sendId);
-        if (!send) throw new Error('This request has ended.');
-        return send.answer(isAllowed);
-      }
+      case 'answer':
+        return sends.answer(call.params.sendId, { isAllowed: call.params.isAllowed });
       case 'read':
         return store().readText(call.params.replyId, call.params.start, call.params.length);
       case 'read-bytes':
         return store().readBytes(call.params.replyId, call.params.maxBytes);
+      case 'read-raw':
+        return store().readRaw(call.params.replyId);
       case 'copy':
         return store().copyTo(call.params.replyId, call.params.destination);
+      case 'cookies':
+        return jars.get(call.params.jarId)?.list(Date.now()) ?? [];
+      case 'cookie-value':
+        return jars.get(call.params.jarId)?.reveal(call.params.cookieId);
       default:
         return call satisfies never;
     }
@@ -139,11 +83,14 @@ export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
         bodies = new BodyStore(command.bodyFolder);
         return;
       case 'cancel':
-        sends.get(command.sendId)?.cancel();
-        sends.delete(command.sendId);
+        sends.cancel(command.sendId);
         return;
       case 'discard':
         await bestEffort(store().discard(command.replyIds), 'remove replies', log);
+        return;
+      case 'forget-cookies':
+        if (command.cookieId === undefined) jars.delete(command.jarId);
+        else jars.get(command.jarId)?.remove(command.cookieId);
         return;
       case 'call':
         try {

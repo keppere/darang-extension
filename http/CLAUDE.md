@@ -8,10 +8,14 @@ and requests are in `shared/`; the collection document and its editor come next.
 - `shared/` holds the rules, with no I/O: the collection format and its repair, variables, URLs, headers, redirects, cookies, secret
   marking, `environmentRules.ts` (what may be saved) and `ipc.ts` (the `http:` channels).
 - `main/environmentStore.ts` reads and writes environments as sealed rows of the host's `connections` table.
-- `main/requestRunner.ts` fills a request in and hands it to the engine; `main/engineClient.ts` runs the engine's process.
-- `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands, one `ActiveSend` each), `sendRequest.ts`
+- `main/requestRunner.ts` fills a request in; `main/exchange.ts` passes it to the engine and the engine's questions to the user
+  (`main/conversations.ts`, on both sides of the process); `main/engineClient.ts` runs the engine's process.
+- `main/signIn.ts` is OAuth 2.0: `oauthCallback.ts` waits for the browser on this device, `tokens.ts` asks for tokens and renews them,
+  `tokenStore.ts` keeps them sealed. The formats are in `shared/oauth.ts`, the other sign-ins in `shared/signIn.ts`.
+- `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands), `sendRequest.ts`
   (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`
-  (the body: decoded, kept as a file, read in masked parts).
+  (the body: decoded, kept as a file, read in masked parts). `network.ts` reads an environment's proxy and certificates once per send,
+  `proxy.ts` connects through the proxy, `requestBody.ts` streams what is sent.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -30,6 +34,16 @@ and requests are in `shared/`; the collection document and its editor come next.
   `http:answer` gives the next one. An answer nobody gives is a no. An origin that holds a secret is never remembered.
 - A send ends in exactly one outcome, also after a cancel, a time limit or the end of the process, and gives back its place in the
   queue. Bodies are private files under `<userData>/http-replies/`, unmasked, and go with the process that made them.
+- **Network settings fail closed.** A proxy, CA file or client certificate that cannot be used stops the send: nothing goes around it.
+  A `createConnection` on a request needs `agent` left out, because with `agent: false` Node ignores it and dials the target itself. A
+  TLS connection to a proxy, or through one, always gets `identityOptions`: Node otherwise checks for the name in `Host`, or for
+  `localhost`.
+- **A file is read only if the user picked it on this device** in the system's dialog (`main/fileGrants.ts`): for a request by its id,
+  for an environment when it is saved. A path in a collection, a synced environment or an IPC call is a claim, not a permission.
+- **Tokens stay on this device**, in the host's `connection_secrets`, and the window gets only `HttpSignInStatus`. Token requests go
+  through the engine like any other, without redirects or cookies. A sign-in address reaches the system browser only after
+  `isSafeSignInAddress`: it can come from someone else's collection. Text of a token server is masked before it is shown.
+- Cookies live in the engine's process, one jar per environment, and go with it. A list has no values; one is revealed at a time.
 - Tests drive the engine against servers on this machine (`main/engine/testing/`); `e2e/http-environment.spec.ts` in the host does it
   through the packaged extension.
 - No other API client's product name in code, UI text, tests or fixtures.

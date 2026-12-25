@@ -7,11 +7,16 @@ interface IpcEnvelope {
   data?: unknown;
   error?: string;
 }
+const { dialogMock, openPageMock } = vi.hoisted(() => ({
+  openPageMock: vi.fn(async (_url: string) => {}),
+  dialogMock: vi.fn(async (): Promise<{ filePaths: string[] }> => ({ filePaths: [] }))
+}));
 const ipcHandlers = new Map<string, (event: unknown, req?: unknown) => Promise<IpcEnvelope>>();
 vi.mock('electron', () => ({
   app: { on: vi.fn(), getPath: () => '/tmp', getVersion: () => '9.9.9', isPackaged: false },
-  dialog: {},
-  BrowserWindow: { getAllWindows: () => [] },
+  dialog: { showOpenDialog: dialogMock },
+  shell: { openExternal: openPageMock },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   ipcMain: {
     handle: (channel: string, fn: (event: unknown, req?: unknown) => Promise<IpcEnvelope>) =>
       ipcHandlers.set(channel, fn)
@@ -40,13 +45,22 @@ import { secretKeyService } from '@host/main/sealedConnections';
 import {
   EXTENSION_CONNECTION_KINDS_SQL,
   EXTENSION_TABLES_SQL,
-  recordExtensionConnectionKinds
+  recordExtensionConnectionKinds,
+  recordExtensionTables
 } from '@host/main/testing/extensionTables';
 import { decryptPayload, encryptPayload } from '@host/main/testing/crypto';
+import { DEFAULT_NETWORK } from '../shared/environment';
+import { networkFormOf } from '../shared/networkForm';
 import { manifest } from '../manifest';
 import { registerHttpHandlers } from './handlers';
 
-const engineMock = { call: vi.fn(), cancel: vi.fn(), discard: vi.fn(), close: vi.fn() };
+const engineMock = {
+  call: vi.fn(),
+  cancel: vi.fn(),
+  discard: vi.fn(),
+  forgetCookies: vi.fn(),
+  close: vi.fn()
+};
 const KEY = 'a-long-master-key';
 const SECRET = 'sk-live-4242';
 
@@ -89,6 +103,12 @@ function openDb(): Database.Database {
   `);
   db.exec(EXTENSION_TABLES_SQL);
   db.exec(EXTENSION_CONNECTION_KINDS_SQL);
+  const tables = manifest.localTables ?? [];
+  for (const { ddl } of tables) db.exec(ddl);
+  recordExtensionTables(
+    db,
+    tables.map(table => ({ extensionId: manifest.id, table }))
+  );
   recordExtensionConnectionKinds(
     db,
     (manifest.connectionKinds ?? []).map(kind => ({ extensionId: manifest.id, kind }))
@@ -115,6 +135,7 @@ const change = (overrides: Partial<HttpEnvironmentChange> = {}): HttpEnvironment
   allowedOrigins: ['https://auth.example.com/login'],
   secrets: [{ id: 's1', name: 'apiToken', value: SECRET }],
   removedSecretIds: [],
+  network: networkFormOf(DEFAULT_NETWORK),
   ...overrides
 });
 
@@ -144,12 +165,13 @@ function seed(id: string, fields: object, { key = KEY, userId = 'user-1', dialec
     .run(id, userId, id, dialect, JSON.stringify(encryptPayload(JSON.stringify(fields), key)));
 }
 
+let handlers: ReturnType<typeof registerHttpHandlers>;
 beforeEach(async () => {
   ipcHandlers.clear();
   keychain.clear();
   syncMock.triggerSync.mockClear();
   dbRef.db = openDb();
-  registerHttpHandlers(createExtensionIpc(manifest), engineMock);
+  handlers = registerHttpHandlers(createExtensionIpc(manifest), engineMock);
   await secretKeyService.setSecretKey(KEY);
 });
 
@@ -167,7 +189,9 @@ describe('http environments', () => {
         baseUrl: 'https://api.example.com/v1',
         variables: [{ id: 'v1', name: 'tenant', value: 'acme' }],
         secrets: [{ id: 's1', name: 'apiToken' }],
-        allowedOrigins: ['https://auth.example.com']
+        allowedOrigins: ['https://auth.example.com'],
+        network: networkFormOf(DEFAULT_NETWORK),
+        unpickedFiles: []
       }
     ]);
     expect(JSON.stringify(environments)).not.toContain(SECRET);
@@ -180,20 +204,27 @@ describe('http environments', () => {
     seed('e1', {
       baseUrl: 'https://old.example.com',
       secrets: [{ id: 's1', name: 'apiToken', value: SECRET }],
-      network: { proxy: { kind: 'manual', url: 'http://proxy:8080', password: 'pw' } },
+      network: {
+        proxy: { kind: 'manual', url: 'http://proxy:8080', password: 'proxy-pass' },
+        addedLater: true
+      },
       auth: { kind: 'passkey', with: 'a newer version' },
       addedLater: { by: 'a newer version' }
     });
-    await save(change({ id: 'e1', secrets: [{ id: 's1', name: 'token' }] }));
+    const [{ network }] = await list();
+    await save(change({ id: 'e1', secrets: [{ id: 's1', name: 'token' }], network }));
     expect(sealedFields('e1')).toMatchObject({
       baseUrl: 'https://api.example.com/v1',
       secrets: [{ id: 's1', name: 'token', value: SECRET }],
-      network: { proxy: { kind: 'manual', url: 'http://proxy:8080', password: 'pw' } },
+      network: {
+        proxy: { kind: 'manual', url: 'http://proxy:8080', password: 'proxy-pass' },
+        addedLater: true
+      },
       auth: { kind: 'passkey', with: 'a newer version' },
       addedLater: { by: 'a newer version' }
     });
     const listed = JSON.stringify(await list());
-    expect(listed).not.toContain('proxy');
+    expect(listed).not.toContain('proxy-pass');
     expect(listed).not.toContain('addedLater');
   });
 
@@ -303,6 +334,173 @@ describe('sending with an environment', () => {
       'https://other.example'
     ]);
     expect(sealedFields(id).secrets).toEqual([{ id: 's1', name: 'apiToken', value: SECRET }]);
+  });
+});
+
+describe('a sign-in', () => {
+  const target = (environmentId: string) => ({
+    environmentId,
+    collectionVariables: [],
+    auth: {
+      kind: 'oauth2',
+      grant: 'authorization-code',
+      authorizationUrl: 'https://auth.example.com/authorize',
+      tokenUrl: 'https://auth.example.com/token',
+      clientId: 'app',
+      clientSecret: '{{apiToken}}',
+      scope: ''
+    }
+  });
+  const tokenRow = () =>
+    localDb()
+      .prepare<[], { sealedPayload: string }>('SELECT sealedPayload FROM connection_secrets')
+      .get();
+  const signIn = (environmentId: string) => {
+    openPageMock.mockImplementationOnce(async page => {
+      const { searchParams } = new URL(page);
+      const back = `${searchParams.get('redirect_uri')}?code=c&state=${searchParams.get('state')}`;
+      expect((await fetch(back)).status).toBe(200);
+    });
+    engineMock.call.mockResolvedValueOnce({ kind: 'reply', reply: { replyId: 't', status: 200 } });
+    const reply = { access_token: 'the-token', refresh_token: 'the-refresh-token' };
+    engineMock.call.mockResolvedValueOnce(Buffer.from(JSON.stringify(reply)));
+    return call('http:oauth-start', { signInId: 'o', ...target(environmentId) });
+  };
+
+  it('keeps its token sealed on this device, and gives the window its state only', async () => {
+    const { id } = await save(change());
+    syncMock.triggerSync.mockClear();
+    const isDirty = storedRow(id)?.isDirty;
+    const status = { isSignedIn: true, renewsItself: true };
+    expect(await signIn(id)).toEqual({ kind: 'signed-in', status });
+    expect(await call('http:oauth-status', target(id))).toEqual(status);
+    expect(engineMock.discard).toHaveBeenCalledWith(['t']);
+    const sealed = tokenRow()?.sealedPayload ?? '';
+    expect(sealed).not.toContain('the-');
+    expect(decryptPayload(JSON.parse(sealed), KEY)).toContain('the-refresh-token');
+    // A token is never synced, and does not make its environment sync.
+    expect(JSON.stringify(sealedFields(id))).not.toContain('the-token');
+    expect(storedRow(id)?.isDirty).toBe(isDirty);
+    expect(syncMock.triggerSync).not.toHaveBeenCalled();
+
+    await call('http:oauth-clear', target(id));
+    expect(tokenRow()).toBeUndefined();
+    expect(await call('http:oauth-status', target(id))).toMatchObject({ isSignedIn: false });
+  });
+
+  it('is gone with its environment', async () => {
+    const { id } = await save(change());
+    await signIn(id);
+    expect(tokenRow()).toBeDefined();
+    await call('http:env-delete', { id });
+    expect(tokenRow()).toBeUndefined();
+  });
+
+  it('ends when everything is closed', async () => {
+    const { id } = await save(change());
+    openPageMock.mockResolvedValueOnce(undefined);
+    openPageMock.mockClear();
+    const outcome = call('http:oauth-start', { signInId: 'o', ...target(id) });
+    await vi.waitFor(() => expect(openPageMock).toHaveBeenCalled());
+    handlers.cancelAll();
+    expect(await outcome).toEqual({ kind: 'cancelled' });
+  });
+});
+
+describe('files', () => {
+  const pick = (path: string | undefined, requestId?: string) => {
+    dialogMock.mockResolvedValueOnce({ filePaths: path === undefined ? [] : [path] });
+    return call('http:pick-file', { requestId });
+  };
+  const send = (fields: object) =>
+    call('http:send', {
+      sendId: 'f',
+      collectionVariables: [],
+      ...fields,
+      request: {
+        method: 'POST',
+        url: 'https://api.example.com',
+        params: [],
+        headers: [],
+        ...('body' in fields && { body: fields.body })
+      }
+    });
+  const withCa = (caFile: string) =>
+    change({ network: { ...networkFormOf(DEFAULT_NETWORK), caFile } });
+
+  it('go with a request only after the user picked them for it', async () => {
+    engineMock.call.mockClear();
+    const body = { kind: 'file', path: '/home/me/a.txt' };
+    expect(await pick(undefined, 'r1')).toBeUndefined();
+    const refused = {
+      kind: 'problems',
+      problems: [{ kind: 'file-not-picked', path: '/home/me/a.txt', place: 'body' }]
+    };
+    expect(await send({ requestId: 'r1', body })).toEqual(refused);
+    expect(await pick('/home/me/a.txt', 'r1')).toBe('/home/me/a.txt');
+    expect(await send({ requestId: 'r2', body })).toEqual(refused);
+    expect(engineMock.call).not.toHaveBeenCalled();
+    engineMock.call.mockResolvedValueOnce({ kind: 'cancelled' });
+    expect(await send({ requestId: 'r1', body })).toEqual({ kind: 'cancelled' });
+  });
+
+  it('of an environment work when picked here, and not when its path was only sent or synced', async () => {
+    engineMock.call.mockClear();
+    const { id } = await save(withCa('/etc/made-up.pem'));
+    const refused = {
+      kind: 'problems',
+      problems: [{ kind: 'file-not-picked', path: '/etc/made-up.pem', place: 'environment' }]
+    };
+    expect((await list())[0].unpickedFiles).toEqual(['/etc/made-up.pem']);
+    expect(await send({ environmentId: id })).toEqual(refused);
+    expect(await call('http:env-test', withCa('/etc/made-up.pem'))).toMatchObject({
+      success: false,
+      error: expect.stringContaining('"made-up.pem"')
+    });
+    expect(engineMock.call).not.toHaveBeenCalled();
+
+    await pick('/home/me/ca.pem');
+    await save({ ...withCa('/home/me/ca.pem'), id });
+    expect((await list())[0]).toMatchObject({
+      network: { caFile: '/home/me/ca.pem' },
+      unpickedFiles: []
+    });
+    engineMock.call.mockResolvedValueOnce({ kind: 'cancelled' });
+    expect(await send({ environmentId: id })).toEqual({ kind: 'cancelled' });
+    // What an environment connects with is not for a body, and not for the next environment.
+    const body = { kind: 'file', path: '/home/me/ca.pem' };
+    expect(await send({ requestId: id, body })).toMatchObject({ kind: 'problems' });
+    const other = await save(withCa('/home/me/ca.pem'));
+    expect(await send({ environmentId: other.id })).toMatchObject({ kind: 'problems' });
+
+    // Taken out, and brought back by a sync: it is asked for again.
+    await save({ ...change(), id });
+    await save({ ...withCa('/home/me/ca.pem'), id });
+    expect((await list())[0].unpickedFiles).toEqual(['/home/me/ca.pem']);
+
+    await pick('/home/me/ca.pem');
+    await save({ ...withCa('/home/me/ca.pem'), id });
+    await call('http:env-delete', { id });
+    expect(localDb().prepare('SELECT * FROM http_file_grants WHERE ownerId = ?').all(id)).toEqual(
+      []
+    );
+  });
+});
+
+describe('the proxy of an environment', () => {
+  it('keeps its password in main', async () => {
+    const network = {
+      ...networkFormOf(DEFAULT_NETWORK),
+      proxy: { url: 'http://p.test:1', username: 'me', password: 'hunter2', bypass: [] }
+    };
+    const { id } = await save(change({ network }));
+    const [saved] = await list();
+    expect(JSON.stringify(saved)).not.toContain('hunter2');
+    expect(saved.network.proxy).toMatchObject({ url: 'http://p.test:1', hasPassword: true });
+    await save(change({ id, network: saved.network }));
+    expect(sealedFields(id).network).toMatchObject({ proxy: { password: 'hunter2' } });
+    const broken = { ...network, proxy: { url: 'p.test', bypass: [] } };
+    await expect(save(change({ id, network: broken }))).rejects.toThrow('http://proxy.example.com');
   });
 });
 

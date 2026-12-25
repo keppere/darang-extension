@@ -4,13 +4,14 @@ import type { HttpEnvironment, HttpSecret } from './environment';
 import type { HttpEnvironmentChange, HttpSecretName } from './environmentSummary';
 import { fillProblemText } from './fillProblemText';
 import { fillUrl } from './fillUrl';
+import { hasProxyProblem, PROXY_URL_HINT, type HttpNetworkForm } from './networkForm';
 import { originOf } from './origins';
 import { createVariableScope } from './variables';
 
 export interface EnvironmentProblem {
   /** The part of the entry that is wrong; its name, when absent. */
   entryPart?: 'value';
-  field: 'baseUrl' | 'variables' | 'secrets' | 'allowedOrigins';
+  field: 'baseUrl' | 'variables' | 'secrets' | 'allowedOrigins' | 'proxyUrl';
   /** The variable or secret it is about. */
   entryId?: string;
   message: string;
@@ -51,12 +52,14 @@ export function environmentProblems({
   baseUrl,
   variables,
   secrets,
-  allowedOrigins
+  allowedOrigins,
+  network
 }: {
   baseUrl: string;
   variables: readonly HttpVariable[];
   secrets: readonly HttpSecretName[];
   allowedOrigins: readonly string[];
+  network: HttpNetworkForm;
 }): EnvironmentProblem[] {
   const problems: EnvironmentProblem[] = [];
   const secretNames = new Set<string>();
@@ -89,6 +92,7 @@ export function environmentProblems({
       message: `"${badOrigin}" is not an address like https://auth.example.com.`
     });
   }
+  if (hasProxyProblem(network)) problems.push({ field: 'proxyUrl', message: PROXY_URL_HINT });
   return problems;
 }
 

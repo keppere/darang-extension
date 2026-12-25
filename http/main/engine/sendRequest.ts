@@ -1,4 +1,3 @@
-import type { SecureContext } from 'node:tls';
 import { errorMessage } from '@shared/utils/errors';
 import { maskHeader, type OutgoingHeader } from '@ext/http/shared/headers';
 import { maskMarked, secretNamesIn, type MarkedText } from '@ext/http/shared/markedText';
@@ -9,6 +8,7 @@ import {
   type OriginApproval,
   type OriginTrust
 } from '@ext/http/shared/origins';
+import { textsOf } from '@ext/http/shared/requestBody';
 import {
   decideRedirect,
   type HopRequest,
@@ -26,14 +26,19 @@ import type {
 import type { BodyStore } from './bodyStore';
 import { ACCEPTED_ENCODINGS } from './decodeBody';
 import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
+import { openNetwork } from './network';
 import type { EngineRequest } from './protocol';
 import { keepBody, type KeptBody } from './replyBody';
+import { openBody, type OpenedBody } from './requestBody';
+import type { CookieJar } from '@ext/http/shared/cookieJar';
 import type { RequestQueue } from './requestQueue';
+import type { Trust } from './secureContext';
 
 export interface SendDeps {
   bodies: BodyStore;
   queue: RequestQueue;
-  secureContext(): SecureContext;
+  trust: Trust;
+  jarOf(id: string): CookieJar;
 }
 
 export interface SendControl {
@@ -48,10 +53,11 @@ type HopEnd =
 
 const hostOf = (url: string): string => new URL(url).host;
 
-/** The headers of one hop: the request's own, then what the engine adds. */
+/** The headers of one hop: the request's own, then what the engine adds. A `Cookie` the user wrote replaces the jar's. */
 function sentHeaders(
   hop: HopRequest,
-  body: string | undefined,
+  body: OpenedBody | undefined,
+  cookies: string | undefined,
   userAgent: string,
   findSecrets: SecretFinder
 ): OutgoingHeader[] {
@@ -62,7 +68,8 @@ function sentHeaders(
     ['Accept', '*/*'],
     ['Accept-Encoding', ACCEPTED_ENCODINGS]
   ];
-  if (body !== undefined) added.push(['Content-Length', String(Buffer.byteLength(body))]);
+  if (cookies !== undefined) added.push(['Cookie', cookies]);
+  if (body !== undefined) added.push(['Content-Length', String(body.size)]);
   // Without a body, a server that waits for one is told there is none.
   else if (['POST', 'PUT', 'PATCH'].includes(hop.method.toUpperCase()))
     added.push(['Content-Length', '0']);
@@ -141,8 +148,8 @@ export async function sendRequest(
 }
 
 async function exchange(
-  { request, connection, allowedOrigins, maxBodyBytes, userAgent }: EngineRequest,
-  { bodies, queue, secureContext }: SendDeps,
+  { request, connection, allowedOrigins, cookieJarId, maxBodyBytes, userAgent }: EngineRequest,
+  { bodies, queue, trust: trustedRoots, jarOf }: SendDeps,
   { signal, ask }: SendControl,
   secrets: KnownSecrets,
   hops: HttpHop[]
@@ -167,12 +174,18 @@ async function exchange(
   const declined = ({ origin }: Pick<HttpAsk, 'origin'>): HttpSendOutcome =>
     failed(`Stopped: nothing was sent to ${origin}.`);
 
+  const network = await openNetwork(connection.network, trustedRoots);
   let hop: HopRequest = {
     method: request.method,
     url: request.url,
     headers: request.headers,
-    body: request.body && { secrets: secretNamesIn(request.body), hasFiles: false },
-    usesClientCertificate: false
+    body: request.body && {
+      secrets: secretNamesIn(...textsOf(request.body)),
+      hasFiles: request.body.some(({ kind }) => kind === 'file')
+    },
+    // It tells who the user is, so it goes only where the environment's secrets may.
+    usesClientCertificate:
+      connection.network.clientCertificate !== undefined && allowedOrigins.includes(request.origin)
   };
   const names = [
     ...secretNamesIn(hop.url, ...hop.headers.map(({ value }) => value)),
@@ -189,16 +202,25 @@ async function exchange(
     if (!(await approve(question))) return declined(question);
   }
 
+  const jar = cookieJarId === undefined ? undefined : jarOf(cookieJarId);
+  const visited: string[] = [];
   let droppedHeaders: string[] = [];
   for (;;) {
     const current = hop;
-    const body = current.body && request.body?.text;
-    const headers = sentHeaders(current, body, userAgent, secrets.find);
+    const body = current.body && request.body && (await openBody(request.body));
+    const cookies = jar?.headerFor({
+      url: current.url.text,
+      method: current.method,
+      redirectedFrom: visited,
+      now: Date.now()
+    });
+    const headers = sentHeaders(current, body, cookies, userAgent, secrets.find);
     const shown: HttpHop = {
       method: current.method,
       url: maskMarked(current.url),
       headers: headers.map(maskHeader),
       droppedHeaders,
+      proxy: network.proxyFor(new URL(current.url.text))?.url.host,
       timings: { total: 0 }
     };
     hops.push(shown);
@@ -229,10 +251,12 @@ async function exchange(
           headers,
           body,
           timeoutMs: connection.timeoutMs,
-          secureContext,
+          network,
+          usesClientCertificate: current.usesClientCertificate,
           signal
         },
         async (head, source, hopSignal) => {
+          jar?.store(head.headers['set-cookie'] ?? [], current.url.text, Date.now());
           const decision = decide(head);
           if (decision.kind === 'follow' || decision.kind === 'ask') return { decision };
           return {
@@ -288,6 +312,7 @@ async function exchange(
       decision = decide(head);
     }
     if (decision.kind !== 'follow') return failed('The redirect could not be followed.');
+    visited.push(current.url.text);
     droppedHeaders = decision.droppedHeaders;
     hop = decision.request;
     secrets.learnHost(hop.url);

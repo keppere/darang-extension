@@ -125,4 +125,8 @@ export interface HttpOAuth2 {
   clientId: string;
   clientSecret: string;
   scope: string;
+  /** Where the client id and secret go in a token request. `header` when absent. */
+  clientAuthentication?: 'header' | 'body';
+  /** The address on this device the provider sends the browser back to, when it demands a fixed one. */
+  redirectUrl?: string;
 }

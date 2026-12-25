@@ -8,7 +8,12 @@ import {
   SealedConnectionStore,
   type SealedConnectionRow
 } from '@host/main/sealedConnections';
-import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
+import {
+  certificateFilesOf,
+  DEFAULT_NETWORK,
+  parseEnvironment,
+  type HttpEnvironment
+} from '../shared/environment';
 import {
   changedSecrets,
   environmentProblems,
@@ -20,7 +25,10 @@ import {
   type HttpEnvironmentSummary,
   type ProjectLink
 } from '../shared/environmentSummary';
+import { ungrantedCertificates } from '../shared/fileGrants';
+import { changedNetwork, networkFormOf } from '../shared/networkForm';
 import { originOf } from '../shared/origins';
+import { FileGrants } from './fileGrants';
 
 /** What is sealed: the environment, and the tag and colour every connection has. */
 type SealedFields = Record<string, unknown> & { environment?: DbEnvironment; color?: string };
@@ -50,6 +58,8 @@ function closedSummary(
     variables: [],
     secrets: [],
     allowedOrigins: [],
+    network: networkFormOf(DEFAULT_NETWORK),
+    unpickedFiles: [],
     problem
   };
 }
@@ -58,7 +68,7 @@ function closedSummary(
 function summaryOf(row: SealedConnectionRow, fields: SealedFields): HttpEnvironmentSummary {
   const parsed = parseEnvironment(fields);
   if (!parsed.ok) return closedSummary(row, 'unreadable');
-  const { baseUrl, variables, secrets, allowedOrigins } = parsed.environment;
+  const { baseUrl, variables, secrets, allowedOrigins, network } = parsed.environment;
   return {
     id: row.id,
     name: row.name,
@@ -68,7 +78,9 @@ function summaryOf(row: SealedConnectionRow, fields: SealedFields): HttpEnvironm
     baseUrl,
     variables,
     secrets: secrets.map(({ id, name }) => ({ id, name })),
-    allowedOrigins
+    allowedOrigins,
+    network: networkFormOf(network),
+    unpickedFiles: ungrantedCertificates(network, FileGrants.ofEnvironment(row.id))
   };
 }
 
@@ -148,10 +160,14 @@ function changedEnvironment(
     baseUrl: change.baseUrl.trim(),
     variables: change.variables.map(variable => ({ ...variable, name: variable.name.trim() })),
     secrets: secrets.secrets,
-    allowedOrigins: change.allowedOrigins
+    allowedOrigins: change.allowedOrigins,
+    network: changedNetwork(stored?.environment.network ?? DEFAULT_NETWORK, change.network)
   });
   if (!parsed.ok) throw new Error('This environment could not be saved.');
-  const [problem] = environmentProblems(parsed.environment);
+  const [problem] = environmentProblems({
+    ...parsed.environment,
+    network: change.network
+  });
   if (problem) throw new Error(problem.message);
   return parsed.environment;
 }
@@ -184,6 +200,7 @@ export function saveEnvironment(change: HttpEnvironmentChange): Promise<{ id: st
         allowedOrigins: [
           ...new Set(environment.allowedOrigins.flatMap(entry => originOf(entry) ?? []))
         ],
+        network: environment.network,
         environment: change.environment,
         color: change.color
       },
@@ -192,6 +209,7 @@ export function saveEnvironment(change: HttpEnvironmentChange): Promise<{ id: st
     };
     if (stored) await SealedConnectionStore.update(userId, secretKey, row);
     else await SealedConnectionStore.insert(userId, secretKey, row);
+    FileGrants.save(row.id, certificateFilesOf(environment.network));
     requestSync(SYNC_DELAY_MS);
     return { id: row.id };
   });

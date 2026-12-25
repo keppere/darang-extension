@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Button } from '@host/renderer/ui';
 import type { DialogContext, SectionProps } from '@host/renderer/connectionDialog';
+import { DEFAULT_NETWORK } from '@ext/http/shared/environment';
+import { networkFormOf } from '@ext/http/shared/networkForm';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 
 vi.hoisted(() => {
@@ -11,7 +13,11 @@ vi.hoisted(() => {
 });
 vi.mock('@renderer/bridge/api', () => ({ api: {}, invoke: vi.fn() }));
 const { apiMock } = vi.hoisted(() => ({
-  apiMock: { listEnvironments: vi.fn(), saveEnvironment: vi.fn(async () => ({ id: 'e1' })) }
+  apiMock: {
+    listEnvironments: vi.fn(),
+    saveEnvironment: vi.fn(async () => ({ id: 'e1' })),
+    pickFile: vi.fn()
+  }
 }));
 vi.mock('../http.api', () => ({ httpApi: apiMock }));
 
@@ -22,7 +28,9 @@ import {
   emptyEnvironmentDraft,
   type EnvironmentDraft
 } from './environmentDraft';
+import { emptyNetworkDraft } from './networkDraft';
 import { HTTP_ENVIRONMENT_KIND, validateEnvironmentDraft } from './environmentKind';
+import { EnvironmentNetworkSection } from './EnvironmentNetworkSection';
 import { EnvironmentSecretsSection, EnvironmentVariablesSection } from './environmentSections';
 
 const saved: HttpEnvironmentSummary = {
@@ -33,7 +41,9 @@ const saved: HttpEnvironmentSummary = {
   baseUrl: 'https://api.example.com',
   variables: [{ id: 'v1', name: 'tenant', value: 'acme' }],
   secrets: [{ id: 's1', name: 'apiToken' }],
-  allowedOrigins: ['https://auth.example.com']
+  allowedOrigins: ['https://auth.example.com'],
+  network: networkFormOf(DEFAULT_NETWORK),
+  unpickedFiles: []
 };
 const identity = { name: 'Staging', environment: 'staging' as const, color: '' };
 const ctx: DialogContext = {
@@ -127,17 +137,85 @@ describe('the environment form', () => {
     });
   });
 
+  it('keeps the saved proxy password unless one is typed or the user name goes', () => {
+    const network = {
+      ...saved.network,
+      proxy: { url: 'http://p.test:1', username: 'me', hasPassword: true, bypass: ['a', 'b'] }
+    };
+    render(
+      <Form
+        Section={EnvironmentNetworkSection}
+        initial={draftFromEnvironment({ ...saved, network }).draft}
+      />
+    );
+    fireEvent.click(screen.getByText('Save'));
+    expect(lastSaved()[0]).toMatchObject({ network });
+    const address = screen.getByLabelText('Proxy address');
+    fireEvent.change(address, { target: { value: 'http://other.test:1' } });
+    expect(screen.getByLabelText<HTMLInputElement>('Proxy password').placeholder).toBe('');
+    fireEvent.click(screen.getByText('Save'));
+    expect(lastSaved()[0]).toMatchObject({ network: { proxy: { hasPassword: false } } });
+    fireEvent.change(address, { target: { value: 'http://p.test:1' } });
+    fireEvent.change(screen.getByLabelText('Proxy password'), { target: { value: 'new' } });
+    fireEvent.click(screen.getByText('Save'));
+    expect(lastSaved()[0]).toMatchObject({ network: { proxy: { password: 'new' } } });
+    fireEvent.change(screen.getByLabelText('Proxy user name'), { target: { value: ' ' } });
+    fireEvent.click(screen.getByText('Save'));
+    expect(lastSaved()[0]).toMatchObject({
+      network: { proxy: { hasPassword: false, password: undefined } }
+    });
+    fireEvent.click(screen.getByRole('switch', { name: 'Send through a proxy' }));
+    fireEvent.click(screen.getByText('Save'));
+    expect(lastSaved()[0]).toMatchObject({ network: { proxy: undefined } });
+  });
+
+  it('takes certificate files from the file dialog, and asks for a synced one again', async () => {
+    const network = {
+      ...saved.network,
+      clientCertificate: {
+        certificateFile: '/old/c.pem',
+        keyFile: '/old/c.key',
+        hasPassphrase: true
+      }
+    };
+    const { draft } = draftFromEnvironment({
+      ...saved,
+      network,
+      unpickedFiles: ['/old/c.pem']
+    });
+    render(<Form Section={EnvironmentNetworkSection} initial={draft} />);
+    expect(screen.getByText(/Choose this file again/)).toBeDefined();
+    const field = screen.getByLabelText<HTMLInputElement>('Client certificate');
+    expect(field.readOnly).toBe(true);
+    apiMock.pickFile.mockResolvedValueOnce('/new/c.p12');
+    fireEvent.click(screen.getByLabelText('Browse for Client certificate'));
+    expect(await screen.findByDisplayValue('/new/c.p12')).toBe(field);
+    expect(screen.queryByText(/Choose this file again/)).toBeNull();
+    fireEvent.click(screen.getByText('Save'));
+    expect(lastSaved()[0]).toMatchObject({
+      network: {
+        clientCertificate: {
+          certificateFile: '/new/c.p12',
+          keyFile: undefined,
+          hasPassphrase: false
+        }
+      }
+    });
+  });
+
   it('shows each problem in the section that owns it', () => {
     const errors = validateEnvironmentDraft({
       ...emptyEnvironmentDraft(),
       baseUrl: 'api.example.com',
       variables: [{ id: 'v1', name: '', value: 'x' }],
-      secrets: [{ id: 's1', name: 'pin', isSaved: false }]
+      secrets: [{ id: 's1', name: 'pin', isSaved: false }],
+      network: { ...emptyNetworkDraft(), usesProxy: true, proxyUrl: 'p.test' }
     });
     expect(errors).toEqual({
       address: { baseUrl: expect.any(String) },
       variables: { v1: 'Enter a name.' },
-      secrets: { 's1:value': 'Enter a value.' }
+      secrets: { 's1:value': 'Enter a value.' },
+      network: { proxyUrl: expect.any(String) }
     });
   });
 

@@ -1,9 +1,4 @@
-import {
-  canonicalHost,
-  isIpAddress,
-  registrableDomain,
-  type PublicSuffixLookup
-} from './publicSuffix';
+import { canonicalHost, isIpAddress, publicSuffixOf, registrableDomain } from './publicSuffix';
 import { parseSetCookie, type ParsedSetCookie, type SameSite } from './setCookie';
 
 /** What the cookie list shows. It has no value: that is read one cookie at a time, when the user reveals it. */
@@ -73,8 +68,6 @@ export class CookieJar {
   private readonly cookies = new Map<string, StoredCookie>();
   private sequence = 0;
 
-  constructor(private readonly publicSuffixOf: PublicSuffixLookup) {}
-
   /** Keeps what a reply's `Set-Cookie` headers may set, and ignores the rest. */
   store(headers: readonly string[], url: string, now: number): void {
     const from = parseHttpUrl(url);
@@ -132,10 +125,6 @@ export class CookieJar {
     this.cookies.delete(id);
   }
 
-  clear(): void {
-    this.cookies.clear();
-  }
-
   private accept(
     parsed: ParsedSetCookie,
     from: URL,
@@ -148,7 +137,7 @@ export class CookieJar {
     if (parsed.domain !== undefined) {
       const asked = canonicalHost(parsed.domain);
       if (asked === undefined || !domainMatches(host, asked)) return undefined;
-      const isShared = !isIpAddress(asked) && this.publicSuffixOf(asked) !== asked;
+      const isShared = !isIpAddress(asked) && publicSuffixOf(asked) !== asked;
       // A public suffix may only set a cookie for itself.
       if (!isShared && asked !== host) return undefined;
       domain = asked;
@@ -197,9 +186,7 @@ export class CookieJar {
   /** Scheme and registrable domain, which is what "same site" compares. */
   private siteOf(url: string): string | undefined {
     const parsed = parseHttpUrl(url);
-    return (
-      parsed && `${parsed.protocol}//${registrableDomain(parsed.hostname, this.publicSuffixOf)}`
-    );
+    return parsed && `${parsed.protocol}//${registrableDomain(parsed.hostname)}`;
   }
 
   private dropExpired(now: number): void {

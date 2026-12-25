@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog, shell, type OpenDialogOptions } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { log as rootLog } from '@host/main/log';
 import { clamp } from '@shared/utils/math';
@@ -14,31 +14,77 @@ import {
   saveEnvironment,
   setEnvironmentProjects
 } from './environmentStore';
+import { certificateProblems } from '../shared/fileGrants';
+import { createExchange } from './exchange';
+import { FileGrants } from './fileGrants';
 import { createRequestRunner } from './requestRunner';
+import { createSignIns } from './signIn';
+import { createTokens } from './tokens';
+import { createTokenStore } from './tokenStore';
 
 const log = rootLog.child('http');
 
 const MAX_PART_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
-export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineClient): void {
+/** Answers with what stops everything these handlers have running. */
+export function registerHttpHandlers(
+  { handle }: ExtensionIpc,
+  engine: EngineClient
+): { cancelAll(): void } {
   handle('http:env-list', () => listEnvironments());
   handle('http:env-save', change => saveEnvironment(change));
   handle('http:env-set-projects', ({ id, projects }) => setEnvironmentProjects(id, projects));
-  handle('http:env-delete', ({ id }) => removeEnvironment(id));
+  handle('http:env-delete', async ({ id }) => {
+    await removeEnvironment(id);
+    engine.forgetCookies(id);
+  });
 
-  const runner = createRequestRunner({
+  const sendThroughEngine = createExchange({
     engine,
-    openEnvironment: openForSending,
     allowOrigin,
     log,
     userAgent: `Darang/${app.getVersion()}`
   });
-  handle('http:env-test', async change => runner.test(await openChanged(change)));
+  const signIns = createSignIns({
+    tokens: createTokens({ engine, sendThroughEngine, store: createTokenStore() }),
+    openEnvironment: openForSending,
+    problemsOf: ({ id, environment }) =>
+      certificateProblems(environment.network, FileGrants.ofEnvironment(id)),
+    allowOrigin,
+    openPage: url => shell.openExternal(url)
+  });
+  const runner = createRequestRunner({
+    engine,
+    sendThroughEngine,
+    signIns,
+    openEnvironment: openForSending,
+    grantedFiles: FileGrants
+  });
+  handle('http:env-test', async change =>
+    runner.test(await openChanged(change), FileGrants.whileEditing(change.id))
+  );
   handle('http:send', request => runner.send(request));
   handle('http:answer', answer => runner.answer(answer));
-  handle('http:cancel', async ({ sendId }) => runner.cancel(sendId));
+  handle('http:cancel', async ({ sendId }) => {
+    runner.cancel(sendId);
+    signIns.cancel(sendId);
+  });
+  handle('http:oauth-start', request => signIns.start(request));
+  handle('http:oauth-answer', answer => signIns.answer(answer));
+  handle('http:oauth-status', target => signIns.status(target));
+  handle('http:oauth-clear', target => signIns.forget(target));
   handle('http:preview', request => runner.preview(request));
+
+  handle('http:cookies-list', ({ environmentId }) =>
+    engine.call('cookies', { jarId: environmentId })
+  );
+  handle('http:cookie-reveal', ({ environmentId, cookieId }) =>
+    engine.call('cookie-value', { jarId: environmentId, cookieId })
+  );
+  handle('http:cookies-remove', async ({ environmentId, cookieId }) =>
+    engine.forgetCookies(environmentId, cookieId)
+  );
 
   handle('http:read-body', ({ replyId, start, length }) =>
     engine.call('read', {
@@ -50,6 +96,16 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
   handle('http:read-image', ({ replyId }) =>
     engine.call('read-bytes', { replyId, maxBytes: MAX_IMAGE_BYTES })
   );
+  handle('http:pick-file', async ({ requestId }, event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = { properties: ['openFile'] };
+    const { filePaths } = await (window
+      ? dialog.showOpenDialog(window, options)
+      : dialog.showOpenDialog(options));
+    const [path] = filePaths;
+    if (path !== undefined) FileGrants.pick(path, requestId);
+    return path;
+  });
   handle('http:save-body', async ({ replyId, suggestedName }, event) => {
     // A path in the name would choose the folder for the user.
     const defaultPath = suggestedName.replace(/[/\\:*?"<>|\0]/g, '_');
@@ -62,4 +118,11 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
     return true;
   });
   handle('http:discard', async ({ replyIds }) => engine.discard(replyIds));
+
+  return {
+    cancelAll() {
+      runner.cancelAll();
+      signIns.cancelAll();
+    }
+  };
 }

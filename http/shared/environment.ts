@@ -43,8 +43,10 @@ export type HttpProxy =
     };
 
 export interface HttpClientCertificate {
+  /** PEM, or a PKCS #12 archive that holds the key too. */
   certificateFile: string;
-  keyFile: string;
+  /** Without it, the key is in `certificateFile`. */
+  keyFile?: string;
   passphrase?: string;
 }
 
@@ -110,7 +112,7 @@ export function parseEnvironment(value: unknown): ParsedEnvironment {
     const record = isRecord(network.clientCertificate) ? network.clientCertificate : {};
     const certificateFile = optionalText(record.certificateFile);
     const keyFile = optionalText(record.keyFile);
-    if (!certificateFile || !keyFile) return { ok: false, reason: 'invalid-client-certificate' };
+    if (!certificateFile) return { ok: false, reason: 'invalid-client-certificate' };
     clientCertificate = {
       ...record,
       certificateFile,
@@ -155,6 +157,12 @@ export function connectionOptions(
     followsRedirects: settings?.followRedirects ?? true,
     network: environment?.network ?? DEFAULT_NETWORK
   };
+}
+
+/** The files on this device an environment connects with. */
+export function certificateFilesOf({ caFile, clientCertificate }: HttpNetworkSettings): string[] {
+  const { certificateFile, keyFile } = clientCertificate ?? {};
+  return [caFile, certificateFile, keyFile].filter(path => path !== undefined);
 }
 
 export interface SecretValue {

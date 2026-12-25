@@ -18,6 +18,8 @@ export type FillProblem = (
   | { kind: 'invalid-header-value' }
   | { kind: 'invalid-url' }
   | { kind: 'invalid-method' }
+  /** A file nobody picked for this request on this device. The path is empty when none was chosen at all. */
+  | { kind: 'file-not-picked'; path: string }
   /** A body this version cannot send. */
   | { kind: 'unsupported-body' }
   | { kind: 'unsupported-scheme' }
@@ -26,10 +28,21 @@ export type FillProblem = (
   | { kind: 'secret-in-host'; names: readonly string[] }
   | { kind: 'secret-in-name'; names: readonly string[] }
   | { kind: 'dot-segment' }
+  /** A sign-in this version does not know. */
+  | { kind: 'unsupported-sign-in' }
+  | { kind: 'sign-in-incomplete'; missing: SignInField }
+  /** Its token is kept with an environment. */
+  | { kind: 'sign-in-needs-environment' }
+  /** Nobody signed in yet, or the sign-in has ended. */
+  | { kind: 'not-signed-in' }
+  | { kind: 'unsafe-sign-in-address' }
+  | { kind: 'invalid-redirect-address' }
 ) & {
   /** The header, parameter or form field it is in. */
   fieldId?: string;
 };
+
+export type SignInField = 'key-name' | 'sign-in-address' | 'token-address' | 'client-id';
 
 /** A template that was filled in, or everything that stops it from being sent. */
 export type Filled<T> = { ok: true; value: T } | { ok: false; problems: FillProblem[] };

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, open, rm, type FileHandle } from 'node:fs/promises';
+import { copyFile, mkdir, open, readFile, rm, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SecretFinder } from '@ext/http/shared/secretFinder';
 import type { HttpBodyPart } from '@ext/http/shared/send.types';
@@ -75,12 +75,12 @@ export class BodyStore {
     const body = this.find(replyId);
     if (!body.isImage) throw new Error('This reply is not an image.');
     if (body.size > maxBytes) throw new Error('This reply is too large to show.');
-    const file = await open(this.pathOf(replyId), 'r');
-    try {
-      return await file.readFile();
-    } finally {
-      await file.close();
-    }
+    return this.readRaw(replyId);
+  }
+
+  async readRaw(replyId: string): Promise<Uint8Array> {
+    this.find(replyId);
+    return readFile(this.pathOf(replyId));
   }
 
   async copyTo(replyId: string, destination: string): Promise<void> {
