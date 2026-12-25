@@ -9,7 +9,7 @@ import {
 } from '@ext/http/shared/markedText';
 import { originOf } from '@ext/http/shared/origins';
 import { textsOf, type BodyPiece } from '@ext/http/shared/requestBody';
-import type { PreparedSigning, SigningAuth } from '@ext/http/shared/signing';
+import { usesSharedSecret, type PreparedSigning, type SigningAuth } from '@ext/http/shared/signing';
 import { signAws } from '../signing/awsSignatureV4';
 import { decodePercentUtf8, encodeRfc3986, type SignedHeader } from '../signing/common';
 import {
@@ -83,6 +83,9 @@ const targetOf = (url: string): string => {
 function formFieldsOf({ headers, pieces = [] }: HopToSign): OAuth1Field[] | undefined {
   const type = headers.find(({ name }) => name.toLowerCase() === 'content-type')?.value.text ?? '';
   if (type.split(';')[0].trim().toLowerCase() !== FORM) return undefined;
+  if (pieces.some(({ kind }) => kind === 'file')) {
+    throw new Error('OAuth 1.0 signs the fields of a form, and cannot sign a form from a file.');
+  }
   const text = textsOf(pieces)
     .map(piece => piece.text)
     .join('');
@@ -179,7 +182,7 @@ export class HopSigner {
   private signJwt(signer: Signer<'jwt'>, hop: HopToSign): SignedHop {
     const signed = signJwt({
       algorithm: signer.algorithm,
-      key: signer.algorithm.startsWith('HS')
+      key: usesSharedSecret(signer.algorithm)
         ? { kind: 'secret', secret: signer.key, encoding: signer.isKeyBase64 ? 'base64' : 'utf8' }
         : { kind: 'pem', pem: signer.key },
       header: signer.header,
@@ -244,10 +247,9 @@ export class HopSigner {
     if (signed.placement === 'header') {
       return { url: hop.url, headers: withHeaders(hop.headers, [this.credential(signed.header)]) };
     }
-    const added = signed.placement === 'query' ? signed.params : signed.fields;
-    const signature = added.find(({ name }) => name === 'oauth_signature')?.value ?? '';
+    const signature = signed.params.find(({ name }) => name === 'oauth_signature')?.value ?? '';
     this.secrets.learn([{ name: SIGNATURE, value: signature }]);
-    const query = added
+    const query = signed.params
       .map(({ name, value }) => `${encodeRfc3986(name)}=${encodeRfc3986(value)}`)
       .join('&');
     const url = `${hop.url.text}${hop.url.text.includes('?') ? '&' : '?'}${query}`;

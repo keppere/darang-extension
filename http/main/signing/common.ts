@@ -105,7 +105,7 @@ export function decodePercentUtf8(text: string, plusAsSpace = false): string {
 
 /** A field of one line drops the line breaks of a key pasted into it, and a key inside JSON has them as `\\n`. */
 function withLineBreaks(pem: string): string {
-  const text = pem.trim().replaceAll('\\n', '\n');
+  const text = pem.trim().replace(/(?:\\r)?\\n/g, '\n');
   const oneLine = /^(-----BEGIN [A-Z ]+-----)([A-Za-z0-9+/=\s]+)(-----END [A-Z ]+-----)$/.exec(
     text
   );

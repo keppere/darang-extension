@@ -7,9 +7,9 @@ const SESSION_TOKEN = 'x-amz-security-token';
 
 /** `aws:amz:region:service`. Other providers name their headers in another way. */
 export function readAwsScheme(value: string): CurlAuthScheme | undefined {
-  const [provider, headerPrefix = 'amz', region = '', service = ''] = value.split(':');
+  const [provider, headerPrefix = 'amz', region = '', service = '', ...others] = value.split(':');
   const isAws = provider.toLowerCase() === 'aws' && headerPrefix.toLowerCase() === 'amz';
-  return isAws ? { kind: 'aws', region, service } : undefined;
+  return isAws && others.length === 0 ? { kind: 'aws', region, service } : undefined;
 }
 
 /** The sign-in of the whole command, and its headers without a session token that is part of it. */

@@ -307,6 +307,11 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
         }
         break;
       case 'aws':
+        // cURL takes a colon for the end of each.
+        if ([auth.accessKeyId, auth.region, auth.service].some(part => part.includes(':'))) {
+          notes.push({ kind: 'signed-sign-in-omitted' });
+          break;
+        }
         args.push(
           `--aws-sigv4 ${quotePosix(`aws:amz:${auth.region}:${auth.service}`)}`,
           `-u ${quotePosix(`${auth.accessKeyId}:${auth.secretAccessKey}`)}`

@@ -1,5 +1,6 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
 import { clamp } from '@shared/utils/math';
+import { placeOfSignature } from '../shared/signing';
 import type { HttpRequestTemplate } from '../shared/collection.types';
 import type { HttpEnvironment, SecretValue } from '../shared/environment';
 import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
@@ -125,7 +126,9 @@ function shownRequest(
     origin,
     headers: [
       ...headers.map(maskHeader),
-      ...(signing ? [{ name: 'Authorization', value: SECRET_MASK }] : [])
+      ...(signing && placeOfSignature(signing.signer) === 'header'
+        ? [{ name: 'Authorization', value: SECRET_MASK }]
+        : [])
     ],
     body: body && shownBody(body),
     secrets: [...new Set([...names, ...(signing?.secrets ?? [])])],

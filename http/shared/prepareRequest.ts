@@ -6,7 +6,7 @@ import { fillHeaders, isHeaderValue, type OutgoingHeader } from './headers';
 import { fillSignIn, SIGN_IN_PARAM, tokenSignInOf } from './signIn';
 import { plainText, type MarkedText } from './markedText';
 import type { BodyPiece } from './requestBody';
-import type { PreparedSigning } from './signing';
+import { placeOfSignature, type PreparedSigning } from './signing';
 import type { RequestProblem } from './send.types';
 import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
 
@@ -123,7 +123,9 @@ export function prepareRequest(
   const hasOwn = (name: string): boolean =>
     sent.some(header => header.name.toLowerCase() === name.toLowerCase());
   sent.push(...(signIn?.headers ?? []).filter(({ name }) => !hasOwn(name)));
-  const signing = hasOwn('Authorization') ? undefined : signIn?.signing;
+  const { signing } = signIn ?? {};
+  const isReplaced =
+    signing && placeOfSignature(signing.signer) === 'header' && hasOwn('Authorization');
   return {
     ok: true,
     request: {
@@ -132,7 +134,7 @@ export function prepareRequest(
       origin: url.origin,
       headers: sent,
       body: body?.pieces,
-      signing
+      signing: isReplaced ? undefined : signing
     }
   };
 }

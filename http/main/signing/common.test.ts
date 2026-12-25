@@ -51,6 +51,7 @@ describe('common signing helpers', () => {
     // As a field of one line and as JSON have it.
     expect(parsePemPrivateKey(pkcs8.replaceAll('\n', '')).ok).toBe(true);
     expect(parsePemPrivateKey(pkcs8.replaceAll('\n', '\\n')).ok).toBe(true);
+    expect(parsePemPrivateKey(pkcs8.replaceAll('\n', '\\r\\n')).ok).toBe(true);
 
     const encResult = parsePemPrivateKey(encrypted);
     expect(encResult.ok).toBe(false);

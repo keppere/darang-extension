@@ -31,8 +31,9 @@ export function readSigningAuth(
       return { kind: 'digest', username: text('username'), password: text('password') };
     case SIGNING_TYPES.jwt: {
       const algorithm = JWT_ALGORITHMS.find(known => known === (text('algorithm') || 'HS256'));
-      const isBearer = /^(?:bearer\s*)?$/i.test(text('headerPrefix'));
-      if (!algorithm || text('addTokenTo') === 'queryParam' || !isBearer) return undefined;
+      const isBearer = /^bearer\s*$/i.test(settings.get('headerPrefix') ?? 'Bearer');
+      const isInHeader = (settings.get('addTokenTo') ?? 'header') === 'header';
+      if (!algorithm || !isInHeader || !isBearer) return undefined;
       const lifetime = Number(text('lifetimeSeconds'));
       const isShared = usesSharedSecret(algorithm);
       return {
@@ -42,7 +43,7 @@ export function readSigningAuth(
         ...(isShared && text('isSecretBase64Encoded') === 'true' ? { isKeyBase64: true } : {}),
         claims: text('payload') || '{}',
         ...(/^\s*(?:\{\s*\}\s*)?$/.test(text('header')) ? {} : { header: text('header') }),
-        ...(lifetime > 0 ? { lifetimeSeconds: lifetime } : {})
+        ...(Number.isFinite(lifetime) && lifetime > 0 ? { lifetimeSeconds: lifetime } : {})
       };
     }
     case SIGNING_TYPES.aws:

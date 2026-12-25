@@ -101,7 +101,7 @@ describe('signOAuth1 RFC 5849 vectors', () => {
 });
 
 describe('signOAuth1 methods, placements, and validation', () => {
-  it('signs with HMAC-SHA256 and RSA-SHA1 and supports oauth_body_hash', () => {
+  it('signs with HMAC-SHA256 and RSA-SHA1', () => {
     const input = {
       method: 'POST',
       url: 'https://api.example.com:8443/v1/items?tag=b&tag=a&space=hello+world',
@@ -111,27 +111,24 @@ describe('signOAuth1 methods, placements, and validation', () => {
       tokenSecret: 'ts',
       timestamp: 1700000000,
       nonce: 'n123',
-      bodyHash: '2jmj7l5rSw0yVb/vlWAYkK/YBwk=',
-      placement: 'form' as const
+      placement: 'query' as const
     };
 
     const hmac256 = signOAuth1({ ...input, signatureMethod: 'HMAC-SHA256' });
     expect(hmac256.ok).toBe(true);
-    if (hmac256.ok && hmac256.placement === 'form') {
-      const fields = hmac256.fields;
+    if (hmac256.ok && hmac256.placement === 'query') {
+      const fields = hmac256.params;
       const oauthOnly = fields.filter(f => f.name !== 'oauth_signature');
       const baseString = buildOAuth1BaseString('POST', new URL(input.url), oauthOnly);
       const expected = createHmac('sha256', 'cs&ts').update(baseString, 'utf8').digest('base64');
       expect(fields.find(f => f.name === 'oauth_signature')?.value).toBe(expected);
-      expect(fields.find(f => f.name === 'oauth_body_hash')?.value).toBe(input.bodyHash);
     }
 
     const rsaPem = rsa2048.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
     const rsaSig = signOAuth1({
       ...input,
       consumerSecret: rsaPem,
-      signatureMethod: 'RSA-SHA1',
-      placement: 'query'
+      signatureMethod: 'RSA-SHA1'
     });
     expect(rsaSig.ok).toBe(true);
     if (rsaSig.ok && rsaSig.placement === 'query') {

@@ -56,10 +56,16 @@ describe('sign-ins that sign, in collection JSON', () => {
     expect(read('jwt', { algorithm: 'HS256', addTokenTo: 'queryParam' })).toBeUndefined();
     expect(read('jwt', { algorithm: 'none' })).toBeUndefined();
     expect(read('jwt', { headerPrefix: 'JWT' })).toBeUndefined();
+    expect(read('jwt', { headerPrefix: '' })).toBeUndefined();
+    expect(read('jwt', { addTokenTo: 'body' })).toBeUndefined();
     expect(read('oauth1', { signatureMethod: 'HMAC-MD5' })).toBeUndefined();
     expect(read('oauth1', { includeBodyHash: 'true' })).toBeUndefined();
     expect(read('ntlm', { username: 'ada' })).toBeUndefined();
   });
+});
+
+it('takes no lifetime that never ends', () => {
+  expect(read('jwt', { lifetimeSeconds: '1e400' })).not.toHaveProperty('lifetimeSeconds');
 });
 
 describe('sign-ins that sign, in a cURL command', () => {
@@ -80,6 +86,11 @@ describe('sign-ins that sign, in a cURL command', () => {
     });
     expect(exported.ok && exported.notes).toContainEqual({ kind: 'signed-sign-in-omitted' });
     expect(exported.ok && exported.command).not.toContain('{{k}}');
+    const colon = writeCurl({ ...request, auth: { ...AWS, service: 's3:x' } });
+    expect(colon.ok && colon.notes).toContainEqual({ kind: 'signed-sign-in-omitted' });
+    expect(parseCurl('curl --aws-sigv4 aws:amz:r:s:x -u a:b https://a.test')).not.toMatchObject({
+      request: { auth: { kind: 'aws' } }
+    });
   });
 
   it('are read, with their credentials made secrets', () => {

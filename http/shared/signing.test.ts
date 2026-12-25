@@ -43,6 +43,14 @@ describe('fillSigning', () => {
       ok: false,
       problems: [{ kind: 'unknown-variable', name: 'nope' }]
     });
+    const blank = createVariableScope({
+      collection: { variables: [{ id: 'b', name: 'blank', value: ' ' }] }
+    });
+    const auth = { ...AWS, secretAccessKey: 'k', sessionToken: '', region: '{{blank}}' };
+    expect(fillSigning(auth, blank)).toEqual({
+      ok: false,
+      problems: [{ kind: 'sign-in-incomplete', missing: 'region' }]
+    });
   });
 });
 

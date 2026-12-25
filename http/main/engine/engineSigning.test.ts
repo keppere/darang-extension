@@ -242,5 +242,10 @@ describe('AWS and OAuth 1.0', () => {
       createHmac('sha1', `${SECRET}&`).update(base).digest('base64')
     );
     expect(reply.hops[0].url).toContain('oauth_signature=••••');
+
+    const own = { id: 'own', name: 'Authorization', value: 'Own' };
+    await engine.send({ url: `${url}/p`, auth, headers: [own] }, withKey(url));
+    expect(received[1].headers.authorization).toBe('Own');
+    expect(received[1].url).toContain('oauth_signature=');
   });
 });

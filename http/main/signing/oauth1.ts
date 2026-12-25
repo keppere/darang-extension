@@ -13,7 +13,7 @@ import {
   type SigningFailure
 } from './common';
 
-export type OAuth1Placement = 'header' | 'query' | 'form';
+export type OAuth1Placement = 'header' | 'query';
 
 export interface OAuth1Field {
   name: string;
@@ -31,13 +31,11 @@ export interface SignOAuth1Input {
   token?: string;
   tokenSecret?: string;
   signatureMethod: OAuth1SignatureMethod;
-  /** Sent only in the `Authorization` header (not signed, omitted for query/form placement). */
+  /** Sent only in the `Authorization` header (not signed, omitted for query placement). */
   realm?: string;
   /** Unix timestamp in seconds. */
   timestamp: string | number;
   nonce: string;
-  /** Value for `oauth_body_hash` when signing a non-form entity body. */
-  bodyHash?: string;
   placement: OAuth1Placement;
   /** Whether to include `oauth_version="1.0"`. Defaults to `true` (RFC 5849 marks it optional). */
   includeVersion?: boolean;
@@ -53,11 +51,6 @@ export type OAuth1SignedOutput =
       placement: 'query';
       /** Unencoded query parameters to append. For PLAINTEXT, `oauth_signature` is as secret as its key. */
       params: readonly OAuth1Field[];
-    }
-  | {
-      placement: 'form';
-      /** Unencoded form fields to append. For PLAINTEXT, `oauth_signature` is as secret as its key. */
-      fields: readonly OAuth1Field[];
     };
 
 export type OAuth1SignResult = ({ ok: true } & OAuth1SignedOutput) | SigningFailure;
@@ -109,9 +102,6 @@ function buildOAuthParams(input: SignOAuth1Input, timestamp: string): OAuth1Fiel
   );
   if (input.includeVersion !== false) {
     params.push({ name: 'oauth_version', value: '1.0' });
-  }
-  if (input.bodyHash !== undefined) {
-    params.push({ name: 'oauth_body_hash', value: input.bodyHash });
   }
   return params;
 }
@@ -179,9 +169,6 @@ function validateOAuth1Input(
       ok: false,
       message: 'The OAuth 1.0 nonce must be non-empty and free of control characters.'
     };
-  }
-  if (input.bodyHash !== undefined && hasControlChars(input.bodyHash)) {
-    return { ok: false, message: 'The OAuth 1.0 body hash must not contain control characters.' };
   }
   if (input.realm !== undefined && !isSafeHeaderText(input.realm)) {
     return {
@@ -283,8 +270,6 @@ export function signOAuth1(input: SignOAuth1Input): OAuth1SignResult {
       };
     case 'query':
       return { ok: true, placement: 'query', params: signedParams };
-    case 'form':
-      return { ok: true, placement: 'form', fields: signedParams };
     default:
       return input.placement satisfies never;
   }

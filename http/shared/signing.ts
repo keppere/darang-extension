@@ -48,6 +48,10 @@ export interface PreparedSigning {
   secrets: string[];
 }
 
+/** Where the signature goes: into the `Authorization` header, or into the URL. */
+export const placeOfSignature = (signer: SigningAuth): 'header' | 'query' =>
+  signer.kind === 'oauth1' ? signer.placement : 'header';
+
 /** The fields without which there is nothing to sign with. */
 function missingField(auth: SigningAuth): SignInField | undefined {
   const required: [string, SignInField][] = [];
@@ -76,8 +80,12 @@ function missingField(auth: SigningAuth): SignInField | undefined {
 }
 
 export function fillSigning(auth: SigningAuth, scope: VariableScope): Filled<PreparedSigning> {
+  const incomplete = (missing: SignInField): Filled<PreparedSigning> => ({
+    ok: false,
+    problems: [{ kind: 'sign-in-incomplete', missing }]
+  });
   const missing = missingField(auth);
-  if (missing) return { ok: false, problems: [{ kind: 'sign-in-incomplete', missing }] };
+  if (missing) return incomplete(missing);
 
   const problems: FillProblem[] = [];
   const filled: MarkedText[] = [];
@@ -132,5 +140,8 @@ export function fillSigning(auth: SigningAuth, scope: VariableScope): Filled<Pre
     }
   })();
   if (problems.length > 0) return { ok: false, problems };
+  // A variable can be empty.
+  const empty = missingField(signer);
+  if (empty) return incomplete(empty);
   return { ok: true, value: { signer, secrets: secretNamesIn(...filled) } };
 }

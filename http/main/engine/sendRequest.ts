@@ -15,6 +15,7 @@ import {
   type RedirectDecision,
   type RedirectStop
 } from '@ext/http/shared/redirects';
+import { placeOfSignature } from '@ext/http/shared/signing';
 import { maskSecrets, type SecretFinder } from '@ext/http/shared/secretFinder';
 import {
   totalTimeOf,
@@ -181,7 +182,7 @@ async function exchange(
     // It tells who the user is, so it goes only where the environment's secrets may.
     usesClientCertificate:
       connection.network.clientCertificate !== undefined && allowedOrigins.includes(request.origin),
-    isSigned: request.signing !== undefined
+    signature: request.signing && placeOfSignature(request.signing.signer)
   };
   const names = [
     ...secretNamesIn(hop.url, ...hop.headers.map(({ value }) => value)),
@@ -215,7 +216,7 @@ async function exchange(
       now: Date.now()
     });
     const signed =
-      signer && current.isSigned
+      signer && current.signature
         ? await signer.sign({ ...current, body, pieces: current.body && request.body }, signal)
         : current;
     const headers = sentHeaders({ ...current, ...signed }, body, cookies, userAgent, secrets.find);
@@ -263,7 +264,7 @@ async function exchange(
         },
         async (head, source, hop) => {
           jar?.store(head.headers['set-cookie'] ?? [], current.url.text, Date.now());
-          if (current.isSigned && signer?.takesChallenge(head.status, challengesOf(head))) {
+          if (current.signature && signer?.takesChallenge(head.status, challengesOf(head))) {
             return { decision: undefined, isChallenged: true };
           }
           const decision = decide(head);
