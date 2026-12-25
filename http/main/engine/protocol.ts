@@ -2,6 +2,7 @@ import type { BodyIndexStep, BodySearchStep } from '@ext/http/shared/bodyRows';
 import type { PreparedCapture, PreparedCheck } from '@ext/http/shared/checks/prepareChecks';
 import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environment';
+import type { FolderPick, FolderPlan } from '@ext/http/shared/folder/folder.types';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
 import type { HttpReplyTable } from '@ext/http/shared/replyTable';
 import type { ParsedRows } from '@ext/http/shared/run/dataFile';
@@ -19,6 +20,7 @@ import type {
 } from '@ext/http/shared/transfer/import.types';
 import type { OfferedEnvironment } from '@ext/http/shared/transfer/importFormats';
 import type { ImportedEnvironment } from '@ext/http/shared/transfer/importResult';
+import type { CollectionText, PlanFolderParams } from '../folder/folderDesk';
 
 /** What a send ends in. The captured values are for main alone, which takes them out before it answers the window. */
 export type EngineOutcome =
@@ -90,6 +92,13 @@ export interface EngineCalls {
   /** The rows of a data file of a run. The path comes from the system's file dialog. */
   'read-data': { params: { path: string }; result: ParsedRows };
   'export-write': { params: { content: string; name: string; path: string }; result: void };
+  'folder-inspect': { params: { root: string }; result: Pick<FolderPick, 'holds' | 'examples'> };
+  /** Compares a collection with a folder, and keeps what would be done until a later plan replaces it. */
+  'folder-plan': { params: PlanFolderParams; result: FolderPlan };
+  'folder-write': { params: { planId: string; acceptedSecrets: string[] }; result: void };
+  'folder-take': { params: { planId: string }; result: CollectionText };
+  /** What both sides have in common once the plan is done. */
+  'folder-settled': { params: { planId: string }; result: CollectionText };
 }
 
 export type EngineCall = {

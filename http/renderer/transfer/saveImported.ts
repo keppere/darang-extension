@@ -124,15 +124,16 @@ async function addToCollection(
 }
 
 /** Always a new document: a second import is a second copy. */
-async function addCollection(
+export async function addCollection(
   name: string,
   content: string,
   environmentId: string | undefined
-): Promise<void> {
+): Promise<string> {
   const document = await createCloudDocumentRecord({ name, type: COLLECTION_TYPE, content });
   upsertCloudDocument(document);
   if (environmentId !== undefined) chooseEnvironment(document.id, environmentId);
   openHostCloudDocumentTab(document.id, document.name, COLLECTION_TYPE, content);
+  return document.id;
 }
 
 /** Saves an import where the form says, and shows it. */
@@ -143,7 +144,10 @@ export const saveImported =
     const environmentId =
       storedIn ?? (needsEnvironment(preview) ? undefined : context.environmentId);
     const name = form.name.trim();
-    if (content.kind === 'collection') return addCollection(name, content.content, environmentId);
+    if (content.kind === 'collection') {
+      await addCollection(name, content.content, environmentId);
+      return undefined;
+    }
     const { request } = content;
     if (context.ref) return fillRequest(context.ref, request, storedIn);
     if (form.collectionId === NO_COLLECTION || isScratch(form.collectionId)) {

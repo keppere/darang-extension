@@ -8,6 +8,7 @@ import type {
   NewSecrets,
   ProjectLink
 } from './environmentSummary';
+import type { FolderLink, FolderPick, FolderPlan, FolderPlanRequest } from './folder/folder.types';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
 import type { HttpReplyTable } from './replyTable';
 import type {
@@ -174,6 +175,22 @@ declare module '@shared/types/ipc.types' {
     'http:run-reply': { req: { runId: string; entry: number }; res: HttpReply | undefined };
     /** Asks where to save the report of a run that ended. Answers whether it was saved. */
     'http:run-export': { req: { runId: string; format: HttpRunExportFormat }; res: boolean };
+    /** The collections of this device that are kept in a folder too. */
+    'http:folder-links': { req: void; res: FolderLink[] };
+    /** Asks for a folder, and says what is in it. Nothing when none was picked. */
+    'http:folder-pick': { req: void; res: FolderPick | undefined };
+    /** Links a collection to the folder that was picked. Neither of them is changed. */
+    'http:folder-connect': { req: { pickId: string; collectionId: string }; res: FolderLink };
+    /** Forgets the link. The files stay. */
+    'http:folder-disconnect': { req: { collectionId: string }; res: void };
+    /** What a write or a read would do. Changes neither side. */
+    'http:folder-plan': { req: FolderPlanRequest; res: FolderPlan };
+    /** Writes the files of a plan. Refused while a credential in them is not accepted by its key. */
+    'http:folder-write': { req: { planId: string; acceptedSecrets: string[] }; res: void };
+    /** The collection a read ends in, to be saved by the window. */
+    'http:folder-take': { req: { planId: string }; res: { name: string; content: string } };
+    /** The window saved it as this collection, which is linked to the folder from now on. */
+    'http:folder-taken': { req: { planId: string; collectionId: string }; res: void };
   }
 }
 

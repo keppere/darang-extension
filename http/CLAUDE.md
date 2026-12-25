@@ -119,6 +119,18 @@ their tabs.
 - A name an import refers to and does not define is the reader's: no secret moved out of it takes that name.
 - Main reads a file for an import only from its own dialog; the window sends text, never a path. A cURL command with values is filled in
   and copied by main.
+- **A collection's folder is changed, and read, only by a user's action that showed the changes first** (`shared/folder/`, `main/folder/`,
+  `renderer/folder/`). The files are read and written in the engine's process. The window names a folder by a pick or by its collection, and
+  main never takes a path from it. The link and its base are this device's (`http_folder_links`).
+  - One file per request, a directory with a `folder.yaml` per folder, `collection.yaml` at the top. Order is a number in each file with gaps
+    between, so an added or moved request changes its own file only. A file keeps its name, also one a person gave it, until its item is renamed.
+  - A file whose content is the same as Darang's is not rewritten, so its comments stay. A changed one is written anew, without them.
+  - One file that cannot be read stops all of it, with its name. A missing `collection.yaml` or `folder.yaml` is a problem, never a deletion.
+    Links are not followed, YAML aliases and tags are refused.
+  - The merge is by request, with the last common state as its base, and does not decide by chance: what contradicts is asked about. After a
+    write the base is what Darang had, after a read what the folder had, so that the other side's changes stay changes.
+  - `planWrite` reads its own result back before anything is written. Only files that were read as items are ever removed.
+  - A credential in a file that would be written stops the write until it is confirmed by its key. A device path is written as an empty one.
 - **The assistant sends only what the user could predict.** Its tools (`main/ai/`) go through `sendUnattended`, which shows the filled-in
   request, secrets masked, to the host's gate before a token is asked for. `assistantPolicy.ts` rates it: another origin than the
   environment's is `destructive` whatever the method. A redirect to any other origin is not followed, and a question of the engine is answered with

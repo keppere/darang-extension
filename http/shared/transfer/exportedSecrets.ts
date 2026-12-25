@@ -4,13 +4,24 @@ import { findLiteralSecrets } from '@ext/http/shared/literalSecrets';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { holdsKnownToken, isCredentialName } from './credentialNames';
 
+/** A credential written out in a collection. `itemId` is the folder or request it is in, `key` is its own in the collection. */
+export interface PlaceOfSecret {
+  key: string;
+  label: string;
+  itemId?: string;
+}
+
 /** Where a collection holds a credential as plain text, in the user's words. Its file is given to other people. */
-export function placesOfSecrets(collection: HttpCollection): string[] {
+export function findPlacesOfSecrets(collection: HttpCollection): PlaceOfSecret[] {
   const literals = new Set(findLiteralSecrets(collection).map(({ itemId }) => itemId));
-  const places = literals.has(undefined) ? ['The sign-in of the collection'] : [];
-  for (const { name, value } of collection.variables) {
+  const { variables: _variables, items: _items, ...own } = collection;
+  const places: PlaceOfSecret[] =
+    literals.has(undefined) || holdsKnownToken(JSON.stringify(own))
+      ? [{ key: 'collection', label: 'The sign-in of the collection' }]
+      : [];
+  for (const { id, name, value } of collection.variables) {
     if (holdsKnownToken(value) || (isCredentialName(name, value) && hasLiteralText(value))) {
-      places.push(`The variable "${name}"`);
+      places.push({ key: `variable:${id}`, label: `The variable "${name}"` });
     }
   }
   for (const item of collection.items) {
@@ -18,7 +29,12 @@ export function placesOfSecrets(collection: HttpCollection): string[] {
       literals.has(item.id) ||
       (item.kind === 'request' && historyTemplate(item.request).hidden.length > 0) ||
       holdsKnownToken(JSON.stringify(item));
-    if (isFound) places.push(item.name || 'Untitled');
+    if (isFound) {
+      places.push({ key: `item:${item.id}`, label: item.name || 'Untitled', itemId: item.id });
+    }
   }
   return places;
 }
+
+export const placesOfSecrets = (collection: HttpCollection): string[] =>
+  findPlacesOfSecrets(collection).map(({ label }) => label);
