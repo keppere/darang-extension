@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseTemplate } from '@ext/http/shared/variables';
 import {
   checkOpenApiVersion,
+  isValidMediaType,
   looksLikeOpenApi,
   neutralizeTemplateBraces,
   neutralizeUrlBraces,
@@ -46,6 +47,20 @@ describe('looksLikeOpenApi', () => {
     expect(looksLikeOpenApi('   \n  ')).toBe(false);
     expect(looksLikeOpenApi('nested:\n  openapi: 3.0.3\n')).toBe(false);
     expect(looksLikeOpenApi('openapi: # comment only\n')).toBe(false);
+  });
+
+  it('handles YAML single-quote escapes, flow comments, multi-line openapi value, and openapi past 512 KB', () => {
+    expect(looksLikeOpenApi("{'it''s': 1, openapi: '3.0.3'}")).toBe(true);
+    expect(looksLikeOpenApi("{'a\\\\': 1, openapi: '3.0.3'}")).toBe(true);
+    expect(looksLikeOpenApi("{ # comment\n openapi: '3.0.3' }")).toBe(true);
+    expect(looksLikeOpenApi('openapi:\n  "3.0.3"\n')).toBe(true);
+    expect(looksLikeOpenApi(`{"pad":"${'x'.repeat(600_000)}","openapi":"3.1.0"}`)).toBe(true);
+
+    expect(isValidMediaType('application/json')).toBe(true);
+    expect(isValidMediaType('application/vnd.api+json; charset=utf-8')).toBe(true);
+    expect(isValidMediaType('application/{{secret}}+json')).toBe(false);
+    expect(isValidMediaType('text/{{token}}')).toBe(false);
+    expect(isValidMediaType('not-a-media-type')).toBe(false);
   });
 });
 

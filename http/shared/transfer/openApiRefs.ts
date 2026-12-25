@@ -50,6 +50,37 @@ function hasSiblingKeys(record: Record<string, unknown>): boolean {
   return false;
 }
 
+function mergeRequiredLists(base: unknown, overlay: unknown): unknown {
+  if (!Array.isArray(base) || !Array.isArray(overlay)) return overlay;
+  const seen = new Set<unknown>();
+  const out: unknown[] = [];
+  for (const item of base) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  for (const item of overlay) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function mergePropertyMaps(base: unknown, overlay: unknown): unknown {
+  if (!isPlainObject(base) || !isPlainObject(overlay)) return overlay;
+  const merged: Record<string, unknown> = {};
+  for (const key of Object.keys(base)) {
+    if (!UNSAFE_KEYS.has(key) && Object.hasOwn(base, key)) merged[key] = base[key];
+  }
+  for (const key of Object.keys(overlay)) {
+    if (!UNSAFE_KEYS.has(key) && Object.hasOwn(overlay, key)) merged[key] = overlay[key];
+  }
+  return merged;
+}
+
 function mergeSiblings(
   base: Record<string, unknown>,
   overlays: readonly Record<string, unknown>[]
@@ -59,7 +90,13 @@ function mergeSiblings(
     const overlay = overlays[i];
     for (const key of Object.keys(overlay)) {
       if (key === '$ref' || UNSAFE_KEYS.has(key) || !Object.hasOwn(overlay, key)) continue;
-      merged[key] = overlay[key];
+      if (key === 'properties') {
+        merged.properties = mergePropertyMaps(merged.properties, overlay.properties);
+      } else if (key === 'required') {
+        merged.required = mergeRequiredLists(merged.required, overlay.required);
+      } else {
+        merged[key] = overlay[key];
+      }
     }
   }
   return merged;
@@ -68,6 +105,7 @@ function mergeSiblings(
 /** Resolves local `#/...` JSON Pointers with caching, cycle protection, and remote-ref counting. */
 export function createRefResolver(root: Record<string, unknown>): OpenApiRefResolver {
   const cache = new Map<string, unknown>();
+  const resolvedByNode = new WeakMap<object, ResolvedRef>();
   const remoteRefs = new Set<string>();
 
   const resolvePointer = (ref: string): unknown => {
@@ -80,6 +118,8 @@ export function createRefResolver(root: Record<string, unknown>): OpenApiRefReso
   const resolveObject = (node: unknown): ResolvedRef | undefined => {
     if (!isPlainObject(node)) return undefined;
     if (typeof node.$ref !== 'string') return { record: node };
+    const cached = resolvedByNode.get(node);
+    if (cached) return cached;
 
     let current: Record<string, unknown> = node;
     let lastRef: string | undefined;
@@ -89,7 +129,9 @@ export function createRefResolver(root: Record<string, unknown>): OpenApiRefReso
     for (let step = 0; step < MAX_REF_CHAIN; step++) {
       if (typeof current.$ref !== 'string') {
         const record = overlays.length > 0 ? mergeSiblings(current, overlays) : current;
-        return { record, ref: lastRef };
+        const result: ResolvedRef = { record, ref: lastRef };
+        resolvedByNode.set(node, result);
+        return result;
       }
       const ref = current.$ref;
       if (!ref.startsWith('#')) {

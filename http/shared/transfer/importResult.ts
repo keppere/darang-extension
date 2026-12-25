@@ -148,7 +148,7 @@ export function importNoteText(note: ImportNote): string {
         ? `Skipped ${note.count} uses of unsupported "${note.name}" sign-in scheme.`
         : `Skipped unsupported "${note.name}" sign-in scheme.`;
     case 'servers-skipped':
-      return `Skipped ${plural(note.count, 'extra server', 'extra servers')} after the first 50 environments.`;
+      return `Skipped ${plural(note.count, 'server', 'servers')}: Darang takes 50 at most, each with an address of up to 8,192 characters.`;
     case 'parameters-skipped':
       return `Skipped ${plural(note.count, 'parameter', 'parameters')} of requests that have too many.`;
     case 'bodies-left-empty':

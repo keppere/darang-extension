@@ -33,4 +33,23 @@ describe('serializeBoundedJson', () => {
     expect(parsedArr.length).toBeLessThan(MAX_BODY_VALUES);
     expect(utf8ByteLength(boundedArr)).toBeLessThanOrEqual(MAX_BODY_BYTES);
   });
+
+  it('closes objects instead of truncating keys, bounds RawNumber, and reserves exact closing indentation at depth 64', () => {
+    const longKey = 'k'.repeat(300);
+    const obj = { [longKey]: 1, ok: 2 };
+    const tight = serializeBoundedJson(obj, 120);
+    expect(utf8ByteLength(tight)).toBeLessThanOrEqual(120);
+    expect(JSON.parse(tight)).toEqual({});
+
+    const bigRaw = new RawNumber('9'.repeat(500), Number.POSITIVE_INFINITY);
+    const rawBounded = serializeBoundedJson({ n: bigRaw }, 100);
+    expect(utf8ByteLength(rawBounded)).toBeLessThanOrEqual(100);
+    expect(JSON.parse(rawBounded)).toEqual({ n: null });
+
+    let deep: unknown = 'x'.repeat(200_000);
+    for (let i = 0; i < 64; i++) deep = { a: deep };
+    const deepJson = serializeBoundedJson(deep, MAX_BODY_BYTES);
+    expect(utf8ByteLength(deepJson)).toBeLessThanOrEqual(MAX_BODY_BYTES);
+    expect(() => JSON.parse(deepJson)).not.toThrow();
+  });
 });

@@ -51,4 +51,35 @@ describe('createRefResolver', () => {
     }
     expect(resolver.getRemoteRefCount()).toBe(2);
   });
+
+  it('merges sibling properties and required lists and caches resolved sibling nodes', () => {
+    const root: Record<string, unknown> = {
+      components: {
+        schemas: {
+          Base: {
+            type: 'object',
+            required: ['id'],
+            properties: { id: { type: 'integer' } }
+          }
+        }
+      }
+    };
+    const resolver = createRefResolver(root);
+    const refWithSiblings = {
+      $ref: '#/components/schemas/Base',
+      required: ['id', 'name'],
+      properties: { name: { type: 'string' } }
+    };
+    const first = resolver.resolveObject(refWithSiblings);
+    const second = resolver.resolveObject(refWithSiblings);
+    expect(first).toBe(second);
+    expect(first?.record).toEqual({
+      type: 'object',
+      required: ['id', 'name'],
+      properties: {
+        id: { type: 'integer' },
+        name: { type: 'string' }
+      }
+    });
+  });
 });

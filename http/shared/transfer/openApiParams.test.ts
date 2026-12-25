@@ -150,4 +150,76 @@ describe('openApiParams', () => {
       { name: 'filter[active]', value: 'true' }
     ]);
   });
+
+  it('handles nullable oneOf/anyOf, unsafe allOf keys, header trimming, path explode, ignored header counting, and array slicing', () => {
+    const resolver = createRefResolver({});
+    const merged = mergeOpenApiParameters(
+      [{ name: 'X-Custom', in: 'header', example: 'old' }],
+      [{ name: 'x-custom ', in: 'header', example: 'new' }],
+      resolver
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0].example).toBe('new');
+
+    const unsafeBranch = JSON.parse('{"__proto__":{"isAdmin":true},"ok":"yes"}') as Record<
+      string,
+      unknown
+    >;
+    const parsed = readOpenApiParameters(
+      [
+        { name: 'Accept', in: 'header', example: 'application/json' },
+        {
+          name: 'status',
+          in: 'query',
+          schema: { anyOf: [{ type: 'null' }, { type: 'string', example: 'active' }] }
+        },
+        {
+          name: 'filter',
+          in: 'query',
+          style: 'deepObject',
+          schema: { allOf: [{ example: unsafeBranch }] }
+        },
+        {
+          name: 'tags',
+          in: 'query',
+          required: true,
+          style: 'form',
+          explode: true,
+          example: ['a', 'b', 'c', 'd']
+        },
+        {
+          name: 'opts',
+          in: 'path',
+          required: true,
+          explode: true,
+          example: { role: 'admin', active: true }
+        }
+      ],
+      resolver,
+      p => p,
+      3
+    );
+    expect(parsed.pathParams.get('opts')?.value).toBe('role=admin,active=true');
+    expect(parsed.queryFields.map(f => ({ name: f.name, value: f.value }))).toEqual([
+      { name: 'status', value: 'active' },
+      { name: 'filter[ok]', value: 'yes' },
+      { name: 'tags', value: 'a' }
+    ]);
+    expect(parsed.skippedCount).toBe(3);
+    expect(({} as Record<string, unknown>).isAdmin).toBeUndefined();
+
+    // Shared-object DAG of empty `{}` leaves must stop via visit budget in flattenDeepObject.
+    let node: Record<string, unknown> = {};
+    for (let lvl = 0; lvl < 5; lvl++) {
+      node = Object.fromEntries(Array.from({ length: 8 }, (_, k) => [`k${k}`, node]));
+    }
+    const t0 = performance.now();
+    const dagRes = readOpenApiParameters(
+      [{ name: 'f', in: 'query', style: 'deepObject', example: node }],
+      resolver,
+      p => p
+    );
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(dagRes.queryFields).toHaveLength(1);
+  });
 });

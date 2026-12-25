@@ -15,6 +15,7 @@ import {
   checkOpenApiVersion,
   isPlainObject,
   looksLikeOpenApi,
+  neutralizeTemplateBraces,
   parseOpenApiDocument
 } from './openApiDocument';
 import {
@@ -30,11 +31,7 @@ import {
   mergeOpenApiParameters,
   readOpenApiParameters
 } from './openApiParams';
-import {
-  buildOpenApiNotes,
-  moveEnvironmentSecrets,
-  reconcilePlaceholderSecrets
-} from './openApiPostProcess';
+import { buildOpenApiNotes, moveEnvironmentSecrets } from './openApiPostProcess';
 import { createRefResolver, type OpenApiRefResolver } from './openApiRefs';
 import {
   appendExtraSecurityCredentials,
@@ -78,6 +75,7 @@ interface BuildOpsContext {
   docBodyBudget: OpenApiDocBodyBudget;
   makeId: (prefix: string) => string;
   relativeServers: number;
+  serversSkipped: number;
   serverOverrides: number;
   cookieParams: number;
   /** Parameters and headers of the requests so far. */
@@ -97,7 +95,7 @@ function readTopTags(rawTags: unknown): TopTagsInfo {
     seen.add(name);
     order.push(name);
     if (typeof entry.description === 'string' && entry.description !== '') {
-      docs.set(name, entry.description);
+      docs.set(name, neutralizeTemplateBraces(entry.description));
     }
   }
   return { order, docs };
@@ -154,21 +152,16 @@ function buildRequestItem(entry: CollectedOperation, ctx: BuildOpsContext): Http
   if (serverChoice.kind === 'override') {
     basePrefix = serverChoice.baseUrl;
     ctx.serverOverrides++;
-  } else if (serverChoice.kind === 'relative') {
-    ctx.relativeServers++;
-  }
+  } else if (serverChoice.kind === 'relative') ctx.relativeServers++;
+  else if (serverChoice.kind === 'skipped') ctx.serversSkipped++;
 
   const mergedParams = mergeOpenApiParameters(
     entry.pathItem.parameters,
     entry.operation.parameters,
     ctx.resolver
   );
-  const params = readOpenApiParameters(
-    mergedParams,
-    ctx.resolver,
-    ctx.makeId,
-    Math.min(MAX_REQUEST_FIELDS, MAX_DOC_FIELDS - ctx.fields)
-  );
+  const requestMaxFields = Math.max(0, Math.min(MAX_REQUEST_FIELDS, MAX_DOC_FIELDS - ctx.fields));
+  const params = readOpenApiParameters(mergedParams, ctx.resolver, ctx.makeId, requestMaxFields);
   ctx.cookieParams += params.cookieCount;
   ctx.fields += params.queryFields.length + params.headerFields.length;
   ctx.skippedParams += params.skippedCount;
@@ -188,15 +181,25 @@ function buildRequestItem(entry: CollectedOperation, ctx: BuildOpsContext): Http
     });
   }
   const opSec = ctx.security.resolveOperationSecurity(entry.operation.security);
-  appendExtraSecurityCredentials(
+  const extraRemaining = Math.max(
+    0,
+    Math.min(
+      MAX_REQUEST_FIELDS - (params.queryFields.length + params.headerFields.length),
+      MAX_DOC_FIELDS - ctx.fields
+    )
+  );
+  const extra = appendExtraSecurityCredentials(
     params.headerFields,
     params.queryFields,
     opSec.extraCredentials,
-    ctx.makeId
+    ctx.makeId,
+    extraRemaining
   );
+  ctx.fields += extra.added;
+  ctx.skippedParams += extra.skipped;
   const docs =
     typeof entry.operation.description === 'string' && entry.operation.description !== ''
-      ? { markdown: entry.operation.description }
+      ? { markdown: neutralizeTemplateBraces(entry.operation.description) }
       : undefined;
 
   return {
@@ -335,6 +338,7 @@ function readOpenApiInner(text: string): OpenApiImportResult {
     docBodyBudget: createDocBodyBudget(),
     makeId,
     relativeServers: topServers.relativeServerCount,
+    serversSkipped: topServers.serversSkipped,
     serverOverrides: 0,
     cookieParams: 0,
     fields: 0,
@@ -345,36 +349,45 @@ function readOpenApiInner(text: string): OpenApiImportResult {
   const assembled = assembleItems(requestsByTag, untagged, readTopTags(root.tags), makeId);
   if (!assembled.ok) return assembled;
 
+  // Empty placeholder variables reserve auth secret names inside `moveSecrets` without emitting secrets.
+  const placeholders = security.getPlaceholderSecrets();
+  const reserveIds = new Set<string>();
+  const reservedVars: HttpVariable[] = placeholders.map(p => {
+    const id = makeId('reserve');
+    reserveIds.add(id);
+    return { id, name: p.name, value: '' };
+  });
+
   const rawCollection: HttpCollection = {
     type: COLLECTION_TYPE,
     version: COLLECTION_VERSION,
-    variables: buildPathVariables(ctx.pathVarState, makeId),
+    variables: [...buildPathVariables(ctx.pathVarState, makeId), ...reservedVars],
     ...(security.collectionAuth !== undefined ? { auth: security.collectionAuth } : {}),
     items: assembled.items
   };
 
   const moved = moveSecrets(rawCollection);
-  const reconciled = reconcilePlaceholderSecrets(
-    moved.collection,
-    moved.secrets,
-    security.getPlaceholderSecrets()
-  );
+  const collection: HttpCollection = {
+    ...moved.collection,
+    variables: moved.collection.variables.filter(v => !reserveIds.has(v.id))
+  };
+  const allSecrets = [...moved.secrets, ...placeholders];
   const envMoved = moveEnvironmentSecrets(topServers.environments, [
-    ...reconciled.secrets.map(s => s.name),
-    ...reconciled.collection.variables.map(v => v.name)
+    ...allSecrets.map(s => s.name),
+    ...collection.variables.map(v => v.name)
   ]);
 
   return {
     ok: true,
-    collection: reconciled.collection,
+    collection,
     environments: envMoved.environments,
-    secrets: [...reconciled.secrets, ...envMoved.movedSecrets],
+    secrets: [...allSecrets, ...envMoved.movedSecrets],
     notes: buildOpenApiNotes({
       movedSecretsCount: moved.secrets.length + envMoved.movedSecrets.length,
       credentialsInBody: moved.credentialsInBody,
       remoteRefs: resolver.getRemoteRefCount(),
       relativeServers: ctx.relativeServers,
-      serversSkipped: topServers.serversSkipped,
+      serversSkipped: ctx.serversSkipped,
       serverOverrides: ctx.serverOverrides,
       cookieParams: ctx.cookieParams,
       skippedParams: ctx.skippedParams,

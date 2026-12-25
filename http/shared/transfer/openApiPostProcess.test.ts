@@ -1,54 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { HttpCollection } from '@ext/http/shared/collection.types';
-import { COLLECTION_TYPE, COLLECTION_VERSION } from '@ext/http/shared/collectionDocument';
-import {
-  buildOpenApiNotes,
-  moveEnvironmentSecrets,
-  reconcilePlaceholderSecrets
-} from './openApiPostProcess';
+import { buildOpenApiNotes, moveEnvironmentSecrets } from './openApiPostProcess';
 
 describe('openApiPostProcess', () => {
-  it('renames colliding placeholder auth secrets without overwriting extracted literal secrets', () => {
-    const collection: HttpCollection = {
-      type: COLLECTION_TYPE,
-      version: COLLECTION_VERSION,
-      variables: [],
-      auth: { kind: 'bearer', token: '{{apiToken}}' },
-      items: [
-        {
-          kind: 'request',
-          id: 'r1',
-          name: 'R1',
-          request: {
-            method: 'GET',
-            url: '{{baseUrl}}/x',
-            params: [{ id: 'p1', name: 'app', value: '{{apiToken}}' }],
-            headers: [{ id: 'h1', name: 'X-App', value: '{{apiToken}}' }],
-            auth: { kind: 'bearer', token: '{{apiToken}}' }
-          }
-        }
-      ]
-    };
-    const reconciled = reconcilePlaceholderSecrets(
-      collection,
-      [{ name: 'apiToken', value: 'literal-from-body' }],
-      [{ name: 'apiToken', value: '' }]
-    );
-
-    expect(reconciled.collection.auth).toEqual({ kind: 'bearer', token: '{{apiToken_2}}' });
-    const req = reconciled.collection.items[0];
-    if (req.kind === 'request') {
-      expect(req.request.auth).toEqual({ kind: 'bearer', token: '{{apiToken_2}}' });
-      expect(req.request.headers[0].value).toBe('{{apiToken_2}}');
-      expect(req.request.params[0].value).toBe('{{apiToken_2}}');
-    }
-    expect(reconciled.secrets).toEqual([
-      { name: 'apiToken', value: 'literal-from-body' },
-      { name: 'apiToken_2', value: '' }
-    ]);
-  });
-
-  it('moves literal credentials out of environment baseUrl userinfo and variables and builds notes', () => {
+  it('moves literal credentials out of environment baseUrl userinfo and variables including arbitrary userinfo var names', () => {
     const moved = moveEnvironmentSecrets(
       [
         {
@@ -58,6 +12,15 @@ describe('openApiPostProcess', () => {
             { id: 'v1', name: 'region', value: 'us' },
             { id: 'v2', name: 'api_key', value: 'my-env-key' }
           ]
+        },
+        {
+          name: 'UserinfoVars',
+          baseUrl: 'https://{{u}}:{{p}}@api.example.com/v2',
+          variables: [
+            { id: 'v3', name: 'u', value: 'svc-user' },
+            { id: 'v4', name: 'p', value: 'hunter2' },
+            { id: 'v5', name: 'stage', value: 'beta' }
+          ]
         }
       ],
       ['region']
@@ -65,9 +28,13 @@ describe('openApiPostProcess', () => {
 
     expect(moved.environments[0].baseUrl).toBe('https://admin:{{urlPassword}}@api.example.com/v1');
     expect(moved.environments[0].variables).toEqual([{ id: 'v1', name: 'region', value: 'us' }]);
+    expect(moved.environments[1].baseUrl).toBe('https://{{u}}:{{p}}@api.example.com/v2');
+    expect(moved.environments[1].variables).toEqual([{ id: 'v5', name: 'stage', value: 'beta' }]);
     expect(moved.movedSecrets).toEqual([
       { name: 'urlPassword', value: 'supersecret' },
-      { name: 'api_key', value: 'my-env-key' }
+      { name: 'api_key', value: 'my-env-key' },
+      { name: 'u', value: 'svc-user' },
+      { name: 'p', value: 'hunter2' }
     ]);
 
     const notes = buildOpenApiNotes({

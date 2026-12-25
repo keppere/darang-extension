@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRefResolver } from './openApiRefs';
-import { createOpenApiSecurity } from './openApiSecurity';
+import { appendExtraSecurityCredentials, createOpenApiSecurity } from './openApiSecurity';
 
 describe('createOpenApiSecurity', () => {
   it('supports basic, bearer, apiKey header/query, oauth2 grants with bounded scope union, and notes unsupported', () => {
@@ -183,5 +183,46 @@ describe('createOpenApiSecurity', () => {
       'apiToken',
       'tenantId'
     ]);
+  });
+
+  it('notes undefined schemes, inherits auth on malformed operation security, and caps requirement schemes and extra fields', () => {
+    const schemes: Record<string, unknown> = {
+      bearer: { type: 'http', scheme: 'bearer' }
+    };
+    const bigReq: Record<string, unknown> = {};
+    for (let i = 0; i < 25; i++) {
+      const key = `k${i}`;
+      schemes[key] = { type: 'apiKey', in: 'header', name: `X-K-${i}` };
+      bigReq[key] = [];
+    }
+    const root: Record<string, unknown> = {
+      components: { securitySchemes: schemes },
+      security: [{ bearer: [] }]
+    };
+    const sec = createOpenApiSecurity(
+      root,
+      [[{ typoScheme: [] }], 'not-an-array', [bigReq]],
+      createRefResolver(root)
+    );
+    expect(sec.resolveOperationSecurity([{ typoScheme: [] }]).auth).toEqual({ kind: 'none' });
+    expect(sec.getDroppedSchemes().get('typoScheme')).toBe(1);
+    expect(sec.resolveOperationSecurity('not-an-array')).toEqual({
+      auth: { kind: 'inherit' },
+      extraCredentials: []
+    });
+    const bigRes = sec.resolveOperationSecurity([bigReq]);
+    expect(bigRes.extraCredentials).toHaveLength(19);
+    expect(sec.getDroppedSchemes().get('k24')).toBe(1);
+
+    const headers = [{ id: 'h0', name: 'x-k-1', value: 'existing' }];
+    const extraResult = appendExtraSecurityCredentials(
+      headers,
+      [],
+      bigRes.extraCredentials,
+      p => p,
+      2
+    );
+    expect(extraResult.added).toBe(2);
+    expect(extraResult.skipped).toBe(16);
   });
 });

@@ -8,13 +8,15 @@ import {
   type Document,
   type Node
 } from 'yaml';
+import { utf8ByteLength } from '@shared/utils/utf8Size';
 import {
   checkByteLimit,
+  checkJsonDepth,
   MAX_IMPORT_DEPTH,
-  sanitizeRecord,
   UNSAFE_KEYS,
   type BoundedJsonResult
 } from './bounds';
+import { MAX_YAML_BYTES } from './openApiLimits';
 import {
   checkOpenApiVersion,
   isPlainObject,
@@ -24,9 +26,9 @@ import {
   neutralizeUrlBraces,
   RawNumber,
   readOpenApiScalar,
-  skipQuotedString,
   stripBom
 } from './openApiSniff';
+import { MAX_YAML_NODES, prescanYaml } from './openApiYamlScan';
 import { isSpace } from './textHelpers';
 
 export {
@@ -40,8 +42,8 @@ export {
   readOpenApiScalar
 };
 
-const MAX_YAML_ALIASES = 25;
-const MAX_YAML_NODES = 500_000;
+const MAX_YAML_ALIASES = 1_000;
+const YAML_SIZE_ERROR = 'A YAML file can be up to 5 MB. Save it as JSON to import a larger one.';
 
 const ALLOWED_YAML_TAGS: ReadonlySet<string> = new Set([
   'tag:yaml.org,2002:str',
@@ -55,63 +57,25 @@ const ALLOWED_YAML_TAGS: ReadonlySet<string> = new Set([
 
 const JSON_NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
-interface JsonScanInfo {
-  withinDepth: boolean;
-  hasLossyNumber: boolean;
+interface JsonReviverContext {
+  source?: string;
 }
 
-function isLossyNumberToken(text: string, start: number, end: number): boolean {
-  const len = end - start;
-  const digitsStart = text.charCodeAt(start) === 45 ? start + 1 : start;
-  let dot = -1;
-  let hasExp = false;
-  for (let i = digitsStart; i < end; i++) {
-    const ch = text.charCodeAt(i);
-    if (ch === 46) dot = i;
-    else if (ch === 101 || ch === 69) hasExp = true;
+function jsonReviver(key: string, value: unknown, context?: JsonReviverContext): unknown {
+  if (key.length >= 9 && UNSAFE_KEYS.has(key)) return undefined;
+  if (typeof value === 'number' && context?.source !== undefined) {
+    if (!Number.isFinite(value)) return null;
+    if (String(value) !== context.source && JSON_NUMBER_RE.test(context.source)) {
+      return new RawNumber(context.source, value);
+    }
   }
-  if (hasExp) return true;
-  if (dot !== -1) return text.charCodeAt(end - 1) === 48 || len >= 16;
-  return end - digitsStart >= 16;
+  return value;
 }
 
-function scanJsonText(text: string, maxDepth: number): JsonScanInfo {
-  let depth = 0;
-  let hasLossyNumber = false;
-  let i = 0;
-  while (i < text.length) {
-    const ch = text.charCodeAt(i);
-    if (ch === 34) {
-      i = skipQuotedString(text, i, text.length);
-      continue;
-    }
-    if (ch === 123 || ch === 91) {
-      depth++;
-      if (depth > maxDepth) return { withinDepth: false, hasLossyNumber };
-      i++;
-      continue;
-    }
-    if (ch === 125 || ch === 93) {
-      if (depth > 0) depth--;
-      i++;
-      continue;
-    }
-    if (ch === 45 || (ch >= 48 && ch <= 57)) {
-      const start = i;
-      i++;
-      while (i < text.length) {
-        const c = text.charCodeAt(i);
-        const isNumChar =
-          (c >= 48 && c <= 57) || c === 46 || c === 101 || c === 69 || c === 43 || c === 45;
-        if (!isNumChar) break;
-        i++;
-      }
-      if (!hasLossyNumber && isLossyNumberToken(text, start, i)) hasLossyNumber = true;
-      continue;
-    }
-    i++;
-  }
-  return { withinDepth: true, hasLossyNumber };
+function checkYamlByteLimit(text: string): string | undefined {
+  if (text.length > MAX_YAML_BYTES) return YAML_SIZE_ERROR;
+  if (text.length * 3 <= MAX_YAML_BYTES) return undefined;
+  return utf8ByteLength(text) > MAX_YAML_BYTES ? YAML_SIZE_ERROR : undefined;
 }
 
 function checkYamlTag(node: Node): string | undefined {
@@ -137,12 +101,13 @@ function convertYamlScalar(node: Node): unknown {
     return val;
   }
   if (typeof val === 'string' || typeof val === 'boolean' || val === null) return val;
-  if (val instanceof Date) return node.source ?? val.toISOString();
   return null;
 }
 
 function yamlKeyToString(keyNode: unknown): string | undefined {
   if (!isScalar(keyNode)) return undefined;
+  const tagErr = checkYamlTag(keyNode);
+  if (tagErr) return undefined;
   const converted = convertYamlScalar(keyNode);
   if (typeof converted === 'string') return converted;
   if (isRawNumber(converted)) return converted.raw;
@@ -200,6 +165,10 @@ function visitYamlNode(
     for (let i = node.items.length - 1; i >= 0; i--) {
       const pair = node.items[i];
       if (!isPair(pair)) continue;
+      if (isScalar(pair.key)) {
+        const keyTagErr = checkYamlTag(pair.key);
+        if (keyTagErr) return keyTagErr;
+      }
       const key = yamlKeyToString(pair.key);
       if (key === undefined) return 'YAML mapping keys must be scalar values.';
       if (UNSAFE_KEYS.has(key)) continue;
@@ -272,23 +241,19 @@ function tryFastJson(source: string): BoundedJsonResult | undefined {
   let start = 0;
   while (start < source.length && isSpace(source[start])) start++;
   if (source[start] !== '{') return undefined;
-  const scan = scanJsonText(source, MAX_IMPORT_DEPTH);
-  if (!scan.withinDepth) {
+  if (!checkJsonDepth(source, MAX_IMPORT_DEPTH)) {
     return { ok: false, message: 'The OpenAPI document is nested too deeply.' };
   }
-  if (scan.hasLossyNumber) return undefined;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(source) as unknown;
+    parsed = JSON.parse(source, jsonReviver) as unknown;
   } catch {
     return undefined;
   }
   if (!isPlainObject(parsed)) {
     return { ok: false, message: 'The OpenAPI document must be an object.' };
   }
-  const needsSanitize =
-    source.includes('__proto__') || source.includes('constructor') || source.includes('prototype');
-  return { ok: true, value: needsSanitize ? sanitizeRecord(parsed) : parsed };
+  return { ok: true, value: parsed };
 }
 
 /** Parses bounded JSON or YAML OpenAPI text without throwing, logging, or losing raw numeric spelling. */
@@ -301,6 +266,11 @@ export function parseOpenApiDocument(text: unknown): BoundedJsonResult {
 
   const fastJson = tryFastJson(source);
   if (fastJson) return fastJson;
+
+  const yamlSizeError = checkYamlByteLimit(source);
+  if (yamlSizeError) return { ok: false, message: yamlSizeError };
+  const scanError = prescanYaml(source);
+  if (scanError) return { ok: false, message: scanError };
 
   let docs: ReturnType<typeof parseAllDocuments>;
   try {
@@ -342,39 +312,14 @@ export function parseJsonExampleObjectOrArray(raw: string): unknown {
   while (start < raw.length && isSpace(raw[start])) start++;
   if (raw[start] !== '{' && raw[start] !== '[') return undefined;
   if (checkByteLimit(raw)) return undefined;
-  const scan = scanJsonText(raw, MAX_IMPORT_DEPTH);
-  if (!scan.withinDepth) return undefined;
+  if (!checkJsonDepth(raw, MAX_IMPORT_DEPTH)) return undefined;
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw) as unknown;
+    parsed = JSON.parse(raw, jsonReviver) as unknown;
   } catch {
     return undefined;
   }
   if (!isPlainObject(parsed) && !Array.isArray(parsed)) return undefined;
-
-  if (scan.hasLossyNumber) {
-    try {
-      const docs = parseAllDocuments(raw, {
-        schema: 'core',
-        merge: false,
-        resolveKnownTags: false,
-        uniqueKeys: false,
-        logLevel: 'silent',
-        strict: true
-      });
-      if (!('empty' in docs) && docs.length === 1 && docs[0].errors.length === 0) {
-        const converted = convertYamlDocument(docs[0]);
-        if (converted.ok && (isPlainObject(converted.value) || Array.isArray(converted.value))) {
-          return converted.value;
-        }
-      }
-    } catch {
-      // Fall back to already validated JSON.parse result.
-    }
-  }
-  if (raw.includes('__proto__') || raw.includes('constructor') || raw.includes('prototype')) {
-    return Array.isArray(parsed) ? sanitizeRecord({ v: parsed }).v : sanitizeRecord(parsed);
-  }
   return parsed;
 }

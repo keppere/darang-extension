@@ -2,7 +2,7 @@ import type { HttpAuth, HttpField } from '@ext/http/shared/collection.types';
 import type { SecretValue } from '@ext/http/shared/environment';
 import { UNSAFE_KEYS } from './bounds';
 import { isPlainObject } from './openApiDocument';
-import { UniqueNameAllocator } from './openApiLimits';
+import { MAX_REQUIREMENT_SCHEMES, UniqueNameAllocator } from './openApiLimits';
 import type { OpenApiRefResolver } from './openApiRefs';
 import {
   collectRequestedScopes,
@@ -47,7 +47,7 @@ interface SchemeAllocator {
   placeholders: SecretValue[];
   basicCount: number;
   oauthCount: number;
-  scopesByScheme: Map<string, string[]>;
+  scopesByScheme: Map<string, Set<string>>;
 }
 
 function allocatePlaceholder(alloc: SchemeAllocator, preferred: string, fallback: string): string {
@@ -92,7 +92,7 @@ function buildSchemeAuth(
       );
       const requested = alloc.scopesByScheme.get(scheme.key);
       const scope = joinBoundedScopes(
-        requested && requested.length > 0 ? requested : scheme.definedScopes
+        requested && requested.size > 0 ? requested : scheme.definedScopes
       );
       return {
         kind: 'oauth2',
@@ -126,7 +126,7 @@ function inspectRequirementEntry(
   schemes: ReadonlyMap<string, ParsedSecurityScheme>
 ):
   | { kind: 'empty' }
-  | { kind: 'unsupported'; labels: string[] }
+  | { kind: 'unsupported'; labels: string[]; missingKeys: string[] }
   | { kind: 'candidate'; candidate: RequirementCandidate } {
   const keys = Object.keys(entry).filter(k => !UNSAFE_KEYS.has(k) && Object.hasOwn(entry, k));
   if (keys.length === 0) return { kind: 'empty' };
@@ -135,11 +135,18 @@ function inspectRequirementEntry(
   const apiKeys: ApiKeyScheme[] = [];
   const droppedKeys: string[] = [];
   const unsupportedLabels: string[] = [];
+  const missingKeys: string[] = [];
 
-  for (const key of keys) {
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    if (i >= MAX_REQUIREMENT_SCHEMES) {
+      droppedKeys.push(key);
+      continue;
+    }
     const parsed = schemes.get(key);
     if (!parsed) {
       droppedKeys.push(key);
+      missingKeys.push(key);
     } else if (parsed.kind === 'unsupported') {
       droppedKeys.push(key);
       unsupportedLabels.push(parsed.label);
@@ -151,7 +158,7 @@ function inspectRequirementEntry(
   }
 
   if (nonApiKeys.length === 0 && apiKeys.length === 0) {
-    return { kind: 'unsupported', labels: unsupportedLabels };
+    return { kind: 'unsupported', labels: unsupportedLabels, missingKeys };
   }
   const primary = nonApiKeys[0] ?? apiKeys[0];
   const extraApiKeys = nonApiKeys.length > 0 ? apiKeys : apiKeys.slice(1);
@@ -212,6 +219,7 @@ function resolveRequirementList(
   let sawEmptyAlternative = false;
   let partialCandidate: RequirementCandidate | undefined;
   const unsupportedInList: string[] = [];
+  const missingInList: string[] = [];
 
   for (const entry of security) {
     if (!isPlainObject(entry)) continue;
@@ -220,6 +228,7 @@ function resolveRequirementList(
       sawEmptyAlternative = true;
     } else if (inspected.kind === 'unsupported') {
       unsupportedInList.push(...inspected.labels);
+      missingInList.push(...inspected.missingKeys);
     } else if (inspected.candidate.droppedKeys.length === 0) {
       return materializeCandidate(runtime, inspected.candidate);
     } else if (!partialCandidate) {
@@ -231,6 +240,9 @@ function resolveRequirementList(
   for (const label of new Set(unsupportedInList)) {
     runtime.unsupportedCounts.set(label, (runtime.unsupportedCounts.get(label) ?? 0) + 1);
   }
+  for (const missing of new Set(missingInList)) {
+    runtime.droppedCounts.set(missing, (runtime.droppedCounts.get(missing) ?? 0) + 1);
+  }
   return sawEmptyAlternative ? { auth: { kind: 'none' }, extraCredentials: [] } : undefined;
 }
 
@@ -241,7 +253,7 @@ export function createOpenApiSecurity(
   resolver: OpenApiRefResolver
 ): OpenApiSecurityContext {
   const schemes = parseAllSecuritySchemes(root, resolver);
-  const scopesByScheme = new Map<string, string[]>();
+  const scopesByScheme = new Map<string, Set<string>>();
   collectRequestedScopes(root.security, scopesByScheme);
   for (const opSec of allOperationSecurities) collectRequestedScopes(opSec, scopesByScheme);
 
@@ -271,10 +283,10 @@ export function createOpenApiSecurity(
   const collectionExtras = collectionResolved?.extraCredentials ?? [];
 
   const resolveOperationSecurity = (opSecurity: unknown): ResolvedOperationSecurity => {
-    if (opSecurity === undefined) {
+    if (opSecurity === undefined || !Array.isArray(opSecurity)) {
       return { auth: { kind: 'inherit' }, extraCredentials: collectionExtras };
     }
-    if (Array.isArray(opSecurity) && opSecurity.length === 0) {
+    if (opSecurity.length === 0) {
       return { auth: { kind: 'none' }, extraCredentials: [] };
     }
     const resolved = resolveRequirementList(runtime, opSecurity);
@@ -300,21 +312,41 @@ export function createOpenApiSecurity(
   };
 }
 
-/** Appends extra API-key credentials from a combined security requirement without duplicating existing fields. */
+/** Appends extra API-key credentials within the remaining field budget without duplicating fields. */
 export function appendExtraSecurityCredentials(
   headers: HttpField[],
   params: HttpField[],
   extras: readonly ExtraSecurityCredential[],
-  makeId: (prefix: string) => string
-): void {
+  makeId: (prefix: string) => string,
+  remainingBudget = Number.POSITIVE_INFINITY
+): { added: number; skipped: number } {
+  if (extras.length === 0) return { added: 0, skipped: 0 };
+  const existingHeaders = new Set<string>(headers.map(h => h.name.trim().toLowerCase()));
+  const existingParams = new Set<string>(params.map(p => p.name));
+  let added = 0;
+  let skipped = 0;
+
   for (const cred of extras) {
     if (cred.placement === 'header') {
-      const target = cred.name.toLowerCase();
-      if (!headers.some(h => h.name.trim().toLowerCase() === target)) {
-        headers.push({ id: makeId('hdr'), name: cred.name, value: cred.value });
+      const target = cred.name.trim().toLowerCase();
+      if (existingHeaders.has(target)) continue;
+      if (added >= remainingBudget) {
+        skipped++;
+        continue;
       }
-    } else if (!params.some(p => p.name === cred.name)) {
+      existingHeaders.add(target);
+      headers.push({ id: makeId('hdr'), name: cred.name, value: cred.value });
+      added++;
+    } else {
+      if (existingParams.has(cred.name)) continue;
+      if (added >= remainingBudget) {
+        skipped++;
+        continue;
+      }
+      existingParams.add(cred.name);
       params.push({ id: makeId('param'), name: cred.name, value: cred.value });
+      added++;
     }
   }
+  return { added, skipped };
 }

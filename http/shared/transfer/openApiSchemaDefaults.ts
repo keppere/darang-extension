@@ -46,6 +46,30 @@ export function cycleFallback(schema: Record<string, unknown>): unknown {
   return null;
 }
 
+export interface DiscriminatorHint {
+  propName: string;
+  value: string;
+}
+
+const discriminatorHintsBySchema = new WeakMap<object, DiscriminatorHint[]>();
+
+export function getDiscriminatorHints(
+  schema: Record<string, unknown>
+): readonly DiscriminatorHint[] | undefined {
+  return discriminatorHintsBySchema.get(schema);
+}
+
+export function selectNonNullBranch(
+  branches: readonly unknown[],
+  resolver: OpenApiRefResolver
+): unknown {
+  for (const branch of branches) {
+    const resolved = resolver.resolveObject(branch);
+    if (!resolved || primarySchemaType(resolved.record) !== 'null') return branch;
+  }
+  return branches[0];
+}
+
 export function numberDefault(schema: Record<string, unknown>, isInteger: boolean): number {
   const minRaw = schema.minimum;
   const minVal = isRawNumber(minRaw)
@@ -53,7 +77,9 @@ export function numberDefault(schema: Record<string, unknown>, isInteger: boolea
     : typeof minRaw === 'number'
       ? minRaw
       : undefined;
-  if (minVal !== undefined && Number.isFinite(minVal) && minVal > 0) {
+  if (schema.exclusiveMinimum === true && minVal !== undefined && Number.isFinite(minVal)) {
+    if (minVal >= 0) return isInteger ? Math.floor(minVal) + 1 : minVal + 1;
+  } else if (minVal !== undefined && Number.isFinite(minVal) && minVal > 0) {
     return isInteger ? Math.ceil(minVal) : minVal;
   }
   const exMinRaw = schema.exclusiveMinimum;
@@ -108,6 +134,7 @@ export function stringFormatDefault(format: unknown): string {
 export function explicitSchemaValue(
   schema: Record<string, unknown>
 ): { found: true; value: unknown } | { found: false } {
+  if (schema.format === 'password') return { found: true, value: '' };
   if (schema.example !== undefined) return { found: true, value: schema.example };
   if (
     Array.isArray(schema.examples) &&
@@ -190,7 +217,7 @@ function mergeSchemaFields(
   }
 }
 
-/** Flattens `allOf` iteratively into a single merged schema record, cached per schema object. */
+/** Flattens `allOf` and selected `oneOf`/`anyOf` branches iteratively, cached per schema object. */
 export function resolveCompositeSchema(
   rawSchema: unknown,
   resolver: OpenApiRefResolver,
@@ -209,33 +236,55 @@ export function resolveCompositeSchema(
   const mergedProps: Record<string, unknown> = {};
   const mergedRequired = new Set<string>();
   const merged: Record<string, unknown> = {};
+  const discHints: DiscriminatorHint[] = [];
   const visited = new Set<object>();
-  const stack: Record<string, unknown>[] = [root];
+  const visitedRefs = new Set<string>();
+  const stack: Array<{ record: Record<string, unknown>; ref?: string }> = [
+    { record: root, ref: rootRes.ref }
+  ];
   const propCounter = { count: 0 };
   let branches = 0;
+
+  const pushSub = (raw: unknown): unknown => {
+    const sub = resolver.resolveObject(raw);
+    if (sub && (sub.ref === undefined || !visitedRefs.has(sub.ref))) {
+      stack.push(sub);
+    }
+    return raw;
+  };
 
   while (stack.length > 0 && branches < MAX_ALL_OF_BRANCHES) {
     if (docBudget.properties >= MAX_DOC_BODY_PROPERTIES) {
       docBudget.exhausted = true;
       break;
     }
-    const current = stack.pop();
-    if (!current || visited.has(current)) continue;
-    visited.add(current);
+    const entry = stack.pop();
+    if (!entry) continue;
+    if (visited.has(entry.record) || (entry.ref !== undefined && visitedRefs.has(entry.ref))) {
+      continue;
+    }
+    visited.add(entry.record);
+    if (entry.ref !== undefined) visitedRefs.add(entry.ref);
     branches++;
+    const current = entry.record;
     mergeSchemaFields(current, merged, mergedProps, mergedRequired, propCounter, docBudget);
 
+    const altList =
+      Array.isArray(current.oneOf) && current.oneOf.length > 0
+        ? current.oneOf
+        : Array.isArray(current.anyOf) && current.anyOf.length > 0
+          ? current.anyOf
+          : undefined;
+    if (altList) {
+      const chosen = selectNonNullBranch(altList, resolver);
+      const hint = resolveDiscriminatorHint(current, chosen);
+      if (hint) discHints.push(hint);
+      pushSub(chosen);
+    }
     if (Array.isArray(current.allOf)) {
       for (let i = current.allOf.length - 1; i >= 0; i--) {
-        const sub = resolver.resolveObject(current.allOf[i]);
-        if (sub) stack.push(sub.record);
+        pushSub(current.allOf[i]);
       }
-    } else if (Array.isArray(current.oneOf) && current.oneOf.length > 0) {
-      const sub = resolver.resolveObject(current.oneOf[0]);
-      if (sub) stack.push(sub.record);
-    } else if (Array.isArray(current.anyOf) && current.anyOf.length > 0) {
-      const sub = resolver.resolveObject(current.anyOf[0]);
-      if (sub) stack.push(sub.record);
     }
   }
 
@@ -248,6 +297,7 @@ export function resolveCompositeSchema(
   }
   if (Object.keys(mergedProps).length > 0) merged.properties = mergedProps;
   if (mergedRequired.size > 0) merged.required = [...mergedRequired];
+  if (discHints.length > 0) discriminatorHintsBySchema.set(merged, discHints);
   if (!docBudget.exhausted) cache?.composite.set(root, merged);
   return merged;
 }
@@ -256,7 +306,7 @@ export function resolveCompositeSchema(
 export function resolveDiscriminatorHint(
   effective: Record<string, unknown>,
   branch: unknown
-): { propName: string; value: string } | undefined {
+): DiscriminatorHint | undefined {
   if (!isPlainObject(effective.discriminator)) return undefined;
   const propName =
     typeof effective.discriminator.propertyName === 'string'

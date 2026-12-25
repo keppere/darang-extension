@@ -15,6 +15,7 @@ import {
   createSchemaCache,
   isDocBodyBudgetExhausted,
   MAX_DOC_BODY_BYTES,
+  truncateNeutralizedUtf8,
   type OpenApiDocBodyBudget,
   type OpenApiSchemaCache
 } from './openApiLimits';
@@ -25,6 +26,8 @@ import {
   synthesizeSchemaValue,
   unwrapSchemaTarget
 } from './openApiSchema';
+import { explicitSchemaValue } from './openApiSchemaDefaults';
+import { isValidMediaType } from './openApiSniff';
 
 type MediaCategory = 'json' | 'form' | 'multipart' | 'text' | 'file';
 
@@ -54,7 +57,7 @@ function selectPreferredMedia(content: Record<string, unknown>): SelectedMedia |
   for (const key of Object.keys(content)) {
     if (UNSAFE_KEYS.has(key) || !Object.hasOwn(content, key)) continue;
     const rawMedia = content[key];
-    if (!isPlainObject(rawMedia)) continue;
+    if (!isPlainObject(rawMedia) || !isValidMediaType(key)) continue;
     const base = baseMediaType(key);
     if (base === '') continue;
     const { category, priority } = classifyMedia(base);
@@ -150,26 +153,28 @@ function buildTextBody(
   media: Record<string, unknown>,
   contentType: string,
   resolver: OpenApiRefResolver,
+  cache: OpenApiSchemaCache,
   docBudget: OpenApiDocBodyBudget
 ): HttpBody {
   if (isDocBodyBudgetExhausted(docBudget)) {
     docBudget.bodiesLeftEmpty++;
     return { kind: 'text', text: '', contentType };
   }
+  const schema =
+    media.schema !== undefined
+      ? resolveCompositeSchema(media.schema, resolver, docBudget, cache)
+      : undefined;
+  if (schema?.format === 'password') {
+    return { kind: 'text', text: '', contentType };
+  }
+
   let rawExample: unknown;
   const explicit = firstMediaExample(media, resolver);
   if (explicit.found) {
     rawExample = explicit.value;
-  } else {
-    const schema = resolver.resolveObject(media.schema)?.record;
-    if (schema) {
-      if (schema.example !== undefined) rawExample = schema.example;
-      else if (Array.isArray(schema.examples) && schema.examples.length > 0) {
-        rawExample = schema.examples[0];
-      } else if (schema.default !== undefined) rawExample = schema.default;
-      else if (schema.const !== undefined) rawExample = schema.const;
-      else if (Array.isArray(schema.enum) && schema.enum.length > 0) rawExample = schema.enum[0];
-    }
+  } else if (schema) {
+    const schemaExplicit = explicitSchemaValue(schema);
+    if (schemaExplicit.found) rawExample = schemaExplicit.value;
   }
 
   const isScalar =
@@ -177,8 +182,9 @@ function buildTextBody(
     typeof rawExample === 'number' ||
     typeof rawExample === 'boolean' ||
     isRawNumber(rawExample);
+  const maxBytes = Math.min(MAX_BODY_BYTES, Math.max(0, MAX_DOC_BODY_BYTES - docBudget.bytes));
   const text = isScalar
-    ? neutralizeTemplateBraces(readOpenApiScalar(rawExample)).slice(0, MAX_BODY_BYTES)
+    ? truncateNeutralizedUtf8(readOpenApiScalar(rawExample), maxBytes, neutralizeTemplateBraces)
     : '';
   const bytes = utf8ByteLength(text);
   if (docBudget.bytes > 0 && docBudget.bytes + bytes > MAX_DOC_BODY_BYTES) {
@@ -221,7 +227,9 @@ export function readOpenApiBodyWithHeader(
     case 'multipart':
       return { body: buildMultipartBody(selected.media, resolver, makeId, cache, docBudget) };
     case 'text':
-      return { body: buildTextBody(selected.media, selected.contentType, resolver, docBudget) };
+      return {
+        body: buildTextBody(selected.media, selected.contentType, resolver, cache, docBudget)
+      };
     case 'file':
       return {
         body: {

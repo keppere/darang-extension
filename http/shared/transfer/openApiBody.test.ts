@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { utf8ByteLength } from '@shared/utils/utf8Size';
 import { readOpenApiBody, readOpenApiBodyWithHeader } from './openApiBody';
+import { MAX_BODY_BYTES } from './openApiJson';
 import { createDocBodyBudget, createSchemaCache, MAX_DOC_BODY_BYTES } from './openApiLimits';
 import { createRefResolver } from './openApiRefs';
 
@@ -202,5 +204,53 @@ describe('readOpenApiBody', () => {
     );
     expect(emptyBody).toEqual({ kind: 'json', text: '{}' });
     expect(budget.bodiesLeftEmpty).toBe(1);
+  });
+
+  it('rejects malformed media types containing braces, clears password text bodies, and truncates text bodies in UTF-8 bytes before neutralizing', () => {
+    const resolver = createRefResolver({});
+    const makeId = (p: string): string => p;
+
+    expect(
+      readOpenApiBodyWithHeader(
+        {
+          content: {
+            'application/{{secret}}+json': { example: { a: 1 } },
+            'text/{{token}}': { example: 'hi' }
+          }
+        },
+        resolver,
+        makeId
+      )
+    ).toBeUndefined();
+
+    expect(
+      readOpenApiBody(
+        {
+          content: {
+            'text/plain': {
+              schema: { type: 'string', format: 'password', example: 'hunter2' },
+              example: 'hunter2'
+            }
+          }
+        },
+        resolver,
+        makeId
+      )
+    ).toEqual({ kind: 'text', text: '', contentType: 'text/plain' });
+
+    const hugeBracedText = readOpenApiBody(
+      {
+        content: {
+          'text/plain': { example: '😀'.repeat(100_000) + '{{'.repeat(100_000) }
+        }
+      },
+      resolver,
+      makeId
+    );
+    expect(hugeBracedText?.kind).toBe('text');
+    if (hugeBracedText?.kind === 'text') {
+      expect(utf8ByteLength(hugeBracedText.text)).toBeLessThanOrEqual(MAX_BODY_BYTES);
+      expect(hugeBracedText.text.includes('{{')).toBe(false);
+    }
   });
 });

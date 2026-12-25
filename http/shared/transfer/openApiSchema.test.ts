@@ -118,4 +118,72 @@ describe('synthesizeSchemaValue', () => {
     );
     expect(val).toEqual({ kind: 'item.created', itemId: 'itm-1' });
   });
+
+  it('clears format: password and non-string credential literals, avoids mutating AST examples, and picks non-null oneOf/anyOf inside allOf', () => {
+    const sharedExample = { name: 'Whiskers' };
+    const root: Record<string, unknown> = {
+      components: {
+        schemas: {
+          Cat: {
+            type: 'object',
+            example: sharedExample
+          },
+          PetUnion: {
+            allOf: [
+              {
+                oneOf: [{ $ref: '#/components/schemas/Cat' }],
+                discriminator: {
+                  propertyName: 'petType',
+                  mapping: { cat: '#/components/schemas/Cat' }
+                }
+              },
+              { type: 'object', properties: { tag: { type: 'string', example: 't1' } } }
+            ]
+          }
+        }
+      }
+    };
+    const resolver = createRefResolver(root);
+
+    expect(
+      synthesizeSchemaValue(
+        {
+          type: 'object',
+          properties: {
+            pin: { type: 'string', format: 'password', example: 'hunter2' },
+            code: { type: 'string', format: 'password', default: 'secret-default' },
+            fixed: { format: 'password', const: 'fixed-secret' },
+            pick: { format: 'password', enum: ['enum-secret'] },
+            passphrase: { type: 'integer', example: 123456 },
+            nullable: { anyOf: [{ type: 'null' }, { type: 'string' }] }
+          }
+        },
+        resolver
+      )
+    ).toEqual({
+      pin: '',
+      code: '',
+      fixed: '',
+      pick: '',
+      passphrase: '',
+      nullable: 'string'
+    });
+
+    const catVal = synthesizeSchemaValue(
+      {
+        oneOf: [{ $ref: '#/components/schemas/Cat' }],
+        discriminator: {
+          propertyName: 'petType',
+          mapping: { cat: '#/components/schemas/Cat' }
+        }
+      },
+      resolver
+    );
+    expect(catVal).toEqual({ name: 'Whiskers', petType: 'cat' });
+    expect(Object.hasOwn(sharedExample, 'petType')).toBe(false);
+
+    const unionVal = synthesizeSchemaValue({ $ref: '#/components/schemas/PetUnion' }, resolver);
+    expect(unionVal).toEqual({ name: 'Whiskers', petType: 'cat' });
+    expect(Object.hasOwn(sharedExample, 'petType')).toBe(false);
+  });
 });

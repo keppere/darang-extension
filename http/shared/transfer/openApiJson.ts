@@ -1,21 +1,29 @@
 import { utf8ByteLength } from '@shared/utils/utf8Size';
 import { UNSAFE_KEYS } from './bounds';
 import { isCredentialName } from './credentialNames';
+import { truncateNeutralizedUtf8, truncateUtf8 } from './openApiLimits';
 import { isPlainObject, neutralizeTemplateBraces, RawNumber } from './openApiSniff';
 
 export const MAX_BODY_BYTES = 200 * 1024;
 export const MAX_BODY_VALUES = 2_000;
 const MAX_JSON_DEPTH = 64;
 
-function encodeJsonString(text: string, forCredentialKey: boolean, maxBytes: number): string {
-  const prepared = forCredentialKey ? neutralizeTemplateBraces(text) : text;
+const escapeJsonBraces = (raw: string): string => raw.replace(/\{(?=\{)/g, '\\u007b');
+
+/** Exact closing indentation + bracket bytes for `openDepth` nested JSON containers. */
+const closingReserve = (openDepth: number): number => openDepth * (openDepth + 1);
+
+function encodeJsonStringValue(text: string, forCredentialKey: boolean, maxBytes: number): string {
+  if (maxBytes <= 2) return '""';
+  const prepared = forCredentialKey
+    ? truncateNeutralizedUtf8(text, maxBytes - 2, neutralizeTemplateBraces)
+    : truncateUtf8(text, maxBytes - 2);
   const encode = (str: string): string => {
     const raw = JSON.stringify(str);
-    return forCredentialKey ? raw : raw.replace(/\{(?=\{)/g, '\\u007b');
+    return forCredentialKey ? raw : escapeJsonBraces(raw);
   };
   const encoded = encode(prepared);
   if (utf8ByteLength(encoded) <= maxBytes) return encoded;
-  if (maxBytes <= 2) return '""';
   let lo = 0;
   let hi = prepared.length;
   while (lo < hi) {
@@ -36,6 +44,10 @@ function encodeJsonString(text: string, forCredentialKey: boolean, maxBytes: num
     end--;
   }
   return encode(prepared.slice(0, end));
+}
+
+function encodeJsonKey(key: string): string {
+  return escapeJsonBraces(JSON.stringify(key));
 }
 
 type JsonEmitFrame =
@@ -71,18 +83,23 @@ function emitJsonValue(
 ): void {
   state.values++;
   const { value, depth, parentKey } = frame;
+  const reserve = closingReserve(state.openDepth);
   if (value === null || value === undefined) {
     pushChunk(state, 'null');
   } else if (typeof value === 'boolean') {
     pushChunk(state, value ? 'true' : 'false');
   } else if (value instanceof RawNumber) {
-    pushChunk(state, value.raw);
+    if (state.bytes + utf8ByteLength(value.raw) + reserve > state.maxBytes) {
+      pushChunk(state, 'null');
+    } else {
+      pushChunk(state, value.raw);
+    }
   } else if (typeof value === 'number') {
     pushChunk(state, Number.isFinite(value) ? String(value) : 'null');
   } else if (typeof value === 'string') {
     const isCred = parentKey !== undefined && isCredentialName(parentKey, value);
-    const budget = Math.max(2, state.maxBytes - state.bytes - state.openDepth * 4);
-    pushChunk(state, encodeJsonString(value, isCred, budget));
+    const budget = Math.max(2, state.maxBytes - state.bytes - reserve);
+    pushChunk(state, encodeJsonStringValue(value, isCred, budget));
   } else if (Array.isArray(value)) {
     if (value.length === 0 || depth >= MAX_JSON_DEPTH || state.values >= state.maxValues) {
       pushChunk(state, '[]');
@@ -136,7 +153,7 @@ export function serializeBoundedJson(
       emitJsonValue(frame, state);
       continue;
     }
-    const reserve = state.openDepth * 4;
+    const reserve = closingReserve(state.openDepth);
     if (frame.kind === 'array') {
       const prefix = `${frame.emitted > 0 ? ',' : ''}\n${indent(frame.depth)}`;
       if (
@@ -166,7 +183,7 @@ export function serializeBoundedJson(
       continue;
     }
     const key = frame.keys[frame.index];
-    const encodedKey = encodeJsonString(key, false, Math.max(2, maxBytes - state.bytes - reserve));
+    const encodedKey = encodeJsonKey(key);
     const prefix = `${frame.emitted > 0 ? ',' : ''}\n${indent(frame.depth)}${encodedKey}: `;
     if (state.bytes + utf8ByteLength(prefix) + 8 + reserve > maxBytes) {
       closeObject();

@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { utf8ByteLength } from '@shared/utils/utf8Size';
 import {
   createDocBodyBudget,
   isDocBodyBudgetExhausted,
   MAX_DOC_BODY_BYTES,
   MAX_DOC_BODY_PROPERTIES,
   MAX_DOC_BODY_VALUES,
+  truncateNeutralizedUtf8,
+  truncateUtf8,
   UniqueNameAllocator
 } from './openApiLimits';
+import { neutralizeTemplateBraces } from './openApiSniff';
 
 describe('UniqueNameAllocator', () => {
   it('allocates unique names in amortized O(1) time with default and custom formatters', () => {
@@ -43,5 +47,17 @@ describe('OpenApiDocBodyBudget', () => {
     const byProps = createDocBodyBudget();
     byProps.properties = MAX_DOC_BODY_PROPERTIES;
     expect(isDocBodyBudgetExhausted(byProps)).toBe(true);
+  });
+
+  it('truncates UTF-8 text without splitting surrogate pairs and bounds neutralized brace runs', () => {
+    const emoji = 'a😀b';
+    expect(truncateUtf8(emoji, 4)).toBe('a');
+    expect(truncateUtf8(emoji, 5)).toBe('a😀');
+    expect(utf8ByteLength(truncateUtf8('😀'.repeat(100), 17))).toBe(16);
+
+    const braces = '{{'.repeat(100);
+    const bounded = truncateNeutralizedUtf8(braces, 30, neutralizeTemplateBraces);
+    expect(utf8ByteLength(bounded)).toBeLessThanOrEqual(30);
+    expect(bounded.includes('{{')).toBe(false);
   });
 });

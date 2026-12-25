@@ -1,15 +1,8 @@
-import type {
-  HttpAuth,
-  HttpCollection,
-  HttpField,
-  HttpItem,
-  HttpVariable
-} from '@ext/http/shared/collection.types';
+import type { HttpVariable } from '@ext/http/shared/collection.types';
 import type { SecretValue } from '@ext/http/shared/environment';
-import { hasLiteralText } from '@ext/http/shared/variables';
+import { hasLiteralText, parseTemplate } from '@ext/http/shared/variables';
 import { isCredentialName } from './credentialNames';
 import type { ImportNote, OpenApiEnvironment } from './importResult';
-import { UniqueNameAllocator } from './openApiLimits';
 import { replaceLiteralStretches, SecretAllocator, secretRef } from './secretAllocator';
 import { safeDecodePercent } from './textHelpers';
 
@@ -29,102 +22,10 @@ export interface BuildNotesInput {
   droppedSchemes: ReadonlyMap<string, number>;
 }
 
-function swapRef(text: string, refRenames: ReadonlyMap<string, string>): string {
-  return refRenames.get(text) ?? text;
-}
-
-function renameAuthRef(
-  auth: HttpAuth | undefined,
-  refRenames: ReadonlyMap<string, string>
-): HttpAuth | undefined {
-  if (!auth || refRenames.size === 0) return auth;
-  switch (auth.kind) {
-    case 'basic':
-      return {
-        ...auth,
-        username: swapRef(auth.username, refRenames),
-        password: swapRef(auth.password, refRenames)
-      };
-    case 'bearer':
-      return { ...auth, token: swapRef(auth.token, refRenames) };
-    case 'api-key':
-      return { ...auth, value: swapRef(auth.value, refRenames) };
-    case 'oauth2':
-      return {
-        ...auth,
-        clientId: swapRef(auth.clientId, refRenames),
-        clientSecret: swapRef(auth.clientSecret, refRenames)
-      };
-    case 'none':
-    case 'inherit':
-    case 'unsupported':
-      return auth;
-    default:
-      return auth satisfies never;
+function collectTemplateVarNames(text: string, target: Set<string>): void {
+  for (const part of parseTemplate(text)) {
+    if (part.kind === 'variable') target.add(part.name);
   }
-}
-
-function renameFieldRefs(
-  fields: readonly HttpField[],
-  refRenames: ReadonlyMap<string, string>
-): HttpField[] {
-  return fields.map(field => {
-    const nextValue = refRenames.get(field.value);
-    return nextValue !== undefined ? { ...field, value: nextValue } : field;
-  });
-}
-
-/** Ensures empty auth placeholder secrets never collide with secrets extracted from examples. */
-export function reconcilePlaceholderSecrets(
-  collection: HttpCollection,
-  movedSecrets: readonly SecretValue[],
-  placeholders: readonly SecretValue[]
-): { collection: HttpCollection; secrets: SecretValue[] } {
-  const reserved: string[] = movedSecrets.map(s => s.name);
-  for (const v of collection.variables) {
-    const trimmed = v.name.trim();
-    if (trimmed !== '') reserved.push(trimmed);
-  }
-  const allocator = new UniqueNameAllocator(reserved);
-  const refRenames = new Map<string, string>();
-  const finalPlaceholders: SecretValue[] = [];
-
-  for (const placeholder of placeholders) {
-    const allocated = allocator.allocate(placeholder.name);
-    if (allocated !== placeholder.name) {
-      refRenames.set(secretRef(placeholder.name), secretRef(allocated));
-    }
-    finalPlaceholders.push({ name: allocated, value: '' });
-  }
-
-  if (refRenames.size === 0) {
-    return { collection, secrets: [...movedSecrets, ...finalPlaceholders] };
-  }
-  const nextItems: HttpItem[] = collection.items.map(item => {
-    if (item.kind === 'request') {
-      return {
-        ...item,
-        request: {
-          ...item.request,
-          auth: renameAuthRef(item.request.auth, refRenames),
-          headers: renameFieldRefs(item.request.headers, refRenames),
-          params: renameFieldRefs(item.request.params, refRenames)
-        }
-      };
-    }
-    if (item.kind === 'folder') {
-      return { ...item, auth: renameAuthRef(item.auth, refRenames) };
-    }
-    return item;
-  });
-  return {
-    collection: {
-      ...collection,
-      auth: renameAuthRef(collection.auth, refRenames),
-      items: nextItems
-    },
-    secrets: [...movedSecrets, ...finalPlaceholders]
-  };
 }
 
 /** Moves literal credentials out of imported environment base URLs and variables. */
@@ -135,9 +36,11 @@ export function moveEnvironmentSecrets(
   const allocator = new SecretAllocator(reservedNames);
   const cleaned = environments.map(env => {
     let baseUrl = env.baseUrl;
+    const userinfoVarNames = new Set<string>();
     const match = URL_USERINFO.exec(baseUrl);
     if (match) {
       const [, prefix, userinfo, rest] = match;
+      collectTemplateVarNames(userinfo, userinfoVarNames);
       const colon = userinfo.indexOf(':');
       if (colon !== -1) {
         const user = userinfo.slice(0, colon);
@@ -164,7 +67,11 @@ export function moveEnvironmentSecrets(
 
     const keptVars: HttpVariable[] = [];
     for (const variable of env.variables) {
-      if (isCredentialName(variable.name, variable.value) && hasLiteralText(variable.value)) {
+      const isUserinfoVar = userinfoVarNames.has(variable.name.trim());
+      if (
+        (isUserinfoVar || isCredentialName(variable.name, variable.value)) &&
+        hasLiteralText(variable.value)
+      ) {
         const allocated = allocator.allocate(variable.name, variable.value, true);
         if (allocated !== variable.name.trim()) {
           keptVars.push({ ...variable, value: secretRef(allocated) });

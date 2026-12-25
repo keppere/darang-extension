@@ -1,10 +1,26 @@
 import { isRecord } from '@shared/utils/guards';
 import { isSpace } from './textHelpers';
 
-const MAX_SNIFF_CHARS = 512_000;
+const MAX_SNIFF_CHARS = 2 * 1024 * 1024;
 const OPENAPI_VERSION_RE = /^3\.[01]\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
 const YAML_ROOT_KEY_RE =
-  /^(?:openapi|swagger|'openapi'|"openapi"|'swagger'|"swagger")[ \t]*:[ \t]*(\S)/;
+  /^(?:openapi|swagger|'openapi'|"openapi"|'swagger'|"swagger")[ \t]*:[ \t]*(.*)$/;
+const MEDIA_TYPE_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const MEDIA_TYPE_PARAM_RE =
+  /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+=(?:[!#$%&'*+\-.^_`|~0-9A-Za-z]+|"(?:[^"\\{}]|\\.)*")$/;
+
+/** True when `raw` is a valid `type/subtype` media type with optional safe parameters. */
+export function isValidMediaType(raw: string): boolean {
+  const parts = raw.split(';');
+  const base = parts[0].trim();
+  if (!MEDIA_TYPE_TOKEN_RE.test(base)) return false;
+  for (let i = 1; i < parts.length; i++) {
+    const param = parts[i].trim();
+    if (param === '') continue;
+    if (!MEDIA_TYPE_PARAM_RE.test(param)) return false;
+  }
+  return true;
+}
 
 /** Preserves the author's exact numeric spelling for large integers and trailing-zero decimals. */
 export class RawNumber {
@@ -37,11 +53,28 @@ export function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-export function skipQuotedString(text: string, start: number, limit: number): number {
+/** Skips a quoted string; when `yamlSingleQuote` is true, `''` escapes quotes instead of `\`. */
+export function skipQuotedString(
+  text: string,
+  start: number,
+  limit: number,
+  yamlSingleQuote = false
+): number {
   const quote = text.charCodeAt(start);
   let i = start + 1;
   while (i < limit) {
     const ch = text.charCodeAt(i);
+    if (yamlSingleQuote && quote === 39) {
+      if (ch === 39) {
+        if (i + 1 < limit && text.charCodeAt(i + 1) === 39) {
+          i += 2;
+          continue;
+        }
+        return i + 1;
+      }
+      i++;
+      continue;
+    }
     if (ch === 92) {
       i += 2;
       continue;
@@ -61,6 +94,11 @@ function sniffBraceObject(text: string): boolean {
     const ch = text[i];
     if (isSpace(ch)) {
       i++;
+      continue;
+    }
+    if (ch === '#') {
+      const nl = text.indexOf('\n', i + 1);
+      i = nl === -1 || nl > limit ? limit : nl + 1;
       continue;
     }
     if (ch === '{') {
@@ -94,7 +132,7 @@ function sniffBraceObject(text: string): boolean {
       continue;
     }
     if (ch === '"' || ch === "'") {
-      const end = skipQuotedString(text, i, limit);
+      const end = skipQuotedString(text, i, limit, ch === "'");
       if (depth === 1 && expectKey) {
         const key = text.slice(i + 1, end - 1);
         if (key === 'openapi' || key === 'swagger') {
@@ -113,6 +151,23 @@ function sniffBraceObject(text: string): boolean {
       expectKey = false;
     }
     i++;
+  }
+  return false;
+}
+
+function hasIndentedValueNextLine(text: string, start: number, limit: number): boolean {
+  let pos = start;
+  while (pos < limit) {
+    const nl = text.indexOf('\n', pos);
+    const lineEnd = nl === -1 || nl > limit ? limit : nl;
+    let p = pos;
+    while (p < lineEnd && (text.charCodeAt(p) === 32 || text.charCodeAt(p) === 9)) p++;
+    const rawEnd = lineEnd > p && text.charCodeAt(lineEnd - 1) === 13 ? lineEnd - 1 : lineEnd;
+    if (p < rawEnd && text.charCodeAt(p) !== 35) {
+      return p > pos;
+    }
+    if (nl === -1 || nl >= limit) return false;
+    pos = nl + 1;
   }
   return false;
 }
@@ -136,7 +191,13 @@ function sniffYamlLines(text: string): boolean {
         } else {
           sawContent = true;
           const match = YAML_ROOT_KEY_RE.exec(head);
-          if (match && match[1] !== '#') return true;
+          if (match) {
+            const rest = match[1];
+            if (rest !== '' && !rest.startsWith('#')) return true;
+            if (rest === '' && nl !== -1 && hasIndentedValueNextLine(text, nl + 1, limit)) {
+              return true;
+            }
+          }
         }
       }
     }

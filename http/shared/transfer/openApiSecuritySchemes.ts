@@ -4,6 +4,8 @@ import type { OpenApiRefResolver } from './openApiRefs';
 
 export const MAX_OAUTH_SCOPES = 100;
 const MAX_OAUTH_SCOPE_CHARS = 2_000;
+const MAX_SCHEME_LABEL_CHARS = 64;
+const MAX_FLOW_LABELS = 5;
 
 export interface ApiKeyScheme {
   kind: 'api-key';
@@ -26,13 +28,20 @@ export type ParsedSecurityScheme =
     }
   | { kind: 'unsupported'; label: string };
 
+const boundLabel = (raw: string): string =>
+  neutralizeTemplateBraces(raw.slice(0, MAX_SCHEME_LABEL_CHARS));
+
+function normalizeScope(raw: string): string {
+  return neutralizeTemplateBraces(raw.trim().replace(/\s+/g, ''));
+}
+
 function readFlowScopes(rawScopes: unknown): string[] {
   if (!isPlainObject(rawScopes)) return [];
   const scopes: string[] = [];
   for (const key of Object.keys(rawScopes)) {
     if (scopes.length >= MAX_OAUTH_SCOPES) break;
     if (UNSAFE_KEYS.has(key) || !Object.hasOwn(rawScopes, key)) continue;
-    const clean = neutralizeTemplateBraces(key.trim().replace(/\s+/g, ''));
+    const clean = normalizeScope(key);
     if (clean !== '') scopes.push(clean);
   }
   return scopes;
@@ -68,10 +77,13 @@ function parseOAuth2Scheme(key: string, scheme: Record<string, unknown>): Parsed
     };
   }
   const flowNames = flows
-    ? Object.keys(flows).filter(k => !UNSAFE_KEYS.has(k) && Object.hasOwn(flows, k))
+    ? Object.keys(flows)
+        .filter(k => !UNSAFE_KEYS.has(k) && Object.hasOwn(flows, k))
+        .slice(0, MAX_FLOW_LABELS)
+        .map(k => boundLabel(k))
     : [];
   const suffix = flowNames.length > 0 ? ` (${flowNames.join(', ')})` : '';
-  return { kind: 'unsupported', label: `oauth2${suffix}` };
+  return { kind: 'unsupported', label: `oauth2${suffix}`.slice(0, MAX_SCHEME_LABEL_CHARS) };
 }
 
 function parseSecurityScheme(
@@ -80,7 +92,7 @@ function parseSecurityScheme(
   resolver: OpenApiRefResolver
 ): ParsedSecurityScheme {
   const resolved = resolver.resolveObject(raw);
-  if (!resolved) return { kind: 'unsupported', label: key };
+  if (!resolved) return { kind: 'unsupported', label: boundLabel(key) };
   const scheme = resolved.record;
   const type = typeof scheme.type === 'string' ? scheme.type : '';
 
@@ -88,7 +100,10 @@ function parseSecurityScheme(
     const httpScheme = typeof scheme.scheme === 'string' ? scheme.scheme.trim().toLowerCase() : '';
     if (httpScheme === 'basic') return { kind: 'basic', key };
     if (httpScheme === 'bearer') return { kind: 'bearer', key };
-    return { kind: 'unsupported', label: httpScheme ? `http ${httpScheme}` : 'http' };
+    return {
+      kind: 'unsupported',
+      label: httpScheme ? boundLabel(`http ${httpScheme}`) : 'http'
+    };
   }
   if (type === 'apiKey') {
     const loc = typeof scheme.in === 'string' ? scheme.in : '';
@@ -97,10 +112,10 @@ function parseSecurityScheme(
     if ((loc === 'header' || loc === 'query') && name !== '') {
       return { kind: 'api-key', key, placement: loc, name };
     }
-    return { kind: 'unsupported', label: loc ? `apiKey (${loc})` : 'apiKey' };
+    return { kind: 'unsupported', label: loc ? boundLabel(`apiKey (${loc})`) : 'apiKey' };
   }
   if (type === 'oauth2') return parseOAuth2Scheme(key, scheme);
-  return { kind: 'unsupported', label: type || key };
+  return { kind: 'unsupported', label: boundLabel(type || key) };
 }
 
 /** Parses all entries in `components.securitySchemes` into normalized scheme records. */
@@ -123,13 +138,13 @@ export function parseAllSecuritySchemes(
 }
 
 /** Joins unique OAuth2 scopes within count and character bounds. */
-export function joinBoundedScopes(scopes: readonly string[]): string {
+export function joinBoundedScopes(scopes: Iterable<string>): string {
   const seen = new Set<string>();
   const kept: string[] = [];
   let length = 0;
   for (const raw of scopes) {
     if (seen.size >= MAX_OAUTH_SCOPES) break;
-    const clean = neutralizeTemplateBraces(raw.trim().replace(/\s+/g, ''));
+    const clean = normalizeScope(raw);
     if (clean === '' || seen.has(clean)) continue;
     const added = kept.length === 0 ? clean.length : clean.length + 1;
     if (length + added > MAX_OAUTH_SCOPE_CHARS) break;
@@ -140,10 +155,10 @@ export function joinBoundedScopes(scopes: readonly string[]): string {
   return kept.join(' ');
 }
 
-/** Collects requested OAuth2 scopes across top-level and operation `security` entries. */
+/** Collects deduplicated non-empty OAuth2 scopes across top-level and operation `security` entries. */
 export function collectRequestedScopes(
   securityList: unknown,
-  scopesByScheme: Map<string, string[]>
+  scopesByScheme: Map<string, Set<string>>
 ): void {
   if (!Array.isArray(securityList)) return;
   for (const req of securityList) {
@@ -154,12 +169,14 @@ export function collectRequestedScopes(
       if (!Array.isArray(list)) continue;
       let bucket = scopesByScheme.get(key);
       if (!bucket) {
-        bucket = [];
+        bucket = new Set();
         scopesByScheme.set(key, bucket);
       }
       for (const item of list) {
-        if (bucket.length >= MAX_OAUTH_SCOPES * 4) break;
-        if (typeof item === 'string') bucket.push(item);
+        if (bucket.size >= MAX_OAUTH_SCOPES) break;
+        if (typeof item !== 'string') continue;
+        const clean = normalizeScope(item);
+        if (clean !== '') bucket.add(clean);
       }
     }
   }

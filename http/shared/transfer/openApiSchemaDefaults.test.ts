@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createDocBodyBudget, createSchemaCache } from './openApiLimits';
 import { createRefResolver } from './openApiRefs';
 import {
+  numberDefault,
   primarySchemaType,
   resolveCompositeSchema,
   resolveDiscriminatorHint,
+  selectNonNullBranch,
   unwrapSchemaTarget
 } from './openApiSchemaDefaults';
 
@@ -64,5 +66,33 @@ describe('openApiSchemaDefaults', () => {
         { $ref: '#/components/schemas/Cat' }
       )
     ).toEqual({ propName: 'petType', value: 'Cat' });
+  });
+
+  it('handles boolean exclusiveMinimum, non-null branch selection, and cyclic sibling $ref allOf', () => {
+    expect(numberDefault({ type: 'integer', minimum: 5, exclusiveMinimum: true }, true)).toBe(6);
+    expect(numberDefault({ type: 'number', minimum: 0, exclusiveMinimum: true }, false)).toBe(1);
+    expect(numberDefault({ type: 'integer', minimum: 5, exclusiveMinimum: false }, true)).toBe(5);
+
+    const root: Record<string, unknown> = {
+      components: {
+        schemas: {
+          Cycle: {
+            allOf: [{ $ref: '#/components/schemas/Cycle', description: 'loop' }],
+            properties: { ok: { type: 'boolean' } }
+          }
+        }
+      }
+    };
+    const resolver = createRefResolver(root);
+    const chosen = selectNonNullBranch([{ type: 'null' }, { type: 'string' }], resolver);
+    expect(chosen).toEqual({ type: 'string' });
+
+    const resolvedCycle = resolveCompositeSchema(
+      { $ref: '#/components/schemas/Cycle' },
+      resolver,
+      createDocBodyBudget(),
+      createSchemaCache()
+    );
+    expect((resolvedCycle?.properties as Record<string, unknown>).ok).toEqual({ type: 'boolean' });
   });
 });

@@ -8,7 +8,7 @@ import {
   neutralizeUrlBraces,
   readOpenApiScalar
 } from './openApiDocument';
-import { MAX_OPENAPI_SERVERS, UniqueNameAllocator } from './openApiLimits';
+import { MAX_OPENAPI_SERVERS, MAX_SERVER_URL_LENGTH, UniqueNameAllocator } from './openApiLimits';
 import { sanitizeDirectName } from './secretAllocator';
 
 export interface PathParamValue {
@@ -17,6 +17,7 @@ export interface PathParamValue {
 }
 
 const HTTP_SCHEME_RE = /^https?:\/\//i;
+const signatureCache = new WeakMap<object, string>();
 
 export interface TopLevelServersResult {
   environments: OpenApiEnvironment[];
@@ -26,7 +27,10 @@ export interface TopLevelServersResult {
 }
 
 export type ServerOverrideResult =
-  { kind: 'top' } | { kind: 'override'; baseUrl: string } | { kind: 'relative' };
+  | { kind: 'top' }
+  | { kind: 'override'; baseUrl: string }
+  | { kind: 'relative' }
+  | { kind: 'skipped' };
 
 interface ExpandedServerUrl {
   baseUrl: string;
@@ -52,30 +56,52 @@ function expandServerUrl(
   rawVariables: unknown,
   keepEnumVars: boolean,
   makeId: (prefix: string) => string
-): ExpandedServerUrl {
+): ExpandedServerUrl | undefined {
+  if (rawUrl.length > MAX_SERVER_URL_LENGTH) return undefined;
   const varsRecord = isPlainObject(rawVariables) ? rawVariables : undefined;
   const usedNames = new UniqueNameAllocator(['baseUrl']);
   const allocatedByRaw = new Map<string, string>();
   const variables: HttpVariable[] = [];
   let baseUrl = '';
   let previewUrl = '';
+  let nextOpen = -1;
+  let nextClose = -1;
+
+  const append = (baseChunk: string, previewChunk: string): boolean => {
+    if (
+      baseUrl.length + baseChunk.length > MAX_SERVER_URL_LENGTH ||
+      previewUrl.length + previewChunk.length > MAX_SERVER_URL_LENGTH
+    ) {
+      return false;
+    }
+    baseUrl += baseChunk;
+    previewUrl += previewChunk;
+    return true;
+  };
 
   let i = 0;
   while (i < rawUrl.length) {
     const ch = rawUrl[i];
     if (ch === '{') {
       if (rawUrl[i + 1] === '{') {
-        baseUrl += '%7B%7B';
-        previewUrl += '%7B%7B';
+        if (!append('%7B%7B', '%7B%7B')) return undefined;
         i += 2;
         continue;
       }
-      const close = rawUrl.indexOf('}', i + 1);
-      const nextOpen = rawUrl.indexOf('{', i + 1);
+      if (nextClose < i + 1) nextClose = rawUrl.indexOf('}', i + 1);
+      // Avoid rescanning to the end when no closing brace exists past `i`.
+      if (nextClose === -1) {
+        if (!append('%7B', '%7B')) return undefined;
+        const rest = rawUrl.slice(i + 1);
+        const safeRest = neutralizeUrlBraces(rest);
+        if (!append(safeRest, safeRest)) return undefined;
+        break;
+      }
+      if (nextOpen < i + 1) nextOpen = rawUrl.indexOf('{', i + 1);
       const isValidPlaceholder =
-        close !== -1 && (nextOpen === -1 || nextOpen > close) && rawUrl[close + 1] !== '}';
+        (nextOpen === -1 || nextOpen > nextClose) && rawUrl[nextClose + 1] !== '}';
       if (isValidPlaceholder) {
-        const rawName = rawUrl.slice(i + 1, close);
+        const rawName = rawUrl.slice(i + 1, nextClose);
         const varDef =
           varsRecord && !UNSAFE_KEYS.has(rawName) && Object.hasOwn(varsRecord, rawName)
             ? varsRecord[rawName]
@@ -84,7 +110,6 @@ function expandServerUrl(
           const defaultVal = readServerVarDefault(varDef);
           const safeDefault = neutralizeUrlBraces(defaultVal);
           const hasEnum = Array.isArray(varDef.enum) && varDef.enum.length > 0;
-          previewUrl += safeDefault;
           if (keepEnumVars && hasEnum) {
             let varName = allocatedByRaw.get(rawName);
             if (varName === undefined) {
@@ -92,7 +117,7 @@ function expandServerUrl(
               allocatedByRaw.set(rawName, varName);
               const desc =
                 typeof varDef.description === 'string' && varDef.description.trim() !== ''
-                  ? varDef.description.trim()
+                  ? neutralizeTemplateBraces(varDef.description.trim())
                   : undefined;
               variables.push({
                 id: makeId('var'),
@@ -101,27 +126,24 @@ function expandServerUrl(
                 ...(desc !== undefined ? { description: desc } : {})
               });
             }
-            baseUrl += `{{${varName}}}`;
-          } else {
-            baseUrl += safeDefault;
+            if (!append(`{{${varName}}}`, safeDefault)) return undefined;
+          } else if (!append(safeDefault, safeDefault)) {
+            return undefined;
           }
-          i = close + 1;
+          i = nextClose + 1;
           continue;
         }
       }
-      baseUrl += '%7B';
-      previewUrl += '%7B';
+      if (!append('%7B', '%7B')) return undefined;
       i++;
       continue;
     }
     if (ch === '}') {
-      baseUrl += '%7D';
-      previewUrl += '%7D';
+      if (!append('%7D', '%7D')) return undefined;
       i++;
       continue;
     }
-    baseUrl += ch;
-    previewUrl += ch;
+    if (!append(ch, ch)) return undefined;
     i++;
   }
 
@@ -132,26 +154,23 @@ function expandServerUrl(
   };
 }
 
-function isAbsoluteHttpUrl(url: string): boolean {
-  if (!HTTP_SCHEME_RE.test(url)) return false;
-  return URL.canParse(url);
+function parseHttpUrl(url: string): URL | undefined {
+  if (!HTTP_SCHEME_RE.test(url)) return undefined;
+  return URL.parse(url) ?? undefined;
 }
 
-function serverNameOf(server: Record<string, unknown>, previewUrl: string, index: number): string {
+function serverNameOf(server: Record<string, unknown>, parsedUrl: URL, index: number): string {
   if (typeof server.description === 'string' && server.description.trim() !== '') {
-    return server.description.trim();
+    return neutralizeTemplateBraces(server.description.trim());
   }
-  try {
-    const parsed = new URL(previewUrl);
-    if (parsed.host !== '') return parsed.host;
-  } catch {
-    // Fall through to generic numbered name when host cannot be parsed.
-  }
+  if (parsedUrl.host !== '') return parsedUrl.host;
   return `Server ${index}`;
 }
 
 function serversSignature(rawServers: unknown): string {
   if (!Array.isArray(rawServers) || rawServers.length === 0) return '';
+  const cached = signatureCache.get(rawServers);
+  if (cached !== undefined) return cached;
   const urls: string[] = [];
   let validCount = 0;
   for (const entry of rawServers) {
@@ -159,13 +178,17 @@ function serversSignature(rawServers: unknown): string {
     validCount++;
     if (urls.length < MAX_OPENAPI_SERVERS) {
       const expanded = expandServerUrl(entry.url, entry.variables, false, () => '');
-      urls.push(expanded.previewUrl);
+      urls.push(expanded ? expanded.previewUrl : '__oversized__');
     }
   }
-  if (validCount === 0) return '';
-  return validCount > MAX_OPENAPI_SERVERS
-    ? `${validCount}:${JSON.stringify(urls)}`
-    : JSON.stringify(urls);
+  const sig =
+    validCount === 0
+      ? ''
+      : validCount > MAX_OPENAPI_SERVERS
+        ? `${validCount}:${JSON.stringify(urls)}`
+        : JSON.stringify(urls);
+  signatureCache.set(rawServers, sig);
+  return sig;
 }
 
 /** Converts top-level OpenAPI `servers` into Darang environments, capping at 50 environments. */
@@ -188,11 +211,16 @@ export function readTopLevelServers(
       }
       index++;
       const expanded = expandServerUrl(entry.url, entry.variables, true, makeId);
-      if (!isAbsoluteHttpUrl(expanded.previewUrl)) {
+      if (!expanded) {
+        serversSkipped++;
+        continue;
+      }
+      const parsedUrl = parseHttpUrl(expanded.previewUrl);
+      if (!parsedUrl) {
         relativeServerCount++;
         continue;
       }
-      const rawName = serverNameOf(entry, expanded.previewUrl, index);
+      const rawName = serverNameOf(entry, parsedUrl, index);
       environments.push({
         name: envNames.allocate(rawName),
         baseUrl: expanded.baseUrl,
@@ -229,7 +257,8 @@ export function resolveOperationServerOverride(
   for (const entry of effective) {
     if (!isPlainObject(entry) || typeof entry.url !== 'string') continue;
     const expanded = expandServerUrl(entry.url, entry.variables, false, () => '');
-    if (!isAbsoluteHttpUrl(expanded.previewUrl)) return { kind: 'relative' };
+    if (!expanded) return { kind: 'skipped' };
+    if (!parseHttpUrl(expanded.previewUrl)) return { kind: 'relative' };
     return { kind: 'override', baseUrl: expanded.previewUrl };
   }
   return { kind: 'top' };
@@ -244,7 +273,10 @@ export function buildOpenApiPathUrl(
 ): string {
   const normalizedPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
   let out = '';
+  let nextOpen = -1;
+  let nextClose = -1;
   let i = 0;
+
   while (i < normalizedPath.length) {
     const ch = normalizedPath[i];
     if (ch === '{') {
@@ -253,15 +285,18 @@ export function buildOpenApiPathUrl(
         i += 2;
         continue;
       }
-      const close = normalizedPath.indexOf('}', i + 1);
-      const nextOpen = normalizedPath.indexOf('{', i + 1);
+      if (nextClose < i + 1) nextClose = normalizedPath.indexOf('}', i + 1);
+      if (nextClose === -1) {
+        out += '%7B' + neutralizeUrlBraces(normalizedPath.slice(i + 1));
+        break;
+      }
+      if (nextOpen < i + 1) nextOpen = normalizedPath.indexOf('{', i + 1);
       const isValidParam =
-        close !== -1 &&
-        close > i + 1 &&
-        (nextOpen === -1 || nextOpen > close) &&
-        normalizedPath[close + 1] !== '}';
+        nextClose > i + 1 &&
+        (nextOpen === -1 || nextOpen > nextClose) &&
+        normalizedPath[nextClose + 1] !== '}';
       if (isValidParam) {
-        const rawName = normalizedPath.slice(i + 1, close);
+        const rawName = normalizedPath.slice(i + 1, nextClose);
         const paramInfo = pathParams.get(rawName);
         const baseName = sanitizeDirectName(rawName);
         const allocated = resolvePathVar(
@@ -271,7 +306,7 @@ export function buildOpenApiPathUrl(
           paramInfo?.description
         );
         out += `{{${allocated}}}`;
-        i = close + 1;
+        i = nextClose + 1;
         continue;
       }
       out += '%7B';

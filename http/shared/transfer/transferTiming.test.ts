@@ -310,4 +310,170 @@ describe('transfer performance bounds', () => {
     expect(item.kind === 'request' && item.request.params.length).toBeLessThan(700);
     expect(result.notes).toContainEqual({ kind: 'parameters-skipped', count: 1_995 });
   });
+
+  it('refuses 1M YAML list items, 200k documents, 10k brackets, and >5 MB YAML quickly while reading 2 MB YAML', () => {
+    const millionZeros = `[${'0,'.repeat(1_000_000)}0]`;
+    const t0 = performance.now();
+    const resZeros = readOpenApi(millionZeros);
+    expect(resZeros.ok).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(500);
+
+    const manyDocs = '---\n1\n'.repeat(200_000);
+    const t1 = performance.now();
+    const resDocs = readOpenApi(manyDocs);
+    expect(resDocs.ok).toBe(false);
+    expect(performance.now() - t1).toBeLessThan(500);
+
+    const deepBrackets = '['.repeat(10_000) + ']'.repeat(10_000);
+    const t2 = performance.now();
+    const resDeep = readOpenApi(deepBrackets);
+    expect(resDeep.ok).toBe(false);
+    expect(performance.now() - t2).toBeLessThan(500);
+
+    const oversizedYaml = `openapi: 3.0.3\ninfo:\n  title: Big\n  description: ${'a'.repeat(5 * 1024 * 1024 + 10)}\npaths: {}\n`;
+    const t3 = performance.now();
+    const resOver = readOpenApi(oversizedYaml);
+    expect(performance.now() - t3).toBeLessThan(500);
+    expect(resOver).toEqual({
+      ok: false,
+      message: 'A YAML file can be up to 5 MB. Save it as JSON to import a larger one.'
+    });
+
+    const legal2MbYaml =
+      'openapi: 3.0.3\ninfo:\n  title: Legal Big\n  version: 1.0\npaths:\n' +
+      Array.from(
+        { length: 10_000 },
+        (_, i) =>
+          `  /items/${i}:\n    get:\n      summary: Item ${i}\n      description: ${'d'.repeat(120)}\n`
+      ).join('');
+    const t4 = performance.now();
+    const resLegal = readOpenApi(legal2MbYaml);
+    expect(performance.now() - t4).toBeLessThan(3000);
+    expect(resLegal.ok).toBe(true);
+  });
+
+  it('parses a 4 MB+ JSON file with a lossy number under 2 seconds via JSON.parse reviver', () => {
+    const bigJsonWithLossy = `{"openapi":"3.0.3","info":{"title":"Big","version":1.0},"paths":{},"x":[${'0,'.repeat(550_000)}0]}`;
+    const t0 = performance.now();
+    const resBigJson = readOpenApi(bigJsonWithLossy);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(resBigJson.ok).toBe(true);
+  });
+
+  it('skips servers whose variable-expanded URL exceeds 8,192 characters', () => {
+    const serverBomb = JSON.stringify({
+      openapi: '3.0.3',
+      servers: [
+        {
+          url: `https://${'{v}'.repeat(500)}.example.com`,
+          variables: { v: { default: 'a'.repeat(50_000) } }
+        }
+      ],
+      paths: {}
+    });
+    const tB1 = performance.now();
+    const resB1 = readOpenApi(serverBomb);
+    expect(performance.now() - tB1).toBeLessThan(500);
+    expect(resB1.ok).toBe(true);
+    if (resB1.ok) {
+      expect(resB1.environments).toHaveLength(0);
+      expect(resB1.notes).toContainEqual({ kind: 'servers-skipped', count: 1 });
+    }
+  });
+
+  it('scans unmatched braces linearly in server URLs and paths', () => {
+    const unmatchedServer = JSON.stringify({
+      openapi: '3.0.3',
+      servers: [{ url: `https://example.com/${'{a'.repeat(200_000)}` }],
+      paths: { [`/${'{b'.repeat(200_000)}`]: { get: {} } }
+    });
+    const tB2 = performance.now();
+    const resB2 = readOpenApi(unmatchedServer);
+    expect(performance.now() - tB2).toBeLessThan(500);
+    expect(resB2.ok).toBe(true);
+  });
+
+  it('bounds DAG traversal in extractSchemaExample and flattenDeepObject', () => {
+    const dagSchemas: Record<string, unknown> = {};
+    for (let level = 0; level < 6; level++) {
+      dagSchemas[`D${level}`] = {
+        allOf: Array.from({ length: 16 }, () => ({ $ref: `#/components/schemas/D${level + 1}` }))
+      };
+    }
+    dagSchemas.D6 = { type: 'object', properties: {} };
+    const dagParamDoc = JSON.stringify({
+      openapi: '3.0.3',
+      components: { schemas: dagSchemas },
+      paths: {
+        '/dag': {
+          get: {
+            parameters: [
+              {
+                name: 'f',
+                in: 'query',
+                style: 'deepObject',
+                schema: { $ref: '#/components/schemas/D0' }
+              }
+            ]
+          }
+        }
+      }
+    });
+    const tB3 = performance.now();
+    const resB3 = readOpenApi(dagParamDoc);
+    expect(performance.now() - tB3).toBeLessThan(500);
+    expect(resB3.ok).toBe(true);
+
+    // YAML-alias DAG whose leaves are empty `{}` so `fields.length` never grows in flattenDeepObject.
+    const deepObjYaml = [
+      'openapi: "3.0.3"',
+      'paths:',
+      '  /deep:',
+      '    get:',
+      '      parameters:',
+      '        - name: f',
+      '          in: query',
+      '          style: deepObject',
+      '          example:',
+      '            a0: &l0 {}',
+      '            a1: &l1 { k0: *l0, k1: *l0, k2: *l0, k3: *l0, k4: *l0 }',
+      '            a2: &l2 { k0: *l1, k1: *l1, k2: *l1, k3: *l1, k4: *l1 }',
+      '            a3: &l3 { k0: *l2, k1: *l2, k2: *l2, k3: *l2, k4: *l2 }',
+      '            a4: { k0: *l3, k1: *l3, k2: *l3, k3: *l3, k4: *l3 }'
+    ].join('\n');
+    const tB3b = performance.now();
+    const resB3b = readOpenApi(deepObjYaml);
+    expect(performance.now() - tB3b).toBeLessThan(500);
+    expect(resB3b.ok).toBe(true);
+  });
+
+  it('caps extra API keys per requirement and counts them against field budgets', () => {
+    const securitySchemes: Record<string, unknown> = {};
+    const reqEntry: Record<string, unknown> = {};
+    for (let i = 0; i < 500; i++) {
+      const k = `k${i}`;
+      securitySchemes[k] = { type: 'apiKey', in: 'header', name: `X-Key-${i}` };
+      reqEntry[k] = [];
+    }
+    const keyPaths: Record<string, unknown> = {};
+    for (let i = 0; i < 2_000; i++) keyPaths[`/k/${i}`] = { get: {} };
+    const keyBomb = JSON.stringify({
+      openapi: '3.0.3',
+      security: [reqEntry],
+      components: { securitySchemes },
+      paths: keyPaths
+    });
+    const tB4 = performance.now();
+    const resB4 = readOpenApi(keyBomb);
+    expect(performance.now() - tB4).toBeLessThan(2000);
+    expect(resB4.ok).toBe(true);
+    if (resB4.ok) {
+      const totalHeaders = resB4.collection.items.reduce(
+        (sum, it) => (it.kind === 'request' ? sum + it.request.headers.length : sum),
+        0
+      );
+      expect(totalHeaders).toBeLessThanOrEqual(2_000 * 19);
+      expect(resB4.notes.some(n => n.kind === 'security-scheme-dropped')).toBe(true);
+    }
+  });
 });

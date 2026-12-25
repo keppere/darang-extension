@@ -30,8 +30,31 @@ describe('openApiSecuritySchemes', () => {
       label: 'oauth2 (implicit)'
     });
 
-    const scopes = new Map<string, string[]>();
-    collectRequestedScopes([{ oauth: ['read', 'write', 'read'] }], scopes);
+    const scopes = new Map<string, Set<string>>();
+    collectRequestedScopes([{ oauth: ['read', 'write', 'read', '   '] }], scopes);
     expect(joinBoundedScopes(scopes.get('oauth') ?? [])).toBe('read write');
+
+    const manyDupes = new Map<string, Set<string>>();
+    for (let i = 0; i < 450; i++) collectRequestedScopes([{ oauth: ['read'] }], manyDupes);
+    collectRequestedScopes([{ oauth: ['admin'] }], manyDupes);
+    expect(joinBoundedScopes(manyDupes.get('oauth') ?? [])).toBe('read admin');
+
+    const noisy: Record<string, unknown> = {
+      components: {
+        securitySchemes: {
+          hugeType: { type: 'x'.repeat(500) },
+          hugeHttp: { type: 'http', scheme: 'y'.repeat(500) },
+          manyFlows: {
+            type: 'oauth2',
+            flows: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`flow_${i}`, {}]))
+          }
+        }
+      }
+    };
+    const parsedNoisy = parseAllSecuritySchemes(noisy, createRefResolver(noisy));
+    for (const scheme of parsedNoisy.values()) {
+      expect(scheme.kind).toBe('unsupported');
+      if (scheme.kind === 'unsupported') expect(scheme.label.length).toBeLessThanOrEqual(64);
+    }
   });
 });

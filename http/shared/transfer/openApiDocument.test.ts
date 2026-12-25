@@ -72,7 +72,13 @@ describe('parseOpenApiDocument', () => {
         'c: &c [*b, *b]',
         'd: &d [*c, *c]',
         'e: &e [*d, *d]',
-        'f: &f [*e, *e]'
+        'f: &f [*e, *e]',
+        'g: &g [*f, *f]',
+        'h: &h [*g, *g]',
+        'i: &i [*h, *h]',
+        'j: &j [*i, *i]',
+        'k: &k [*j, *j]',
+        'l: &l [*k, *k]'
       ].join('\n');
       expect(parseOpenApiDocument(aliasBomb).ok).toBe(false);
 
@@ -113,5 +119,43 @@ describe('parseOpenApiDocument', () => {
     expect(Object.hasOwn(rec, '__proto__')).toBe(false);
     expect(Object.hasOwn(rec, 'constructor')).toBe(false);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('strips Unicode-escaped unsafe keys, rejects tagged mapping keys, allows flat anchor reuse, and allows markdown --- in block scalars', () => {
+    const escapedJson =
+      '{"openapi":"3.0.3","\\u005f\\u005fproto\\u005f\\u005f":{"polluted":true},"\\u0063onstructor":{"bad":1},"proto\\u0074ype":{"x":1}}';
+    const parsedEsc = parseOpenApiDocument(escapedJson);
+    expect(parsedEsc.ok).toBe(true);
+    if (parsedEsc.ok) {
+      const rec = parsedEsc.value as Record<string, unknown>;
+      expect(Object.hasOwn(rec, '__proto__')).toBe(false);
+      expect(Object.hasOwn(rec, 'constructor')).toBe(false);
+      expect(Object.hasOwn(rec, 'prototype')).toBe(false);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    }
+
+    expect(parseOpenApiDocument('!!binary "YWJj": 1\n').ok).toBe(false);
+    expect(parseOpenApiDocument('!!timestamp 2024-01-01: 1\n').ok).toBe(false);
+
+    const anchorReuse = [
+      'openapi: "3.0.3"',
+      'shared: &common',
+      '  type: string',
+      'items:',
+      ...Array.from({ length: 50 }, (_, i) => `  k${i}: *common`)
+    ].join('\n');
+    expect(parseOpenApiDocument(anchorReuse).ok).toBe(true);
+
+    const markdownRule = [
+      'openapi: "3.0.3"',
+      'info:',
+      '  title: Docs',
+      '  description: |',
+      '    First section',
+      '    ---',
+      '    Second section',
+      'paths: {}'
+    ].join('\n');
+    expect(parseOpenApiDocument(markdownRule).ok).toBe(true);
   });
 });

@@ -515,4 +515,76 @@ describe('readOpenApi', () => {
       expect(gitRes.notes).toContainEqual({ kind: 'server-override', count: 1 });
     }
   });
+
+  it('reserves auth placeholder names before moveSecrets, treats userinfo variables as secrets, and neutralizes docs braces', () => {
+    const spec = JSON.stringify({
+      openapi: '3.0.3',
+      info: { title: 'Auth Collision', version: '1.0' },
+      servers: [
+        {
+          url: 'https://{u}:{p}@api.collision.test',
+          variables: {
+            u: { default: 'svc', enum: ['svc', 'bot'] },
+            p: { default: 'hunter2', enum: ['hunter2', 'other'] }
+          }
+        }
+      ],
+      tags: [{ name: 'Auth', description: 'Tag {{x}}' }],
+      security: [{ bearerAuth: [] }],
+      components: {
+        securitySchemes: {
+          bearerAuth: { type: 'http', scheme: 'bearer' }
+        }
+      },
+      paths: {
+        '/secret': {
+          get: {
+            tags: ['Auth'],
+            description: 'Uses {{y}} literally',
+            parameters: [
+              {
+                name: 'apiToken',
+                in: 'query',
+                required: true,
+                example: 'supersecret123'
+              }
+            ]
+          }
+        },
+        '/oversized-override': {
+          get: {
+            servers: [
+              {
+                url: `https://${'{v}'.repeat(200)}.example.com`,
+                variables: { v: { default: 'a'.repeat(100) } }
+              }
+            ]
+          }
+        }
+      }
+    });
+
+    const res = readOpenApi(spec);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.collection.auth).toEqual({ kind: 'bearer', token: '{{apiToken}}' });
+    expect(res.collection.variables).toEqual([]);
+    const folder = res.collection.items.find(i => i.kind === 'folder');
+    expect(folder?.docs?.markdown).toBe('Tag { {x}}');
+    const req = res.collection.items.find(i => i.kind === 'request' && i.name === 'GET /secret');
+    expect(req?.kind).toBe('request');
+    if (req?.kind === 'request') {
+      expect(req.docs?.markdown).toBe('Uses { {y}} literally');
+      expect(req.request.params).toEqual([
+        { id: expect.any(String), name: 'apiToken', value: '{{apiToken_2}}' }
+      ]);
+    }
+    expect(res.secrets).toContainEqual({ name: 'apiToken', value: '' });
+    expect(res.secrets).toContainEqual({ name: 'apiToken_2', value: 'supersecret123' });
+    expect(res.secrets).toContainEqual({ name: 'u', value: 'svc' });
+    expect(res.secrets).toContainEqual({ name: 'p', value: 'hunter2' });
+    expect(res.environments[0].variables).toEqual([]);
+    expect(res.notes).toContainEqual({ kind: 'servers-skipped', count: 1 });
+  });
 });

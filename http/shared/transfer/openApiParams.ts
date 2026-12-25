@@ -9,6 +9,7 @@ export { buildOpenApiPathUrl, type PathParamValue };
 
 const IGNORED_HEADERS: ReadonlySet<string> = new Set(['accept', 'content-type', 'authorization']);
 const MAX_PARAM_EXPANSIONS = 100;
+const MAX_PARAM_VISITS = 500;
 const MAX_DEEP_OBJECT_DEPTH = 10;
 const MAX_PARAM_SCHEMA_DEPTH = 6;
 
@@ -37,19 +38,26 @@ function firstExampleValue(examples: unknown, resolver: OpenApiRefResolver): unk
   return undefined;
 }
 
+interface ParamVisitBudget {
+  remaining: number;
+}
+
 function extractSchemaExample(
   rawSchema: unknown,
   resolver: OpenApiRefResolver,
   allowObjectProps: boolean,
   depth = 0,
-  active: Set<object> = new Set()
+  active: Set<object> = new Set(),
+  budget: ParamVisitBudget = { remaining: MAX_PARAM_VISITS }
 ): unknown {
-  if (depth >= MAX_PARAM_SCHEMA_DEPTH) return undefined;
+  if (depth >= MAX_PARAM_SCHEMA_DEPTH || budget.remaining <= 0) return undefined;
+  budget.remaining--;
   const resolved = resolver.resolveObject(rawSchema);
   if (!resolved) return undefined;
   const schema = resolved.record;
   if (active.has(schema)) return undefined;
 
+  if (schema.format === 'password') return '';
   if (schema.example !== undefined) return schema.example;
   if (
     Array.isArray(schema.examples) &&
@@ -69,10 +77,12 @@ function extractSchemaExample(
         const merged: Record<string, unknown> = {};
         let mergedCount = 0;
         for (const branch of schema.allOf) {
-          const val = extractSchemaExample(branch, resolver, true, depth + 1, active);
+          if (mergedCount >= MAX_PARAM_EXPANSIONS || budget.remaining <= 0) break;
+          const val = extractSchemaExample(branch, resolver, true, depth + 1, active, budget);
           if (isPlainObject(val)) {
             for (const key of Object.keys(val)) {
               if (mergedCount >= MAX_PARAM_EXPANSIONS) break;
+              if (UNSAFE_KEYS.has(key) || !Object.hasOwn(val, key)) continue;
               if (!Object.hasOwn(merged, key)) mergedCount++;
               merged[key] = val[key];
             }
@@ -83,29 +93,47 @@ function extractSchemaExample(
         if (mergedCount > 0) return merged;
       } else {
         for (const branch of schema.allOf) {
-          const val = extractSchemaExample(branch, resolver, false, depth + 1, active);
+          if (budget.remaining <= 0) break;
+          const val = extractSchemaExample(branch, resolver, false, depth + 1, active, budget);
           if (val !== undefined) return val;
         }
       }
     }
-    const alt = Array.isArray(schema.oneOf)
-      ? schema.oneOf[0]
+    const alts = Array.isArray(schema.oneOf)
+      ? schema.oneOf
       : Array.isArray(schema.anyOf)
-        ? schema.anyOf[0]
+        ? schema.anyOf
         : undefined;
-    if (alt !== undefined) {
-      const val = extractSchemaExample(alt, resolver, allowObjectProps, depth + 1, active);
-      if (val !== undefined) return val;
+    if (alts) {
+      for (const alt of alts) {
+        if (budget.remaining <= 0) break;
+        const val = extractSchemaExample(
+          alt,
+          resolver,
+          allowObjectProps,
+          depth + 1,
+          active,
+          budget
+        );
+        if (val !== undefined) return val;
+      }
     }
     if (schema.items !== undefined) {
-      const itemVal = extractSchemaExample(schema.items, resolver, false, depth + 1, active);
+      const itemVal = extractSchemaExample(
+        schema.items,
+        resolver,
+        false,
+        depth + 1,
+        active,
+        budget
+      );
       if (itemVal !== undefined) return [itemVal];
     }
     if (allowObjectProps && isPlainObject(schema.properties)) {
       const obj: Record<string, unknown> = {};
       let count = 0;
       for (const key of Object.keys(schema.properties)) {
-        if (count >= MAX_PARAM_EXPANSIONS) break;
+        if (count >= MAX_PARAM_EXPANSIONS || budget.remaining <= 0) break;
         if (UNSAFE_KEYS.has(key) || !Object.hasOwn(schema.properties, key)) continue;
         const propRes = resolver.resolveObject(schema.properties[key]);
         if (propRes?.record.readOnly === true) continue;
@@ -114,7 +142,8 @@ function extractSchemaExample(
           resolver,
           false,
           depth + 1,
-          active
+          active,
+          budget
         );
         obj[key] = propVal !== undefined ? propVal : '';
         count++;
@@ -157,6 +186,12 @@ function scalarString(value: unknown): string {
   return neutralizeTemplateBraces(readOpenApiScalar(value));
 }
 
+function readCleanDescription(param: Record<string, unknown>): string | undefined {
+  return typeof param.description === 'string' && param.description !== ''
+    ? neutralizeTemplateBraces(param.description)
+    : undefined;
+}
+
 function makeField(
   makeId: (prefix: string) => string,
   prefix: string,
@@ -185,13 +220,16 @@ function flattenDeepObject(
   const stack: Array<{ prefix: string; record: Record<string, unknown>; depth: number }> = [
     { prefix: rootName, record: obj, depth: 0 }
   ];
-  while (stack.length > 0 && fields.length < MAX_PARAM_EXPANSIONS) {
+  let visits = 0;
+  while (stack.length > 0 && fields.length < MAX_PARAM_EXPANSIONS && visits < MAX_PARAM_VISITS) {
     const frame = stack.pop();
     if (!frame) break;
+    visits++;
     const keys = Object.keys(frame.record);
     const nested: Array<{ prefix: string; record: Record<string, unknown>; depth: number }> = [];
     for (const key of keys) {
-      if (fields.length >= MAX_PARAM_EXPANSIONS) break;
+      if (fields.length >= MAX_PARAM_EXPANSIONS || visits >= MAX_PARAM_VISITS) break;
+      visits++;
       if (UNSAFE_KEYS.has(key) || !Object.hasOwn(frame.record, key)) continue;
       const val = frame.record[key];
       const fieldName = `${frame.prefix}[${key}]`;
@@ -220,10 +258,7 @@ function serializeQueryParam(
   makeId: (prefix: string) => string
 ): HttpField[] {
   const required = param.required === true;
-  const description =
-    typeof param.description === 'string' && param.description !== ''
-      ? param.description
-      : undefined;
+  const description = readCleanDescription(param);
   const style = typeof param.style === 'string' ? param.style : 'form';
   const explode = typeof param.explode === 'boolean' ? param.explode : style === 'form';
 
@@ -293,7 +328,7 @@ export function mergeOpenApiParameters(
       const name = typeof param.name === 'string' ? param.name : '';
       const loc = typeof param.in === 'string' ? param.in : '';
       if (name === '' || loc === '') continue;
-      const key = loc === 'header' ? `header:${name.toLowerCase()}` : `${loc}:${name}`;
+      const key = loc === 'header' ? `header:${name.trim().toLowerCase()}` : `${loc}:${name}`;
       const existing = indexByKey.get(key);
       if (existing !== undefined) {
         merged[existing] = param;
@@ -331,42 +366,45 @@ export function readOpenApiParameters(
       cookieCount++;
       continue;
     }
-    if (loc !== 'path' && queryFields.length + headerFields.length >= maxFields) {
+    if (loc === 'header' && IGNORED_HEADERS.has(name.trim().toLowerCase())) {
+      continue;
+    }
+    const remaining = maxFields - (queryFields.length + headerFields.length);
+    if (loc !== 'path' && remaining <= 0) {
       skippedCount++;
       continue;
     }
     if (loc === 'header') {
-      if (IGNORED_HEADERS.has(name.trim().toLowerCase())) continue;
       const value = extractParamValue(param, resolver);
-      const explode = param.explode === true;
-      const description =
-        typeof param.description === 'string' && param.description !== ''
-          ? param.description
-          : undefined;
       headerFields.push(
         makeField(
           makeId,
           'hdr',
           name,
-          serializeSimpleValue(value, explode),
+          serializeSimpleValue(value, param.explode === true),
           param.required === true,
-          description
+          readCleanDescription(param)
         )
       );
       continue;
     }
     if (loc === 'query') {
       const value = extractParamValue(param, resolver);
-      queryFields.push(...serializeQueryParam(param, name, value, makeId));
+      const serialized = serializeQueryParam(param, name, value, makeId);
+      if (serialized.length > remaining) {
+        queryFields.push(...serialized.slice(0, remaining));
+        skippedCount += serialized.length - remaining;
+      } else {
+        queryFields.push(...serialized);
+      }
       continue;
     }
     if (loc === 'path') {
       const value = extractParamValue(param, resolver);
-      const description =
-        typeof param.description === 'string' && param.description !== ''
-          ? param.description
-          : undefined;
-      pathParams.set(name, { value: serializeSimpleValue(value, false), description });
+      pathParams.set(name, {
+        value: serializeSimpleValue(value, param.explode === true),
+        description: readCleanDescription(param)
+      });
     }
   }
 

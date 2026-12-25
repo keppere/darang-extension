@@ -1,4 +1,5 @@
 import { UNSAFE_KEYS } from './bounds';
+import { isCredentialName } from './credentialNames';
 import { MAX_BODY_VALUES } from './openApiJson';
 import {
   createDocBodyBudget,
@@ -11,12 +12,15 @@ import type { OpenApiRefResolver } from './openApiRefs';
 import {
   cycleFallback,
   explicitSchemaValue,
+  getDiscriminatorHints,
   numberDefault,
   primarySchemaType,
   resolveCompositeSchema,
   resolveDiscriminatorHint,
+  selectNonNullBranch,
   stringFormatDefault,
-  unwrapSchemaTarget
+  unwrapSchemaTarget,
+  type DiscriminatorHint
 } from './openApiSchemaDefaults';
 import { isPlainObject, isRawNumber } from './openApiSniff';
 
@@ -28,20 +32,27 @@ interface SchemaBudget {
   values: number;
 }
 
-function isPropertyReadOnly(rawProp: unknown, resolver: OpenApiRefResolver): boolean {
+/** True when a property schema (unwrapping `$ref` and single-item `allOf`) marks `readOnly: true`. */
+export function isPropertyReadOnly(rawProp: unknown, resolver: OpenApiRefResolver): boolean {
   if (isPlainObject(rawProp) && rawProp.readOnly === true) return true;
-  const resolved = resolver.resolveObject(rawProp);
-  return resolved?.record.readOnly === true;
+  const target = unwrapSchemaTarget(rawProp, resolver);
+  return target?.record.readOnly === true;
 }
 
 type SynthFrame =
   | { kind: 'leave'; ref?: string; obj: Record<string, unknown> }
-  | { kind: 'discriminator'; holder: { value: unknown }; propName: string; value: string }
+  | {
+      kind: 'discriminator';
+      holder: { value: unknown };
+      hints: readonly DiscriminatorHint[];
+      assign: (val: unknown) => void;
+    }
   | {
       kind: 'visit';
       raw: unknown;
       depth: number;
       optional: boolean;
+      parentKey?: string;
       assign: (val: unknown) => void;
     };
 
@@ -93,13 +104,15 @@ function pushContainerChildren(
     if (ref !== undefined) state.activeRefs.add(ref);
     state.activeObjs.add(record);
     state.stack.push({ kind: 'leave', ref, obj: record });
+    const idx = arr.length;
+    arr.push(undefined);
     state.stack.push({
       kind: 'visit',
       raw: itemSchema,
       depth: depth + 1,
       optional: true,
       assign: val => {
-        arr.push(val);
+        arr[idx] = val;
       }
     });
     return;
@@ -135,11 +148,80 @@ function pushContainerChildren(
       raw: props[key],
       depth: depth + 1,
       optional: true,
+      parentKey: key,
       assign: val => {
         obj[key] = val;
       }
     });
   }
+}
+
+function sanitizeCredentialPropertyValue(parentKey: string | undefined, val: unknown): unknown {
+  if (parentKey === undefined || !isCredentialName(parentKey)) return val;
+  if (typeof val === 'number' || typeof val === 'boolean' || isRawNumber(val)) return '';
+  return val;
+}
+
+function applyDiscriminatorHints(
+  target: unknown,
+  hints: readonly DiscriminatorHint[],
+  assign: (val: unknown) => void
+): void {
+  if (!isPlainObject(target)) return;
+  let copy: Record<string, unknown> | undefined;
+  for (const hint of hints) {
+    if (!Object.hasOwn(target, hint.propName) || target[hint.propName] === 'string') {
+      if (!copy) copy = { ...target };
+      copy[hint.propName] = hint.value;
+    }
+  }
+  if (copy) assign(copy);
+}
+
+function pushAlternativeFrame(
+  altList: readonly unknown[],
+  effective: Record<string, unknown>,
+  compositeHints: readonly DiscriminatorHint[] | undefined,
+  record: Record<string, unknown>,
+  ref: string | undefined,
+  frame: Extract<SynthFrame, { kind: 'visit' }>,
+  state: SynthState
+): void {
+  if (frame.depth + 1 > MAX_SCHEMA_DEPTH) {
+    consumeValue(state);
+    frame.assign(null);
+    return;
+  }
+  const chosen = selectNonNullBranch(altList, state.resolver);
+  if (ref !== undefined) state.activeRefs.add(ref);
+  state.activeObjs.add(record);
+  state.stack.push({ kind: 'leave', ref, obj: record });
+  const disc = resolveDiscriminatorHint(effective, chosen);
+  const hints = disc ? (compositeHints ? [...compositeHints, disc] : [disc]) : compositeHints;
+  if (hints) {
+    const holder: { value: unknown } = { value: undefined };
+    state.stack.push({ kind: 'discriminator', holder, hints, assign: frame.assign });
+    state.stack.push({
+      kind: 'visit',
+      raw: chosen,
+      depth: frame.depth + 1,
+      optional: frame.optional,
+      parentKey: frame.parentKey,
+      assign: val => {
+        holder.value = val;
+        frame.assign(val);
+      }
+    });
+    return;
+  }
+  state.stack.push({
+    kind: 'visit',
+    raw: chosen,
+    depth: frame.depth + 1,
+    optional: frame.optional,
+    parentKey: frame.parentKey,
+    assign: frame.assign
+  });
 }
 
 function visitSchemaFrame(frame: Extract<SynthFrame, { kind: 'visit' }>, state: SynthState): void {
@@ -157,16 +239,27 @@ function visitSchemaFrame(frame: Extract<SynthFrame, { kind: 'visit' }>, state: 
     return;
   }
 
-  const effective = Array.isArray(record.allOf)
+  const hasComposite =
+    Array.isArray(record.allOf) ||
+    ((Array.isArray(record.oneOf) || Array.isArray(record.anyOf)) &&
+      isPlainObject(record.properties));
+  const effective = hasComposite
     ? (resolveCompositeSchema(record, state.resolver, state.docBudget, state.cache) ?? record)
     : record;
+  const compositeHints = getDiscriminatorHints(effective);
+  const assignWithHints = (val: unknown): void => {
+    const cleaned = sanitizeCredentialPropertyValue(frame.parentKey, val);
+    frame.assign(cleaned);
+    if (compositeHints) applyDiscriminatorHints(cleaned, compositeHints, frame.assign);
+  };
+
   const explicit = explicitSchemaValue(effective);
   if (explicit.found) {
     consumeValue(state);
     const type = primarySchemaType(effective);
     const val =
       type === 'string' && isRawNumber(explicit.value) ? explicit.value.raw : explicit.value;
-    frame.assign(val);
+    assignWithHints(val);
     return;
   }
 
@@ -177,57 +270,44 @@ function visitSchemaFrame(frame: Extract<SynthFrame, { kind: 'visit' }>, state: 
         ? effective.anyOf
         : undefined;
   if (altList && !isPlainObject(effective.properties) && effective.items === undefined) {
-    if (frame.depth + 1 > MAX_SCHEMA_DEPTH) {
-      consumeValue(state);
-      frame.assign(null);
-      return;
-    }
-    if (ref !== undefined) state.activeRefs.add(ref);
-    state.activeObjs.add(record);
-    state.stack.push({ kind: 'leave', ref, obj: record });
-    const disc = resolveDiscriminatorHint(effective, altList[0]);
-    if (disc) {
-      const holder: { value: unknown } = { value: undefined };
-      state.stack.push({
-        kind: 'discriminator',
-        holder,
-        propName: disc.propName,
-        value: disc.value
-      });
-      state.stack.push({
-        kind: 'visit',
-        raw: altList[0],
-        depth: frame.depth + 1,
-        optional: frame.optional,
-        assign: val => {
-          holder.value = val;
-          frame.assign(val);
-        }
-      });
-    } else {
-      state.stack.push({
-        kind: 'visit',
-        raw: altList[0],
-        depth: frame.depth + 1,
-        optional: frame.optional,
-        assign: frame.assign
-      });
-    }
+    pushAlternativeFrame(altList, effective, compositeHints, record, ref, frame, state);
     return;
   }
 
   const type = primarySchemaType(effective);
   consumeValue(state);
   if (type === 'array' || type === 'object') {
-    pushContainerChildren(type, effective, record, ref, frame.depth, frame.assign, state);
+    if (compositeHints) {
+      const holder: { value: unknown } = { value: undefined };
+      state.stack.push({
+        kind: 'discriminator',
+        holder,
+        hints: compositeHints,
+        assign: frame.assign
+      });
+      pushContainerChildren(
+        type,
+        effective,
+        record,
+        ref,
+        frame.depth,
+        val => {
+          holder.value = val;
+          frame.assign(val);
+        },
+        state
+      );
+    } else {
+      pushContainerChildren(type, effective, record, ref, frame.depth, frame.assign, state);
+    }
   } else if (type === 'boolean') {
-    frame.assign(false);
+    assignWithHints(false);
   } else if (type === 'integer') {
-    frame.assign(numberDefault(effective, true));
+    assignWithHints(numberDefault(effective, true));
   } else if (type === 'number') {
-    frame.assign(numberDefault(effective, false));
+    assignWithHints(numberDefault(effective, false));
   } else if (type === 'string') {
-    frame.assign(stringFormatDefault(effective.format));
+    assignWithHints(stringFormatDefault(effective.format));
   } else {
     frame.assign(null);
   }
@@ -270,13 +350,7 @@ export function synthesizeSchemaValue(
       continue;
     }
     if (frame.kind === 'discriminator') {
-      const target = frame.holder.value;
-      if (
-        isPlainObject(target) &&
-        (!Object.hasOwn(target, frame.propName) || target[frame.propName] === 'string')
-      ) {
-        target[frame.propName] = frame.value;
-      }
+      applyDiscriminatorHints(frame.holder.value, frame.hints, frame.assign);
       continue;
     }
     visitSchemaFrame(frame, state);
