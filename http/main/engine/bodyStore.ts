@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, open, rm, type FileHandle } from 'node:fs/promises';
+import { copyFile, mkdir, open, readFile, rm, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SecretFinder } from '@ext/http/shared/secretFinder';
 import type { HttpBodyPart } from '@ext/http/shared/send.types';
@@ -17,29 +17,33 @@ export interface StoredBody extends ContentKind {
 }
 
 export interface BodyWriter {
-  readonly path: string;
   write(chunk: Uint8Array): Promise<void>;
   close(): Promise<void>;
 }
 
-/** Bodies of replies, as files in a private folder. The oldest go when there are too many. */
+/** Bodies of replies, as files in a private folder or in memory. The oldest go when there are too many. */
 export class BodyStore {
   private readonly bodies = new Map<string, StoredBody>();
+  private readonly inMemory = new Map<string, Uint8Array[]>();
 
   constructor(private readonly folder: string) {}
 
   private readonly pathOf = (replyId: string): string => join(this.folder, `${replyId}.body`);
 
-  async create(): Promise<{ replyId: string; writer: BodyWriter }> {
+  async create({ isInMemory = false } = {}): Promise<{ replyId: string; writer: BodyWriter }> {
+    const replyId = randomUUID();
+    if (isInMemory) {
+      const chunks: Uint8Array[] = [];
+      this.inMemory.set(replyId, chunks);
+      const write = async (chunk: Uint8Array): Promise<void> => void chunks.push(chunk);
+      return { replyId, writer: { write, close: async () => undefined } };
+    }
     // Each time: it can have failed before, and does nothing when the folder is there.
     await mkdir(this.folder, { recursive: true, mode: 0o700 });
-    const replyId = randomUUID();
-    const path = this.pathOf(replyId);
-    const file: FileHandle = await open(path, 'wx', 0o600);
+    const file: FileHandle = await open(this.pathOf(replyId), 'wx', 0o600);
     return {
       replyId,
       writer: {
-        path,
         // `writeFile` on an open file writes on from where it is, and all of the chunk.
         write: chunk => file.writeFile(chunk),
         close: () => file.close()
@@ -75,12 +79,13 @@ export class BodyStore {
     const body = this.find(replyId);
     if (!body.isImage) throw new Error('This reply is not an image.');
     if (body.size > maxBytes) throw new Error('This reply is too large to show.');
-    const file = await open(this.pathOf(replyId), 'r');
-    try {
-      return await file.readFile();
-    } finally {
-      await file.close();
-    }
+    return this.readRaw(replyId);
+  }
+
+  async readRaw(replyId: string): Promise<Uint8Array> {
+    this.find(replyId);
+    const chunks = this.inMemory.get(replyId);
+    return chunks ? Buffer.concat(chunks) : readFile(this.pathOf(replyId));
   }
 
   async copyTo(replyId: string, destination: string): Promise<void> {
@@ -91,7 +96,8 @@ export class BodyStore {
   async discard(replyIds: readonly string[]): Promise<void> {
     for (const replyId of replyIds) {
       // Only ids handed out here become part of a path.
-      if (this.bodies.delete(replyId)) await rm(this.pathOf(replyId), { force: true });
+      if (!this.bodies.delete(replyId)) continue;
+      if (!this.inMemory.delete(replyId)) await rm(this.pathOf(replyId), { force: true });
     }
   }
 
@@ -100,7 +106,7 @@ export class BodyStore {
     try {
       await writer.close();
     } finally {
-      await rm(this.pathOf(replyId), { force: true });
+      if (!this.inMemory.delete(replyId)) await rm(this.pathOf(replyId), { force: true });
     }
   }
 }

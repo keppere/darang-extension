@@ -22,6 +22,7 @@ export interface KeepOptions {
   /** Of the request: a reply to HEAD has no body, whatever its headers say. */
   method: string;
   maxBodyBytes: number;
+  isInMemory: boolean;
   secrets: readonly SecretValue[];
   findSecrets: SecretFinder;
   /** Aborts when the user cancels; `hopSignal` also at the time limit, which keeps what came before. */
@@ -32,13 +33,13 @@ export interface KeepOptions {
 const hasNoBody = (method: string, status: number): boolean =>
   method.toUpperCase() === 'HEAD' || status === 204 || status === 304;
 
-/** Decodes the body of a reply and keeps it as a file, as far as it came. */
+/** Decodes the body of a reply and keeps it, as far as it came. */
 export async function keepBody(
   head: ReplyHead,
   source: AsyncIterable<Buffer>,
-  { bodies, method, maxBodyBytes, secrets, findSecrets, signal, hopSignal }: KeepOptions
+  { bodies, method, maxBodyBytes, isInMemory, secrets, findSecrets, signal, hopSignal }: KeepOptions
 ): Promise<KeptBody> {
-  const { replyId, writer } = await bodies.create();
+  const { replyId, writer } = await bodies.create({ isInMemory });
   let size = 0;
   let start = Buffer.alloc(0);
   let problem: HttpBodyProblem | undefined;
@@ -86,7 +87,9 @@ export async function keepBody(
   try {
     await bodies.keep(replyId, { ...kind, size, findSecrets, longestSecret });
     const firstPart =
-      kind.isText && size > 0 ? await bodies.readText(replyId, 0, FIRST_PART_BYTES) : undefined;
+      kind.isText && size > 0 && !isInMemory
+        ? await bodies.readText(replyId, 0, FIRST_PART_BYTES)
+        : undefined;
     signal.throwIfAborted();
     return {
       replyId,

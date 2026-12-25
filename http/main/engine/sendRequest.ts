@@ -148,12 +148,13 @@ export async function sendRequest(
 }
 
 async function exchange(
-  { request, connection, allowedOrigins, cookieJarId, maxBodyBytes, userAgent }: EngineRequest,
+  sending: EngineRequest,
   { bodies, queue, trust: trustedRoots, jarOf }: SendDeps,
   { signal, ask }: SendControl,
   secrets: KnownSecrets,
   hops: HttpHop[]
 ): Promise<HttpSendOutcome> {
+  const { request, connection, allowedOrigins, cookieJarId, userAgent } = sending;
   const approvals: OriginApproval[] = [];
   const trust: OriginTrust = { allowedOrigins: new Set(allowedOrigins), approvals };
   const failed = (message: string): HttpSendOutcome => ({
@@ -265,7 +266,8 @@ async function exchange(
             kept: await keepBody(head, source, {
               bodies,
               method: current.method,
-              maxBodyBytes,
+              maxBodyBytes: sending.maxBodyBytes,
+              isInMemory: sending.keepsBodyInMemory ?? false,
               secrets: secrets.values,
               findSecrets: secrets.find,
               signal,

@@ -1,0 +1,109 @@
+import type {
+  HttpAuth,
+  HttpCollection,
+  HttpField,
+  HttpOAuth2,
+  HttpRequestTemplate
+} from './collection.types';
+import { basicCredentials, bearerCredentials, fillHeader, type OutgoingHeader } from './headers';
+import type { MarkedText } from './markedText';
+import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
+
+const inherits = (auth: HttpAuth | undefined): boolean => !auth || auth.kind === 'inherit';
+
+/**
+ * The sign-in an item of a collection uses: its own, or the nearest one above it. `undefined` leaves it to the
+ * environment.
+ */
+export function signInOf(collection: HttpCollection, itemId: string): HttpAuth | undefined {
+  const byId = new Map(collection.items.map(item => [item.id, item]));
+  const visited = new Set<string>();
+  let item = byId.get(itemId);
+  while (item && !visited.has(item.id)) {
+    visited.add(item.id);
+    const auth =
+      item.kind === 'request' ? item.request.auth : item.kind === 'folder' ? item.auth : undefined;
+    if (!inherits(auth)) return auth;
+    item = item.parentId === undefined ? undefined : byId.get(item.parentId);
+  }
+  return inherits(collection.auth) ? undefined : collection.auth;
+}
+
+/** The id of the parameter a sign-in adds to the URL. */
+export const SIGN_IN_PARAM = 'sign-in';
+
+/** What a sign-in adds to a request. */
+export interface FilledSignIn {
+  headers: OutgoingHeader[];
+  /** Templates, filled in with the URL's own. */
+  params: HttpField[];
+}
+
+const failed = (problem: FillProblem): Filled<FilledSignIn> => ({
+  ok: false,
+  problems: [problem]
+});
+
+const authorization = (value: MarkedText): Filled<FilledSignIn> => ({
+  ok: true,
+  value: { headers: [{ name: 'Authorization', value }], params: [] }
+});
+
+export function fillSignIn(
+  auth: HttpAuth | undefined,
+  scope: VariableScope,
+  accessToken?: MarkedText
+): Filled<FilledSignIn> {
+  if (!auth) return { ok: true, value: { headers: [], params: [] } };
+  switch (auth.kind) {
+    case 'none':
+    case 'inherit':
+      return { ok: true, value: { headers: [], params: [] } };
+    case 'basic': {
+      const username = fillText(auth.username, scope);
+      const password = fillText(auth.password, scope);
+      if (username.ok && password.ok) {
+        return authorization(basicCredentials(username.value, password.value));
+      }
+      return {
+        ok: false,
+        problems: [username, password].flatMap(filled => (filled.ok ? [] : filled.problems))
+      };
+    }
+    case 'bearer':
+      return withHeader({ name: 'Authorization', value: `Bearer ${auth.token.trim()}` }, scope);
+    case 'api-key': {
+      const { name, value, placement } = auth;
+      if (name.trim() === '') return failed({ kind: 'sign-in-incomplete', missing: 'key-name' });
+      if (placement === 'header') return withHeader({ name, value }, scope);
+      return { ok: true, value: { headers: [], params: [{ id: SIGN_IN_PARAM, name, value }] } };
+    }
+    case 'oauth2':
+      return accessToken
+        ? authorization(bearerCredentials(accessToken))
+        : failed({ kind: 'not-signed-in' });
+    case 'unsupported':
+      return failed({ kind: 'unsupported-sign-in' });
+    default:
+      return auth satisfies never;
+  }
+}
+
+function withHeader(
+  header: Pick<HttpField, 'name' | 'value'>,
+  scope: VariableScope
+): Filled<FilledSignIn> {
+  const filled = fillHeader(header, scope);
+  return filled.ok
+    ? { ok: true, value: { headers: [{ ...filled.value, isCredential: true }], params: [] } }
+    : filled;
+}
+
+/** The OAuth 2.0 sign-in a request needs a token of. An `Authorization` header of its own replaces it. */
+export function tokenSignInOf({ auth, headers }: HttpRequestTemplate): HttpOAuth2 | undefined {
+  if (auth?.kind !== 'oauth2') return undefined;
+  const hasOwn = headers.some(
+    ({ name, enabled }) => enabled !== false && name.trim().toLowerCase() === 'authorization'
+  );
+  return hasOwn ? undefined : auth;
+}

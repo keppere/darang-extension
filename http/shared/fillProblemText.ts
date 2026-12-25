@@ -1,8 +1,15 @@
 import { baseNameOf } from './fileGrants';
-import type { FillProblem } from './variables';
+import type { FillProblem, SignInField } from './variables';
 
 const reference = (name: string): string => `{{${name}}}`;
 const references = (names: readonly string[]): string => names.map(reference).join(', ');
+
+const SIGN_IN_FIELDS: Record<SignInField, string> = {
+  'key-name': 'the name of the API key',
+  'sign-in-address': 'the sign-in address',
+  'token-address': 'the token address',
+  'client-id': 'the client ID'
+};
 
 /** What to tell the user about a template that cannot be filled in. */
 export function fillProblemText(problem: FillProblem): string {
@@ -45,6 +52,18 @@ export function fillProblemText(problem: FillProblem): string {
       return `${references(problem.names)} is a secret, and header names are not hidden.`;
     case 'dot-segment':
       return 'A variable turns part of the path into "." or "..", which would lead to another address.';
+    case 'unsupported-sign-in':
+      return 'This version of Darang does not know this way to sign in.';
+    case 'sign-in-incomplete':
+      return `Enter ${SIGN_IN_FIELDS[problem.missing]} of the sign-in.`;
+    case 'sign-in-needs-environment':
+      return 'Choose an environment first: the sign-in is kept with it.';
+    case 'not-signed-in':
+      return 'Sign in first.';
+    case 'unsafe-sign-in-address':
+      return 'The sign-in address must start with https://. Only one on this device may use http://.';
+    case 'invalid-redirect-address':
+      return 'The redirect address must be on this device and name a port, such as http://127.0.0.1:8080/callback.';
     default:
       return problem satisfies never;
   }

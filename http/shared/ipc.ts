@@ -10,7 +10,11 @@ import type {
   HttpBodyPart,
   HttpPreview,
   HttpSendOutcome,
-  HttpSendRequest
+  HttpSendRequest,
+  HttpSignInOutcome,
+  HttpSignInRequest,
+  HttpSignInStatus,
+  HttpSignInTarget
 } from './send.types';
 
 // The HTTP client's IPC, merged into the core contract. Every channel here starts with `http:`, the prefix the manifest
@@ -28,9 +32,19 @@ declare module '@shared/types/ipc.types' {
     /** Fills in and sends a request. A question is an outcome too: `http:answer` gives the next one. */
     'http:send': { req: HttpSendRequest; res: HttpSendOutcome };
     'http:answer': { req: HttpAnswer; res: HttpSendOutcome };
+    /** Stops a send or a sign-in. */
     'http:cancel': { req: { sendId: string }; res: void };
     /** What a request would send, secrets masked. Sends nothing. */
     'http:preview': { req: Omit<HttpSendRequest, 'sendId'>; res: HttpPreview };
+    /**
+     * Signs in with OAuth 2.0, in the system browser when the user has to, and keeps the token with the environment. A
+     * question is an outcome too: `http:oauth-answer` gives the next one.
+     */
+    'http:oauth-start': { req: HttpSignInRequest; res: HttpSignInOutcome };
+    'http:oauth-answer': { req: HttpAnswer; res: HttpSignInOutcome };
+    'http:oauth-status': { req: HttpSignInTarget; res: HttpSignInStatus };
+    /** Forgets the token of one sign-in. The provider is not told. */
+    'http:oauth-clear': { req: HttpSignInTarget; res: void };
     /** An environment's cookies, without their values. They last until Darang closes. */
     'http:cookies-list': { req: { environmentId: string }; res: CookieSummary[] };
     /** The value of one cookie, for the user who asked to see it. */

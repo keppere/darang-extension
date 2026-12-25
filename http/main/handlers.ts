@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, type OpenDialogOptions } from 'electron';
+import { app, BrowserWindow, dialog, shell, type OpenDialogOptions } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { log as rootLog } from '@host/main/log';
 import { clamp } from '@shared/utils/math';
@@ -14,15 +14,24 @@ import {
   saveEnvironment,
   setEnvironmentProjects
 } from './environmentStore';
+import { certificateProblems } from '../shared/fileGrants';
+import { createExchange, createOriginMemory } from './exchange';
 import { FileGrants } from './fileGrants';
 import { createRequestRunner } from './requestRunner';
+import { createSignIns } from './signIn';
+import { createTokens } from './tokens';
+import { createTokenStore } from './tokenStore';
 
 const log = rootLog.child('http');
 
 const MAX_PART_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
-export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineClient): void {
+/** Answers with what stops everything these handlers have running. */
+export function registerHttpHandlers(
+  { handle }: ExtensionIpc,
+  engine: EngineClient
+): { cancelAll(): void } {
   handle('http:env-list', () => listEnvironments());
   handle('http:env-save', change => saveEnvironment(change));
   handle('http:env-set-projects', ({ id, projects }) => setEnvironmentProjects(id, projects));
@@ -31,20 +40,43 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
     engine.forgetCookies(id);
   });
 
+  const rememberOrigin = createOriginMemory(allowOrigin, log);
+  const sendThroughEngine = createExchange({
+    engine,
+    rememberOrigin,
+    userAgent: `Darang/${app.getVersion()}`
+  });
+  const signIns = createSignIns({
+    tokens: createTokens({ engine, sendThroughEngine, store: createTokenStore() }),
+    openEnvironment: openForSending,
+    problemsOf: ({ id, environment }) =>
+      certificateProblems(environment.network, FileGrants.ofEnvironment(id)),
+    rememberOrigin,
+    openPage: url =>
+      shell.openExternal(url).catch(() => {
+        throw new Error('The sign-in page could not be opened in your browser.');
+      })
+  });
   const runner = createRequestRunner({
     engine,
+    sendThroughEngine,
+    signIns,
     openEnvironment: openForSending,
-    grantedFiles: FileGrants,
-    allowOrigin,
-    log,
-    userAgent: `Darang/${app.getVersion()}`
+    grantedFiles: FileGrants
   });
   handle('http:env-test', async change =>
     runner.test(await openChanged(change), FileGrants.whileEditing(change.id))
   );
   handle('http:send', request => runner.send(request));
   handle('http:answer', answer => runner.answer(answer));
-  handle('http:cancel', async ({ sendId }) => runner.cancel(sendId));
+  handle('http:cancel', async ({ sendId }) => {
+    runner.cancel(sendId);
+    signIns.cancel(sendId);
+  });
+  handle('http:oauth-start', request => signIns.start(request));
+  handle('http:oauth-answer', answer => signIns.answer(answer));
+  handle('http:oauth-status', target => signIns.status(target));
+  handle('http:oauth-clear', target => signIns.forget(target));
   handle('http:preview', request => runner.preview(request));
 
   handle('http:cookies-list', ({ environmentId }) =>
@@ -89,4 +121,11 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
     return true;
   });
   handle('http:discard', async ({ replyIds }) => engine.discard(replyIds));
+
+  return {
+    cancelAll() {
+      runner.cancelAll();
+      signIns.cancelAll();
+    }
+  };
 }

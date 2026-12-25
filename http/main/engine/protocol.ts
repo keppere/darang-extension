@@ -13,6 +13,8 @@ export interface EngineRequest {
   /** To find them in what a server writes. */
   secrets: readonly SecretValue[];
   maxBodyBytes: number;
+  /** For a reply that is a secret itself, such as a token: it never reaches the disk. */
+  keepsBodyInMemory?: boolean;
   /** The `User-Agent` of a request that sets none. */
   userAgent: string;
 }
@@ -23,6 +25,8 @@ export interface EngineCalls {
   answer: { params: { sendId: string; isAllowed: boolean }; result: HttpSendOutcome };
   read: { params: { replyId: string; start: number; length: number }; result: HttpBodyPart };
   'read-bytes': { params: { replyId: string; maxBytes: number }; result: Uint8Array };
+  /** A whole reply with its secrets, for main alone. The caller limited its size when it sent the request. */
+  'read-raw': { params: { replyId: string }; result: Uint8Array };
   copy: { params: { replyId: string; destination: string }; result: void };
   cookies: { params: { jarId: string }; result: CookieSummary[] };
   /** `undefined` when the cookie is gone. */

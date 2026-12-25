@@ -148,7 +148,12 @@ export function readAuth(value: unknown): HttpAuth | undefined {
         tokenUrl: readText(value.tokenUrl),
         clientId: readText(value.clientId),
         clientSecret: readText(value.clientSecret),
-        scope: readText(value.scope)
+        scope: readText(value.scope),
+        clientAuthentication:
+          value.clientAuthentication === 'body' || value.clientAuthentication === 'header'
+            ? value.clientAuthentication
+            : undefined,
+        redirectUrl: readOptionalText(value.redirectUrl)
       };
   }
   return { kind: 'unsupported', original: value };
