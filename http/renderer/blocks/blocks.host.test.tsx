@@ -180,6 +180,26 @@ describe('the request block', () => {
     expect(screen.getByTestId('http-block-status')).toBeTruthy();
   });
 
+  it('says that a script failed, though a reply came', async () => {
+    const scripts = [{ phase: 'after', logs: [], notes: [], failure: { message: 'x is gone' } }];
+    httpApi.send.mockResolvedValueOnce({ ...reply, reply: { ...reply.reply, scripts } });
+    show();
+    await send();
+    expect(screen.getByText('A script failed: x is gone')).toBeTruthy();
+  });
+
+  it('offers to send again, but not without its environment', async () => {
+    httpApi.send.mockResolvedValueOnce({ kind: 'scripts-not-allowed' });
+    show();
+    await send();
+    httpApi.listEnvironments.mockResolvedValue([]);
+    act(() => useEnvironmentsStore.setState({ environments: [] }));
+    await screen.findByTestId('http-block-missing');
+    const again = screen.getByRole('button', { name: 'Read the scripts and send…' });
+    await act(async () => void fireEvent.click(again));
+    expect(httpApi.send).toHaveBeenCalledTimes(1);
+  });
+
   it('asks before a change in production, and a no sends nothing', async () => {
     useEnvironmentsStore.setState({ environments: [environment({ environment: 'production' })] });
     confirm.mockResolvedValue(false);

@@ -31,7 +31,12 @@ function ScriptHelp({ phase }: { phase: ScriptPhase }) {
           value: it is hidden in replies, and stays on this device.
         </li>
       </ul>
-      <pre className="border-border-subtle m-0 max-h-60 overflow-auto rounded-md border p-2 font-mono whitespace-pre-wrap">
+      <pre
+        role="region"
+        tabIndex={0}
+        aria-label={`What a script can use, ${SCRIPT_PHASE_LABELS[phase]}`}
+        className="border-border-subtle m-0 max-h-60 overflow-auto rounded-md border p-2 font-mono whitespace-pre-wrap"
+      >
         {scriptDeclarations(phase)}
       </pre>
     </details>

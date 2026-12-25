@@ -179,7 +179,7 @@ their tabs.
 - A script runs only when its very text was allowed on this device (`http_allowed_scripts`): main checks it for every send, whoever asks. The
   window allows what the user typed here or agreed to after reading it, and nothing else.
 - **Only `ScriptsSection`'s change event says that a script was typed**, never the document. The editor also reports a text that sync put into
-  it (`isSameScript`). A script from elsewhere stays one whatever is typed into it, until it is allowed: `originOf` follows it from text to text.
+  it (`isSameScript`). A script from elsewhere stays one whatever is typed into it, until it is allowed: `originOf` follows it from text to text, also when an undo brings it back.
 - Everything that sends goes through `ensureScriptsAllowed` first (`startSend`, `prepareRun`). It allows exactly the texts it showed, whole, with
   characters that cannot be seen named (`shownScript`).
 - A script changes the template, not the filled-in request: a secret is `{{name}}` to it and is filled in afterwards. Captured values are plain

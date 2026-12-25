@@ -29,14 +29,14 @@ function ScriptToRead({ script: { phase, text, requestNames } }: { script: Revie
     <section className="flex flex-col gap-1" data-testid="http-script-to-read">
       <h3 className="text-text-primary m-0 text-sm font-semibold break-words">{names}</h3>
       <p className="text-text-secondary m-0 text-xs">
-        {label}, {lineCount(shown)}
+        {label}, {lineCount(shown)}, {text.length.toLocaleString('en')} characters
       </p>
-      {/* Lines are wrapped: nothing of it is out of sight to the side. */}
+      {/* Whole and wrapped, so that nothing is out of sight in a box of its own. */}
       <pre
         role="region"
         tabIndex={0}
         aria-label={`${label}, ${names}`}
-        className="border-border-subtle bg-bg-surface m-0 max-h-80 overflow-y-auto rounded-md border p-2 font-mono text-xs break-all whitespace-pre-wrap"
+        className="border-border-subtle bg-bg-surface m-0 shrink-0 rounded-md border p-2 font-mono text-xs break-all whitespace-pre-wrap"
       >
         {shown}
       </pre>

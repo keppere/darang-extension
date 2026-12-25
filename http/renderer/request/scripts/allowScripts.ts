@@ -30,6 +30,14 @@ export function reviewedScripts(
   return [...found.values()];
 }
 
+const notAllowed = async (texts: readonly string[]): Promise<string[]> => {
+  const known = await httpApi.checkScripts([...texts]);
+  return texts.filter((_, index) => !known[index]);
+};
+
+/** Settles when the question before is answered: that answer can cover this one. */
+let questions: Promise<unknown> = Promise.resolve();
+
 /**
  * Sees to it that the scripts of these requests may run on this device, and answers whether they may. What the user
  * typed here is allowed without a question. Anything else is shown first, and exactly what was shown is allowed.
@@ -39,9 +47,18 @@ export async function ensureScriptsAllowed(
   purpose: ReviewPurpose
 ): Promise<boolean> {
   const texts = [...new Set(requests.flatMap(({ scripts }) => scriptTextsOf(scripts)))];
-  if (texts.length === 0) return true;
-  const known = await httpApi.checkScripts(texts);
-  const missing = texts.filter((_, index) => !known[index]);
+  if (texts.length === 0 || (await notAllowed(texts)).length === 0) return true;
+  const answer = questions.then(() => allowMissing(requests, texts, purpose));
+  questions = answer.catch(() => undefined);
+  return answer;
+}
+
+async function allowMissing(
+  requests: readonly ScriptedRequest[],
+  texts: readonly string[],
+  purpose: ReviewPurpose
+): Promise<boolean> {
+  const missing = await notAllowed(texts);
   if (missing.length === 0) return true;
 
   // A script that was allowed and then changed by the user is theirs too.

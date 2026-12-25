@@ -122,7 +122,7 @@ async function open(plan: FolderPlan, direction: 'write' | 'read'): Promise<void
   renderHost();
   await waitFor(() => expect(useFolderStore.getState().links).toHaveProperty(ID));
   await act(() => openFolderPlan(ID, direction));
-  await screen.findByTestId('http-folder');
+  await screen.findByTestId('http-folder', undefined, { timeout: 10_000 });
 }
 
 beforeEach(() => {

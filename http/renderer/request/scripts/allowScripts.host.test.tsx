@@ -60,7 +60,9 @@ it('shows a script from elsewhere, and starts on Cancel, which allows nothing', 
   noteTyped('y/before', '', 'own-1');
   const answer = ask(request('Log in', 'own-1', 'foreign-1'));
   const cancel = await screen.findByTestId('http-scripts-cancel');
-  expect(shown()).toEqual([expect.stringMatching(/^Log inAfter the reply, 1 lineforeign-1$/)]);
+  expect(shown()).toEqual([
+    expect.stringMatching(/^Log inAfter the reply, 1 line, 9 charactersforeign-1$/)
+  ]);
   await waitFor(() => expect(document.activeElement).toBe(cancel));
   await act(async () => void fireEvent.click(cancel));
   expect(answer).toHaveBeenCalledWith(false);
@@ -94,6 +96,15 @@ it('closing the question is a no, and the next one follows it', async () => {
   await waitFor(() => expect(shown()).toEqual([expect.stringContaining('foreign-5')]));
   await act(async () => void fireEvent.click(screen.getByTestId('http-scripts-cancel')));
   expect(second).toHaveBeenCalledWith(false);
+});
+
+it('does not ask twice about a script that the question before was about', async () => {
+  const first = ask(request('One', 'foreign-6'));
+  const second = ask(request('Two', 'foreign-6'));
+  await act(async () => void fireEvent.click(await screen.findByTestId('http-scripts-allow')));
+  await waitFor(() => expect(second).toHaveBeenCalledWith(true));
+  expect(first).toHaveBeenCalledWith(true);
+  expect(shown()).toEqual([]);
 });
 
 it('shows a script that several requests have once, under their names', () => {

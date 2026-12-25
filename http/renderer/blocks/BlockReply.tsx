@@ -14,7 +14,7 @@ import {
 } from '../response/replyTexts';
 
 function Reply({ reply }: { reply: HttpReply }) {
-  const { status, statusText, hops, body, tls, stoppedRedirect } = reply;
+  const { status, statusText, hops, body, tls, stoppedRedirect, scripts = [] } = reply;
   const checksLabel = checksLabelOf(reply);
   return (
     <>
@@ -36,6 +36,10 @@ function Reply({ reply }: { reply: HttpReply }) {
       {tls?.problem !== undefined && <Notice>{certificateProblemText(tls.problem)}</Notice>}
       {stoppedRedirect && <Notice>{redirectStopText(stoppedRedirect)}</Notice>}
       {body.problem && <Notice>{bodyProblemText(body.problem)}</Notice>}
+      {scripts.map(
+        ({ phase, failure }) =>
+          failure && <Notice key={phase}>{`A script failed: ${failure.message}`}</Notice>
+      )}
       <BodyPanel key={reply.replyId} reply={reply} />
     </>
   );

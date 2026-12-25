@@ -94,7 +94,7 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
   const missing =
     saved.kind === 'missing' ? saved.message : environment.isMissing ? NO_ENVIRONMENT : undefined;
   const send = () => {
-    if (saved.kind !== 'found') return;
+    if (saved.kind !== 'found' || missing !== undefined) return;
     setIsChoosing(false);
     void sendBlock(blockRef, saved, environmentId);
   };

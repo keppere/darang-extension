@@ -1,21 +1,19 @@
 import { isBlankScript } from '@ext/http/shared/scripts/scriptTexts';
 
 /**
- * The scripts the user typed in this window, by what the editor said of each change. What another device, a file, a
- * folder or the assistant put into a request is not in here, nor is what the user makes of such a script: one letter
- * typed into it does not make the rest of it theirs.
+ * Which scripts the user typed in this window, by what the editor said of each change. What another device, a file, a
+ * folder or the assistant put into a request is not the user's, nor is what they make of it: one letter typed into it
+ * does not make the rest theirs. Such a text stays from elsewhere until it is allowed, however it comes back: the
+ * editor reports an undo like typing.
  */
-interface TypedScript {
-  text: string;
-  /** The script from elsewhere it was made of. */
-  origin?: string;
-}
 
-/** The last texts of each editor. A change can still be based on one before the last. */
-const typed = new Map<string, readonly TypedScript[]>();
+/** By editor, the last texts typed in it. A change can still be based on one before the last. */
+const typed = new Map<string, readonly string[]>();
 const KEPT_PER_EDITOR = 20;
-/** By editor, the script from elsewhere that was emptied last: undoing that brings it back. */
-const emptied = new Map<string, string>();
+
+/** Texts from elsewhere that were changed here, and what was made of them, each with the script it was made of. */
+const foreign = new Map<string, string>();
+const KEPT_FOREIGN = 1000;
 
 const withPlainLineEnds = (text: string): string =>
   text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -24,34 +22,41 @@ const withPlainLineEnds = (text: string): string =>
 export const isSameScript = (a: string, b: string): boolean =>
   a === b || withPlainLineEnds(a) === withPlainLineEnds(b);
 
+const isTyped = (text: string): boolean => [...typed.values()].some(texts => texts.includes(text));
+
 /** The script from elsewhere that a text is or was made of. `undefined` when the user typed all of it. */
 export function originOf(text: string): string | undefined {
   if (isBlankScript(text)) return undefined;
-  const known = [...typed.values()].flat().filter(entry => entry.text === text);
-  if (known.length === 0) return text;
-  return known.some(({ origin }) => origin === undefined) ? undefined : known[0].origin;
+  const plain = withPlainLineEnds(text);
+  return foreign.get(plain) ?? (isTyped(plain) ? undefined : text);
+}
+
+function keepForeign(text: string, origin: string): void {
+  const plain = withPlainLineEnds(text);
+  foreign.delete(plain);
+  foreign.set(plain, origin);
+  const [oldest] = foreign.keys();
+  if (foreign.size > KEPT_FOREIGN && oldest !== undefined) foreign.delete(oldest);
+}
+
+function keepTyped(editor: string, text: string): void {
+  const plain = withPlainLineEnds(text);
+  const others = (typed.get(editor) ?? []).filter(other => other !== plain);
+  typed.set(editor, [plain, ...others].slice(0, KEPT_PER_EDITOR));
 }
 
 /** Notes a change the user made in an editor. `editor` names it: the request, and which of its scripts. */
 export function noteTyped(editor: string, before: string, after: string): void {
-  const origin = isBlankScript(before) ? emptied.get(editor) : originOf(before);
-  if (isBlankScript(after)) {
-    if (origin === undefined) emptied.delete(editor);
-    else emptied.set(editor, origin);
-    return;
-  }
-  // Undone: it is the script from elsewhere again.
-  if (origin !== undefined && isSameScript(origin, after)) return;
-  const others = (typed.get(editor) ?? []).filter(({ text }) => text !== after);
-  typed.set(editor, [{ text: after, origin }, ...others].slice(0, KEPT_PER_EDITOR));
+  const origin = originOf(before);
+  if (origin !== undefined) keepForeign(before, origin);
+  if (isBlankScript(after)) return;
+  const plain = withPlainLineEnds(after);
+  if (foreign.has(plain)) return;
+  if (origin === undefined) keepTyped(editor, after);
+  else if (!isTyped(plain)) keepForeign(after, origin);
 }
 
-/** For scripts that were allowed: what is made of them from now on is the user's. */
+/** For scripts that were allowed: what is made of them from now on is made of them, and not of what they were made of. */
 export function forgetOrigins(texts: readonly string[]): void {
-  for (const [editor, entries] of typed) {
-    typed.set(
-      editor,
-      entries.map(entry => (texts.includes(entry.text) ? { text: entry.text } : entry))
-    );
-  }
+  for (const text of texts) foreign.delete(withPlainLineEnds(text));
 }
