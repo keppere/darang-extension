@@ -110,6 +110,24 @@ describe('what the next comparison starts from', () => {
     expect(await call('http:folder-links')).toEqual([]);
   });
 
+  it('is not made anew when the link was removed while the folder was read', async () => {
+    await connect();
+    planned = { kind: 'plan', changeCount: 0, conflicts: [] };
+    const planning = plan({ collectionId: 'c1' });
+    await call('http:folder-disconnect', { collectionId: 'c1' });
+    await expect(planning).rejects.toThrow('not connected');
+    expect(await call('http:folder-links')).toEqual([]);
+  });
+
+  it('is not given to another collection than the one that was compared', async () => {
+    await connect();
+    const { planId } = await plan({ collectionId: 'c1' }, 'read');
+    await expect(call('http:folder-taken', { planId, collectionId: 'c2' })).rejects.toThrow(
+      'another collection'
+    );
+    expect(await call('http:folder-links')).toHaveLength(1);
+  });
+
   it('is remembered when there is nothing to do', async () => {
     await connect();
     planned = { kind: 'plan', changeCount: 0, conflicts: [] };

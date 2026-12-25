@@ -81,6 +81,10 @@ export function registerFolderHandlers(
     });
     if (plan.kind === 'problems') return plan;
     const collectionId = 'collectionId' in source ? source.collectionId : undefined;
+    // Reading a folder takes a while, and the user can disconnect it meanwhile.
+    if (collectionId !== undefined && FolderLinks.find(collectionId)?.path !== path) {
+      throw new Error('This collection is not connected to that folder any more.');
+    }
     shown = { planId, path, collectionId };
     // There is nothing to do: one side has all that the other has, and both are to be compared with that from now on.
     if (collectionId !== undefined && plan.changeCount === 0 && plan.conflicts.length === 0) {
@@ -95,7 +99,11 @@ export function registerFolderHandlers(
     await remember(planId, path, collectionId);
   });
   handle('http:folder-take', ({ planId }) => engine.call('folder-take', { planId }));
-  handle('http:folder-taken', async ({ planId, collectionId }) =>
-    remember(planId, shownPlan(planId).path, collectionId)
-  );
+  handle('http:folder-taken', async ({ planId, collectionId }) => {
+    const plan = shownPlan(planId);
+    if (plan.collectionId !== undefined && plan.collectionId !== collectionId) {
+      throw new Error('These changes are for another collection.');
+    }
+    await remember(planId, plan.path, collectionId);
+  });
 }

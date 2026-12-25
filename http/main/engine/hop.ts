@@ -329,8 +329,9 @@ async function startRequest(
     hostname: dialledHost(target),
     port: target.port || undefined,
     agent: kept?.agentFor(target) ?? false,
-    // Said outright: an environment variable can turn the default off.
+    // Said outright: an environment variable can turn the default off, and a `Host` header would give the name to check.
     ...(isSecure && {
+      ...identityOptions(dialledHost(target)),
       rejectUnauthorized: network.verifiesCertificates,
       secureContext: network.secureContext(usesClientCertificate)
     })
