@@ -37,6 +37,11 @@ their tabs.
   window sees of an import and what is saved of it, `templates.ts` every place that may hold `{{name}}`. `main/engine/transferDesk.ts`
   does it in the engine's process, so that a file of 20 MB holds up nothing; `main/transfers.ts` stores the secrets.
   `renderer/transfer/` is the dialogs: `importPlan.ts` (what goes where, in which order), `import.store.ts`, `saveImported.ts`.
+- `shared/checks/` is what a reply is checked for: `prepareChecks.ts` (fills in what is expected, and says which variables may take a
+  captured value), `evaluateChecks.ts` (pure, for the engine now and a runner later), `captureValues.ts`, `replyJson.ts`.
+  `main/engine/inspectReply.ts` runs them on the unmasked body, `main/capturedValues.ts` keeps what was captured.
+  `renderer/request/checks/` edits them, `renderer/response/ChecksPanel.tsx` shows the results.
+- `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -102,4 +107,16 @@ their tabs.
   through `changeSignIn`, `changeCredential` and `changeHeaders`. A credential that is in the document already is left there, with a warning,
   until the user makes it a secret.
 - The URL field shows the URL and `params` as one (`shared/urlParams.ts`). A pair that would not be sent as it is written stays in the URL.
+- **Checks run in the engine, on the body as it came, and their results are for the window:** masked, then cut, never with the length of a
+  secret. What could not be looked at has failed: an unknown kind, a body that is cut, a variable without a value. A pattern comes from
+  the collection, so it runs under `node:vm` with a time limit (`matchPattern.ts`).
+- **A captured value is treated like a secret.** Its kind in the scope is `captured`, and what is made from it is a `MarkedText`. The engine
+  learns it before the body can be read, so the reply it came with is masked too. `exchange.ts` is the one place that takes the values out
+  of an outcome. Every scope in main gets them (`CapturedValues.valuesOf`), and everything that masks (`secretsOf`).
+- A captured value never stands for a secret, `baseUrl` or a variable the base URL is made of. Both `captureProblem` and
+  `createVariableScope` see to it: a secret of that name can be added later. It is at most 4 KB: a pattern for much more does not compile.
+- **An example is in a document that syncs.** `makeExample` drops cookies and credential headers, masks the credentials a body names, and leaves
+  out a body where that is not certain, or that was not read whole. Every way in goes through it, an import too, and through a size limit.
+- A new list on a request is optional in the reader, and `emptyLists` starts it for new requests: two devices that each add a first entry
+  then merge. An entry of an unknown kind, or whose operator is not one of its kind, stays `unsupported` as it was written.
 - No other API client's product name in code, UI text, tests or fixtures.

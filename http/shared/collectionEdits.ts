@@ -12,6 +12,16 @@ import type {
  * items it is about: what this version cannot read is copied along, and another device's edits still merge.
  */
 
+/**
+ * What a new request starts with. The lists are there from the start: one that two devices each begin is one device's list
+ * after a merge.
+ */
+export const emptyLists = (): Pick<HttpRequestItem, 'checks' | 'captures' | 'examples'> => ({
+  checks: [],
+  captures: [],
+  examples: []
+});
+
 const withItems = (collection: HttpCollection, items: HttpItem[]): HttpCollection => ({
   ...collection,
   items
@@ -89,10 +99,36 @@ export function addRequest(collection: HttpCollection, request: NewItem): HttpCo
     id: request.id,
     parentId: parentFor(collection, request),
     name: request.name,
-    request: { method: 'GET', url: '', params: [], headers: [] }
+    request: { method: 'GET', url: '', params: [], headers: [] },
+    ...emptyLists()
   };
   return withItems(collection, [...collection.items, item]);
 }
+
+/** The checks, captured values or examples of a request. */
+export function editRequestItem(
+  collection: HttpCollection,
+  id: string,
+  edit: (item: HttpRequestItem) => HttpRequestItem
+): HttpCollection {
+  const item = findRequest(collection, id);
+  const next = item && edit(item);
+  if (!next || next === item) return collection;
+  return withItems(
+    collection,
+    collection.items.map(candidate => (candidate === item ? next : candidate))
+  );
+}
+
+/** The variables that requests of a collection capture values for. A secret of the same name would refuse them. */
+export const capturedNames = ({ items }: HttpCollection): string[] =>
+  items.flatMap(item =>
+    item.kind === 'request'
+      ? (item.captures ?? []).flatMap(capture =>
+          capture.kind === 'unsupported' ? [] : [capture.variable.trim()]
+        )
+      : []
+  );
 
 /** An item of an unknown kind keeps its name: where that kind holds it is not known. */
 export const isRenamable = (item: HttpItem): boolean => item.kind !== 'unsupported';

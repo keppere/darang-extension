@@ -32,6 +32,10 @@ export interface HttpRequestItem {
   name: string;
   request: HttpRequestTemplate;
   docs?: HttpDocs;
+  /** These three are no part of the request: the history and a cURL command have nothing of them. */
+  checks?: HttpCheck[];
+  captures?: HttpCapture[];
+  examples?: HttpExample[];
 }
 
 /** An item of a kind this version does not know. It is shown by name and written back as it was. */
@@ -107,6 +111,49 @@ export type HttpPart =
       enabled?: boolean;
     }
   | (Unsupported & { id: string });
+
+interface EntryBase {
+  id: string;
+  /** On unless `false`. */
+  enabled?: boolean;
+}
+
+export type StatusOperator = 'equals' | 'one-of' | 'in-range';
+export type HeaderOperator = 'exists' | 'equals' | 'contains' | 'matches';
+export type BodyOperator =
+  'exists' | 'equals' | 'not-equals' | 'contains' | 'greater' | 'less' | 'type' | 'length';
+
+/** What a reply must be like. `expected` may use variables; it is kept, and not used, where `operator` is `exists`. */
+export type KnownCheck = EntryBase & { expected: string } & (
+    | { kind: 'status'; operator: StatusOperator }
+    /** Below this many milliseconds. */
+    | { kind: 'time' }
+    | { kind: 'header'; name: string; operator: HeaderOperator }
+    /** A value of the JSON body, by its JSONPath. */
+    | { kind: 'body'; path: string; operator: BodyOperator }
+  );
+
+export type HttpCheck = KnownCheck | (Unsupported & { id: string });
+
+/** A value of a reply that later requests use as `{{variable}}`. The value itself is never in a collection. */
+export type KnownCapture = EntryBase & { variable: string } & (
+    { kind: 'header'; name: string } | { kind: 'body'; path: string }
+  );
+
+export type HttpCapture = KnownCapture | (Unsupported & { id: string });
+
+/** A reply that was saved, without its cookies and credentials. */
+export interface HttpExample {
+  id: string;
+  name: string;
+  status: number;
+  statusText: string;
+  headers: HttpField[];
+  /** Absent for a reply without a text body. */
+  body?: string;
+  /** Only the start of the body was kept. */
+  isCut?: boolean;
+}
 
 export type HttpAuth =
   | { kind: 'none' }

@@ -10,14 +10,18 @@ import {
 } from '../shared/environment';
 import { allowedOriginsOf } from '../shared/origins';
 import type { PreparedRequest } from '../shared/prepareRequest';
-import type { HttpSendOutcome } from '../shared/send.types';
+import type { HttpAsk, HttpSendOutcome } from '../shared/send.types';
+import type { PreparedCapture, PreparedCheck } from '../shared/checks/prepareChecks';
+import { NO_ROOM, type CapturedValues } from './capturedValues';
 import type { Turn } from './conversations';
+import type { EngineOutcome } from './engine/protocol';
 import type { EngineClient } from './engineClient';
 
 export interface ExchangeDeps {
   engine: Pick<EngineClient, 'call' | 'cancel' | 'discard'>;
   rememberOrigin: RememberOrigin;
   userAgent: string;
+  captured: Pick<CapturedValues, 'secretsOf' | 'keep'>;
 }
 
 /** An environment with the id it is saved under. */
@@ -55,6 +59,10 @@ export interface Exchange {
   downloadTo?: string;
   /** Secrets the environment does not hold, such as a token. */
   moreSecrets?: readonly SecretValue[];
+  checks?: readonly PreparedCheck[];
+  captures?: readonly PreparedCapture[];
+  /** The request's name, to say later where a captured value is from. */
+  name?: string;
 }
 
 export type FinalOutcome = Exclude<HttpSendOutcome, { kind: 'ask' }>;
@@ -65,10 +73,43 @@ export type SendThroughEngine = (exchange: Exchange, turn: Turn) => Promise<Fina
 export function createExchange({
   engine,
   rememberOrigin,
-  userAgent
+  userAgent,
+  captured
 }: ExchangeDeps): SendThroughEngine {
+  /** Keeps what was captured, and takes the values out of what the window gets. */
+  function withoutValues(
+    { capturedValues, ...outcome }: Extract<EngineOutcome, { kind: 'reply' }>,
+    environmentId: string | undefined,
+    name: string | undefined
+  ): FinalOutcome {
+    if (!capturedValues || environmentId === undefined) return outcome;
+    const refused = captured.keep(environmentId, capturedValues, name);
+    if (refused.length === 0) return outcome;
+    return {
+      ...outcome,
+      reply: {
+        ...outcome.reply,
+        captured: outcome.reply.captured?.map(result =>
+          refused.includes(result.variable) ? { ...result, problem: NO_ROOM } : result
+        )
+      }
+    };
+  }
+
+  /** The names of an ask that are captured values: a secret of the same name comes before one. */
+  const capturedIn = (
+    { secrets }: HttpAsk,
+    opened: OpenEnvironment | undefined
+  ): string[] | undefined => {
+    if (!opened) return undefined;
+    const own = new Set(environmentSecretValues(opened.environment).map(({ name }) => name.trim()));
+    const names = new Set(captured.secretsOf(opened.id).map(({ name }) => name));
+    const found = secrets.filter(name => names.has(name) && !own.has(name));
+    return found.length > 0 ? found : undefined;
+  };
+
   return async (
-    { request, settings, opened, usesCookies, moreSecrets = [], ...limits },
+    { request, settings, opened, usesCookies, moreSecrets = [], name, ...limits },
     { signal, ask }
   ) => {
     signal.throwIfAborted();
@@ -84,21 +125,30 @@ export function createExchange({
           connection: connectionOptions(settings, environment),
           allowedOrigins: environment ? [...allowedOriginsOf(environment)] : [],
           cookieJarId: usesCookies ? opened?.id : undefined,
-          secrets: [...(environment ? environmentSecretValues(environment) : []), ...moreSecrets],
+          secrets: [
+            ...(environment ? environmentSecretValues(environment) : []),
+            ...moreSecrets,
+            ...(opened ? captured.secretsOf(opened.id) : [])
+          ],
           ...limits,
           userAgent
         }
       });
       while (outcome.kind === 'ask') {
         const { origin, canRemember } = outcome.ask;
-        const { isAllowed, shouldRemember } = await ask(outcome.ask);
+        const { isAllowed, shouldRemember } = await ask({
+          ...outcome.ask,
+          captured: capturedIn(outcome.ask, opened)
+        });
         outcome = await engine.call('answer', { sendId: id, isAllowed });
         // Only now: the call fails when the question was no longer open.
         if (isAllowed && shouldRemember && canRemember && opened) {
           await rememberOrigin(opened, origin);
         }
       }
-      if (!signal.aborted) return outcome;
+      if (!signal.aborted) {
+        return outcome.kind === 'reply' ? withoutValues(outcome, opened?.id, name) : outcome;
+      }
       // It was cancelled while this was on its way, and nobody will ask for the body.
       if (outcome.kind === 'reply') engine.discard([outcome.reply.replyId]);
       return { kind: 'cancelled' };

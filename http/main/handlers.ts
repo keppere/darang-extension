@@ -9,11 +9,13 @@ import {
   type WebContents
 } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
+import { broadcast } from '@host/main/ipcEvents';
 import { log as rootLog } from '@host/main/log';
 import { clamp } from '@shared/utils/math';
 // The `http:` channels this file registers, merged into IpcChannels.
 import { safeFileName } from '../shared/fileName';
 import type {} from '../shared/ipc';
+import { CapturedValues } from './capturedValues';
 import type { EngineClient } from './engineClient';
 import {
   addSecrets,
@@ -68,17 +70,19 @@ async function askWhereToSave(
   return canceled || !filePath ? undefined : filePath;
 }
 
-/** Answers with what stops everything these handlers have running. */
+/** Answers with what stops everything these handlers have running, and forgets what they hold. */
 export function registerHttpHandlers(
   { handle }: ExtensionIpc,
   engine: EngineClient
 ): { cancelAll(): void } {
+  const captured = new CapturedValues(() => broadcast('http:captured-changed'));
   handle('http:env-list', () => listEnvironments());
   handle('http:env-save', change => saveEnvironment(change));
   handle('http:env-set-projects', ({ id, projects }) => setEnvironmentProjects(id, projects));
   handle('http:env-delete', async ({ id }) => {
     await removeEnvironment(id);
     engine.forgetCookies(id);
+    captured.remove(id);
   });
 
   handle('http:env-add-secrets', request => addSecrets(request));
@@ -87,10 +91,12 @@ export function registerHttpHandlers(
   const sendThroughEngine = createExchange({
     engine,
     rememberOrigin,
-    userAgent: `Darang/${app.getVersion()}`
+    userAgent: `Darang/${app.getVersion()}`,
+    captured
   });
   const signIns = createSignIns({
-    tokens: createTokens({ engine, sendThroughEngine, store: createTokenStore() }),
+    tokens: createTokens({ engine, sendThroughEngine, store: createTokenStore(), captured }),
+    captured,
     openEnvironment: openForSending,
     problemsOf: ({ id, environment }) =>
       certificateProblems(environment.network, FileGrants.ofEnvironment(id)),
@@ -106,6 +112,7 @@ export function registerHttpHandlers(
     signIns,
     openEnvironment: openForSending,
     history: createRequestHistory(log),
+    captured,
     grantedFiles: FileGrants
   });
   handle('http:env-test', async change =>
@@ -137,6 +144,14 @@ export function registerHttpHandlers(
   );
   handle('http:cookies-remove', async ({ environmentId, cookieId }) =>
     engine.forgetCookies(environmentId, cookieId)
+  );
+
+  handle('http:captured-list', async ({ environmentId }) => captured.list(environmentId));
+  handle('http:captured-reveal', async ({ environmentId, name }) =>
+    captured.reveal(environmentId, name)
+  );
+  handle('http:captured-remove', async ({ environmentId, name }) =>
+    captured.remove(environmentId, name)
   );
 
   handle('http:open-body-view', ({ replyId, view }) => engine.call('open-view', { replyId, view }));
@@ -177,7 +192,8 @@ export function registerHttpHandlers(
     saveEnvironment,
     addSecrets,
     openEnvironment: openForSending,
-    copyText: text => clipboard.writeText(text)
+    copyText: text => clipboard.writeText(text),
+    captured
   });
   handle('http:import-read', async ({ text }, event) => {
     if (text !== undefined) return transfers.read(text);
@@ -202,6 +218,7 @@ export function registerHttpHandlers(
     cancelAll() {
       runner.cancelAll();
       signIns.cancelAll();
+      captured.clear();
     }
   };
 }

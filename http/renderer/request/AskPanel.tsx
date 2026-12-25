@@ -9,17 +9,25 @@ export interface AskPanelProps {
   onAnswer: (answer: { isAllowed: boolean; shouldRemember?: boolean }) => void;
 }
 
+const namesText = (what: string, names: readonly string[]): string =>
+  names.length === 0 ? '' : `the ${what}${names.length === 1 ? '' : 's'} ${names.join(', ')}`;
+
 /** What waits for the user: whether secrets or files may go to an address the environment does not list. */
 export function AskPanel({ ask, isSignIn = false, onAnswer }: AskPanelProps) {
   const textId = useId();
   const [shouldRemember, setShouldRemember] = useState(false);
-  const { origin, secrets, sendsFiles, isRedirect, canRemember } = ask;
+  const { origin, secrets, captured = [], sendsFiles, isRedirect, canRemember } = ask;
+  const isCaptured = (name: string): boolean => captured.includes(name);
   const what = [
-    ...(secrets.length > 0
-      ? [`${secrets.length === 1 ? 'the secret' : 'the secrets'} ${secrets.join(', ')}`]
-      : []),
-    ...(sendsFiles ? ['the files of this request'] : [])
-  ].join(' and ');
+    namesText(
+      'secret',
+      secrets.filter(name => !isCaptured(name))
+    ),
+    namesText('captured value', secrets.filter(isCaptured)),
+    sendsFiles && 'the files of this request'
+  ]
+    .filter(Boolean)
+    .join(' and ');
   return (
     <div
       role="alertdialog"

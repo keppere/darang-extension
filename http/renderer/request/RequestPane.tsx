@@ -1,12 +1,20 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { withPickedFile, type BodyDrafts } from '@ext/http/shared/bodyKinds';
 import type {
+  HttpCapture,
+  HttpCheck,
   HttpCollection,
   HttpRequestItem,
   HttpRequestTemplate
 } from '@ext/http/shared/collection.types';
-import { editDocs, editRequest, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
-import type { RequestProblem } from '@ext/http/shared/send.types';
+import {
+  editDocs,
+  editRequest,
+  editRequestItem,
+  findRequest,
+  renameItem
+} from '@ext/http/shared/collectionEdits';
+import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
 import { Badge, Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
 import { useCollectionView } from '../collections/collectionViews.store';
@@ -15,8 +23,12 @@ import { ResponsePane } from '../response/ResponsePane';
 import { SignInSection } from '../signIn/SignInSection';
 import { AskPanel } from './AskPanel';
 import { BodySection } from './BodySection';
+import { CaptureSection } from './checks/CaptureSection';
+import { ChecksSection } from './checks/ChecksSection';
+import { useCaptured } from './checks/useCaptured';
 import { isProduction } from './confirmChange';
 import { DocsSection } from './DocsSection';
+import { ExamplesSection } from './examples/ExamplesSection';
 import { HeadersSection } from './HeadersSection';
 import { NameField } from './NameField';
 import { ParamsSection } from './ParamsSection';
@@ -35,6 +47,9 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: 'headers', label: 'Headers' },
   { id: 'body', label: 'Body' },
   { id: 'sign-in', label: 'Sign-in' },
+  { id: 'checks', label: 'Checks' },
+  { id: 'captures', label: 'Capture' },
+  { id: 'examples', label: 'Examples' },
   { id: 'settings', label: 'Settings' },
   { id: 'docs', label: 'Notes' }
 ];
@@ -43,8 +58,14 @@ const NO_PROBLEMS: readonly RequestProblem[] = [];
 
 const isSection = (value: string): value is SectionId => SECTIONS.some(({ id }) => id === value);
 
+const isOn = (entry: HttpCheck | HttpCapture): boolean =>
+  entry.kind === 'unsupported' || entry.enabled !== false;
+
 /** How much a section holds, for its tab. */
-function countIn(section: SectionId, { request, docs }: HttpRequestItem): number {
+function countIn(
+  section: SectionId,
+  { request, docs, checks = [], captures = [], examples = [] }: HttpRequestItem
+): number {
   switch (section) {
     case 'params':
       return request.params.filter(({ enabled }) => enabled !== false).length;
@@ -52,6 +73,12 @@ function countIn(section: SectionId, { request, docs }: HttpRequestItem): number
       return request.headers.filter(({ enabled }) => enabled !== false).length;
     case 'body':
       return request.body ? 1 : 0;
+    case 'checks':
+      return checks.filter(isOn).length;
+    case 'captures':
+      return captures.filter(isOn).length;
+    case 'examples':
+      return examples.length;
     case 'docs':
       return docs ? 1 : 0;
     case 'sign-in':
@@ -60,6 +87,68 @@ function countIn(section: SectionId, { request, docs }: HttpRequestItem): number
     default:
       return section satisfies never;
   }
+}
+
+interface SectionTabsProps {
+  section: SectionId;
+  onChoose: (section: SectionId) => void;
+  item: HttpRequestItem;
+  problems: readonly RequestProblem[];
+}
+
+function SectionTabs({ section, onChoose, item, problems }: SectionTabsProps) {
+  return (
+    <Tabs value={section} onChange={value => isSection(value) && onChoose(value)}>
+      {SECTIONS.map(({ id, label }) => {
+        const count = countIn(id, item);
+        const hasProblem = problems.some(problem => sectionOf(problem) === id);
+        return (
+          <Tab key={id} value={id} className="px-2.5! whitespace-nowrap">
+            {label}
+            {count > 0 && <span className="text-text-muted ml-1 text-xs">{count}</span>}
+            {hasProblem && (
+              <span
+                className="text-error ml-1"
+                role="img"
+                aria-label="Something here cannot be sent"
+                title="Something here cannot be sent"
+              >
+                •
+              </span>
+            )}
+          </Tab>
+        );
+      })}
+    </Tabs>
+  );
+}
+
+interface PreviewLinesProps {
+  preview: Extract<HttpPreview, { ok: true }>;
+  hasTemplate: boolean;
+}
+
+/** Under the URL: what it becomes, and which captured values the request uses. */
+function PreviewLines({ preview: { url, captured }, hasTemplate }: PreviewLinesProps) {
+  return (
+    <>
+      {hasTemplate && (
+        <p
+          className="text-text-muted truncate px-1.5 font-mono text-xs"
+          title={url}
+          data-testid="http-request-preview"
+        >
+          {url}
+        </p>
+      )}
+      {captured.length > 0 && (
+        <p className="text-text-muted truncate px-1.5 text-xs" data-testid="http-request-captured">
+          Uses values captured from replies:{' '}
+          <span className="font-mono">{captured.map(name => `{{${name}}}`).join(', ')}</span>
+        </p>
+      )}
+    </>
+  );
 }
 
 interface RequestEditorProps extends RequestRef {
@@ -72,13 +161,14 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const { running, ended } = useRequestSend(requestRef);
   const { environmentId } = useCollectionView(collectionId);
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
-  const preview = usePreview(collection, requestId, environmentId);
+  const captured = useCaptured(environmentId);
+  const preview = usePreview(collection, requestId, environmentId, captured);
   const [section, setSection] = useState<SectionId>(item.request.body ? 'body' : 'params');
   const [unsavedUrl, setUnsavedUrl] = useState<UnsavedUrl>();
   const bodyDrafts = useRef<BodyDrafts>({});
   const hintOf = useMemo(
-    () => variableHints(environment, collection.variables),
-    [environment, collection.variables]
+    () => variableHints(environment, collection.variables, captured),
+    [environment, collection.variables, captured]
   );
   const problems = preview?.ok === false ? preview.problems : NO_PROBLEMS;
   const { request } = item;
@@ -87,6 +177,10 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const change = (patch: Partial<HttpRequestTemplate>) =>
     editCollection(collectionId, current =>
       editRequest(current, requestId, before => ({ ...before, ...patch }))
+    );
+  const changeItem = (patch: Pick<HttpRequestItem, 'checks'> | Pick<HttpRequestItem, 'captures'>) =>
+    editCollection(collectionId, current =>
+      editRequestItem(current, requestId, before => ({ ...before, ...patch }))
     );
   const send = async (options?: SendOptions) => {
     if (unsavedUrl) {
@@ -152,6 +246,23 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
         problem={sectionProblems.get(undefined)}
       />
     ),
+    checks: () => (
+      <ChecksSection
+        checks={item.checks ?? []}
+        onChange={checks => changeItem({ checks })}
+        hintOf={hintOf}
+      />
+    ),
+    captures: () => (
+      <CaptureSection
+        captures={item.captures ?? []}
+        onChange={captures => changeItem({ captures })}
+        environment={environment}
+        collectionVariables={collection.variables}
+        captured={captured}
+      />
+    ),
+    examples: () => <ExamplesSection requestRef={requestRef} examples={item.examples ?? []} />,
     settings: () => (
       <SettingsSection settings={request.settings} onChange={settings => change({ settings })} />
     ),
@@ -192,43 +303,19 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           onSend={() => void send()}
           onCancel={() => cancelSend(requestRef)}
         />
-        {preview?.ok && request.url.includes('{{') && (
-          <p
-            className="text-text-muted truncate px-1.5 font-mono text-xs"
-            title={preview.url}
-            data-testid="http-request-preview"
-          >
-            {preview.url}
-          </p>
-        )}
+        {preview?.ok && <PreviewLines preview={preview} hasTemplate={request.url.includes('{{')} />}
       </div>
       <SplitView
         label="Resize the request and its reply"
         top={
           <>
             <div className="shrink-0 overflow-x-auto">
-              <Tabs value={section} onChange={value => isSection(value) && setSection(value)}>
-                {SECTIONS.map(({ id, label }) => {
-                  const count = countIn(id, item);
-                  const hasProblem = problems.some(problem => sectionOf(problem) === id);
-                  return (
-                    <Tab key={id} value={id} className="px-2.5! whitespace-nowrap">
-                      {label}
-                      {count > 0 && <span className="text-text-muted ml-1 text-xs">{count}</span>}
-                      {hasProblem && (
-                        <span
-                          className="text-error ml-1"
-                          role="img"
-                          aria-label="Something here cannot be sent"
-                          title="Something here cannot be sent"
-                        >
-                          •
-                        </span>
-                      )}
-                    </Tab>
-                  );
-                })}
-              </Tabs>
+              <SectionTabs
+                section={section}
+                onChoose={setSection}
+                item={item}
+                problems={problems}
+              />
             </div>
             <div
               className="@container flex min-h-0 flex-1 flex-col overflow-auto p-3"

@@ -12,6 +12,7 @@ import {
 import { createSecretFinder, maskSecrets } from '../shared/secretFinder';
 import type { RequestProblem } from '../shared/send.types';
 import type { FillProblem, VariableScope } from '../shared/variables';
+import type { CapturedValues } from './capturedValues';
 import type { Turn } from './conversations';
 import type { EngineClient } from './engineClient';
 import type { OpenEnvironment, SendThroughEngine } from './exchange';
@@ -62,6 +63,7 @@ export interface TokenDeps {
   engine: Pick<EngineClient, 'call' | 'discard'>;
   sendThroughEngine: SendThroughEngine;
   store: TokenStore;
+  captured: Pick<CapturedValues, 'secretsOf'>;
 }
 
 /** The fields of a token request that say what is asked for. */
@@ -77,7 +79,7 @@ export interface Tokens {
   forget(use: ReadyUse): Promise<void>;
 }
 
-export function createTokens({ engine, sendThroughEngine, store }: TokenDeps): Tokens {
+export function createTokens({ engine, sendThroughEngine, store, captured }: TokenDeps): Tokens {
   /** So that many requests at once ask for one token, and a refresh token is used once. */
   const lines = createLines();
   const lineOf = ({ opened, filled }: ReadyUse): string => `${opened.id} ${filled.identity}`;
@@ -113,7 +115,11 @@ export function createTokens({ engine, sendThroughEngine, store }: TokenDeps): T
       const reply = parseTokenReply(status, new TextDecoder().decode(bytes), Date.now());
       if (reply.ok) return { kind: 'token', token: reply.token };
       // The server can quote what it was sent.
-      const secrets = [...environmentSecretValues(opened.environment), ...moreSecrets];
+      const secrets = [
+        ...environmentSecretValues(opened.environment),
+        ...moreSecrets,
+        ...captured.secretsOf(opened.id)
+      ];
       const message = maskSecrets(reply.message, createSecretFinder(secrets));
       return { kind: 'failed', message, error: reply.error };
     } finally {

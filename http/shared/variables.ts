@@ -64,8 +64,10 @@ const SYSTEM_BUILT_INS: BuiltInSource = {
 };
 
 export interface VariableSources {
-  /** The run's own values: a row's columns, values captured from replies. */
+  /** The run's own values, such as a row's columns. */
   run?: ReadonlyMap<string, string>;
+  /** Values captured from earlier replies. One may be a token, so what is made from them is marked like a secret. */
+  captured?: ReadonlyMap<string, string>;
   environment?: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets'>;
   collection?: { variables: readonly HttpVariable[] };
   builtIns?: BuiltInSource;
@@ -73,8 +75,8 @@ export interface VariableSources {
 
 export interface ScopedVariable {
   value: string;
-  /** `text` is used as it is; only a `template` may use other variables. */
-  kind: 'secret' | 'text' | 'template';
+  /** `text` is used as it is, and a `captured` value too; only a `template` may use other variables. */
+  kind: 'secret' | 'captured' | 'text' | 'template';
 }
 
 export type VariableScope = (name: string) => ScopedVariable | undefined;
@@ -104,22 +106,47 @@ function byName(variables: readonly HttpVariable[]): Map<string, string> {
   return values;
 }
 
+/** The names a base URL is made of, those inside its variables too: a reply that supplied one would choose the server. */
+export function baseUrlNames({
+  environment,
+  collection
+}: {
+  environment?: Pick<HttpEnvironment, 'baseUrl' | 'variables'>;
+  collection?: VariableSources['collection'];
+}): Set<string> {
+  const environmentVariables = byName(environment?.variables ?? []);
+  const collectionVariables = byName(collection?.variables ?? []);
+  const names = new Set(['baseUrl']);
+  const pending = [environment?.baseUrl.trim() || (collectionVariables.get('baseUrl') ?? '')];
+  for (let template = pending.pop(); template !== undefined; template = pending.pop()) {
+    for (const part of parseTemplate(template)) {
+      if (part.kind !== 'variable' || names.has(part.name)) continue;
+      names.add(part.name);
+      pending.push(environmentVariables.get(part.name) ?? collectionVariables.get(part.name) ?? '');
+    }
+  }
+  return names;
+}
+
 /**
- * Where a name gets its value: the run's own values, the environment, then the collection. Two exceptions keep secrets
- * safe. A secret's name always means the secret, whatever a row or a reply calls its values. And a run's value or a
- * secret is never searched for variables: a reply that says `{{apiToken}}` must not receive the token, and a password
+ * Where a name gets its value: the run's own values, values captured from replies, the environment, then the collection.
+ * Two exceptions keep secrets safe. A secret's name always means the secret, whatever a row or a reply calls its values.
+ * And a run's value, a captured one or a secret is never searched for variables: a reply that says `{{apiToken}}` must not receive the token, and a password
  * that holds braces must not turn up in an error.
  *
  * A name that starts with `$` is a built-in value and nothing else. `baseUrl` is the environment's own setting. Without
- * one, the collection may supply it, as imported collections do, but never a run: a reply must not choose the server.
+ * one, the collection may supply it, as imported collections do, but never a run or a reply, which must not choose the
+ * server. A reply supplies none of the variables the base URL is made of either.
  */
 export function createVariableScope(sources: VariableSources): VariableScope {
-  const { run, environment, collection, builtIns = SYSTEM_BUILT_INS } = sources;
+  const { run, captured, environment, collection, builtIns = SYSTEM_BUILT_INS } = sources;
   const secrets = byName(environment?.secrets ?? []);
   const environmentVariables = byName(environment?.variables ?? []);
   const collectionVariables = byName(collection?.variables ?? []);
   // `{{baseUrl}}/users` should not become `//users`.
   const baseUrl = environment?.baseUrl.trim().replace(/\/$/, '');
+
+  const reserved = captured?.size ? baseUrlNames({ environment, collection }) : undefined;
 
   return name => {
     if (name.startsWith('$')) {
@@ -131,6 +158,8 @@ export function createVariableScope(sources: VariableSources): VariableScope {
     const isBaseUrl = name === 'baseUrl';
     const own = isBaseUrl ? undefined : run?.get(name);
     if (own !== undefined) return { value: own, kind: 'text' };
+    const fromReply = reserved?.has(name) ? undefined : captured?.get(name);
+    if (fromReply !== undefined) return { value: fromReply, kind: 'captured' };
     const fromEnvironment = isBaseUrl ? baseUrl || undefined : environmentVariables.get(name);
     const value = fromEnvironment ?? collectionVariables.get(name);
     return value === undefined ? undefined : { value, kind: 'template' };
@@ -225,6 +254,7 @@ class Expansion {
     }
     switch (found.kind) {
       case 'secret':
+      case 'captured':
         this.add({ path, content: secretText(found.value, name) }, pieces);
         break;
       case 'text':

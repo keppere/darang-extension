@@ -19,6 +19,7 @@ import type {
 } from '../shared/transfer/import.types';
 import { SecretAllocator } from '../shared/transfer/secretAllocator';
 import { createVariableScope, renameReferences } from '../shared/variables';
+import type { CapturedValues } from './capturedValues';
 import type { DraftSecrets } from './engine/protocol';
 import type { EngineClient } from './engineClient';
 import { effectiveAuth } from './signIn';
@@ -29,6 +30,7 @@ export interface TransferDeps {
   addSecrets(secrets: NewSecrets): Promise<string[]>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
   copyText(text: string): void;
+  captured: Pick<CapturedValues, 'valuesOf'>;
 }
 
 type NewEnvironment = SecretsTarget & { kind: 'new-environment' };
@@ -39,7 +41,8 @@ export function createTransfers({
   saveEnvironment,
   addSecrets,
   openEnvironment,
-  copyText
+  copyText,
+  captured
 }: TransferDeps) {
   /** The environment and its secrets are one write: there is never one without the other. */
   async function storeInNew(
@@ -141,6 +144,7 @@ export function createTransfers({
     }: CopyCurlRequest): Promise<CopiedCurl> {
       const environment = environmentId ? await openEnvironment(environmentId) : undefined;
       const scope = createVariableScope({
+        captured: environmentId ? captured.valuesOf(environmentId) : undefined,
         environment,
         collection: { variables: collectionVariables }
       });

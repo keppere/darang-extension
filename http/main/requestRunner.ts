@@ -19,6 +19,8 @@ import type {
 } from '../shared/send.types';
 import { tokenSignInOf } from '../shared/signIn';
 import { createVariableScope } from '../shared/variables';
+import { prepareCaptures, prepareChecks } from '../shared/checks/prepareChecks';
+import type { CapturedValues } from './capturedValues';
 import { Conversations, type Turn } from './conversations';
 import type { EngineClient } from './engineClient';
 import type { FinalOutcome, OpenEnvironment, SendThroughEngine } from './exchange';
@@ -43,6 +45,7 @@ export interface RequestRunnerDeps {
   signIns: Pick<SignIns, 'accessToken'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
   history: RequestHistory;
+  captured: Pick<CapturedValues, 'valuesOf'>;
   /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
   grantedFiles: {
     ofRequest(requestId: string): string[];
@@ -79,12 +82,15 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     const environment = environmentId ? await deps.openEnvironment(environmentId) : undefined;
     const opened: OpenEnvironment | undefined =
       environmentId && environment ? { id: environmentId, environment } : undefined;
+    const captured = opened && deps.captured.valuesOf(opened.id);
     const scope = createVariableScope({
+      captured,
       environment,
       collection: { variables: collectionVariables }
     });
     return {
       opened,
+      captured,
       scope,
       request: { ...request, auth: effectiveAuth(request.auth, environment) }
     };
@@ -151,7 +157,15 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
           MAX_REPLY_BYTES
         ),
         downloadTo,
-        moreSecrets
+        moreSecrets,
+        checks: sending.checks && prepareChecks(sending.checks, scope),
+        captures:
+          sending.captures &&
+          prepareCaptures(sending.captures, {
+            environment: opened?.environment,
+            collectionVariables: sending.collectionVariables
+          }),
+        name: sending.name
       },
       turn
     );
@@ -207,7 +221,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     },
 
     async preview(previewed) {
-      const { opened, scope, request } = await open(previewed);
+      const { opened, captured, scope, request } = await open(previewed);
       const token = tokenSignInOf(request) && PLACEHOLDER_TOKEN;
       const prepared = prepareRequest(request, scope, token);
       const problems = fileProblems(previewed.requestId, request.body, opened);
@@ -227,7 +241,12 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         body: body && shownBody(body),
         secretsToApprove: secretsToApprove(origin, names, {
           allowedOrigins: opened ? allowedOriginsOf(opened.environment) : new Set()
-        })
+        }),
+        captured: names.filter(
+          name =>
+            captured?.has(name) &&
+            !opened?.environment.secrets.some(secret => secret.name.trim() === name)
+        )
       };
     }
   };

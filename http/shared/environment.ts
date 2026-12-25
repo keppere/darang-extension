@@ -1,6 +1,7 @@
 import { isRecord } from '@shared/utils/guards';
 import type { HttpAuth, HttpRequestSettings, HttpVariable } from './collection.types';
-import { assignIds, readAuth, readFields } from './collectionReader';
+import { readAuth } from './collectionReader';
+import { assignIds, readFields } from './fieldReader';
 import { baseOriginOf } from './origins';
 import { readRoute, type HttpRoute } from './route';
 

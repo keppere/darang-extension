@@ -27,8 +27,10 @@ describe('importNoteText', () => {
       { kind: 'unsupported-body', name: 'custom', count: 3 },
       { kind: 'scripts-kept', count: 1 },
       { kind: 'scripts-kept', count: 5 },
-      { kind: 'examples-omitted', count: 1 },
-      { kind: 'examples-omitted', count: 2 },
+      { kind: 'examples-left-out', count: 1 },
+      { kind: 'examples-left-out', count: 2 },
+      { kind: 'example-bodies-cut', count: 1 },
+      { kind: 'example-bodies-left-out', count: 2 },
       { kind: 'graphql-converted', count: 1 },
       { kind: 'graphql-converted', count: 2 },
       { kind: 'disabled-secrets-skipped', count: 1 },
@@ -78,7 +80,8 @@ describe('importNoteText', () => {
       { kind: 'unsupported-items-skipped', count: 1 },
       { kind: 'unsupported-items-skipped', count: 3 },
       { kind: 'folders-flattened', count: 1 },
-      { kind: 'folders-flattened', count: 4 }
+      { kind: 'folders-flattened', count: 4 },
+      { kind: 'checks-omitted', count: 1 }
     ];
     for (const note of exportNotes) {
       const sentence = exportNoteText(note);

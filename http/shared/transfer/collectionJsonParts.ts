@@ -13,7 +13,8 @@ import { readDescription, readScalarText } from './textHelpers';
 export interface CollectionReadContext {
   nextId: number;
   scriptsCount: number;
-  examplesCount: number;
+  /** The saved replies of a request, by its id. */
+  responses: Map<string, readonly unknown[]>;
   graphqlCount: number;
   filePathsCleared: number;
   fatalError?: string;

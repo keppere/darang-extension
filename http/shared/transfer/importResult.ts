@@ -4,6 +4,7 @@ import type {
   HttpVariable
 } from '@ext/http/shared/collection.types';
 import type { SecretValue } from '@ext/http/shared/environment';
+import { EXAMPLE_LIMITS } from '@ext/http/shared/examples';
 
 export interface ImportedEnvironment {
   name: string;
@@ -31,7 +32,9 @@ export type ImportNote =
   | { kind: 'unsupported-auth'; name: string; count?: number }
   | { kind: 'unsupported-body'; name: string; count?: number }
   | { kind: 'scripts-kept'; count: number }
-  | { kind: 'examples-omitted'; count: number }
+  | { kind: 'examples-left-out'; count: number }
+  | { kind: 'example-bodies-cut'; count: number }
+  | { kind: 'example-bodies-left-out'; count: number }
   | { kind: 'graphql-converted'; count: number }
   | { kind: 'disabled-secrets-skipped'; count: number }
   | { kind: 'credentials-in-body'; count: number }
@@ -59,6 +62,7 @@ export type ExportNote =
   | { kind: 'header-dropped'; name: string }
   | { kind: 'unsupported-items-skipped'; count: number }
   | { kind: 'folders-flattened'; count: number }
+  | { kind: 'checks-omitted'; count: number }
   /** The command takes them to an address the environment does not list. */
   | { kind: 'secrets-to-other-origin'; origin: string; names: readonly string[] };
 
@@ -133,8 +137,12 @@ export function importNoteText(note: ImportNote): string {
         : `Kept unsupported "${note.name}" body as-is.`;
     case 'scripts-kept':
       return `Kept ${plural(note.count, 'script', 'scripts')} as text without running ${note.count === 1 ? 'it' : 'them'}.`;
-    case 'examples-omitted':
-      return `Omitted ${plural(note.count, 'saved example reply', 'saved example replies')}.`;
+    case 'examples-left-out':
+      return `Left out ${plural(note.count, 'saved example reply', 'saved example replies')}: ${EXAMPLE_LIMITS}`;
+    case 'example-bodies-cut':
+      return `Kept only the first 64 KB of the body of ${plural(note.count, 'saved example reply', 'saved example replies')}.`;
+    case 'example-bodies-left-out':
+      return `Left out the body of ${plural(note.count, 'saved example reply', 'saved example replies')} that ${note.count === 1 ? 'is' : 'are'} too large, or hold${note.count === 1 ? 's' : ''} a credential that cannot be masked for certain.`;
     case 'graphql-converted':
       return `Converted ${plural(note.count, 'GraphQL body', 'GraphQL bodies')} to JSON.`;
     case 'disabled-secrets-skipped':
@@ -197,6 +205,8 @@ export function exportNoteText(note: ExportNote): string {
       return `Skipped ${plural(note.count, 'unsupported item', 'unsupported items')} during export.`;
     case 'folders-flattened':
       return `Flattened ${plural(note.count, 'deeply nested folder', 'deeply nested folders')} at the maximum nesting depth.`;
+    case 'checks-omitted':
+      return `Left out the checks and captured values of ${plural(note.count, 'request', 'requests')}, which this format has no place for.`;
     case 'secrets-to-other-origin':
       return `Check the address before you run it: ${note.origin} is not an address of this environment, and the command sends ${note.names.join(', ')} there.`;
     default:

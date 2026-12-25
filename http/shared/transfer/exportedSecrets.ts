@@ -2,11 +2,7 @@ import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { historyTemplate } from '@ext/http/shared/historyTemplate';
 import { findLiteralSecrets } from '@ext/http/shared/literalSecrets';
 import { hasLiteralText } from '@ext/http/shared/variables';
-import { isCredentialName } from './credentialNames';
-
-/** Tokens that say what they are by how they begin, whatever the name of their field: code hosts, clouds, payments, chats, JWTs. */
-const KNOWN_TOKEN =
-  /(?<![A-Za-z0-9])(?:gh[opsur]_|github_pat_|glpat-|sk[-_]|rk_live_|xox[abeoprs]-|AKIA|AIza|eyJ[\w-]{5,}\.eyJ)[\w-]{10,}/;
+import { isCredentialName, KNOWN_TOKEN } from './credentialNames';
 
 /** Where a collection holds a credential as plain text, in the user's words. Its file is given to other people. */
 export function placesOfSecrets(collection: HttpCollection): string[] {

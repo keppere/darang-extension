@@ -269,6 +269,11 @@ export class BodyStore {
 
   async readRaw(replyId: string): Promise<Uint8Array> {
     this.find(replyId);
+    return this.readWritten(replyId);
+  }
+
+  /** As `readRaw`, for a body `create` made that is not kept yet. */
+  async readWritten(replyId: string): Promise<Uint8Array> {
     const chunks = this.inMemory.get(replyId);
     return chunks ? Buffer.concat(chunks) : readFile(this.pathOf(replyId));
   }

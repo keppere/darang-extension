@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import type { HttpAuth, HttpCollection, HttpField } from '@ext/http/shared/collection.types';
-import { ancestorIds, editRequest, findRequest } from '@ext/http/shared/collectionEdits';
+import {
+  ancestorIds,
+  capturedNames,
+  editRequest,
+  findRequest
+} from '@ext/http/shared/collectionEdits';
 import {
   credentialOf,
   gateCredential,
@@ -229,7 +234,7 @@ async function save(place: CredentialPlace, environmentId: string, which: Which)
   const names = await httpApi.addSecrets({
     environmentId,
     secrets: unsaved.flatMap(({ secrets }) => secrets),
-    reservedNames: collection.variables.map(({ name }) => name)
+    reservedNames: [...collection.variables.map(({ name }) => name), ...capturedNames(collection)]
   });
   let position = 0;
   for (const { field, text, secrets, template } of unsaved) {

@@ -103,5 +103,10 @@ export function isScratchWorthKeeping(collectionId: string): boolean {
     ? getOpenCollection(collectionId)?.collection.items[0]
     : undefined;
   if (item?.kind !== 'request') return false;
-  return holdsSomething(item.request) || Boolean(item.docs);
+  const { request, docs, checks = [], captures = [], examples = [] } = item;
+  return (
+    holdsSomething(request) ||
+    Boolean(docs) ||
+    checks.length + captures.length + examples.length > 0
+  );
 }

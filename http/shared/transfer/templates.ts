@@ -106,7 +106,13 @@ export const mapVariableTemplates = <T extends HttpField>(
 export function mapCollectionTemplates(collection: HttpCollection, change: Change): HttpCollection {
   const items = collection.items.map((item): HttpItem => {
     if (item.kind === 'request') {
-      return { ...item, request: mapRequestTemplates(item.request, change) };
+      return {
+        ...item,
+        request: mapRequestTemplates(item.request, change),
+        checks: item.checks?.map(check =>
+          check.kind === 'unsupported' ? check : { ...check, expected: change(check.expected) }
+        )
+      };
     }
     if (item.kind === 'folder' && item.auth) return { ...item, auth: mapAuth(item.auth, change) };
     return item;

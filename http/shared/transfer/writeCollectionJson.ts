@@ -3,6 +3,7 @@ import type {
   HttpAuth,
   HttpBody,
   HttpCollection,
+  HttpExample,
   HttpField,
   HttpFolder,
   HttpItem,
@@ -199,6 +200,15 @@ function exportUrl(url: string, params: readonly HttpField[]): Record<string, un
   return { raw: `${beforeQuery}?${combined}${fragment}`, query: exportKv(params) };
 }
 
+const exportExample = (example: HttpExample): Record<string, unknown> => ({
+  name: example.name,
+  status: example.statusText,
+  code: example.status,
+  header: exportKv(example.headers),
+  cookie: [],
+  body: example.body ?? null
+});
+
 function exportRequestItem(item: HttpRequestItem): Record<string, unknown> {
   const { request } = item;
   const auth = exportAuth(request.auth);
@@ -214,7 +224,8 @@ function exportRequestItem(item: HttpRequestItem): Record<string, unknown> {
       ...(body ? { body } : {}),
       ...(auth ? { auth } : {}),
       ...(item.docs ? { description: item.docs.markdown } : {})
-    }
+    },
+    ...(item.examples?.length ? { response: item.examples.map(exportExample) } : {})
   };
 }
 
@@ -315,6 +326,7 @@ function buildItemTree(items: readonly HttpItem[], notes: ExportNote[]): unknown
   const rootItems: unknown[] = [];
   let unsupportedSkipped = 0;
   let foldersFlattened = 0;
+  let requestsWithChecks = 0;
 
   for (const item of items) {
     if (item.kind === 'unsupported') {
@@ -342,6 +354,7 @@ function buildItemTree(items: readonly HttpItem[], notes: ExportNote[]): unknown
       continue;
     }
 
+    if (item.checks?.length || item.captures?.length) requestsWithChecks++;
     const reqNode = exportRequestItem(item);
     const parentNode = item.parentId !== undefined ? folderNodes.get(item.parentId) : undefined;
     if (parentNode) parentNode.item.push(reqNode);
@@ -354,6 +367,7 @@ function buildItemTree(items: readonly HttpItem[], notes: ExportNote[]): unknown
   if (foldersFlattened > 0) {
     notes.push({ kind: 'folders-flattened', count: foldersFlattened });
   }
+  if (requestsWithChecks > 0) notes.push({ kind: 'checks-omitted', count: requestsWithChecks });
   return rootItems;
 }
 
