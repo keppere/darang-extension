@@ -87,7 +87,7 @@ export function visibleRequest(
     isSocket: request.socket !== undefined
   });
   const seen: ScriptRequest = {
-    method: request.method.trim(),
+    method: request.socket ? 'GET' : request.method.trim(),
     url: url.ok ? visibleText(url.value.url, secrets) : shownUrl(request),
     headers: request.headers.filter(isUsed).map(({ name, value }): ScriptHeader => ({
       name: visible(fillText(name.trim(), scope), name.trim(), secrets),

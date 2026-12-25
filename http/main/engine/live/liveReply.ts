@@ -111,17 +111,18 @@ export async function followSocket(
     message: MarkedText,
     { secrets: more, allowedSecrets }: SocketMessageOptions
   ): SocketSent => {
+    // First of all: the question must not show one of them either.
+    const known = new Set(secrets.values.map(({ value }) => value));
+    const learned = more.filter(({ value }) => !known.has(value));
+    if (learned.length > 0) secrets.learn(learned);
     const shownOrigin = secrets.hide(origin);
-    const canRemember = shownOrigin === origin;
+    const canRemember = origin !== '' && shownOrigin === origin;
     const needed = unapproved(secretNamesIn(message));
     if (!needed.every(name => allowedSecrets.includes(name))) {
       const ask = { origin: shownOrigin, secrets: needed, sendsFiles: false, isRedirect: false };
       return { kind: 'ask', ask: { ...ask, canRemember } };
     }
     if (needed.length > 0) approve(needed);
-    const known = new Set(secrets.values.map(({ value }) => value));
-    const learned = more.filter(({ value }) => !known.has(value));
-    if (learned.length > 0) secrets.learn(learned);
     session.send(message.text);
     const text = secrets.hide(maskMarked(message));
     log.add({ from: 'user', kind: 'text', text, size: Buffer.byteLength(message.text) });
@@ -144,12 +145,13 @@ export async function followSocket(
         return;
       }
       const { bytes } = message;
-      const isCut = bytes.length > HEX_BYTES;
+      const start = bytes.subarray(0, HEX_BYTES + MAX_SECRET).toString('utf8');
       // A secret can be in bytes too, and hex would give it away.
-      const isMasked = secrets.find(bytes.toString('utf8')).secrets.length > 0;
+      const isMasked = secrets.find(start).secrets.length > 0;
       const text = isMasked
         ? '(not shown: it holds a secret)'
         : bytes.subarray(0, HEX_BYTES).toString('hex').replace(/../g, '$& ').trimEnd();
+      const isCut = !isMasked && bytes.length > HEX_BYTES;
       log.add({ from: 'server', kind: 'binary', text, size: bytes.length, isCut });
     }
   });

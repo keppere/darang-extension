@@ -108,6 +108,10 @@ export class MessageReader {
     if ((first & 0x70) !== 0) throw broken('a frame uses an extension that was not agreed on');
     if (!Object.values<number>(OPCODES).includes(opcode)) throw broken(`unknown frame ${opcode}`);
     if ((second & 0x80) !== 0) throw broken('a frame of the server is masked');
+    if (opcode === OPCODES.continuation && !this.open) throw broken('a frame continues no message');
+    if ((opcode === OPCODES.text || opcode === OPCODES.binary) && this.open) {
+      throw broken('a message starts within another');
+    }
     const length = second & 0x7f;
     const isControl = opcode >= OPCODES.close;
     if (isControl && (!isLast || length > MAX_CONTROL_BYTES))
@@ -115,6 +119,7 @@ export class MessageReader {
     const headBytes = length === 126 ? 4 : length === 127 ? 10 : 2;
     if (this.queue.length < headBytes) return undefined;
     const bytes = this.queue.peek(headBytes);
+    if (length === 127 && bytes[2] >= 0x80) throw broken('a length is not a number');
     const size =
       length === 126
         ? bytes.readUInt16BE(2)
@@ -132,12 +137,8 @@ export class MessageReader {
     if (opcode === OPCODES.ping) return { kind: 'ping', bytes };
     if (opcode === OPCODES.pong) return { kind: 'pong', bytes };
     if (opcode === OPCODES.close) return closeOf(bytes);
-    if (opcode === OPCODES.continuation) {
-      if (!this.open) throw broken('a frame continues no message');
-    } else {
-      if (this.open) throw broken('a message starts within another');
-      this.open = { opcode, parts: [], size: 0 };
-    }
+    // Its head was only taken with a message open for a continuation, and without one for the others.
+    this.open ??= { opcode, parts: [], size: 0 };
     // An endless message of empty frames would grow without its size telling.
     if (bytes.length > 0) this.open.parts.push(bytes);
     this.open.size += bytes.length;

@@ -125,6 +125,17 @@ describe('a WebSocket', () => {
     expect(reply.live).toBeUndefined();
   });
 
+  it('reads an event stream in answer to it as an ordinary reply', async () => {
+    const port = await listen(
+      http.createServer((_request, response) =>
+        response.writeHead(200, { 'Content-Type': 'text/event-stream' }).end('data: a\n\n')
+      )
+    );
+    const url = `ws://127.0.0.1:${port}`;
+    const reply = replyOf(await engine.send({ url, socket }, {}, { sendId: 'a', isWatched: true }));
+    expect(reply.live).toBeUndefined();
+  });
+
   it('refuses an answer that is not to its handshake', async () => {
     const server = http.createServer();
     server.on('upgrade', (_request, peer) =>
@@ -222,6 +233,23 @@ describe('a WebSocket', () => {
       const entries = await logWith('a', 'you said ••••');
       expect(received).toHaveBeenCalledWith(SECRET);
       expect(JSON.stringify(entries)).not.toContain(SECRET);
+      await stop('a');
+      await sending;
+    });
+
+    it('does not show a value in the question that became a secret meanwhile', async () => {
+      const url = await serveSocket(() => {});
+      const sending = engine.send({ url, socket }, { secrets }, { sendId: 'a' });
+      await logWith('a', 'Connected.');
+      const port = new URL(url).port;
+      const asked = await engine.call('live-send', {
+        ...message,
+        liveId: 'a',
+        secrets: [...message.secrets, { name: 'port', value: port }],
+        allowedSecrets: []
+      });
+      expect(asked).toMatchObject({ kind: 'ask', ask: { canRemember: false } });
+      expect(JSON.stringify(asked)).not.toContain(port);
       await stop('a');
       await sending;
     });

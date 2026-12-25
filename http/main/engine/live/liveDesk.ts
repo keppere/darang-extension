@@ -11,6 +11,7 @@ import { LiveLog } from './liveLog';
 
 /** Each one holds a connection and a log. */
 const MAX_OPEN = 20;
+export const TOO_MANY_OPEN = `${MAX_OPEN} live connections are open already. Stop one of them first.`;
 /** How long changes are collected before the window hears of them. */
 const NOTICE_MS = 100;
 
@@ -59,7 +60,7 @@ export class LiveDesk {
   /** Throws when there are too many. */
   open(liveId: string, state: LiveState, controls: LiveControls): LiveLog {
     if (this.isFull) {
-      throw new Error(`${MAX_OPEN} live connections are open already. Stop one of them first.`);
+      throw new Error(TOO_MANY_OPEN);
     }
     let isTold = false;
     const tellSoon = (): void => {

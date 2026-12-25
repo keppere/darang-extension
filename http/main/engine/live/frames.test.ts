@@ -76,6 +76,7 @@ describe('MessageReader', () => {
     ['a long ping', [served(0x89, 'a'.repeat(126))], 1002],
     ['a continuation of nothing', [served(0x80, 'a')], 1002],
     ['a message within another', [served(0x01, 'a'), served(TEXT, 'b')], 1002],
+    ['a continuation of nothing, before it arrives', [served(0x80, '', 900)], 1002],
     ['half a close code', [served(0x88, 'a')], 1002],
     ['a close code nobody may send', [served(0x88, closePayload(1006))], 1002],
     ['text that is no UTF-8', [served(TEXT, Buffer.from([0xff]))], 1007],
@@ -88,7 +89,7 @@ describe('MessageReader', () => {
     [
       'a length beyond every number',
       [Buffer.from([TEXT, 127, 255, 255, 255, 255, 255, 255, 255, 255])],
-      1009
+      1002
     ]
   ])('refuses %s', (_, chunks, code) => {
     expect(errorOf(...chunks)).toBe(code);

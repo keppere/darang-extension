@@ -65,10 +65,15 @@ export class WebSocketSession {
     socket.once('end', () => this.lose('the server hung up'));
     socket.on('data', (chunk: Buffer) => this.receive(chunk));
     options.signal.addEventListener('abort', this.abort, { once: true });
+    if (options.signal.aborted) {
+      this.abort();
+      return;
+    }
     this.waitForSilence();
     this.receive(options.first);
+    // Neither is told again when it happened before.
     if (socket.destroyed) this.lose('the connection closed');
-    if (options.signal.aborted) this.abort();
+    else if (socket.readableEnded) this.lose('the server hung up');
   }
 
   /** Rejects with the reason of an abort, and else answers how it ended. */
@@ -78,7 +83,9 @@ export class WebSocketSession {
 
   /** Throws when it cannot take it. */
   send(text: string): void {
-    if (this.isOver || this.isStopping) throw new Error('The connection has ended.');
+    if (this.isOver || this.isStopping || !this.socket.writable) {
+      throw new Error('The connection has ended.');
+    }
     const bytes = Buffer.from(text, 'utf8');
     if (bytes.length > LIVE_LIMITS.message) {
       throw new Error(`A message can have ${LIVE_LIMITS.message / 1024 / 1024} MB at most.`);
@@ -93,14 +100,18 @@ export class WebSocketSession {
   stop(): void {
     if (this.isOver || this.isStopping) return;
     this.isStopping = true;
-    this.socket.write(frameOf('close', closePayload(CLOSE.normal)));
     const end: SocketEnd = { by: 'user', code: CLOSE.normal, reason: '' };
+    if (!this.socket.writable) {
+      this.finish(end);
+      return;
+    }
+    this.socket.write(frameOf('close', closePayload(CLOSE.normal)));
     this.closeTimer = setTimeout(() => this.finish(end), this.times.closeMs);
   }
 
   private readonly abort = (): void => {
-    if (this.isOver) return;
     this.letGo();
+    clearTimeout(this.closeTimer);
     this.outcome.reject(this.options.signal.reason as Error);
   };
 
@@ -172,18 +183,22 @@ export class WebSocketSession {
     this.letGo();
     // Not before the last frame is on its way: whoever waits destroys the socket.
     const done = (): void => {
-      clearTimeout(timer);
+      clearTimeout(this.closeTimer);
+      this.options.signal.removeEventListener('abort', this.abort);
       this.outcome.resolve(end);
     };
-    const timer = setTimeout(done, this.times.closeMs);
-    if (this.socket.destroyed || this.socket.writableEnded) done();
-    else this.socket.end(done);
+    if (!this.socket.writable) {
+      done();
+      return;
+    }
+    this.closeTimer = setTimeout(done, this.times.closeMs);
+    this.socket.once('close', done);
+    this.socket.end(done);
   }
 
   private letGo(): void {
     this.isOver = true;
     clearTimeout(this.quietTimer);
     clearTimeout(this.closeTimer);
-    this.options.signal.removeEventListener('abort', this.abort);
   }
 }

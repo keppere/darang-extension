@@ -39,7 +39,7 @@ describe('a request for a WebSocket', () => {
   it('is read from a damaged one', () => {
     expect(socketOf(collection({ protocols: ['a', 3], messages: [{ text: {} }, 'x'] }))).toEqual({
       protocols: ['a'],
-      messages: [{ id: expect.any(String), name: '', text: '' }]
+      messages: [{ id: expect.any(String), name: '', text: '{}' }]
     });
     expect(socketOf(collection('yes'))).toBeUndefined();
   });

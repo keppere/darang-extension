@@ -9,6 +9,8 @@ export interface StreamEvent {
 }
 
 const MAX_LINE = 1024 * 1024;
+/** Of an event's name and its id, which are only shown. */
+const MAX_NAME = 4096;
 
 /** Reads the events out of a body, however it is cut into chunks. */
 export class EventStreamReader {
@@ -19,6 +21,7 @@ export class EventStreamReader {
   private event = '';
   private data: string[] = [];
   private dataLength = 0;
+  private isLineCut = false;
   private isCut = false;
   private lastEventId = '';
   /** How long the server wants a client to wait before it connects again, in milliseconds. */
@@ -39,6 +42,7 @@ export class EventStreamReader {
       const { line } = this;
       this.line = '';
       const event = line === '' ? this.dispatch() : this.take(line);
+      this.isLineCut = false;
       if (event) yield event;
     }
     this.extend(text.slice(start));
@@ -46,7 +50,7 @@ export class EventStreamReader {
 
   private extend(text: string): void {
     const room = MAX_LINE - this.line.length;
-    if (text.length > room) this.isCut = true;
+    if (text.length > room) this.isLineCut = true;
     if (room > 0) this.line += text.slice(0, room);
   }
 
@@ -55,15 +59,15 @@ export class EventStreamReader {
     if (colon === 0) return;
     const field = colon === -1 ? line : line.slice(0, colon);
     const value = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '');
-    if (field === 'event') this.event = value;
+    if (field === 'event') this.event = value.slice(0, MAX_NAME);
     else if (field === 'data') this.addData(value);
-    else if (field === 'id' && !value.includes('\0')) this.lastEventId = value;
+    else if (field === 'id' && !value.includes('\0')) this.lastEventId = value.slice(0, MAX_NAME);
     else if (field === 'retry' && /^\d{1,9}$/.test(value)) this.retry = Number(value);
   }
 
   private addData(value: string): void {
     const room = this.maxData - this.dataLength;
-    if (value.length > room) this.isCut = true;
+    if (this.isLineCut || room <= 0 || value.length > room) this.isCut = true;
     if (room <= 0) return;
     this.data.push(value.slice(0, room));
     // With the line end between two of them, so that empty lines count as well.

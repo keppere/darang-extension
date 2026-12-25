@@ -34,7 +34,7 @@ import { headersAsTheyCame, inspectReply } from './inspectReply';
 import { KnownSecrets } from './knownSecrets';
 import type { EngineOutcome, EngineRequest } from './protocol';
 import { handshakeOf, type Handshake } from './live/handshake';
-import type { LiveDesk } from './live/liveDesk';
+import { TOO_MANY_OPEN, type LiveDesk } from './live/liveDesk';
 import { followSocket, followStream, isEventStream, type LiveOptions } from './live/liveReply';
 import { keepBody, type KeepOptions, type KeptBody } from './replyBody';
 import { openBody, type OpenedBody } from './requestBody';
@@ -161,6 +161,7 @@ async function keepReply(
     return followSocket(head, hop.upgraded, handshake.accept(head), keep, following);
   }
   const showsEvents =
+    !handshake &&
     following.isWatched &&
     keep.downloadTo === undefined &&
     keep.method.toUpperCase() !== 'HEAD' &&
@@ -171,6 +172,10 @@ async function keepReply(
     ? followStream(head, source, keep, following)
     : { kept: await keepBody(head, source, keep) };
 }
+
+/** Said before the server hears of the connection. */
+const tooManyOpen = ({ socket }: EngineRequest['request'], live: LiveDesk): string | undefined =>
+  socket && live.isFull ? TOO_MANY_OPEN : undefined;
 
 /** A live connection lasted as long as the user liked. */
 const timeToCheck = (hops: readonly HttpHop[], live: LiveEnd | undefined): number =>
@@ -262,7 +267,7 @@ async function exchange(
   /** Asked before any question to the user: there is no point in allowing what cannot be sent. */
   const refusalOf = (origin: string): string | undefined =>
     route && routeRefusal(route, connection.baseOrigin, origin);
-  const refusal = refusalOf(request.origin);
+  const refusal = tooManyOpen(request, live) ?? refusalOf(request.origin);
   if (refusal) return failed(refusal);
 
   const network = await openNetwork(connection.network, trustedRoots, tunnels);

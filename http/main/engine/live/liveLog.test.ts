@@ -29,6 +29,17 @@ it('lets the oldest go when there are too many, or too much text', () => {
   expect(short.read(0).entries.map(({ preview }) => preview)).toEqual(['bbbb', 'cccc']);
 });
 
+it('counts the names and ids of events too, and keeps them short', () => {
+  const log = new LiveLog(() => {}, { entries: 100, characters: 1200 });
+  const event = { ...message('x'), event: 'e'.repeat(9000), eventId: 'i'.repeat(9000) };
+  log.add(event);
+  expect(log.size).toBe(1001);
+  log.add(event);
+  expect(log.read(0).entries).toHaveLength(1);
+  expect(log.size).toBe(1001);
+  expect(log.read(0).entries[0].eventId).toHaveLength(500);
+});
+
 it('keeps the start of a long text, and shows a shorter one', () => {
   const log = new LiveLog(() => {});
   log.add(message('x'.repeat(LIVE_LIMITS.text + 1)));

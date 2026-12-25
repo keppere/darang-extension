@@ -304,7 +304,7 @@ async function startRequest(
     const socket = await openOne();
     return http.request({
       ...common,
-      headers: { Connection: 'close', ...common.headers },
+      headers: options.upgrades ? common.headers : { ...common.headers, Connection: 'close' },
       // With `agent: false`, Node ignores this and dials the target itself.
       createConnection: () => socket
     });

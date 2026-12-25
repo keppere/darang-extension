@@ -13,6 +13,12 @@ export type NewLiveEntry = Pick<LiveEntry, 'from' | 'kind' | 'size' | 'event' | 
   isCut?: boolean;
 };
 
+/** An event's name and its id: short, and a server can repeat them with each event. */
+const MAX_NAME = 500;
+
+const sizeOf = ({ text, shown: { event = '', eventId = '' } }: KeptEntry): number =>
+  text.length + event.length + eventId.length;
+
 interface KeptEntry extends LiveText {
   shown: LiveEntry;
 }
@@ -29,27 +35,31 @@ export class LiveLog {
     private readonly limits: { entries: number; characters: number } = LIVE_LIMITS
   ) {}
 
-  add({ text, isCut = false, ...entry }: NewLiveEntry): void {
+  add({ text, isCut = false, event, eventId, ...entry }: NewLiveEntry): void {
     const kept = text.slice(0, LIVE_LIMITS.text);
     const isShortened = isCut || kept.length < text.length;
     const id = this.next;
     this.next += 1;
     const preview = kept.slice(0, LIVE_LIMITS.preview);
-    this.entries.set(id, {
+    const added: KeptEntry = {
       text: kept,
       isCut: isShortened,
       shown: {
         ...entry,
+        event: event?.slice(0, MAX_NAME),
+        eventId: eventId?.slice(0, MAX_NAME),
         id,
         at: Date.now(),
         preview,
         hasMore: isShortened || preview.length < kept.length
       }
-    });
-    this.characters += kept.length;
+    };
+    this.entries.set(id, added);
+    this.characters += sizeOf(added);
     while (this.entries.size > this.limits.entries || this.characters > this.limits.characters) {
       if (this.entries.size === 1) break;
-      this.characters -= this.entries.get(this.firstId)?.text.length ?? 0;
+      const oldest = this.entries.get(this.firstId);
+      if (oldest) this.characters -= sizeOf(oldest);
       this.entries.delete(this.firstId);
       this.firstId += 1;
     }
@@ -74,7 +84,7 @@ export class LiveLog {
       shown.preview = entry.text.slice(0, LIVE_LIMITS.preview);
       shown.event = shown.event && hide(shown.event);
       shown.eventId = shown.eventId && hide(shown.eventId);
-      this.characters += entry.text.length;
+      this.characters += sizeOf(entry);
     }
   }
 

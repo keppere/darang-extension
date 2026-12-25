@@ -6,7 +6,7 @@ import type { ReplyHead } from '../hop';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 /** What only the handshake may say of itself. */
-const OWN_HEADER = /^sec-websocket-(?:key|version|accept|extensions)$/i;
+const OWN_HEADER = /^(?:connection|upgrade|sec-websocket-(?:key|version|accept|extensions))$/i;
 const PROTOCOL_HEADER = 'sec-websocket-protocol';
 
 const listOf = (value: string): string[] =>
@@ -28,27 +28,25 @@ export function handshakeOf(
 ): Handshake {
   const key = randomBytes(16).toString('base64');
   const isProtocol = ({ name }: OutgoingHeader): boolean => name.toLowerCase() === PROTOCOL_HEADER;
-  // One the user wrote as a header is asked for like the others.
-  const asked = [
-    ...protocols,
-    ...headers.filter(isProtocol).flatMap(({ value }) => listOf(value.text))
-  ];
+  // Those the user wrote as a header are asked for too, and the header stays as it is: it can hold a secret.
+  const inHeader = headers.filter(isProtocol).flatMap(({ value }) => listOf(value.text));
+  const others = protocols.filter(protocol => !inHeader.includes(protocol));
+  const asked = [...inHeader, ...others];
   const own: [string, string][] = [
     ['Connection', 'Upgrade'],
     ['Upgrade', 'websocket'],
     ['Sec-WebSocket-Version', '13'],
     ['Sec-WebSocket-Key', key]
   ];
-  if (!headers.some(isProtocol) && protocols.length > 0) {
-    own.push(['Sec-WebSocket-Protocol', protocols.join(', ')]);
-  }
+  if (others.length > 0) own.push(['Sec-WebSocket-Protocol', others.join(', ')]);
   return {
     headers: [
       ...headers.filter(({ name }) => !OWN_HEADER.test(name)),
       ...own.map(([name, value]) => ({ name, value: plainText(value) }))
     ],
     accept({ headers: answered }) {
-      if (answered.upgrade?.trim().toLowerCase() !== 'websocket') {
+      const switches = listOf(answered.connection?.toLowerCase() ?? '').includes('upgrade');
+      if (!switches || answered.upgrade?.trim().toLowerCase() !== 'websocket') {
         throw new ExplainedError('The server did not switch to a WebSocket.');
       }
       const expected = createHash('sha1')

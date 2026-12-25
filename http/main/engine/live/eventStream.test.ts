@@ -49,6 +49,12 @@ it('keeps the start of an event that is too long, and goes on after it', () => {
   ]);
 });
 
+it('marks only the event that was cut', () => {
+  const { events } = read(`: ${'p'.repeat(1024 * 1024)}\ndata: hello\n\n`, 100_000);
+  expect(events).toEqual([{ ...plain, data: 'hello' }]);
+  expect(read(`data: ${'a'.repeat(39)}\ndata:\n\n`, 9, 40).events[0].isCut).toBe(true);
+});
+
 it('does not grow with a line that never ends', () => {
   const reader = new EventStreamReader(100);
   const chunk = Buffer.alloc(512 * 1024, 'x');
