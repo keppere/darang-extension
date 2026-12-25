@@ -1,6 +1,8 @@
 import type { DashboardWidgetOptions } from '@shared/types/query.types';
 import { Combobox, Checkbox, Input } from '@host/renderer/ui';
 import { AccordionSection } from '../AccordionSection';
+import { optionalNumber } from '../options/optionalNumber';
+import { REDUCE_CALC_OPTIONS } from '@ext/dashboard/renderer/utils/fieldDisplay';
 
 interface GaugeOptionsSectionProps {
   isOpen: boolean;
@@ -20,18 +22,39 @@ export function GaugeOptionsSection({
 
   return (
     <AccordionSection title="Gauge" isOpen={isOpen} onToggle={onToggle}>
+      <div className="flex flex-col gap-1">
+        <label className="text-text-muted text-[10px] uppercase">Calculation</label>
+        <Combobox
+          options={REDUCE_CALC_OPTIONS.map(o =>
+            o.value === 'first' ? { ...o, label: 'First (default)' } : o
+          )}
+          value={options.valueCalc ?? 'first'}
+          onChange={val =>
+            opt(
+              'valueCalc',
+              val === 'first' ? undefined : (val as DashboardWidgetOptions['valueCalc'])
+            )
+          }
+        />
+        <span className="text-text-muted text-[10px]">
+          How the value column's rows become one number
+        </span>
+      </div>
+
       <div className="grid grid-cols-2 gap-2">
         <Input
           label="Min value"
           type="number"
-          value={String(options.gaugeMin ?? 0)}
-          onChange={e => opt('gaugeMin', parseFloat(e.target.value) || 0)}
+          value={options.gaugeMin !== undefined ? String(options.gaugeMin) : ''}
+          placeholder="0"
+          onChange={e => opt('gaugeMin', optionalNumber(e.target.value))}
         />
         <Input
           label="Max value"
           type="number"
-          value={String(options.gaugeMax ?? 100)}
-          onChange={e => opt('gaugeMax', parseFloat(e.target.value) || 100)}
+          value={options.gaugeMax !== undefined ? String(options.gaugeMax) : ''}
+          placeholder="100"
+          onChange={e => opt('gaugeMax', optionalNumber(e.target.value))}
         />
       </div>
 
@@ -52,8 +75,9 @@ export function GaugeOptionsSection({
         type="number"
         min="4"
         max="40"
-        value={String(options.gaugeProgressWidth ?? 12)}
-        onChange={e => opt('gaugeProgressWidth', parseInt(e.target.value) || 12)}
+        value={options.gaugeProgressWidth !== undefined ? String(options.gaugeProgressWidth) : ''}
+        placeholder="12"
+        onChange={e => opt('gaugeProgressWidth', optionalNumber(e.target.value))}
       />
 
       <Input
@@ -61,8 +85,9 @@ export function GaugeOptionsSection({
         type="number"
         min="2"
         max="20"
-        value={String(options.gaugeTickCount ?? 6)}
-        onChange={e => opt('gaugeTickCount', parseInt(e.target.value) || 6)}
+        value={options.gaugeTickCount !== undefined ? String(options.gaugeTickCount) : ''}
+        placeholder="5"
+        onChange={e => opt('gaugeTickCount', optionalNumber(e.target.value))}
       />
 
       <Checkbox
@@ -70,6 +95,7 @@ export function GaugeOptionsSection({
         onChange={e => opt('gaugeThresholdColoring', e.target.checked)}
         label="Color arc by threshold steps"
       />
+      <span className="text-text-muted -mt-2 text-[10px]">Edit the steps under Thresholds</span>
     </AccordionSection>
   );
 }

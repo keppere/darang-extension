@@ -278,6 +278,8 @@ export function WidgetConfigDrawer(props: Props) {
                 setThresholdMode={draft.setThresholdMode}
                 thresholdSteps={draft.thresholdSteps}
                 setThresholdSteps={draft.setThresholdSteps}
+                mappings={draft.mappings}
+                setMappings={draft.setMappings}
                 legendShow={draft.legendShow}
                 setLegendShow={draft.setLegendShow}
                 legendMode={draft.legendMode}

@@ -293,7 +293,7 @@ describe('dashboard.ts utilities', () => {
       );
     });
 
-    it('should not let a trailing fill argument swallow the interval (3-arg Grafana form)', () => {
+    it('should not let a trailing fill argument swallow the interval (3-arg form)', () => {
       const sql = 'SELECT $__timeGroup(created_at,5m,0) AS t FROM users GROUP BY 1';
       const expanded = expandTimeGroupMacro(sql, 'mysql');
       // Must resolve to 300s (5 minutes), not fall back to the 3600s default that
@@ -332,7 +332,7 @@ describe('dashboard.ts utilities', () => {
       expect(compiled).toContain('to_timestamp(floor(extract(epoch from time) / 300) * 300)');
     });
 
-    it('should compile a Grafana-style CTE query with a custom group-by variable and 3-arg $__timeGroup', () => {
+    it('should compile a CTE query with a custom group-by variable and 3-arg $__timeGroup', () => {
       const fromDate = new Date(2026, 6, 6, 10, 0, 0);
       const toDate = new Date(2026, 6, 6, 11, 0, 0);
       const variables: DashboardVariable[] = [

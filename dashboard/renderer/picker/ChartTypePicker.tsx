@@ -2,8 +2,13 @@ import { useState, useRef, useLayoutEffect, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import type { DashboardWidgetType } from '@shared/types/query.types';
-import { Button } from '@host/renderer/ui';
-import { CHART_CATEGORIES } from './chartCategoriesData';
+import { Button, Input } from '@host/renderer/ui';
+import {
+  CHART_CATEGORIES,
+  chartItemFor,
+  searchChartItems,
+  type ChartItem
+} from './chartCategoriesData';
 
 interface ChartTypePickerProps {
   value: DashboardWidgetType;
@@ -12,12 +17,18 @@ interface ChartTypePickerProps {
 
 export function ChartTypePicker({ value, onChange }: ChartTypePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  // Every way of closing the picker also clears its search.
+  const close = () => {
+    setIsOpen(false);
+    setQuery('');
+  };
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState({ top: 0, left: 0, width: 330 });
 
-  const allItems = CHART_CATEGORIES.flatMap(c => c.items);
-  const activeItem = allItems.find(item => item.value === value) || allItems[0];
+  const activeItem = chartItemFor(value);
+  const matches = query.trim() ? searchChartItems(query) : null;
 
   // Auto-calculate portal coordinates to stay strictly inside the Chart Editor Panel
   useLayoutEffect(() => {
@@ -60,12 +71,40 @@ export function ChartTypePicker({ value, onChange }: ChartTypePickerProps) {
         !popoverRef.current.contains(e.target as Node)
       ) {
         setIsOpen(false);
+        setQuery('');
       }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen]);
+
+  const pick = (item: ChartItem) => {
+    onChange(item.value);
+    close();
+  };
+
+  const renderItem = (item: ChartItem) => {
+    const isSelected = item.value === activeItem.value;
+    return (
+      <button
+        key={item.value}
+        type="button"
+        title={item.description}
+        onClick={() => pick(item)}
+        className={`group relative flex flex-col items-center gap-1 rounded-md border p-1 text-left transition-colors ${
+          isSelected
+            ? 'border-accent bg-accent/15'
+            : 'border-border bg-bg-surface hover:border-accent/60 hover:bg-bg-hover'
+        }`}
+      >
+        <div className="h-9 w-full overflow-hidden">{item.svg}</div>
+        <span className="text-text-primary w-full truncate text-center text-[9.5px] leading-tight font-medium">
+          {item.label}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div className="relative inline-block w-full">
@@ -74,7 +113,7 @@ export function ChartTypePicker({ value, onChange }: ChartTypePickerProps) {
         ref={triggerRef}
         type="button"
         variant="secondary"
-        onClick={() => setIsOpen(prev => !prev)}
+        onClick={() => (isOpen ? close() : setIsOpen(true))}
         className="h-9! w-full! justify-between! px-3! text-xs! font-medium!"
       >
         <div className="flex items-center gap-2 overflow-hidden">
@@ -103,46 +142,47 @@ export function ChartTypePicker({ value, onChange }: ChartTypePickerProps) {
                 Select Visualization Type
               </span>
               <button
-                onClick={() => setIsOpen(false)}
+                onClick={close}
                 className="text-text-muted hover:text-text-primary rounded p-0.5"
               >
                 <X size={13} />
               </button>
             </div>
 
+            <div className="border-border border-b px-3 py-2">
+              <Input
+                autoFocus
+                size="sm"
+                type="text"
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Escape') close();
+                  if (e.key === 'Enter' && matches && matches.length > 0) pick(matches[0]);
+                }}
+                placeholder="Search visualizations…"
+                aria-label="Search visualizations"
+              />
+            </div>
             <div className="flex-1 space-y-4 overflow-y-auto p-3">
-              {CHART_CATEGORIES.map(cat => (
-                <div key={cat.name} className="space-y-1.5">
-                  <div className="text-text-muted border-border flex items-center gap-2 border-b pb-0.5 text-[10px] font-semibold tracking-wider uppercase">
-                    <span>{cat.name}</span>
+              {matches ? (
+                matches.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-1.5">{matches.map(renderItem)}</div>
+                ) : (
+                  <div className="text-text-muted py-6 text-center text-xs">
+                    No visualization matches “{query}”.
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {cat.items.map(item => {
-                      const isSelected = item.value === value;
-                      return (
-                        <button
-                          key={item.value}
-                          type="button"
-                          onClick={() => {
-                            onChange(item.value);
-                            setIsOpen(false);
-                          }}
-                          className={`group relative flex flex-col items-center gap-1 rounded-md border p-1 text-left transition-colors ${
-                            isSelected
-                              ? 'border-accent bg-accent/15'
-                              : 'border-border bg-bg-surface hover:border-accent/60 hover:bg-bg-hover'
-                          }`}
-                        >
-                          <div className="h-9 w-full overflow-hidden">{item.svg}</div>
-                          <span className="text-text-primary w-full truncate text-center text-[9.5px] leading-tight font-medium">
-                            {item.label}
-                          </span>
-                        </button>
-                      );
-                    })}
+                )
+              ) : (
+                CHART_CATEGORIES.map(cat => (
+                  <div key={cat.name} className="space-y-1.5">
+                    <div className="text-text-muted border-border flex items-center gap-2 border-b pb-0.5 text-[10px] font-semibold tracking-wider uppercase">
+                      <span>{cat.name}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">{cat.items.map(renderItem)}</div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>,
           document.body

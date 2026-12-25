@@ -1,7 +1,6 @@
-import type { DashboardWidgetOptions, ThresholdStep } from '@shared/types/query.types';
+import type { DashboardWidgetOptions } from '@shared/types/query.types';
 import { Combobox, Checkbox, Input } from '@host/renderer/ui';
 import { AccordionSection } from '../AccordionSection';
-import { ThresholdStepsEditor } from '../options';
 
 interface VerticalAxisSectionProps {
   isOpen: boolean;
@@ -15,10 +14,6 @@ interface VerticalAxisSectionProps {
   setMinBound: (v: string) => void;
   maxBound: string;
   setMaxBound: (v: string) => void;
-  thresholdMode: 'absolute' | 'percentage';
-  setThresholdMode: (m: 'absolute' | 'percentage') => void;
-  thresholdSteps: ThresholdStep[];
-  setThresholdSteps: (steps: ThresholdStep[]) => void;
   options: DashboardWidgetOptions;
   setOptions: (opts: DashboardWidgetOptions) => void;
 }
@@ -35,10 +30,6 @@ export function VerticalAxisSection({
   setMinBound,
   maxBound,
   setMaxBound,
-  thresholdMode,
-  setThresholdMode,
-  thresholdSteps,
-  setThresholdSteps,
   options,
   setOptions
 }: VerticalAxisSectionProps) {
@@ -68,7 +59,10 @@ export function VerticalAxisSection({
         label="Decimal precision"
         type="number"
         value={String(decimals)}
-        onChange={e => setDecimals(parseInt(e.target.value) || 0)}
+        onChange={e => {
+          const n = parseInt(e.target.value);
+          setDecimals(isNaN(n) ? 0 : Math.max(0, Math.min(10, n)));
+        }}
         placeholder="2"
       />
 
@@ -88,14 +82,6 @@ export function VerticalAxisSection({
           placeholder="Auto"
         />
       </div>
-
-      {/* Threshold steps */}
-      <ThresholdStepsEditor
-        mode={thresholdMode}
-        setMode={setThresholdMode}
-        steps={thresholdSteps}
-        setSteps={setThresholdSteps}
-      />
     </AccordionSection>
   );
 }

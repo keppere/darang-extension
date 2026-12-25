@@ -815,6 +815,7 @@
   "min-h-[30px]",
   "min-h-[52px]",
   "min-h-[56px]",
+  "min-h-[60px]",
   "min-h-[80px]",
   "min-h-[calc(var(--header-height)-1px)]",
   "min-w-(--anchor-width)",

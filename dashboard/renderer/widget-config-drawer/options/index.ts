@@ -10,3 +10,5 @@ export * from './TimeRangeOption';
 export * from './RefreshOption';
 export * from './MaxRowsOption';
 export * from './ThresholdStepsEditor';
+export * from './ValueMappingsEditor';
+export * from './optionalNumber';

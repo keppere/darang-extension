@@ -3,7 +3,8 @@ import type {
   DashboardWidgetType,
   DashboardWidgetOptions,
   ThresholdStep,
-  DashboardWidgetOutput
+  DashboardWidgetOutput,
+  ValueMapping
 } from '@shared/types/query.types';
 import { detectWidgetType } from '@ext/dashboard/renderer/utils/dashboard';
 import { resolveCssColor, resolveChartColorPalette } from '@host/renderer/themeColors';
@@ -15,6 +16,15 @@ import {
   SERIES_COLOR_TYPES,
   AXIS_TYPES,
   ECHARTS_TYPES,
+  STANDARD_OPTION_TYPES,
+  THRESHOLD_TYPES,
+  THRESHOLD_DISPLAY_TYPES,
+  VALUE_MAPPING_TYPES,
+  thresholdUsage,
+  StandardOptionsSection,
+  ThresholdsSection,
+  ValueMappingsSection,
+  TimelineOptionsSection,
   useThemeSwatches,
   ChartStyleSection,
   TitlesSection,
@@ -61,6 +71,8 @@ export interface CustomizeTabProps {
   setThresholdMode: (m: 'absolute' | 'percentage') => void;
   thresholdSteps: ThresholdStep[];
   setThresholdSteps: (steps: ThresholdStep[]) => void;
+  mappings: ValueMapping[];
+  setMappings: (mappings: ValueMapping[]) => void;
   legendShow: boolean;
   setLegendShow: (s: boolean) => void;
   legendMode: 'list' | 'table';
@@ -98,6 +110,8 @@ export function CustomizeTab({
   setThresholdMode,
   thresholdSteps,
   setThresholdSteps,
+  mappings,
+  setMappings,
   legendShow,
   setLegendShow,
   legendMode,
@@ -125,24 +139,37 @@ export function CustomizeTab({
     [options.colorPalette]
   );
 
+  // An auto-detected widget is customized as the chart it draws.
   const effectiveType = type === 'auto' ? detectWidgetType(output || null) : type;
 
-  if (effectiveType === 'stat') {
+  const valueMappings = (
+    <ValueMappingsSection
+      isOpen={openAccordions.valueMappings}
+      onToggle={() => toggleAccordion('valueMappings')}
+      mappings={mappings}
+      setMappings={setMappings}
+    />
+  );
+
+  if (effectiveType === 'stat' || effectiveType === 'metric') {
     return (
-      <StatCardCustomizeOptions
-        title={title}
-        setTitle={setTitle}
-        options={options}
-        opt={opt}
-        openAccordions={openAccordions}
-        toggleAccordion={toggleAccordion}
-        unit={unit}
-        setUnit={setUnit}
-        thresholdMode={thresholdMode}
-        setThresholdMode={setThresholdMode}
-        thresholdSteps={thresholdSteps}
-        setThresholdSteps={setThresholdSteps}
-      />
+      <div className="flex flex-col">
+        <StatCardCustomizeOptions
+          title={title}
+          setTitle={setTitle}
+          options={options}
+          opt={opt}
+          openAccordions={openAccordions}
+          toggleAccordion={toggleAccordion}
+          unit={unit}
+          setUnit={setUnit}
+          thresholdMode={thresholdMode}
+          setThresholdMode={setThresholdMode}
+          thresholdSteps={thresholdSteps}
+          setThresholdSteps={setThresholdSteps}
+        />
+        {valueMappings}
+      </div>
     );
   }
 
@@ -162,7 +189,7 @@ export function CustomizeTab({
       <TitlesSection
         isOpen={openAccordions.titles}
         onToggle={() => toggleAccordion('titles')}
-        type={type}
+        type={effectiveType}
         title={title}
         setTitle={setTitle}
         options={options}
@@ -171,33 +198,33 @@ export function CustomizeTab({
       />
 
       {/* ── 3. Line / Area / Timeseries Options ────────────── */}
-      {LINE_TYPES.includes(type) && (
+      {LINE_TYPES.includes(effectiveType) && (
         <LineOptionsSection
           isOpen={openAccordions.lineOptions}
           onToggle={() => toggleAccordion('lineOptions')}
-          type={type}
+          type={effectiveType}
           options={options}
           setOptions={setOptions}
         />
       )}
 
       {/* ── 4. Bar / Column Options ─────────────────────────── */}
-      {BAR_TYPES.includes(type) && (
+      {BAR_TYPES.includes(effectiveType) && (
         <BarOptionsSection
           isOpen={openAccordions.barOptions}
           onToggle={() => toggleAccordion('barOptions')}
-          type={type}
+          type={effectiveType}
           options={options}
           setOptions={setOptions}
         />
       )}
 
       {/* ── 5. Pie / Doughnut Options ───────────────────────── */}
-      {PIE_TYPES.includes(type) && (
+      {PIE_TYPES.includes(effectiveType) && (
         <PieOptionsSection
           isOpen={openAccordions.pieOptions}
           onToggle={() => toggleAccordion('pieOptions')}
-          type={type}
+          type={effectiveType}
           options={options}
           setOptions={setOptions}
           themeSwatches={themeSwatches}
@@ -205,7 +232,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 6. Gauge Options ────────────────────────────────── */}
-      {type === 'gauge' && (
+      {effectiveType === 'gauge' && (
         <GaugeOptionsSection
           isOpen={openAccordions.gaugeOptions}
           onToggle={() => toggleAccordion('gaugeOptions')}
@@ -215,7 +242,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 7. Scatter / XY Options ─────────────────────────── */}
-      {['scatter', 'xy'].includes(type) && (
+      {['scatter', 'xy'].includes(effectiveType) && (
         <ScatterOptionsSection
           isOpen={openAccordions.scatterOptions}
           onToggle={() => toggleAccordion('scatterOptions')}
@@ -226,7 +253,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 8. Heatmap Options ──────────────────────────────── */}
-      {type === 'heatmap' && (
+      {effectiveType === 'heatmap' && (
         <HeatmapOptionsSection
           isOpen={openAccordions.heatmapOptions}
           onToggle={() => toggleAccordion('heatmapOptions')}
@@ -236,7 +263,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 9. Radar Options ────────────────────────────────── */}
-      {type === 'radar' && (
+      {effectiveType === 'radar' && (
         <RadarOptionsSection
           isOpen={openAccordions.radarOptions}
           onToggle={() => toggleAccordion('radarOptions')}
@@ -246,7 +273,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 10. Funnel Options ──────────────────────────────── */}
-      {type === 'funnel' && (
+      {effectiveType === 'funnel' && (
         <FunnelOptionsSection
           isOpen={openAccordions.funnelOptions}
           onToggle={() => toggleAccordion('funnelOptions')}
@@ -256,7 +283,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 11. Treemap Options ─────────────────────────────── */}
-      {type === 'treemap' && (
+      {effectiveType === 'treemap' && (
         <TreemapOptionsSection
           isOpen={openAccordions.treemapOptions}
           onToggle={() => toggleAccordion('treemapOptions')}
@@ -266,7 +293,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 12. Candlestick Options ─────────────────────────── */}
-      {type === 'candlestick' && (
+      {effectiveType === 'candlestick' && (
         <CandlestickOptionsSection
           isOpen={openAccordions.candleOptions}
           onToggle={() => toggleAccordion('candleOptions')}
@@ -276,7 +303,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 14. Bar Gauge Options ───────────────────────────── */}
-      {type === 'bargauge' && (
+      {effectiveType === 'bargauge' && (
         <BarGaugeOptionsSection
           isOpen={openAccordions.barGaugeOptions}
           onToggle={() => toggleAccordion('barGaugeOptions')}
@@ -286,7 +313,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 15. Table Options ───────────────────────────────── */}
-      {type === 'table' && (
+      {effectiveType === 'table' && (
         <TableOptionsSection
           isOpen={openAccordions.tableOptions}
           onToggle={() => toggleAccordion('tableOptions')}
@@ -297,7 +324,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 16. Logs Options ────────────────────────────────── */}
-      {type === 'logs' && (
+      {effectiveType === 'logs' && (
         <LogsOptionsSection
           isOpen={openAccordions.logsOptions}
           onToggle={() => toggleAccordion('logsOptions')}
@@ -307,12 +334,60 @@ export function CustomizeTab({
         />
       )}
 
+      {/* ── 16b. State timeline / status history options ──── */}
+      {(effectiveType === 'statetimeline' || effectiveType === 'statushistory') && (
+        <TimelineOptionsSection
+          isOpen={openAccordions.timelineOptions}
+          onToggle={() => toggleAccordion('timelineOptions')}
+          type={effectiveType}
+          options={options}
+          setOptions={setOptions}
+        />
+      )}
+
+      {/* ── 16c. Standard options (unit, decimals) for charts without a value axis ── */}
+      {STANDARD_OPTION_TYPES.includes(effectiveType) && (
+        <StandardOptionsSection
+          isOpen={openAccordions.standardOptions}
+          onToggle={() => toggleAccordion('standardOptions')}
+          unit={unit}
+          setUnit={setUnit}
+          unitOptions={unitOptions}
+          decimals={decimals}
+          setDecimals={setDecimals}
+          showBounds={effectiveType === 'statetimeline' || effectiveType === 'statushistory'}
+          minBound={minBound}
+          setMinBound={setMinBound}
+          maxBound={maxBound}
+          setMaxBound={setMaxBound}
+        />
+      )}
+
+      {/* ── 16d. Thresholds ─────────────────────────────────── */}
+      {THRESHOLD_TYPES.includes(effectiveType) && (
+        <ThresholdsSection
+          isOpen={openAccordions.thresholds}
+          onToggle={() => toggleAccordion('thresholds')}
+          thresholdMode={thresholdMode}
+          setThresholdMode={setThresholdMode}
+          thresholdSteps={thresholdSteps}
+          setThresholdSteps={setThresholdSteps}
+          offersDisplay={THRESHOLD_DISPLAY_TYPES.includes(effectiveType)}
+          usage={thresholdUsage(effectiveType)}
+          options={options}
+          setOptions={setOptions}
+        />
+      )}
+
+      {/* ── 16e. Value mappings ─────────────────────────────── */}
+      {VALUE_MAPPING_TYPES.includes(effectiveType) && valueMappings}
+
       {/* ── 17. Series (colors, line style, points, data labels) ─── */}
-      {SERIES_COLOR_TYPES.includes(type) && (
+      {SERIES_COLOR_TYPES.includes(effectiveType) && (
         <SeriesSection
           isOpen={openAccordions.series}
           onToggle={() => toggleAccordion('series')}
-          type={type}
+          type={effectiveType}
           options={options}
           setOptions={setOptions}
           seriesColorKeys={seriesColorKeys}
@@ -322,7 +397,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 18. Legend ──────────────────────────────────────── */}
-      {ECHARTS_TYPES.includes(type) && (
+      {ECHARTS_TYPES.includes(effectiveType) && (
         <LegendSection
           isOpen={openAccordions.legend}
           onToggle={() => toggleAccordion('legend')}
@@ -338,7 +413,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 19. Horizontal axis ─────────────────────────────── */}
-      {AXIS_TYPES.includes(type) && (
+      {AXIS_TYPES.includes(effectiveType) && (
         <HorizontalAxisSection
           isOpen={openAccordions.hAxis}
           onToggle={() => toggleAccordion('hAxis')}
@@ -351,7 +426,7 @@ export function CustomizeTab({
       )}
 
       {/* ── 20. Vertical axis ───────────────────────────────── */}
-      {AXIS_TYPES.includes(type) && type !== 'heatmap' && (
+      {AXIS_TYPES.includes(effectiveType) && effectiveType !== 'heatmap' && (
         <VerticalAxisSection
           isOpen={openAccordions.vAxis}
           onToggle={() => toggleAccordion('vAxis')}
@@ -364,21 +439,17 @@ export function CustomizeTab({
           setMinBound={setMinBound}
           maxBound={maxBound}
           setMaxBound={setMaxBound}
-          thresholdMode={thresholdMode}
-          setThresholdMode={setThresholdMode}
-          thresholdSteps={thresholdSteps}
-          setThresholdSteps={setThresholdSteps}
           options={options}
           setOptions={setOptions}
         />
       )}
 
       {/* ── 21. Gridlines & ticks ───────────────────────────── */}
-      {AXIS_TYPES.includes(type) && (
+      {AXIS_TYPES.includes(effectiveType) && (
         <GridlinesSection
           isOpen={openAccordions.gridlines}
           onToggle={() => toggleAccordion('gridlines')}
-          type={type}
+          type={effectiveType}
           options={options}
           setOptions={setOptions}
         />

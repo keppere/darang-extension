@@ -20,3 +20,7 @@ export * from './LegendSection';
 export * from './HorizontalAxisSection';
 export * from './VerticalAxisSection';
 export * from './GridlinesSection';
+export * from './StandardOptionsSection';
+export * from './ThresholdsSection';
+export * from './ValueMappingsSection';
+export * from './TimelineOptionsSection';

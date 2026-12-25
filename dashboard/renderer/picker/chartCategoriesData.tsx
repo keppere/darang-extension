@@ -1,10 +1,35 @@
 import React from 'react';
-import { Sparkles, TrendingUp, LineChart, BarChart2, PieChart, Sliders } from 'lucide-react';
+import {
+  Sparkles,
+  TrendingUp,
+  LineChart,
+  AreaChart,
+  BarChart2,
+  BarChart3,
+  PieChart,
+  Gauge,
+  Table,
+  ScrollText,
+  Type,
+  Grid3x3,
+  GanttChart,
+  LayoutGrid,
+  ScatterChart,
+  Radar,
+  Filter,
+  CandlestickChart,
+  Rows3
+} from 'lucide-react';
 import type { DashboardWidgetType } from '@shared/types/query.types';
+import { CHART_THUMBNAILS } from './chartThumbnails';
 
-interface ChartItem {
+export interface ChartItem {
   value: DashboardWidgetType;
   label: string;
+  /** One line on what the chart is for, shown in the picker and matched by its search. */
+  description: string;
+  /** Other words people search for. */
+  keywords?: string;
   icon: React.ReactNode;
   svg: React.ReactNode;
 }
@@ -14,478 +39,303 @@ interface CategoryGroup {
   items: ChartItem[];
 }
 
+const ICON = 14;
+
+const item = (
+  value: DashboardWidgetType,
+  label: string,
+  description: string,
+  icon: React.ReactNode,
+  keywords?: string
+): ChartItem => ({
+  value,
+  label,
+  description,
+  keywords,
+  icon,
+  svg: CHART_THUMBNAILS[value]
+});
+
+/**
+ * Every chart type a widget can be, grouped by what the chart is for. Types left out are
+ * aliases a saved widget may still carry (pie3d is drawn as a pie, xy as a scatter): they keep rendering.
+ */
 export const CHART_CATEGORIES: CategoryGroup[] = [
   {
-    name: 'Auto & Basic',
+    name: 'Suggested',
     items: [
-      {
-        value: 'auto',
-        label: 'Auto-detect',
-        icon: <Sparkles size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <path
-              d="M 40 12 L 43 21 L 52 24 L 43 27 L 40 36 L 37 27 L 28 24 L 37 21 Z"
-              fill="var(--color-accent)"
-              opacity="0.8"
-            />
-            <circle cx="22" cy="16" r="3" fill="var(--color-ai)" />
-            <circle cx="58" cy="32" r="2.5" fill="var(--color-warning)" />
-          </svg>
-        )
-      },
-      {
-        value: 'stat',
-        label: 'Stat Card',
-        icon: <TrendingUp size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <text
-              x="12"
-              y="24"
-              fill="var(--color-text-primary)"
-              fontSize="14"
-              fontWeight="bold"
-              fontFamily="sans-serif"
-            >
-              42.5K
-            </text>
-            <path
-              d="M 12 36 L 30 28 L 50 32 L 68 22"
-              stroke="var(--color-success)"
-              strokeWidth="1.5"
-              fill="none"
-            />
-          </svg>
-        )
-      }
+      item(
+        'auto',
+        'Auto-detect',
+        'Picks a chart from the shape of the result',
+        <Sparkles size={ICON} />,
+        'suggest'
+      ),
+      item(
+        'timeseries',
+        'Time series',
+        'Values over time on a real time axis',
+        <TrendingUp size={ICON} />,
+        'graph trend'
+      ),
+      item(
+        'stat',
+        'Stat',
+        'One big number with an optional sparkline and change',
+        <TrendingUp size={ICON} />,
+        'single value kpi metric'
+      ),
+      item(
+        'table',
+        'Table',
+        'The rows as they come, with value mappings',
+        <Table size={ICON} />,
+        'grid rows'
+      )
     ]
   },
   {
-    name: 'Line & Area',
+    name: 'Lines & areas',
     items: [
-      {
-        value: 'line',
-        label: 'Line chart',
-        icon: <LineChart size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <line
-              x1="10"
-              y1="12"
-              x2="70"
-              y2="12"
-              stroke="color-mix(in srgb, var(--color-border) 40%, transparent)"
-              strokeWidth="0.75"
-            />
-            <line
-              x1="10"
-              y1="24"
-              x2="70"
-              y2="24"
-              stroke="color-mix(in srgb, var(--color-border) 40%, transparent)"
-              strokeWidth="0.75"
-            />
-            <line
-              x1="10"
-              y1="36"
-              x2="70"
-              y2="36"
-              stroke="color-mix(in srgb, var(--color-border) 40%, transparent)"
-              strokeWidth="0.75"
-            />
-            <path
-              d="M 15 32 L 32 16 L 48 26 L 65 10"
-              stroke="var(--color-accent)"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        )
-      },
-      {
-        value: 'smoothline',
-        label: 'Smooth line chart',
-        icon: <LineChart size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <path
-              d="M 15 34 C 28 34 32 14 48 24 C 58 30 60 12 68 12"
-              stroke="var(--color-accent)"
-              strokeWidth="1.5"
-              fill="none"
-              strokeLinecap="round"
-            />
-          </svg>
-        )
-      },
-      {
-        value: 'area',
-        label: 'Area chart',
-        icon: <LineChart size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <path
-              d="M 15 38 L 32 20 L 50 28 L 65 14 L 65 38 Z"
-              fill="color-mix(in srgb, var(--color-accent) 25%, transparent)"
-            />
-            <path
-              d="M 15 38 L 32 20 L 50 28 L 65 14"
-              stroke="var(--color-accent)"
-              strokeWidth="1.5"
-              fill="none"
-            />
-          </svg>
-        )
-      },
-      {
-        value: 'stackedarea',
-        label: 'Stacked area',
-        icon: <LineChart size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <path
-              d="M 15 38 L 35 28 L 55 32 L 68 25 L 68 38 Z"
-              fill="color-mix(in srgb, var(--color-warning) 30%, transparent)"
-            />
-            <path
-              d="M 15 28 L 35 16 L 55 20 L 68 12 L 68 25 L 55 32 L 35 28 L 15 38 Z"
-              fill="color-mix(in srgb, var(--color-accent) 30%, transparent)"
-            />
-          </svg>
-        )
-      }
+      item('line', 'Line', 'Series over categories joined by lines', <LineChart size={ICON} />),
+      item(
+        'smoothline',
+        'Smooth line',
+        'A line chart with curved segments',
+        <LineChart size={ICON} />,
+        'spline curve'
+      ),
+      item('area', 'Area', 'A line chart filled to the axis', <AreaChart size={ICON} />),
+      item(
+        'stackedarea',
+        'Stacked area',
+        'Areas stacked on each other to show the total',
+        <AreaChart size={ICON} />
+      ),
+      item(
+        'stackedarea100',
+        'Stacked area 100%',
+        'Each series as a share of the total',
+        <AreaChart size={ICON} />,
+        'percent'
+      ),
+      item(
+        'steppedarea',
+        'Stepped area',
+        'Values that hold until the next change',
+        <AreaChart size={ICON} />,
+        'step'
+      ),
+      item(
+        'stackedsteppedarea',
+        'Stacked stepped',
+        'Stepped areas stacked on each other',
+        <AreaChart size={ICON} />,
+        'step'
+      ),
+      item(
+        'stackedsteppedarea100',
+        'Stepped 100%',
+        'Stepped areas as shares of the total',
+        <AreaChart size={ICON} />,
+        'step percent'
+      ),
+      item(
+        'combo',
+        'Combo',
+        'Bars and lines on one axis, alternating per series',
+        <BarChart3 size={ICON} />,
+        'mixed bar line'
+      )
     ]
   },
   {
-    name: 'Column & Bar',
+    name: 'Bars & columns',
     items: [
-      {
-        value: 'column',
-        label: 'Column chart',
-        icon: <BarChart2 size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <rect x="16" y="24" width="10" height="16" fill="var(--color-accent)" rx="1" />
-            <rect x="35" y="14" width="10" height="26" fill="var(--color-accent)" rx="1" />
-            <rect x="54" y="20" width="10" height="20" fill="var(--color-accent)" rx="1" />
-          </svg>
-        )
-      },
-      {
-        value: 'stackedcolumn',
-        label: 'Stacked column',
-        icon: <BarChart2 size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <rect x="18" y="26" width="12" height="12" fill="var(--color-warning)" rx="1" />
-            <rect x="18" y="14" width="12" height="11" fill="var(--color-accent)" rx="1" />
-            <rect x="50" y="22" width="12" height="16" fill="var(--color-warning)" rx="1" />
-            <rect x="50" y="10" width="12" height="11" fill="var(--color-accent)" rx="1" />
-          </svg>
-        )
-      },
-      {
-        value: 'bar',
-        label: 'Bar chart',
-        icon: <BarChart2 size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <rect x="12" y="12" width="36" height="8" fill="var(--color-accent)" rx="1" />
-            <rect x="12" y="24" width="54" height="8" fill="var(--color-accent)" rx="1" />
-            <rect x="12" y="36" width="28" height="8" fill="var(--color-accent)" rx="1" />
-          </svg>
-        )
-      }
+      item(
+        'column',
+        'Column',
+        'Vertical bars per category',
+        <BarChart2 size={ICON} />,
+        'bar chart'
+      ),
+      item(
+        'stackedcolumn',
+        'Stacked column',
+        'Columns stacked per category',
+        <BarChart2 size={ICON} />
+      ),
+      item(
+        'stackedcolumn100',
+        'Column 100%',
+        'Stacked columns as shares of the total',
+        <BarChart2 size={ICON} />,
+        'percent'
+      ),
+      item(
+        'bar',
+        'Bar',
+        'Horizontal bars, good for long labels',
+        <BarChart3 size={ICON} />,
+        'horizontal'
+      ),
+      item(
+        'stackedbar',
+        'Stacked bar',
+        'Horizontal bars stacked per category',
+        <BarChart3 size={ICON} />,
+        'horizontal'
+      ),
+      item(
+        'stackedbar100',
+        'Bar 100%',
+        'Stacked bars as shares of the total',
+        <BarChart3 size={ICON} />,
+        'horizontal percent'
+      )
     ]
   },
   {
-    name: 'Pie & Gauge',
+    name: 'Single value & gauges',
     items: [
-      {
-        value: 'pie',
-        label: 'Pie chart',
-        icon: <PieChart size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <path d="M 40 24 L 40 8 A 16 16 0 0 1 54 32 Z" fill="var(--color-accent)" />
-            <path d="M 40 24 L 54 32 A 16 16 0 1 1 40 8 Z" fill="var(--color-warning)" />
-          </svg>
-        )
-      },
-      {
-        value: 'doughnut',
-        label: 'Doughnut chart',
-        icon: <PieChart size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <path d="M 40 24 L 40 8 A 16 16 0 1 1 24 24 Z" fill="var(--color-accent)" />
-            <path d="M 40 24 L 24 24 A 16 16 0 0 1 40 8 Z" fill="var(--color-warning)" />
-            <circle cx="40" cy="24" r="8" fill="var(--color-bg-surface)" />
-          </svg>
-        )
-      },
-      {
-        value: 'gauge',
-        label: 'Gauge chart',
-        icon: <Sliders size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <path
-              d="M 22 34 A 20 20 0 1 1 58 34"
-              stroke="var(--color-border)"
-              strokeWidth="4"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <path
-              d="M 22 34 A 20 20 0 0 1 50 18"
-              stroke="var(--color-accent)"
-              strokeWidth="4"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <line
-              x1="40"
-              y1="34"
-              x2="48"
-              y2="20"
-              stroke="var(--color-text-primary)"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-          </svg>
-        )
-      }
+      item(
+        'gauge',
+        'Gauge',
+        'One value on a dial, colored by thresholds',
+        <Gauge size={ICON} />,
+        'dial meter'
+      ),
+      item(
+        'bargauge',
+        'Bar gauge',
+        'One bar per row, filled toward a max',
+        <Rows3 size={ICON} />,
+        'progress lcd'
+      )
     ]
   },
   {
-    name: 'Tables & Logs',
+    name: 'Parts of a whole',
     items: [
-      {
-        value: 'table',
-        label: 'Data Table',
-        icon: <Sliders size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <rect x="12" y="10" width="56" height="8" fill="var(--color-bg-panel)" rx="1" />
-            <line x1="12" y1="24" x2="68" y2="24" stroke="var(--color-border)" strokeWidth="1" />
-            <line x1="12" y1="34" x2="68" y2="34" stroke="var(--color-border)" strokeWidth="1" />
-          </svg>
-        )
-      },
-      {
-        value: 'logs',
-        label: 'Log Viewer',
-        icon: <Sliders size={14} />,
-        svg: (
-          <svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 80 48"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect
-              width="80"
-              height="48"
-              fill="var(--color-bg-surface)"
-              rx="4"
-              stroke="var(--color-border)"
-              strokeWidth="1"
-            />
-            <rect x="12" y="12" width="4" height="4" fill="var(--color-error)" />
-            <rect x="20" y="13" width="40" height="2" fill="var(--color-text-muted)" />
-            <rect x="12" y="22" width="4" height="4" fill="var(--color-warning)" />
-            <rect x="20" y="23" width="48" height="2" fill="var(--color-text-muted)" />
-            <rect x="12" y="32" width="4" height="4" fill="var(--color-success)" />
-            <rect x="20" y="33" width="32" height="2" fill="var(--color-text-muted)" />
-          </svg>
-        )
-      }
+      item('pie', 'Pie', 'Slices of a total', <PieChart size={ICON} />),
+      item(
+        'doughnut',
+        'Donut',
+        'A pie with a hole in the middle',
+        <PieChart size={ICON} />,
+        'doughnut ring'
+      ),
+      item('treemap', 'Treemap', 'Nested rectangles sized by value', <LayoutGrid size={ICON} />),
+      item(
+        'funnel',
+        'Funnel',
+        'Stages that narrow, like a sales pipeline',
+        <Filter size={ICON} />,
+        'conversion'
+      )
+    ]
+  },
+  {
+    name: 'Status over time',
+    items: [
+      item(
+        'statetimeline',
+        'State timeline',
+        'How states change over time, one row per item',
+        <GanttChart size={ICON} />,
+        'status gantt uptime discrete'
+      ),
+      item(
+        'statushistory',
+        'Status history',
+        'A grid of states, one cell per time and item',
+        <Grid3x3 size={ICON} />,
+        'status grid periodic'
+      ),
+      item(
+        'heatmap',
+        'Heatmap',
+        'A grid colored by how big each value is',
+        <Grid3x3 size={ICON} />,
+        'matrix density'
+      )
+    ]
+  },
+  {
+    name: 'Distribution & correlation',
+    items: [
+      item(
+        'histogram',
+        'Histogram',
+        'How values spread across buckets',
+        <BarChart2 size={ICON} />,
+        'distribution bins buckets'
+      ),
+      item(
+        'scatter',
+        'Scatter (XY)',
+        'Points by two numbers, with bubbles and trend lines',
+        <ScatterChart size={ICON} />,
+        'xy bubble correlation regression'
+      ),
+      item(
+        'radar',
+        'Radar',
+        'Several measures per item on spokes',
+        <Radar size={ICON} />,
+        'spider web'
+      )
+    ]
+  },
+  {
+    name: 'Financial',
+    items: [
+      item(
+        'candlestick',
+        'Candlestick',
+        'Open, high, low and close per period, with volume',
+        <CandlestickChart size={ICON} />,
+        'ohlc stock price'
+      )
+    ]
+  },
+  {
+    name: 'Text & logs',
+    items: [
+      item(
+        'logs',
+        'Logs',
+        'Log lines colored by level',
+        <ScrollText size={ICON} />,
+        'events messages'
+      ),
+      item('text', 'Text', 'Markdown text', <Type size={ICON} />, 'markdown note')
     ]
   }
 ];
+
+/** Every picker item, in picker order. */
+export const ALL_CHART_ITEMS: ChartItem[] = CHART_CATEGORIES.flatMap(c => c.items);
+
+/** Types a saved widget may carry that the picker lists under the type they draw as. */
+const ALIASES: Partial<Record<DashboardWidgetType, DashboardWidgetType>> = {
+  pie3d: 'pie',
+  xy: 'scatter',
+  metric: 'stat'
+};
+
+/** The picker item that stands for a type. */
+export function chartItemFor(type: DashboardWidgetType): ChartItem {
+  const target = ALIASES[type] ?? type;
+  return ALL_CHART_ITEMS.find(i => i.value === target) ?? ALL_CHART_ITEMS[0];
+}
+
+/** Picker items whose label, description or keywords hold every word of the query. */
+export function searchChartItems(query: string): ChartItem[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return ALL_CHART_ITEMS;
+  return ALL_CHART_ITEMS.filter(i => {
+    const hay = `${i.label} ${i.description} ${i.keywords ?? ''} ${i.value}`.toLowerCase();
+    return words.every(w => hay.includes(w));
+  });
+}

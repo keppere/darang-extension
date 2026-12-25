@@ -3,6 +3,8 @@ import type { ChartBuilderContext, ChartDataValue } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue, formatDateAxisLabel } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
+import { thresholdAxisBounds, withThresholds, type ThresholdScale } from './thresholdSeries';
 
 export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsOption {
   const {
@@ -29,6 +31,13 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
   const isTimeSeriesAxis = effectiveType === 'timeseries';
   const is100Percent = ['stackedarea100', 'stackedsteppedarea100'].includes(effectiveType);
 
+  const isStacked =
+    ['stackedarea', 'stackedarea100', 'stackedsteppedarea', 'stackedsteppedarea100'].includes(
+      effectiveType
+    ) || !!options?.stacked;
+  const thresholdScale: ThresholdScale = is100Percent ? 'percent' : isStacked ? 'stacked' : 'plain';
+  const stepBounds = thresholdAxisBounds(ctx, yCols, thresholdScale);
+
   const series = yCols.map((col, i) => {
     const color = getSeriesColor(col, i);
     return {
@@ -40,12 +49,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
       step: ['steppedarea', 'stackedsteppedarea', 'stackedsteppedarea100'].includes(effectiveType)
         ? ('start' as const)
         : undefined,
-      stack:
-        ['stackedarea', 'stackedarea100', 'steppedarea', 'stackedsteppedarea100'].includes(
-          effectiveType
-        ) || options?.stacked
-          ? 'total'
-          : undefined,
+      stack: isStacked ? 'total' : undefined,
       areaStyle:
         [
           'area',
@@ -81,11 +85,11 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
         }
       },
       data: rows.map(r => {
-        const yVal = Number(r[col]);
-        let finalY = isNaN(yVal) ? 0 : yVal;
+        // An empty or non-numeric cell is a gap in the line (joined or not by plotNullValues), never a zero.
+        let finalY = toNumberOrNull(r[col]);
 
-        if (is100Percent) {
-          const rowSum = yCols.reduce((sum, c) => sum + Math.abs(Number(r[c]) || 0), 0);
+        if (is100Percent && finalY !== null) {
+          const rowSum = yCols.reduce((sum, c) => sum + Math.abs(toNumberOrNull(r[c]) ?? 0), 0);
           finalY = rowSum === 0 ? 0 : (finalY / rowSum) * 100;
         }
 
@@ -96,6 +100,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
       })
     };
   });
+  const seriesWithThresholds = withThresholds(series, ctx, 'yAxis', yCols, thresholdScale);
 
   return {
     ...baseOption,
@@ -157,8 +162,8 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
       nameTextStyle: axisTitleStyle(options),
       inverse: !!options?.vAxisInvert,
       splitNumber: options?.gridlineCount || undefined,
-      min: options?.min !== undefined ? options.min : undefined,
-      max: is100Percent ? 100 : options?.max !== undefined ? options.max : undefined,
+      min: options?.min !== undefined ? options.min : stepBounds.min,
+      max: is100Percent ? 100 : options?.max !== undefined ? options.max : stepBounds.max,
       axisLabel: {
         color: options?.textColor || 'var(--color-text-muted)',
         fontSize: 10,
@@ -177,7 +182,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
         }
       }
     },
-    series
+    series: seriesWithThresholds
   };
 }
 
@@ -202,6 +207,8 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
       ? yAxisColumns
       : [fields.find(f => f.name !== xCol)?.name || fields[0]?.name || ''];
 
+  const stepBounds = thresholdAxisBounds(ctx, yCols);
+
   const series = yCols.map((col, index) => {
     const comboType = index % 2 === 0 ? ('bar' as const) : ('line' as const);
     const color = getSeriesColor(col, index);
@@ -209,10 +216,7 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
       name: col,
       type: comboType,
       smooth: !!options?.smooth,
-      data: rows.map(r => {
-        const yVal = Number(r[col]);
-        return isNaN(yVal) ? 0 : yVal;
-      }),
+      data: rows.map(r => toNumberOrNull(r[col])),
       showSymbol: comboType === 'line' ? options?.showPoints !== false : undefined,
       symbolSize:
         comboType === 'line'
@@ -260,8 +264,8 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
       nameTextStyle: axisTitleStyle(options),
       inverse: !!options?.vAxisInvert,
       splitNumber: options?.gridlineCount || undefined,
-      min: options?.min !== undefined ? options.min : undefined,
-      max: options?.max !== undefined ? options.max : undefined,
+      min: options?.min !== undefined ? options.min : stepBounds.min,
+      max: options?.max !== undefined ? options.max : stepBounds.max,
       axisLabel: {
         color: options?.textColor || 'var(--color-text-muted)',
         fontSize: 10,
@@ -279,6 +283,6 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
         }
       }
     },
-    series
+    series: withThresholds(series, ctx, 'yAxis', yCols)
   };
 }
