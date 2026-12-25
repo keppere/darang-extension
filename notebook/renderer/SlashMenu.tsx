@@ -26,6 +26,7 @@ import {
   PAGE_SLASH_COMMANDS,
   filterPageSlashCommands
 } from '@ext/notebook/renderer/pageSlashCommands';
+import { filterExtensionBlockCommands } from '@ext/notebook/renderer/extensionBlockCommands';
 import { filterTableSlashCommands } from '@ext/notebook/renderer/tableActions';
 
 export interface SlashCommandItem {
@@ -230,14 +231,16 @@ export function matchSlashCommands(
 export function filterSlashCommands(query: string, editor?: Editor | null): SlashCommandItem[] {
   const baseMatches = matchSlashCommands(BASE_SLASH_COMMANDS, query);
   const pageMatches = filterPageSlashCommands(query, editor);
+  const extensionMatches = filterExtensionBlockCommands(query, editor);
   const emojiMatches = filterEmojiSlashCommands(query, editor);
   const colorMatches = filterColorSlashCommands(query, editor);
+  const laterMatches = [...extensionMatches, ...emojiMatches, ...colorMatches];
 
   // Place `Page` right after `Text` so it is reachable without scrolling in `+` and `/`.
   const mergedBlocks =
     baseMatches[0]?.id === 'text'
-      ? [baseMatches[0], ...pageMatches, ...baseMatches.slice(1), ...emojiMatches, ...colorMatches]
-      : [...pageMatches, ...baseMatches, ...emojiMatches, ...colorMatches];
+      ? [baseMatches[0], ...pageMatches, ...baseMatches.slice(1), ...laterMatches]
+      : [...pageMatches, ...baseMatches, ...laterMatches];
 
   const rankedBlocks = rankSlashCommands(mergedBlocks, query);
   if (editor?.isActive('table')) {

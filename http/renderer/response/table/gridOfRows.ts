@@ -1,11 +1,14 @@
 import type { FieldInfo } from '@shared/types/query.types';
-import type { ReplyRows } from '@ext/http/shared/replyTable';
+import type { ReplyRows, TableCell } from '@ext/http/shared/replyTable';
 import { kindsIn, shownValue } from '@ext/http/shared/tableValues';
 
 export type GridRow = Record<string, unknown>;
 
 /** The rows as the host's grid and export take them. */
-export function gridOfRows({ columns, rows }: ReplyRows): { fields: FieldInfo[]; rows: GridRow[] } {
+export function gridOfRows(
+  { columns, rows }: ReplyRows,
+  toValue: (cell: TableCell) => unknown = shownValue
+): { fields: FieldInfo[]; rows: GridRow[] } {
   const fields = columns.map((name, index): FieldInfo => {
     const kinds = [...kindsIn(rows, index)];
     return {
@@ -21,7 +24,7 @@ export function gridOfRows({ columns, rows }: ReplyRows): { fields: FieldInfo[];
     // Without a prototype: a reply can have a key such as `constructor` in some rows only.
     const gridRow: GridRow = Object.create(null);
     row.forEach((cell, index) => {
-      if (cell !== undefined) gridRow[columns[index]] = shownValue(cell);
+      if (cell !== undefined) gridRow[columns[index]] = toValue(cell);
     });
     return gridRow;
   });

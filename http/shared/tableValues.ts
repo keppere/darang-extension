@@ -67,3 +67,12 @@ export function rowsAsJson({ columns, rows }: ReplyRows, format: 'json' | 'jsonl
   if (format === 'jsonl') return lines.map(line => `${line}\n`).join('');
   return lines.length === 0 ? '[]\n' : `[\n  ${lines.join(',\n  ')}\n]\n`;
 }
+
+/** For a chart: a number is one, unless a JavaScript number would lose digits of a whole one, such as an id. */
+export function chartValue(cell: TableCell): string | number | boolean | null | undefined {
+  const shown = shownValue(cell);
+  if (typeof shown !== 'string' || valueOf(cell).kind !== 'number') return shown;
+  const number = Number(shown);
+  const losesDigits = Number.isInteger(number) && !Number.isSafeInteger(number);
+  return Number.isFinite(number) && !losesDigits ? number : shown;
+}

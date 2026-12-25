@@ -20,14 +20,22 @@ export interface ExportSession {
 export const useExportStore = create<{ session?: ExportSession }>(() => ({}));
 
 /** The text as it is on screen. Unless something is unsaved, it is there already. */
-function textOf(collectionId: string): Pick<ExportSession, 'name' | 'content'> | undefined {
+export function collectionTextOf(
+  collectionId: string
+): Pick<ExportSession, 'name' | 'content'> | undefined {
   const open = getOpenCollection(collectionId);
   if (open) {
-    const content = hasUnsavedEdits(open) ? serializeCollection(open.collection) : open.baseText;
-    return { name: open.name, content };
+    const isStored = !hasUnsavedEdits(open) && open.baseText !== '';
+    return {
+      name: open.name,
+      content: isStored ? open.baseText : serializeCollection(open.collection)
+    };
   }
   const document = getCloudSyncState().documents.find(({ id }) => id === collectionId);
-  return document && { name: document.name, content: document.content ?? '' };
+  if (!document) return undefined;
+  // An empty text is a collection nothing was saved to yet.
+  const content = document.content || serializeCollection(emptyCollection());
+  return { name: document.name, content };
 }
 
 /** Changes the export `from` is an earlier state of, or nothing when that was closed. */
@@ -38,14 +46,9 @@ function patch(from: ExportSession, change: Partial<ExportSession>): void {
 }
 
 export async function openExport(collectionId: string): Promise<void> {
-  const text = textOf(collectionId);
+  const text = collectionTextOf(collectionId);
   if (!text || useExportStore.getState().session?.isSaving) return;
-  // An empty text is a collection nothing was saved to yet.
-  const session: ExportSession = {
-    id: crypto.randomUUID(),
-    name: text.name,
-    content: text.content || serializeCollection(emptyCollection())
-  };
+  const session: ExportSession = { id: crypto.randomUUID(), ...text };
   useExportStore.setState({ session });
   try {
     patch(session, { check: await httpApi.checkExport(session.content) });

@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import type { DashboardWidget } from '@shared/types/query.types';
+import { useDocumentVisible } from './useDocumentVisible';
 import { parseRefreshIntervalMs, withJitter, isStale } from './refreshSchedule';
 
 export interface UseWidgetRefreshOptions {
@@ -26,28 +27,10 @@ export function useWidgetRefresh({
     new Map()
   );
 
-  const [isDocVisible, setIsDocVisible] = useState(() =>
-    typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true
-  );
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-
-    const handleVisibilityChange = () => {
-      setIsDocVisible(document.visibilityState !== 'hidden');
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, []);
-
+  const isDocVisible = useDocumentVisible();
   const isEnabled = isTabActive && isDocVisible;
 
-  const wasPausedRef = useRef(
-    !isTabActive || (typeof document !== 'undefined' && document.visibilityState === 'hidden')
-  );
+  const wasPausedRef = useRef(!isEnabled);
 
   // Derive schedule key from widget ids and intervals so other widget property changes don't reset timers
   const scheduleKey = widgets.map(w => `${w.id}:${w.refreshInterval || 'off'}`).join('|');

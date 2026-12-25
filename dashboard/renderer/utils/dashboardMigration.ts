@@ -1,4 +1,8 @@
-import type { DashboardDocument, DashboardVariable } from '@shared/types/query.types';
+import type {
+  DashboardDocument,
+  DashboardVariable,
+  DashboardWidget
+} from '@shared/types/query.types';
 
 /** The version `createDashboard` writes and `migrateDashboardDocument` upgrades to. */
 export const CURRENT_DASHBOARD_VERSION = 2;
@@ -49,10 +53,13 @@ export function withExplicitSources(doc: DashboardDocument): DashboardDocument {
   const fillVariable = (variable: DashboardVariable): DashboardVariable =>
     variable.type === 'query' ? fill(variable) : variable;
 
+  const fillWidget = (widget: DashboardWidget): DashboardWidget =>
+    widget.source ? widget : fill(widget);
+
   return {
     ...doc,
     metadata: { ...doc.metadata, sourcesExplicit: true },
     variables: doc.variables?.map(fillVariable),
-    widgets: doc.widgets.map(fill)
+    widgets: doc.widgets.map(fillWidget)
   };
 }

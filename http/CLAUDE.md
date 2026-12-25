@@ -119,6 +119,18 @@ their tabs.
 - A name an import refers to and does not define is the reader's: no secret moved out of it takes that name.
 - Main reads a file for an import only from its own dialog; the window sends text, never a path. A cURL command with values is filled in
   and copied by main.
+- **A collection's folder is changed, and read, only by a user's action that showed the changes first** (`shared/folder/`, `main/folder/`,
+  `renderer/folder/`). The files are read and written in the engine's process. The window names a folder by a pick or by its collection, and
+  main never takes a path from it. The link and its base are this device's (`http_folder_links`).
+  - One file per request, a directory with a `folder.yaml` per folder, `collection.yaml` at the top. Order is a number in each file with gaps
+    between, so an added or moved request changes its own file only. A file keeps its name, also one a person gave it, until its item is renamed.
+  - A file whose content is the same as Darang's is not rewritten, so its comments stay. A changed one is written anew, without them.
+  - One file that cannot be read stops all of it, with its name. A missing `collection.yaml` or `folder.yaml` is a problem, never a deletion.
+    Links are not followed, YAML aliases and tags are refused.
+  - The merge is by request, with the last common state as its base, and does not decide by chance: what contradicts is asked about. After a
+    write the base is what Darang had, after a read what the folder had, so that the other side's changes stay changes.
+  - `planWrite` reads its own result back before anything is written. Only files that were read as items are ever removed.
+  - A credential in a file that would be written stops the write until it is confirmed by its key. A device path is written as an empty one.
 - **The assistant sends only what the user could predict.** Its tools (`main/ai/`) go through `sendUnattended`, which shows the filled-in
   request, secrets masked, to the host's gate before a token is asked for. `assistantPolicy.ts` rates it: another origin than the
   environment's is `destructive` whatever the method. A redirect to any other origin is not followed, and a question of the engine is answered with
@@ -149,4 +161,11 @@ their tabs.
   out a body where that is not certain, or that was not read whole. Every way in goes through it, an import too, and through a size limit.
 - A new list on a request is optional in the reader, and `emptyLists` starts it for new requests: two devices that each add a first entry
   then merge. An entry of an unknown kind, or whose operator is not one of its kind, stays `unsupported` as it was written.
+- **Other documents name a request by its ids, and hold nothing else of it** (`shared/blocks/`): a notebook block and a dashboard widget. The
+  request is read from its saved collection each time. What is gone is named on screen, and the ids stay.
+- **A notebook block sends only when its Send is clicked**, through `sends.store.ts` under a key of its own, so every question is asked as in
+  the request's tab.
+- **A widget only reads, and never asks.** `main/widgetRows.ts` judges the filled-in request: GET or HEAD without a header that overrides
+  the method, to an origin the environment knows. Anything else is refused with a reason, which `rowsProblem.ts` words. Its sends are not in
+  the history, capture nothing, and leave no reply behind.
 - No other API client's product name in code, UI text, tests or fixtures.
