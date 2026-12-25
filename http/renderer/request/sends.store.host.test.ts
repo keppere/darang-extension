@@ -4,13 +4,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HttpReply, HttpSendOutcome } from '@ext/http/shared/send.types';
 
 const { httpApi } = vi.hoisted(() => ({
-  httpApi: { send: vi.fn(), answer: vi.fn(), cancel: vi.fn(), discard: vi.fn() }
+  httpApi: {
+    send: vi.fn(),
+    answer: vi.fn(),
+    cancel: vi.fn(),
+    discard: vi.fn(),
+    checkScripts: vi.fn(),
+    allowScripts: vi.fn()
+  }
 }));
 vi.mock('../http.api', () => ({ httpApi }));
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
 vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm } }));
 
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
+import { useScriptReviews } from './scripts/scriptReview.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { answerSend, cancelSend, dropSends, startSend, useRequestSend } from './sends.store';
 
@@ -101,6 +109,50 @@ it('drops the requests of one collection only', async () => {
   expect(now(other).ended).toBeDefined();
   expect(httpApi.discard).toHaveBeenCalledExactlyOnceWith(['one']);
   dropSends('c10');
+});
+
+describe('a script from elsewhere', () => {
+  const scripted = { ...request, name: 'Log in', scripts: { before: { text: 'theirs()' } } };
+  const question = () => useScriptReviews.getState().waiting[0];
+
+  beforeEach(() => {
+    httpApi.checkScripts.mockResolvedValue([false]);
+    httpApi.send.mockResolvedValue(reply('one'));
+  });
+
+  it('is asked about first, and a no sends nothing', async () => {
+    const sending = startSend(ref, scripted);
+    await vi.waitFor(() => expect(question()).toBeDefined());
+    expect(question().scripts).toEqual([
+      { phase: 'before', text: 'theirs()', requestNames: ['Log in'] }
+    ]);
+    expect(httpApi.send).not.toHaveBeenCalled();
+    question().answer(false);
+    await sending;
+    expect(httpApi.allowScripts).not.toHaveBeenCalled();
+    expect(httpApi.send).not.toHaveBeenCalled();
+    expect(now()).toEqual({});
+  });
+
+  it('is allowed before the request is sent, but not sent once the request was let go of', async () => {
+    const sending = startSend(ref, scripted);
+    await vi.waitFor(() => expect(question()).toBeDefined());
+    question().answer(true);
+    await sending;
+    expect(httpApi.allowScripts).toHaveBeenCalledExactlyOnceWith(['theirs()']);
+    expect(httpApi.send.mock.lastCall?.[0]).toMatchObject({ scripts: scripted.scripts });
+    expect(httpApi.allowScripts.mock.invocationCallOrder[0]).toBeLessThan(
+      httpApi.send.mock.invocationCallOrder[0]
+    );
+
+    httpApi.send.mockClear();
+    const dropped = startSend(ref, scripted);
+    await vi.waitFor(() => expect(question()).toBeDefined());
+    dropSends('c1');
+    question().answer(true);
+    await dropped;
+    expect(httpApi.send).not.toHaveBeenCalled();
+  });
 });
 
 describe('production', () => {

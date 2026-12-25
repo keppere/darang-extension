@@ -18,7 +18,7 @@ vi.mock('../http.api', () => ({ httpApi: {} }));
 
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { emptyCollection, serializeCollection } from '@ext/http/shared/collectionDocument';
-import { addRequest, editRequestItem } from '@ext/http/shared/collectionEdits';
+import { addRequest, editRequestItem, editScript } from '@ext/http/shared/collectionEdits';
 import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
 import {
   editCollection,
@@ -87,6 +87,11 @@ it('keeps the environment a collection has, and the request when there is no col
 it('asks before a tab is closed whose request has only a sign-in', () => {
   const from = scratch();
   expect(isScratchWorthKeeping(from.collectionId)).toBe(false);
+  const scripted = scratch();
+  editCollection(scripted.collectionId, now =>
+    editScript(now, scripted.requestId, 'after', 'check()')
+  );
+  expect(isScratchWorthKeeping(scripted.collectionId)).toBe(true);
   const place = { collectionId: from.collectionId, itemId: from.requestId };
   changeCredential(place, { kind: 'bearer', token: '' }, 'sk-live-1');
   expect(isScratchWorthKeeping(from.collectionId)).toBe(true);
@@ -106,12 +111,13 @@ it('opens a request also when the device has no room to remember it', () => {
   }
 });
 
-it('takes the checks, captured values and examples along, or leaves the request where it is', async () => {
+it('takes the checks, captured values, scripts and examples along, or leaves the request where it is', async () => {
   const from = scratch({ url: 'https://a.test' });
   const example = { id: 'e', name: 'E', status: 200, statusText: '', headers: [], body: 'x' };
   const lists = {
     checks: [{ kind: 'time' as const, id: 'k', expected: '1' }],
     captures: [{ kind: 'header' as const, id: 'c', variable: 'v', name: 'X' }],
+    scripts: { before: { text: 'x()' } },
     examples: [example]
   };
   editCollection(from.collectionId, now =>

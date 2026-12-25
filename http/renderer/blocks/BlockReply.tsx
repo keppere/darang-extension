@@ -1,11 +1,10 @@
-import { NOT_ALLOWED_TEXT } from '@ext/http/shared/scripts/scriptTexts';
 import { formatBytesKB } from '@host/renderer/platform';
 import { redirectStopText } from '@ext/http/shared/redirectStopText';
 import { totalTimeOf, type HttpReply } from '@ext/http/shared/send.types';
 import type { SendResult } from '../request/sends.store';
 import { BodyPanel } from '../response/body/BodyPanel';
 import { checksLabelOf } from '../response/checksLabel';
-import { Failure, Problems } from '../response/NoReply';
+import { Failure, Problems, ScriptsNotAllowed } from '../response/NoReply';
 import { Notice } from '../response/Notice';
 import {
   bodyProblemText,
@@ -43,16 +42,16 @@ function Reply({ reply }: { reply: HttpReply }) {
 }
 
 /** What a block's last send brought. */
-export function BlockReply({ result }: { result: SendResult }) {
+export function BlockReply({ result, onSend }: { result: SendResult; onSend: () => void }) {
   switch (result.kind) {
     case 'reply':
       return <Reply reply={result.reply} />;
     case 'failed':
-      return <Failure message={result.message} hops={result.hops} />;
+      return <Failure message={result.message} hops={result.hops} scripts={result.scripts} />;
     case 'problems':
       return <Problems problems={result.problems} />;
     case 'scripts-not-allowed':
-      return <Failure message={`Nothing was sent. ${NOT_ALLOWED_TEXT}`} hops={[]} />;
+      return <ScriptsNotAllowed onSend={onSend} />;
     default:
       return result satisfies never;
   }

@@ -6,6 +6,7 @@ import type {
   HttpRequestItem,
   HttpRequestTemplate
 } from './collection.types';
+import type { ScriptPhase } from './scripts/script.types';
 
 /**
  * Edits of a collection. Each returns a new one, or the same object when there is nothing to change, and touches only the
@@ -13,12 +14,16 @@ import type {
  */
 
 /**
- * What a new request starts with. The lists are there from the start: one that two devices each begin is one device's list
- * after a merge.
+ * What a new request starts with. The lists and the scripts are there from the start: a list that two devices each begin
+ * is one device's list after a merge.
  */
-export const emptyLists = (): Pick<HttpRequestItem, 'checks' | 'captures' | 'examples'> => ({
+export const emptyLists = (): Pick<
+  HttpRequestItem,
+  'checks' | 'captures' | 'scripts' | 'examples'
+> => ({
   checks: [],
   captures: [],
+  scripts: {},
   examples: []
 });
 
@@ -105,7 +110,7 @@ export function addRequest(collection: HttpCollection, request: NewItem): HttpCo
   return withItems(collection, [...collection.items, item]);
 }
 
-/** The checks, captured values or examples of a request. */
+/** The checks, captured values, scripts or examples of a request. */
 export function editRequestItem(
   collection: HttpCollection,
   id: string,
@@ -119,6 +124,18 @@ export function editRequestItem(
     collection.items.map(candidate => (candidate === item ? next : candidate))
   );
 }
+
+/** Changes the text of a script. An emptied one stays, so that two devices still edit the same text. */
+export const editScript = (
+  collection: HttpCollection,
+  id: string,
+  phase: ScriptPhase,
+  text: string
+): HttpCollection =>
+  editRequestItem(collection, id, item => ({
+    ...item,
+    scripts: { ...item.scripts, [phase]: { ...item.scripts?.[phase], text } }
+  }));
 
 /** The variables that requests of a collection capture values for. A secret of the same name would refuse them. */
 export const capturedNames = ({ items }: HttpCollection): string[] =>

@@ -5,6 +5,7 @@ import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpAsk, HttpSendOutcome, HttpSendRequest } from '@ext/http/shared/send.types';
 import { confirmChange, ensureListed, environmentToConfirm } from './confirmChange';
+import { ensureScriptsAllowed } from './scripts/allowScripts';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 
@@ -95,9 +96,9 @@ const starting = new Map<string, symbol>();
 type Sending = Omit<HttpSendRequest, 'sendId'>;
 
 /**
- * Sends a request, unless it is being sent already, or the user keeps it from production. `complete` does what must
- * wait for that answer, and gives the request as it is then sent; its error is shown as the result. What comes of it
- * is in `useRequestSend`.
+ * Sends a request, unless it is being sent already, or the user keeps it from production or its scripts from running.
+ * `complete` does what must wait for those answers, and gives the request as it is then sent; its error is shown as the
+ * result. What comes of it is in `useRequestSend`.
  */
 export async function startSend(
   ref: RequestRef,
@@ -114,7 +115,7 @@ export async function startSend(
     await ensureListed(request);
     const environment = environmentToConfirm(request);
     if (environment && !(await confirmChange(environment, request))) return;
-    if (!isWanted()) return;
+    if (!isWanted() || !(await ensureScriptsAllowed([request], 'send')) || !isWanted()) return;
     if (complete) sending = await complete();
     if (!isWanted()) return;
   } catch (err) {

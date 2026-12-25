@@ -22,6 +22,7 @@ export function sendingOf(
       collectionVariables: collection.variables,
       checks: item.checks,
       captures: item.captures,
+      scripts: item.scripts,
       collectionId: isScratch(collectionId) ? undefined : collectionId,
       name: item.name,
       maxBodyBytes: getReplyLimit()

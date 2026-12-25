@@ -12,9 +12,11 @@ import { CookiesPanel } from './CookiesPanel';
 import { DetailsPanel } from './DetailsPanel';
 import { HeadersPanel } from './HeadersPanel';
 import { Notice } from './Notice';
+import { scriptsLabelOf } from './scriptsLabel';
+import { ScriptsPanel } from './ScriptsPanel';
 import { bodyProblemText, certificateProblemText, formatDuration, statusColor } from './replyTexts';
 
-type Panel = 'body' | 'checks' | 'headers' | 'cookies' | 'details';
+type Panel = 'body' | 'checks' | 'scripts' | 'headers' | 'cookies' | 'details';
 
 interface ReplyViewProps {
   reply: HttpReply;
@@ -25,7 +27,12 @@ interface ReplyViewProps {
 export function ReplyView({ reply, environmentId, requestRef }: ReplyViewProps) {
   const [chosen, setPanel] = useState<Panel>('body');
   const checksLabel = checksLabelOf(reply);
-  const panel = chosen === 'checks' && checksLabel === undefined ? 'body' : chosen;
+  const { scripts = [] } = reply;
+  const scriptsLabel = scriptsLabelOf(scripts);
+  const isGone =
+    (chosen === 'checks' && checksLabel === undefined) ||
+    (chosen === 'scripts' && scriptsLabel === undefined);
+  const panel = isGone ? 'body' : chosen;
   const {
     replyId,
     status,
@@ -50,6 +57,9 @@ export function ReplyView({ reply, environmentId, requestRef }: ReplyViewProps) 
             ...(checksLabel === undefined
               ? []
               : [{ value: 'checks' as const, label: checksLabel }]),
+            ...(scriptsLabel === undefined
+              ? []
+              : [{ value: 'scripts' as const, label: scriptsLabel }]),
             { value: 'headers', label: `Headers (${headers.length})` },
             { value: 'cookies', label: 'Cookies' },
             { value: 'details', label: 'Details' }
@@ -79,6 +89,7 @@ export function ReplyView({ reply, environmentId, requestRef }: ReplyViewProps) 
       {body.problem && <Notice>{bodyProblemText(body.problem)}</Notice>}
       {panel === 'body' && <BodyPanel reply={reply} />}
       {panel === 'checks' && <ChecksPanel checks={reply.checks} captured={reply.captured} />}
+      {panel === 'scripts' && <ScriptsPanel scripts={scripts} />}
       {panel === 'headers' && <HeadersPanel key={replyId} headers={headers} />}
       {panel === 'cookies' && <CookiesPanel key={replyId} environmentId={environmentId} />}
       {panel === 'details' && <DetailsPanel reply={reply} />}

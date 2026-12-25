@@ -13,6 +13,7 @@ import { httpSettingsPage } from './httpSettingsPage';
 import { registerFolders } from './folder/registerFolders';
 import { httpLauncherKind } from './launcher/httpLauncherKind';
 import { registerRuns } from './run/registerRuns';
+import { registerScripts } from './request/scripts/registerScripts';
 import { environmentSidebarSection } from './sidebar/environmentSidebarSection';
 import { registerTransfers } from './transfer/registerTransfers';
 
@@ -39,6 +40,7 @@ export const httpRenderer = defineRendererExtension({
     registerRuns(ctx);
     registerBlocks(ctx);
     registerFolders(ctx);
+    registerScripts(ctx);
     ctx.aiActions.register('draft_http_request', {
       describe: ({ name, method, url }) =>
         `Write the request "${name}": ${method?.toUpperCase() ?? 'GET'} ${url}`,

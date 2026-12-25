@@ -25,7 +25,9 @@ const { api, dialogs } = vi.hoisted(() => ({
     discardRun: vi.fn(async () => {}),
     findRun: vi.fn(),
     readRunReply: vi.fn(),
-    exportRun: vi.fn()
+    exportRun: vi.fn(),
+    checkScripts: vi.fn(async (texts: string[]) => texts.map(() => false)),
+    allowScripts: vi.fn(async () => {})
   },
   dialogs: { alert: vi.fn(), confirm: vi.fn() }
 }));
@@ -57,11 +59,16 @@ vi.mock('@host/renderer/ui', async importOriginal => ({
 import type * as HostUi from '@host/renderer/ui';
 import type { QueryFields } from '../database/QueryFields';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
-import { addFolder, addRequest, editRequest } from '@ext/http/shared/collectionEdits';
+import { addFolder, addRequest, editRequest, editScript } from '@ext/http/shared/collectionEdits';
 import type { HttpRunPage } from '@ext/http/shared/run/run.types';
-import { showCollection, useCollectionsStore } from '../collections/collections.store';
+import {
+  editCollection,
+  showCollection,
+  useCollectionsStore
+} from '../collections/collections.store';
 import { chooseEnvironment } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
+import { useScriptReviews } from '../request/scripts/scriptReview.store';
 import { dropRun, followRun } from './runs.store';
 import { RunTab } from './RunTab';
 
@@ -164,6 +171,56 @@ it('asks once on production, with the counts, and starts nothing after a no', as
   await waitFor(() =>
     expect(screen.getByTestId<HTMLButtonElement>('http-run-start').disabled).toBe(false)
   );
+  expect(api.startRun).not.toHaveBeenCalled();
+});
+
+it('asks once about the scripts of all its requests, and sends them along', async () => {
+  const write = (id: string, text: string) =>
+    editCollection('c1', now => editScript(now, id, 'after', text));
+  write('one', 'first()');
+  write('two', 'second()');
+  write('outside', 'not in this run');
+  show();
+  start();
+  const question = () => useScriptReviews.getState().waiting[0];
+  await waitFor(() => expect(question()).toBeDefined());
+  expect(question()).toMatchObject({
+    purpose: 'run',
+    scripts: [
+      { text: 'first()', requestNames: ['One'] },
+      { text: 'second()', requestNames: ['Two'] }
+    ]
+  });
+  act(() => question().answer(false));
+  await waitFor(() =>
+    expect(screen.getByTestId<HTMLButtonElement>('http-run-start').disabled).toBe(false)
+  );
+  expect(api.startRun).not.toHaveBeenCalled();
+
+  start();
+  await waitFor(() => expect(question()).toBeDefined());
+  act(() => question().answer(true));
+  await screen.findByTestId('http-run-report');
+  expect(api.allowScripts).toHaveBeenCalledExactlyOnceWith(['first()', 'second()']);
+  expect(api.startRun.mock.calls[0][0].requests).toMatchObject([
+    { scripts: { after: { text: 'first()' } } },
+    { scripts: { after: { text: 'second()' } } }
+  ]);
+});
+
+it('starts nothing when a script changed while the question was open', async () => {
+  const write = (text: string) =>
+    editCollection('c1', now => editScript(now, 'one', 'before', text));
+  write('read()');
+  show();
+  start();
+  const question = () => useScriptReviews.getState().waiting[0];
+  await waitFor(() => expect(question()).toBeDefined());
+  act(() => {
+    write('other()');
+    question().answer(true);
+  });
+  expect((await screen.findByRole('alert')).textContent).toContain('was changed while');
   expect(api.startRun).not.toHaveBeenCalled();
 });
 

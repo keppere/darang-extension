@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { HttpCollection, HttpItem, HttpRequestItem } from './collection.types';
 import { parseCollection, serializeCollection } from './collectionDocument';
-import { addRequest, findRequest } from './collectionEdits';
+import { addRequest, editScript, findRequest } from './collectionEdits';
 
 function read(content: string): HttpCollection {
   const parsed = parseCollection(content);
@@ -143,6 +143,30 @@ describe('merging two devices', () => {
     for (const list of [merged.checks, merged.captures, merged.examples]) {
       expect(list?.map(({ id }) => id.split('-')[1]).sort()).toEqual(['a', 'b']);
     }
+  });
+
+  it('merges two edits of one script by character, and the first of each phase', () => {
+    const start = editScript(
+      addRequest(collection(), { id: 'r', name: 'r' }),
+      'r',
+      'before',
+      'one();\ntwo();'
+    );
+    const write = (phase: 'before' | 'after', text: string) => (source: HttpCollection) => {
+      source.items = editScript(source, 'r', phase, text).items;
+    };
+    const both = merge(
+      start,
+      write('before', 'ONE();\ntwo();'),
+      write('before', 'one();\ntwo(2);')
+    );
+    expect(itemIn(both, 'r').scripts?.before?.text).toBe('ONE();\ntwo(2);');
+    const fresh = addRequest(collection(), { id: 'r', name: 'r' });
+    const phases = merge(fresh, write('before', 'b()'), write('after', 'a()'));
+    expect(itemIn(phases, 'r').scripts).toMatchObject({
+      before: { text: 'b()' },
+      after: { text: 'a()' }
+    });
   });
 
   it('merges two edits of one check and one example field by field, a body never', () => {

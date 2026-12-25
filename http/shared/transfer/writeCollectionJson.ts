@@ -1,4 +1,5 @@
 import { isRecord } from '@shared/utils/guards';
+import { scriptTextsOf } from '@ext/http/shared/scripts/scriptTexts';
 import type {
   HttpAuth,
   HttpBody,
@@ -361,7 +362,8 @@ function buildItemTree(items: readonly HttpItem[], notes: ExportNote[]): unknown
       continue;
     }
 
-    if (item.checks?.length || item.captures?.length) requestsWithChecks++;
+    const { checks = [], captures = [], scripts } = item;
+    if (checks.length + captures.length + scriptTextsOf(scripts).length > 0) requestsWithChecks++;
     const reqNode = exportRequestItem(item);
     const parentNode = item.parentId !== undefined ? folderNodes.get(item.parentId) : undefined;
     if (parentNode) parentNode.item.push(reqNode);

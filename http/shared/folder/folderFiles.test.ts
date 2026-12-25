@@ -289,6 +289,11 @@ describe('a folder someone else wrote', () => {
       '"body" has to hold'
     ],
     [
+      'a script that is no record',
+      inList(text => text.replace('scripts: {}', 'scripts:\n  before: run()')),
+      '"before" has to hold'
+    ],
+    [
       'ids in a list',
       inList(text => text.replace('params: []', 'params: [{id: x, name: a}, {id: x, name: b}]')),
       'have the id "x"'

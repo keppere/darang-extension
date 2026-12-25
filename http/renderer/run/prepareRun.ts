@@ -12,6 +12,7 @@ import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { ensureListed, isProduction } from '../request/confirmChange';
 import { hasHeldCredentials, saveHeldCredentials } from '../request/heldCredentials.store';
 import { getReplyLimit } from '../request/replyLimit.store';
+import { ensureScriptsAllowed } from '../request/scripts/allowScripts';
 import type { RunTabPayload } from './runTabs';
 
 export interface RunChoice {
@@ -137,6 +138,8 @@ export async function prepareRun(
   } else if (data?.isFromQuery) {
     if (!(await confirmQueryRows(data.rowCount, methods))) return undefined;
   }
+  const scripted = requests.map(({ item: { name, scripts } }) => ({ name, scripts }));
+  if (!(await ensureScriptsAllowed(scripted, 'run'))) return undefined;
   await saveTypedCredentials(collectionId, ids, environmentId);
 
   const collection = collectionNow();
@@ -146,7 +149,10 @@ export async function prepareRun(
     now.length === ids.length &&
     now.every(
       ({ item }, index) =>
-        item.id === ids[index] && item.request.method === requests[index].item.request.method
+        item.id === ids[index] &&
+        item.request.method === requests[index].item.request.method &&
+        item.scripts?.before?.text === requests[index].item.scripts?.before?.text &&
+        item.scripts?.after?.text === requests[index].item.scripts?.after?.text
     );
   if (!isSame) {
     throw new Error('The collection was changed while the run was being started. Start it again.');
@@ -165,7 +171,8 @@ export async function prepareRun(
       path,
       request: { ...item.request, auth: signInOf(collection, item.id) },
       checks: item.checks,
-      captures: item.captures
+      captures: item.captures,
+      scripts: item.scripts
     })),
     options,
     dataId: data?.dataId,

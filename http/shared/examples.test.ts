@@ -176,9 +176,13 @@ describe('examples in collection JSON', () => {
     );
   });
 
-  it('says that checks and captured values stay behind', () => {
+  it('says that checks, captured values and scripts stay behind', () => {
     const collection = addRequest(emptyCollection(), { id: 'r', name: 'R' });
     findRequest(collection, 'r')!.checks = [{ kind: 'time', id: 't', expected: '1' }];
     expect(writeCollectionJson(collection).notes).toEqual([{ kind: 'checks-omitted', count: 1 }]);
+    const scripted = addRequest(emptyCollection(), { id: 'r', name: 'R' });
+    expect(writeCollectionJson(scripted).notes).toEqual([]);
+    findRequest(scripted, 'r')!.scripts = { after: { text: 'check()' } };
+    expect(writeCollectionJson(scripted).notes).toEqual([{ kind: 'checks-omitted', count: 1 }]);
   });
 });

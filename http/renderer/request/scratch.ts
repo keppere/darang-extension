@@ -7,6 +7,7 @@ import {
 } from '@ext/http/shared/collectionDocument';
 import { addRequest, editDocs, editRequest } from '@ext/http/shared/collectionEdits';
 import { holdsSomething } from '@ext/http/shared/requestContent';
+import { scriptTextsOf } from '@ext/http/shared/scripts/scriptTexts';
 import { errorMessage } from '@shared/utils/errors';
 import { chooseEnvironment, dropCollectionView } from '../collections/collectionViews.store';
 import {
@@ -110,10 +111,10 @@ export function isScratchWorthKeeping(collectionId: string): boolean {
     ? getOpenCollection(collectionId)?.collection.items[0]
     : undefined;
   if (item?.kind !== 'request') return false;
-  const { request, docs, checks = [], captures = [], examples = [] } = item;
+  const { request, docs, checks = [], captures = [], scripts, examples = [] } = item;
   return (
     holdsSomething(request) ||
     Boolean(docs) ||
-    checks.length + captures.length + examples.length > 0
+    checks.length + captures.length + scriptTextsOf(scripts).length + examples.length > 0
   );
 }

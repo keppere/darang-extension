@@ -47,6 +47,7 @@ import { ResponsePane } from './ResponsePane';
 const REF = { collectionId: 'c', requestId: 'r' };
 const TEXTS: Record<string, string> = {};
 const onDownload = vi.fn();
+const onSend = vi.fn();
 const environment = { id: 'e1', name: 'Staging' } as HttpEnvironmentSummary;
 
 const hop = (fields: Partial<HttpReply['hops'][number]> = {}): HttpReply['hops'][number] => ({
@@ -99,7 +100,7 @@ async function show(outcome: HttpSendOutcome, environmentId?: string) {
   api.send.mockResolvedValueOnce(outcome);
   render(
     <StrictMode>
-      <ResponsePane requestRef={REF} onDownload={onDownload} />
+      <ResponsePane requestRef={REF} onSend={onSend} onDownload={onDownload} />
     </StrictMode>
   );
   await act(() => startSend(REF, { ...request, environmentId }));
@@ -136,7 +137,7 @@ describe('the response pane', () => {
   it('says what to do before anything was sent', () => {
     render(
       <StrictMode>
-        <ResponsePane requestRef={REF} onDownload={onDownload} />
+        <ResponsePane requestRef={REF} onSend={onSend} onDownload={onDownload} />
       </StrictMode>
     );
     expect(screen.getByText('Send the request to see its reply here.')).toBeDefined();
@@ -395,7 +396,7 @@ describe('the response pane', () => {
   });
 
   it('leaves a download to the request it belongs to', () => {
-    render(<ResponsePane requestRef={REF} onDownload={onDownload} />);
+    render(<ResponsePane requestRef={REF} onSend={onSend} onDownload={onDownload} />);
     press('Send and download');
     expect(onDownload).toHaveBeenCalledOnce();
     expect(api.send).not.toHaveBeenCalled();
@@ -439,4 +440,22 @@ describe('the response pane', () => {
     expect(results).toEqual(['Status is 200', '$.id is 7It was 8', '$.x existsNothing there.']);
     expect(screen.getAllByTestId('http-capture-result')[1].textContent).toContain('is empty');
   });
+});
+
+it('shows what the scripts wrote, beside a reply and after a failure', async () => {
+  const scripts: HttpReply['scripts'] = [
+    { phase: 'before', logs: [{ level: 'log', text: 'signed' }], notes: [] }
+  ];
+  await show(replyWith('{}', {}, { scripts }));
+  choose('Scripts');
+  expect(screen.getByTestId('http-scripts').textContent).toContain('signed');
+  cleanup();
+  await show({ kind: 'failed', message: 'It failed.', hops: [], scripts });
+  expect(screen.getByTestId('http-response-failed').textContent).toContain('signed');
+});
+
+it('offers to read scripts that are not allowed here', async () => {
+  await show({ kind: 'scripts-not-allowed' });
+  press('Read the scripts and send…');
+  expect(onSend).toHaveBeenCalledOnce();
 });

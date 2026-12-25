@@ -213,7 +213,7 @@ export function exportNoteText(note: ExportNote): string {
     case 'folders-flattened':
       return `Flattened ${plural(note.count, 'deeply nested folder', 'deeply nested folders')} at the maximum nesting depth.`;
     case 'checks-omitted':
-      return `Left out the checks and captured values of ${plural(note.count, 'request', 'requests')}, which this format has no place for.`;
+      return `Left out the checks, captured values and scripts of ${plural(note.count, 'request', 'requests')}, which this format has no place for.`;
     case 'secrets-to-other-origin':
       return `Check the address before you run it: ${note.origin} is not an address of this environment, and the command sends ${note.names.join(', ')} there.`;
     default:

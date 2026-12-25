@@ -1,9 +1,18 @@
 import { fillProblemText } from '@ext/http/shared/fillProblemText';
-import type { HttpHop, RequestProblem } from '@ext/http/shared/send.types';
+import type { HttpHop, HttpScriptReport, RequestProblem } from '@ext/http/shared/send.types';
+import { Button } from '@host/renderer/ui';
 import { HopList } from './DetailsPanel';
 import { failureHint, PROBLEM_PLACES } from './replyTexts';
+import { ScriptsPanel } from './ScriptsPanel';
 
-export function Failure({ message, hops }: { message: string; hops: HttpHop[] }) {
+interface FailureProps {
+  message: string;
+  hops: HttpHop[];
+  /** Of the scripts that ran. */
+  scripts?: readonly HttpScriptReport[];
+}
+
+export function Failure({ message, hops, scripts = [] }: FailureProps) {
   const hint = failureHint(message);
   return (
     <div className="min-h-0 flex-1 overflow-auto" data-testid="http-response-failed">
@@ -13,6 +22,25 @@ export function Failure({ message, hops }: { message: string; hops: HttpHop[] })
         {hint !== undefined && <p className="text-text-secondary mt-1">{hint}</p>}
       </div>
       <HopList hops={hops} />
+      {scripts.length > 0 && <ScriptsPanel scripts={scripts} />}
+    </div>
+  );
+}
+
+/** Nothing was sent, for a script nobody allowed here. Sending again shows the script first. */
+export function ScriptsNotAllowed({ onSend }: { onSend: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col items-start gap-2 overflow-auto px-3 py-4 text-xs"
+      data-testid="http-response-scripts-not-allowed"
+    >
+      <p className="text-text-primary m-0">
+        Nothing was sent. The request has a script that is not allowed on this device yet.
+      </p>
+      <Button size="sm" onClick={onSend}>
+        Read the scripts and send…
+      </Button>
     </div>
   );
 }

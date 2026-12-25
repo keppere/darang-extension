@@ -2,6 +2,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import type { ScriptPhase } from './script.types';
 import { scriptDeclarations } from './scriptApi';
+import { SCRIPT_EXAMPLES, withExample } from './scriptExamples';
 
 /** What TypeScript says of a script, with JavaScript's own names and these declarations and nothing else. */
 function problemsOf(phase: ScriptPhase, script: string): string[] {
@@ -29,6 +30,11 @@ function problemsOf(phase: ScriptPhase, script: string): string[] {
 }
 
 describe('the declarations of the script API', () => {
+  it.each(['before', 'after'] as const)('fit the examples, one below the other: %s', phase => {
+    const examples = [...SCRIPT_EXAMPLES[phase], ...SCRIPT_EXAMPLES[phase]];
+    expect(problemsOf(phase, examples.reduce(withExample, ''))).toEqual([]);
+  });
+
   it('describe a script before a request', () => {
     expect(
       problemsOf(

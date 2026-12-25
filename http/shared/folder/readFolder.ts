@@ -40,7 +40,16 @@ const LISTS = new Set([
   'fields',
   'parts'
 ]);
-const RECORDS = new Set(['request', 'body', 'auth', 'docs', 'settings']);
+const RECORDS = new Set([
+  'request',
+  'body',
+  'auth',
+  'docs',
+  'settings',
+  'scripts',
+  'before',
+  'after'
+]);
 /** Kinds that have such fields. What a kind of a later version holds is not known. */
 const KNOWN_KINDS = new Set<unknown>(['json', 'text', 'form', 'multipart', 'file', 'jwt']);
 const NUMBERS = new Set(['timeoutMs', 'lifetimeSeconds', 'status']);

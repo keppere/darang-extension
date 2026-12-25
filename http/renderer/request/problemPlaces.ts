@@ -8,6 +8,7 @@ export type SectionId =
   | 'sign-in'
   | 'checks'
   | 'captures'
+  | 'scripts'
   | 'examples'
   | 'settings'
   | 'docs';

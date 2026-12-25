@@ -1,9 +1,8 @@
-import { NOT_ALLOWED_TEXT } from '@ext/http/shared/scripts/scriptTexts';
 import { useEffect, useState } from 'react';
 import { FileDown } from 'lucide-react';
 import { Button } from '@host/renderer/ui';
 import { useRequestSend, type RequestRef, type RequestSend } from '../request/sends.store';
-import { Failure, Problems } from './NoReply';
+import { Failure, Problems, ScriptsNotAllowed } from './NoReply';
 import { ReplyView } from './ReplyView';
 import { formatDuration } from './replyTexts';
 
@@ -20,21 +19,22 @@ function Elapsed({ since }: { since: number }) {
 
 interface EndedProps {
   requestRef: RequestRef;
+  onSend: () => void;
   ended: NonNullable<RequestSend['ended']>;
 }
 
-function Ended({ requestRef, ended: { result, environmentId } }: EndedProps) {
+function Ended({ requestRef, onSend, ended: { result, environmentId } }: EndedProps) {
   switch (result.kind) {
     case 'reply':
       return (
         <ReplyView reply={result.reply} environmentId={environmentId} requestRef={requestRef} />
       );
     case 'failed':
-      return <Failure message={result.message} hops={result.hops} />;
+      return <Failure message={result.message} hops={result.hops} scripts={result.scripts} />;
     case 'problems':
       return <Problems problems={result.problems} />;
     case 'scripts-not-allowed':
-      return <Failure message={`Nothing was sent. ${NOT_ALLOWED_TEXT}`} hops={[]} />;
+      return <ScriptsNotAllowed onSend={onSend} />;
     default:
       return result satisfies never;
   }
@@ -42,12 +42,13 @@ function Ended({ requestRef, ended: { result, environmentId } }: EndedProps) {
 
 interface ResponsePaneProps {
   requestRef: RequestRef;
+  onSend: () => void;
   /** Sends the request, and writes the reply to a file. */
   onDownload: () => void;
 }
 
 /** What the last send of a request brought. It stays, dimmed, while the next one runs. */
-export function ResponsePane({ requestRef, onDownload }: ResponsePaneProps) {
+export function ResponsePane({ requestRef, onSend, onDownload }: ResponsePaneProps) {
   const { running, ended } = useRequestSend(requestRef);
   return (
     <section
@@ -81,7 +82,7 @@ export function ResponsePane({ requestRef, onDownload }: ResponsePaneProps) {
           className={`flex min-h-0 flex-1 flex-col ${running ? 'opacity-50' : ''}`}
           data-testid="http-response-last"
         >
-          <Ended requestRef={requestRef} ended={ended} />
+          <Ended requestRef={requestRef} onSend={onSend} ended={ended} />
         </div>
       ) : (
         !running && (

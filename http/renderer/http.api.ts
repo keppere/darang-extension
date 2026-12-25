@@ -38,6 +38,10 @@ export const httpApi = {
   signInStatus: (target: HttpSignInTarget) => extensionInvoke('http:oauth-status', target),
   forgetSignIn: (target: HttpSignInTarget) => extensionInvoke('http:oauth-clear', target),
   send: (request: HttpSendRequest) => extensionInvoke('http:send', request),
+  /** Which of these scripts may run on this device. */
+  checkScripts: (texts: string[]) => extensionInvoke('http:scripts-check', { texts }),
+  /** Only for what the user typed here, or read and agreed to. */
+  allowScripts: (texts: string[]) => extensionInvoke('http:scripts-allow', { texts }),
   /** For a widget. */
   readRows: (request: HttpRowsRequest) => extensionInvoke('http:read-rows', request),
   answer: (answer: HttpAnswer) => extensionInvoke('http:answer', answer),

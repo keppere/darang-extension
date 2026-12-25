@@ -11,9 +11,11 @@ import {
   editDocs,
   editRequest,
   editRequestItem,
+  editScript,
   findRequest,
   renameItem
 } from '@ext/http/shared/collectionEdits';
+import { scriptTextsOf } from '@ext/http/shared/scripts/scriptTexts';
 import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
 import { Badge, Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
@@ -34,6 +36,7 @@ import { NameField } from './NameField';
 import { ParamsSection } from './ParamsSection';
 import { problemsIn, sectionOf, type SectionId } from './problemPlaces';
 import { RequestBar } from './RequestBar';
+import { ScriptsSection } from './scripts/ScriptsSection';
 import { answerSend, cancelSend, lastResult, useRequestSend, type RequestRef } from './sends.store';
 import { sendRequest, type SendOptions } from './sendRequest';
 import { SettingsSection } from './SettingsSection';
@@ -49,6 +52,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: 'sign-in', label: 'Sign-in' },
   { id: 'checks', label: 'Checks' },
   { id: 'captures', label: 'Capture' },
+  { id: 'scripts', label: 'Scripts' },
   { id: 'examples', label: 'Examples' },
   { id: 'settings', label: 'Settings' },
   { id: 'docs', label: 'Notes' }
@@ -64,7 +68,7 @@ const isOn = (entry: HttpCheck | HttpCapture): boolean =>
 /** How much a section holds, for its tab. */
 function countIn(
   section: SectionId,
-  { request, docs, checks = [], captures = [], examples = [] }: HttpRequestItem
+  { request, docs, checks = [], captures = [], scripts, examples = [] }: HttpRequestItem
 ): number {
   switch (section) {
     case 'params':
@@ -77,6 +81,8 @@ function countIn(
       return checks.filter(isOn).length;
     case 'captures':
       return captures.filter(isOn).length;
+    case 'scripts':
+      return scriptTextsOf(scripts).length;
     case 'examples':
       return examples.length;
     case 'docs':
@@ -262,6 +268,16 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
         captured={captured}
       />
     ),
+    scripts: () => (
+      <ScriptsSection
+        requestId={requestId}
+        scripts={item.scripts}
+        onChange={(phase, text) =>
+          editCollection(collectionId, now => editScript(now, requestId, phase, text))
+        }
+        onSend={() => void send()}
+      />
+    ),
     examples: () => <ExamplesSection requestRef={requestRef} examples={item.examples ?? []} />,
     settings: () => (
       <SettingsSection settings={request.settings} onChange={settings => change({ settings })} />
@@ -336,6 +352,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
             )}
             <ResponsePane
               requestRef={requestRef}
+              onSend={() => void send()}
               onDownload={() => void send({ isDownload: true })}
             />
           </div>

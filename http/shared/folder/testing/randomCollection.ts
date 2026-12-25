@@ -174,6 +174,11 @@ export function randomCollection(random: Random, size: number): HttpCollection {
           }
         ],
         captures: [{ kind: 'body', id: 'e', variable: 'token', path: 'data.token' }],
+        scripts: {
+          before: { text: randomText(random), later: randomText(random) },
+          ...(random() < 0.5 && { after: { text: randomText(random) } }),
+          later: { text: randomText(random) }
+        },
         examples: [
           {
             id: 'x',

@@ -62,6 +62,8 @@ their tabs.
   protocol, every limit (`scriptLimits.ts`), what a script may set (`scriptRules.ts`) and the API with its declarations (`scriptApi.ts`).
 - `main/scripts/scriptedSend.ts` runs the scripts of one send, for `requestRunner.ts`: what they see and change (`shared/scripts/scriptRequest.ts`),
   what they set, and their logs. `scriptClients.ts` has one process for each collection, `allowedScripts.ts` which texts may run here.
+- `renderer/request/scripts/` edits the scripts (`ScriptsSection.tsx`), knows which were typed here (`typedScripts.ts`), and asks about the
+  others (`allowScripts.ts`, `ScriptReviewDialog.tsx`). `renderer/response/ScriptsPanel.tsx` shows what they logged.
 - `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
@@ -176,6 +178,10 @@ their tabs.
   The interpreter looks at the clock between steps, not within a long one, so main ends the process a moment after the limit.
 - A script runs only when its very text was allowed on this device (`http_allowed_scripts`): main checks it for every send, whoever asks. The
   window allows what the user typed here or agreed to after reading it, and nothing else.
+- **Only `ScriptsSection`'s change event says that a script was typed**, never the document. The editor also reports a text that sync put into
+  it (`isSameScript`). A script from elsewhere stays one whatever is typed into it, until it is allowed: `originOf` follows it from text to text.
+- Everything that sends goes through `ensureScriptsAllowed` first (`startSend`, `prepareRun`). It allows exactly the texts it showed, whole, with
+  characters that cannot be seen named (`shownScript`).
 - A script changes the template, not the filled-in request: a secret is `{{name}}` to it and is filled in afterwards. Captured values are plain
   text to it, so `SendScripts.marked` finds them again in what is sent, and `mayHold` names all it could read: the user is asked about them before
   the request goes to another server.

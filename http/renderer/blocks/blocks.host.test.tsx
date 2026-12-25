@@ -11,6 +11,8 @@ const { httpApi, confirm, cloud, showInCollection } = vi.hoisted(() => ({
     cancel: vi.fn(async () => {}),
     discard: vi.fn(async () => {}),
     readRows: vi.fn(),
+    checkScripts: vi.fn(async (texts: string[]) => texts.map(() => true)),
+    allowScripts: vi.fn(),
     listEnvironments: vi.fn()
   },
   confirm: vi.fn(),
@@ -68,7 +70,8 @@ const requestItem = (id: string, method: string) => ({
   id,
   name: `The ${id}`,
   request: { method, url: '{{baseUrl}}/x', params: [], headers: [] },
-  captures: [{ id: 'cap', variable: 'token', source: 'status' as const }]
+  captures: [{ id: 'cap', variable: 'token', source: 'status' as const }],
+  scripts: { before: { text: `run('${id}')` } }
 });
 
 const CONFIG = { collectionId: 'c1', requestId: 'read', environmentId: 'e1' };
@@ -163,6 +166,20 @@ describe('the request block', () => {
     expect(screen.getByTestId('http-block-status')).toBeTruthy();
   });
 
+  it('sends the scripts of the request, and offers to read one that may not run', async () => {
+    httpApi.send.mockResolvedValueOnce({ kind: 'scripts-not-allowed' });
+    show();
+    await send();
+    expect(httpApi.checkScripts).toHaveBeenCalledWith(["run('read')"]);
+    expect(httpApi.send.mock.lastCall?.[0]).toMatchObject({
+      scripts: { before: { text: "run('read')" } }
+    });
+    const again = screen.getByRole('button', { name: 'Read the scripts and send…' });
+    await act(async () => void fireEvent.click(again));
+    expect(httpApi.send).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('http-block-status')).toBeTruthy();
+  });
+
   it('asks before a change in production, and a no sends nothing', async () => {
     useEnvironmentsStore.setState({ environments: [environment({ environment: 'production' })] });
     confirm.mockResolvedValue(false);
@@ -242,7 +259,7 @@ describe('the rows of a widget', () => {
     ...over
   });
 
-  it('charts numbers as numbers, and sends neither checks nor captures', async () => {
+  it('charts numbers as numbers, and sends no checks, captures or scripts', async () => {
     httpApi.readRows.mockResolvedValue(rows());
     const read = await readWidgetRows({ ...CONFIG, path: '$.items' }, options());
     expect(read.fields.map(({ name, type }) => [name, type])).toEqual([

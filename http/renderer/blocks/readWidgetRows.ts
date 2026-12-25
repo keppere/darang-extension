@@ -44,7 +44,7 @@ export const readWidgetRows: WidgetSourceDef['read'] = async (config, { signal, 
   const stop = () => void bestEffort(httpApi.cancel(sendId), 'cancel a request', log);
   signal.addEventListener('abort', stop, { once: true });
   try {
-    // Its checks and captures are left out: a refresh must not replace a value that was captured by hand.
+    // Its checks, captures and scripts are left out: a refresh must not replace a value that was captured by hand.
     const { request, requestId, collectionVariables } = sending;
     const outcome = await httpApi.readRows({
       sendId,

@@ -93,6 +93,11 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
 
   const missing =
     saved.kind === 'missing' ? saved.message : environment.isMissing ? NO_ENVIRONMENT : undefined;
+  const send = () => {
+    if (saved.kind !== 'found') return;
+    setIsChoosing(false);
+    void sendBlock(blockRef, saved, environmentId);
+  };
   const hasFields = isEditable && (isChoosing || saved.kind === 'not-chosen');
 
   return (
@@ -147,11 +152,7 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
               icon={<Send size={12} />}
               data-testid="http-block-send"
               disabled={saved.kind !== 'found' || missing !== undefined}
-              onClick={() => {
-                if (saved.kind !== 'found') return;
-                setIsChoosing(false);
-                void sendBlock(blockRef, saved, environmentId);
-              }}
+              onClick={send}
             >
               Send
             </Button>
@@ -191,7 +192,7 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
           className={`border-border-subtle flex h-80 flex-col border-t ${running ? 'opacity-50' : ''}`}
           data-testid="http-block-reply"
         >
-          <BlockReply result={ended.result} />
+          <BlockReply result={ended.result} onSend={send} />
         </div>
       ) : (
         saved.kind === 'found' &&
