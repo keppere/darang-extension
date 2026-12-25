@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { open, rename, rm, writeFile } from 'node:fs/promises';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { parseCollection } from '@ext/http/shared/collectionDocument';
-import { findLiteralSecrets } from '@ext/http/shared/literalSecrets';
+import { placesOfSecrets } from '@ext/http/shared/transfer/exportedSecrets';
 import { MAX_IMPORT_BYTES } from '@ext/http/shared/transfer/bounds';
 import type {
   ExportCheck,
@@ -91,11 +91,7 @@ export class TransferDesk {
 
   check(content: string): ExportCheck {
     const collection = collectionIn(content);
-    const nameOf = new Map(collection.items.map(({ id, name }) => [id, name]));
-    const places = [...new Set(findLiteralSecrets(collection).map(({ itemId }) => itemId))].map(
-      itemId =>
-        itemId === undefined ? 'The sign-in of the collection' : (nameOf.get(itemId) ?? 'Untitled')
-    );
+    const places = placesOfSecrets(collection);
     return {
       notes: writeCollectionJson(collection).notes.map(exportNoteText),
       literalSecrets: places.slice(0, MAX_PLACES),

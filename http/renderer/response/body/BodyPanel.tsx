@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { Download } from 'lucide-react';
+import { Check, Download } from 'lucide-react';
 import { Button, Input, SegmentedControl } from '@host/renderer/ui';
 import { formatBytesKB, isMac } from '@host/renderer/platform';
 import { hostDialogs } from '@host/renderer/uiState';
@@ -9,6 +9,7 @@ import type { HttpBodyView, HttpReply } from '@ext/http/shared/send.types';
 import { errorMessage } from '@shared/utils/errors';
 import { httpApi } from '@ext/http/renderer/http.api';
 import { CopyButton } from '../CopyButton';
+import { useBriefly } from '../useBriefly';
 import { BodyPreview } from '../preview/BodyPreview';
 import { previewKindOf } from '../preview/previewKind';
 import { suggestedFileName } from '../replyTexts';
@@ -28,6 +29,7 @@ const HOLDS_SECRET = {
 };
 
 function SaveButton({ reply }: { reply: HttpReply }) {
+  const [isSaved, markSaved] = useBriefly();
   const save = async () => {
     const { replyId, body, headers, hops } = reply;
     const disposition = headers.find(({ name }) => /^content-disposition$/i.test(name))?.value;
@@ -36,20 +38,19 @@ function SaveButton({ reply }: { reply: HttpReply }) {
       const { contentType } = body;
       if (body.firstPart?.text.includes(SECRET_MASK) && !(await hostDialogs.confirm(HOLDS_SECRET)))
         return;
-      await httpApi.saveBody(replyId, suggestedFileName({ url, disposition, contentType }));
+      const isWritten = await httpApi.saveBody(
+        replyId,
+        suggestedFileName({ url, disposition, contentType })
+      );
+      if (isWritten) markSaved();
     } catch (err) {
       await hostDialogs.alert({ title: 'The body was not saved', message: errorMessage(err) });
     }
   };
+  const title = isSaved ? 'Saved' : 'Save the body to a file';
   return (
-    <Button
-      variant="icon"
-      size="sm"
-      title="Save the body to a file"
-      aria-label="Save the body to a file"
-      onClick={() => void save()}
-    >
-      <Download size={13} />
+    <Button variant="icon" size="sm" title={title} aria-label={title} onClick={() => void save()}>
+      {isSaved ? <Check size={13} /> : <Download size={13} />}
     </Button>
   );
 }
