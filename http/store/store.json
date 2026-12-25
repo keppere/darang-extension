@@ -1,0 +1,11 @@
+{
+  "tagline": "Environments for the HTTP APIs you work with",
+  "about": "Save the environments of an HTTP API next to your databases: a base URL, the variables your requests share, and secrets that are sealed on your devices and never shown again.",
+  "features": [
+    "Environments with a base URL, variables and secrets",
+    "Secrets sealed under your master key",
+    "Environments for addresses on this computer stay on this computer"
+  ],
+  "tags": ["http", "api", "rest"],
+  "screenshots": []
+}

@@ -1,7 +1,7 @@
 # extensions/http/ — the HTTP client
 
-Plan and decisions: `docs/HTTP_CLIENT_PLAN.md` in the app repository (D1–D13). A connection kind (`http`, an environment) and, from
-phase H3a, a document kind (`http-collection`).
+A connection kind, `http`: an environment (base URL, variables, secrets). The rules for collections and requests are in `shared/`; the
+engine that sends them and the collection document come next.
 
 ## Layout
 
