@@ -1,6 +1,7 @@
 import type { HttpAwsSignature, HttpJwt, HttpOAuth1 } from '@ext/http/shared/collection.types';
 import {
   JWT_ALGORITHMS,
+  jwtPartProblem,
   OAUTH1_SIGNATURE_METHODS,
   usesSharedSecret
 } from '@ext/http/shared/signing';
@@ -40,6 +41,7 @@ export function JwtFields({ auth, ...credential }: SignInFieldsProps & { auth: H
         value={auth.claims}
         placeholder={'{ "sub": "user-1" }'}
         hint="A JSON object. It is not encrypted, so keep secrets out of it."
+        error={jwtPartProblem(auth.claims, 'claims')}
         onChange={claims => change({ claims })}
       />
       <TextField
@@ -56,6 +58,7 @@ export function JwtFields({ auth, ...credential }: SignInFieldsProps & { auth: H
         label="More header fields"
         value={auth.header ?? ''}
         placeholder={'{ "kid": "key-1" }'}
+        error={auth.header === undefined ? undefined : jwtPartProblem(auth.header, 'header')}
         onChange={header => change({ header: header || undefined })}
       />
     </>

@@ -1,7 +1,9 @@
+import { isRecord } from '@shared/utils/guards';
 import type { HttpAuth, HttpNtlm } from './collection.types';
 import { secretNamesIn, type MarkedText } from './markedText';
 import {
   fillText,
+  parseTemplate,
   type FillProblem,
   type Filled,
   type SignInField,
@@ -28,6 +30,32 @@ export type JwtAlgorithm = (typeof JWT_ALGORITHMS)[number];
 
 /** The others sign with a private key instead of a shared secret. */
 export const usesSharedSecret = (algorithm: JwtAlgorithm): boolean => algorithm.startsWith('HS');
+
+/** What a JWT takes as the text of a JSON object. */
+export type JwtPart = 'claims' | 'header';
+
+export function readJwtPart(
+  text: string,
+  part: JwtPart
+): { ok: true; value: Record<string, unknown> } | { ok: false; problem: string } {
+  const subject = part === 'claims' ? 'The JWT claims are' : 'The JWT header is';
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { ok: false, problem: `${subject} not valid JSON.` };
+  }
+  return isRecord(value)
+    ? { ok: true, value }
+    : { ok: false, problem: `${subject} not a JSON object.` };
+}
+
+/** What is wrong with it as it is typed. With a `{{name}}` in it, only the text that is sent can tell. */
+export function jwtPartProblem(template: string, part: JwtPart): string | undefined {
+  if (parseTemplate(template).some(({ kind }) => kind === 'variable')) return undefined;
+  const read = readJwtPart(template, part);
+  return read.ok ? undefined : read.problem;
+}
 
 export const OAUTH1_SIGNATURE_METHODS = [
   'HMAC-SHA1',
