@@ -7,7 +7,8 @@ export interface NetworkDraft {
   proxyUsername: string;
   /** Typed here, or `undefined` for the saved one. */
   proxyPassword?: string;
-  hasProxyPassword: boolean;
+  /** The proxy and user the saved password is for. Another one never gets it. */
+  savedProxy?: { url: string; username: string };
   /** One host per line. */
   proxyBypass: string;
   verifiesCertificates: boolean;
@@ -23,7 +24,6 @@ export const emptyNetworkDraft = (): NetworkDraft => ({
   usesProxy: false,
   proxyUrl: '',
   proxyUsername: '',
-  hasProxyPassword: false,
   proxyBypass: '',
   verifiesCertificates: true,
   hasPassphrase: false,
@@ -41,7 +41,7 @@ export function networkDraftOf({
     usesProxy: proxy !== undefined,
     proxyUrl: proxy?.url ?? '',
     proxyUsername: proxy?.username ?? '',
-    hasProxyPassword: proxy?.hasPassword ?? false,
+    savedProxy: proxy?.hasPassword ? { url: proxy.url, username: proxy.username ?? '' } : undefined,
     proxyBypass: proxy?.bypass.join('\n') ?? '',
     verifiesCertificates,
     caFile,
@@ -51,6 +51,15 @@ export function networkDraftOf({
     allowsInsecureRedirect
   };
 }
+
+export const hasSavedProxyPassword = ({
+  savedProxy,
+  proxyUrl,
+  proxyUsername
+}: NetworkDraft): boolean =>
+  savedProxy !== undefined &&
+  savedProxy.url === proxyUrl.trim() &&
+  savedProxy.username === proxyUsername.trim();
 
 const linesOf = (text: string): string[] =>
   text
@@ -66,7 +75,7 @@ export function networkFormFromDraft(draft: NetworkDraft): HttpNetworkForm {
           url: draft.proxyUrl.trim(),
           username,
           // A password without a user name is of no use, and nothing would show that it is still there.
-          hasPassword: draft.hasProxyPassword && username !== undefined,
+          hasPassword: hasSavedProxyPassword(draft) && username !== undefined,
           password: username && draft.proxyPassword ? draft.proxyPassword : undefined,
           bypass: linesOf(draft.proxyBypass)
         }

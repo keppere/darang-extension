@@ -400,6 +400,13 @@ describe('files', () => {
     const other = await save(withCa('/home/me/ca.pem'));
     expect(await send({ environmentId: other.id })).toMatchObject({ kind: 'problems' });
 
+    // Taken out, and brought back by a sync: it is asked for again.
+    await save({ ...change(), id });
+    await save({ ...withCa('/home/me/ca.pem'), id });
+    expect((await list())[0].unpickedFiles).toEqual(['/home/me/ca.pem']);
+
+    await pick('/home/me/ca.pem');
+    await save({ ...withCa('/home/me/ca.pem'), id });
     await call('http:env-delete', { id });
     expect(localDb().prepare('SELECT * FROM http_file_grants WHERE ownerId = ?').all(id)).toEqual(
       []

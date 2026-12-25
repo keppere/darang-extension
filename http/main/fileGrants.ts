@@ -42,9 +42,16 @@ export const FileGrants = {
     ...(environmentId === undefined ? [] : pathsOf(environmentId))
   ],
 
-  /** Grants a saved environment those of its files that were picked. The next one is asked again. */
+  /** Grants a saved environment those of its files that were picked, and takes back what it no longer uses. */
   save(environmentId: string, paths: readonly string[]): void {
+    const drop = getLocalDb().prepare(
+      'DELETE FROM http_file_grants WHERE ownerId = ? AND path = ?'
+    );
+    for (const path of pathsOf(environmentId)) {
+      if (!paths.includes(path)) drop.run(environmentId, path);
+    }
     for (const path of paths) if (picked.has(path)) add(environmentId, path);
+    // The next environment is asked again.
     picked.clear();
   }
 };

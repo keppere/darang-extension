@@ -34,6 +34,22 @@ describe('network settings in the window', () => {
     expect(changedNetwork(stored, { ...form, proxy: undefined }).proxy).toEqual({ kind: 'none' });
   });
 
+  it('keep a password for the proxy, and a passphrase for the file, it was entered for', () => {
+    const { proxy, clientCertificate, ...form } = networkFormOf(stored);
+    if (!proxy || !clientCertificate) throw new Error('both are stored');
+    for (const other of [{ url: 'http://other.test:3128' }, { username: 'you' }]) {
+      const changed = changedNetwork(stored, { ...form, proxy: { ...proxy, ...other } });
+      expect(changed.proxy).toMatchObject({ ...other, password: undefined });
+    }
+    for (const other of [{ certificateFile: '/d.p12' }, { keyFile: '/d.key' }]) {
+      const changed = changedNetwork(stored, {
+        ...form,
+        clientCertificate: { ...clientCertificate, ...other }
+      });
+      expect(changed.clientCertificate).toMatchObject({ ...other, passphrase: undefined });
+    }
+  });
+
   it('need a proxy address that can be used', () => {
     const problem = (url: string) => hasProxyProblem({ proxy: { url, bypass: [] } });
     for (const url of ['', 'proxy:8080', 'socks5://p:1', 'http://me:pw@p:1', 'http://p:1/x']) {
