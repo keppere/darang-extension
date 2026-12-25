@@ -8,6 +8,8 @@ export interface HttpSendRequest {
   sendId: string;
   /** Without one, there are no secrets and the connection has the default settings. */
   environmentId?: string;
+  /** The request the user picked files for. Without it, a body with a file is refused. */
+  requestId?: string;
   request: HttpRequestTemplate;
   collectionVariables: HttpVariable[];
 }

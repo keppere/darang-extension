@@ -27,12 +27,14 @@ function runner(openEnvironment = async () => environment()) {
     discard: vi.fn()
   };
   const allowOrigin = vi.fn(async () => {});
+  const grantedFiles = (ownerId: string) => (ownerId === 'r1' ? ['/home/me/a.txt'] : []);
   return {
     engine,
     allowOrigin,
     ...createRequestRunner({
       engine,
       openEnvironment,
+      grantedFiles,
       allowOrigin,
       log: { debug() {} },
       userAgent: 'Darang/1'
@@ -56,7 +58,7 @@ describe('createRequestRunner', () => {
         { place: 'method', kind: 'invalid-method' },
         { place: 'url', kind: 'unknown-variable', name: 'nowhere' },
         { place: 'header', kind: 'reserved-header', name: 'Host', fieldId: 'h1' },
-        { place: 'body', kind: 'unsupported-body' }
+        { place: 'body', kind: 'file-not-picked', path: '/etc/passwd' }
       ]
     });
     expect(engine.call).not.toHaveBeenCalled();
@@ -124,6 +126,37 @@ describe('createRequestRunner', () => {
     allowOrigin.mockRejectedValueOnce(new Error('locked'));
     expect(await answer(yes)).toMatchObject({ kind: 'reply' });
     expect(allowOrigin).toHaveBeenCalledWith('e1', 'https://other.example');
+  });
+
+  it('sends a file only for the request it was picked for', async () => {
+    const { send, engine } = runner();
+    const withFile = (requestId: string | undefined, path: string) =>
+      send(
+        sending('', {
+          requestId,
+          request: {
+            method: 'POST',
+            url: 'https://api.example.com',
+            params: [],
+            headers: [],
+            body: { kind: 'multipart', parts: [{ kind: 'file', id: 'p', name: 'f', path }] }
+          }
+        })
+      );
+    for (const [requestId, path] of [
+      ['r2', '/home/me/a.txt'],
+      [undefined, '/home/me/a.txt'],
+      ['r1', '/home/me/.ssh/id_ed25519'],
+      ['r1', '']
+    ] as const) {
+      expect(await withFile(requestId, path)).toEqual({
+        kind: 'problems',
+        problems: [{ kind: 'file-not-picked', path, place: 'body' }]
+      });
+    }
+    expect(engine.call).not.toHaveBeenCalled();
+    await withFile('r1', '/home/me/a.txt');
+    expect(engine.call).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a content type that would add a header', async () => {

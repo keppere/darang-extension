@@ -11,13 +11,16 @@ import { maskHeader } from '../shared/headers';
 import { maskMarked, secretNamesIn } from '../shared/markedText';
 import { allowedOriginsOf, secretsToApprove } from '../shared/origins';
 import { fillProblemText } from '../shared/fillProblemText';
+import { shownBody, textsOf } from '../shared/requestBody';
+import { ungrantedFiles } from '../shared/fileGrants';
 import { prepareRequest, type Prepared, type PreparedRequest } from '../shared/prepareRequest';
 import type {
   HttpAnswer,
   HttpAsk,
   HttpPreview,
   HttpSendOutcome,
-  HttpSendRequest
+  HttpSendRequest,
+  RequestProblem
 } from '../shared/send.types';
 import { createVariableScope } from '../shared/variables';
 import type { HttpRequestSettings } from '../shared/collection.types';
@@ -33,6 +36,8 @@ export const MAX_BODY_BYTES = 200 * 1024 * 1024;
 export interface RequestRunnerDeps {
   engine: Pick<EngineClient, 'call' | 'cancel' | 'discard'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
+  /** The files the user picked on this device for a request, or for an environment's certificates. */
+  grantedFiles(ownerId: string): string[];
   allowOrigin(environmentId: string, origin: string): Promise<void>;
   userAgent: string;
   log: Pick<Logger, 'debug'>;
@@ -122,10 +127,16 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       const send: RunningSend = { environmentId, isCancelled: false };
       sends.set(sendId, send);
       return nextOutcome(sendId, send, async () => {
+        const { requestId, request } = sending;
+        const granted = requestId ? deps.grantedFiles(requestId) : [];
+        const files = ungrantedFiles(request.body, granted).map((path): RequestProblem => {
+          return { kind: 'file-not-picked', path, place: 'body' };
+        });
         const { environment, prepared } = await prepare(sending);
         if (send.isCancelled) return { kind: 'cancelled' };
-        if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
-        const { settings } = sending.request;
+        if (!prepared.ok) return { kind: 'problems', problems: [...prepared.problems, ...files] };
+        if (files.length > 0) return { kind: 'problems', problems: files };
+        const { settings } = request;
         return engine.call('send', {
           sendId,
           request: engineRequest(prepared.request, settings, environment, MAX_BODY_BYTES)
@@ -190,14 +201,14 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       const names = secretNamesIn(
         url,
         ...headers.map(({ value }) => value),
-        ...(body ? [body] : [])
+        ...textsOf(body ?? [])
       );
       return {
         ok: true,
         method,
         url: maskMarked(url),
         headers: headers.map(maskHeader),
-        body: body && maskMarked(body),
+        body: body && shownBody(body),
         secretsToApprove: secretsToApprove(origin, names, {
           allowedOrigins: environment ? allowedOriginsOf(environment) : new Set()
         })

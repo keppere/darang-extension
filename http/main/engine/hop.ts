@@ -1,11 +1,13 @@
 import http from 'node:http';
 import https from 'node:https';
 import type { Socket } from 'node:net';
+import { pipeline, Readable } from 'node:stream';
 import type { SecureContext, TLSSocket } from 'node:tls';
 import type { OutgoingHeader } from '@ext/http/shared/headers';
 import type { MarkedText } from '@ext/http/shared/markedText';
 import type { HttpTimings, HttpTlsInfo } from '@ext/http/shared/send.types';
 import { connectionErrorText } from './connectionErrors';
+import { FileError, type OpenedBody } from './requestBody';
 
 /** Enough for any real server; Node's own limit of 16 KB is not. */
 const MAX_HEADER_BYTES = 256 * 1024;
@@ -15,7 +17,7 @@ export interface HopOptions {
   url: MarkedText;
   /** Everything to send, `Host` and `Content-Length` included. */
   headers: readonly OutgoingHeader[];
-  body?: string;
+  body?: OpenedBody;
   timeoutMs?: number;
   /** For `https`. */
   secureContext(): SecureContext;
@@ -165,7 +167,7 @@ export async function performHop<T>(
     options.signal.throwIfAborted();
     const reason = limit.signal.aborted ? limit.signal.reason : err;
     throw new HopError(
-      reason instanceof TimeoutError
+      reason instanceof TimeoutError || reason instanceof FileError
         ? reason.message
         : connectionErrorText(reason, new URL(url.text).host),
       clock.timings()
@@ -179,7 +181,7 @@ export async function performHop<T>(
 
 function replyTo(
   request: http.ClientRequest,
-  body: string | undefined,
+  body: OpenedBody | undefined,
   clock: Clock
 ): Promise<{ response: http.IncomingMessage; tls?: HttpTlsInfo }> {
   return new Promise((resolve, reject) => {
@@ -199,6 +201,13 @@ function replyTo(
       socket.once('secureConnect', () => clock.mark('tls'));
     });
     request.once('finish', () => clock.mark('sent'));
-    request.end(body);
+    if (!body) {
+      request.end();
+      return;
+    }
+    // A file that cannot be read ends the request; its error is the reason.
+    pipeline(Readable.from(body.chunks()), request, err => {
+      if (err) reject(err);
+    });
   });
 }

@@ -75,12 +75,8 @@ describe('files a request names', () => {
         { kind: 'text', id: '4', name: 'd', value: '/text' }
       ]
     };
-    const grants = [
-      { requestId: 'r', path: '/ok' },
-      { requestId: 'other', path: '/home/me/.ssh/id_ed25519' }
-    ];
-    expect(ungrantedFiles('r', body, grants)).toEqual(['/home/me/.ssh/id_ed25519']);
-    expect(ungrantedFiles('r', { kind: 'file', path: '' }, grants)).toEqual(['']);
-    expect(ungrantedFiles('r', undefined, [])).toEqual([]);
+    expect(ungrantedFiles(body, ['/ok'])).toEqual(['/home/me/.ssh/id_ed25519']);
+    expect(ungrantedFiles({ kind: 'file', path: '' }, [''])).toEqual(['']);
+    expect(ungrantedFiles(undefined, [])).toEqual([]);
   });
 });

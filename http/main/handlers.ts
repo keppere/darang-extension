@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog, type OpenDialogOptions } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { log as rootLog } from '@host/main/log';
 import { clamp } from '@shared/utils/math';
@@ -14,6 +14,7 @@ import {
   saveEnvironment,
   setEnvironmentProjects
 } from './environmentStore';
+import { FileGrants } from './fileGrants';
 import { createRequestRunner } from './requestRunner';
 
 const log = rootLog.child('http');
@@ -30,6 +31,7 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
   const runner = createRequestRunner({
     engine,
     openEnvironment: openForSending,
+    grantedFiles: FileGrants.pathsOf,
     allowOrigin,
     log,
     userAgent: `Darang/${app.getVersion()}`
@@ -50,6 +52,16 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
   handle('http:read-image', ({ replyId }) =>
     engine.call('read-bytes', { replyId, maxBytes: MAX_IMAGE_BYTES })
   );
+  handle('http:pick-file', async ({ ownerId }, event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = { properties: ['openFile'] };
+    const { filePaths } = await (window
+      ? dialog.showOpenDialog(window, options)
+      : dialog.showOpenDialog(options));
+    const [path] = filePaths;
+    if (path !== undefined) FileGrants.add(ownerId, path);
+    return path;
+  });
   handle('http:save-body', async ({ replyId, suggestedName }, event) => {
     // A path in the name would choose the folder for the user.
     const defaultPath = suggestedName.replace(/[/\\:*?"<>|\0]/g, '_');

@@ -9,6 +9,7 @@ import {
   type OriginApproval,
   type OriginTrust
 } from '@ext/http/shared/origins';
+import { textsOf } from '@ext/http/shared/requestBody';
 import {
   decideRedirect,
   type HopRequest,
@@ -28,6 +29,7 @@ import { ACCEPTED_ENCODINGS } from './decodeBody';
 import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
 import type { EngineRequest } from './protocol';
 import { keepBody, type KeptBody } from './replyBody';
+import { openBody, type OpenedBody } from './requestBody';
 import type { RequestQueue } from './requestQueue';
 
 export interface SendDeps {
@@ -51,7 +53,7 @@ const hostOf = (url: string): string => new URL(url).host;
 /** The headers of one hop: the request's own, then what the engine adds. */
 function sentHeaders(
   hop: HopRequest,
-  body: string | undefined,
+  body: OpenedBody | undefined,
   userAgent: string,
   findSecrets: SecretFinder
 ): OutgoingHeader[] {
@@ -62,7 +64,7 @@ function sentHeaders(
     ['Accept', '*/*'],
     ['Accept-Encoding', ACCEPTED_ENCODINGS]
   ];
-  if (body !== undefined) added.push(['Content-Length', String(Buffer.byteLength(body))]);
+  if (body !== undefined) added.push(['Content-Length', String(body.size)]);
   // Without a body, a server that waits for one is told there is none.
   else if (['POST', 'PUT', 'PATCH'].includes(hop.method.toUpperCase()))
     added.push(['Content-Length', '0']);
@@ -171,7 +173,10 @@ async function exchange(
     method: request.method,
     url: request.url,
     headers: request.headers,
-    body: request.body && { secrets: secretNamesIn(request.body), hasFiles: false },
+    body: request.body && {
+      secrets: secretNamesIn(...textsOf(request.body)),
+      hasFiles: request.body.some(({ kind }) => kind === 'file')
+    },
     usesClientCertificate: false
   };
   const names = [
@@ -192,7 +197,7 @@ async function exchange(
   let droppedHeaders: string[] = [];
   for (;;) {
     const current = hop;
-    const body = current.body && request.body?.text;
+    const body = current.body && request.body && (await openBody(request.body));
     const headers = sentHeaders(current, body, userAgent, secrets.find);
     const shown: HttpHop = {
       method: current.method,
