@@ -106,6 +106,7 @@ function makeDb() {
     CREATE TABLE kube_index_runs (userId TEXT NOT NULL, connectionId TEXT NOT NULL, indexedAt INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (userId, connectionId));
     CREATE TABLE kube_forwards (userId TEXT NOT NULL, connectionId TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, target TEXT NOT NULL, pairs TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY (userId, connectionId, id));
     CREATE TABLE kube_local_flags (userId TEXT NOT NULL, connectionId TEXT NOT NULL, flag TEXT NOT NULL, setAt TEXT NOT NULL, PRIMARY KEY (userId, connectionId, flag));
+    CREATE TABLE connection_secrets (connectionId TEXT NOT NULL, name TEXT NOT NULL, sealedPayload TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY (connectionId, name));
     CREATE TABLE ai_audit (id TEXT PRIMARY KEY, userId TEXT NOT NULL, turnId TEXT, connectionId TEXT NOT NULL, kind TEXT NOT NULL, operation TEXT NOT NULL, tier TEXT NOT NULL, decision TEXT NOT NULL, outcome TEXT NOT NULL, detail TEXT, durationMs INTEGER, createdAt TEXT NOT NULL);
     CREATE TABLE ai_action_approvals (connectionId TEXT NOT NULL, actionKey TEXT NOT NULL, userId TEXT NOT NULL, grantedAt TEXT NOT NULL, PRIMARY KEY (connectionId, actionKey, userId));
     CREATE TABLE kube_exec_trust (userId TEXT NOT NULL, connectionId TEXT NOT NULL,
