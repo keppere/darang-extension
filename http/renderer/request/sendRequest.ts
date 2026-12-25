@@ -21,6 +21,8 @@ function currentRequest({ collectionId, requestId }: RequestRef): Sending | unde
     requestId,
     request: { ...item.request, auth: signInOf(collection, requestId) },
     collectionVariables: collection.variables,
+    checks: item.checks,
+    captures: item.captures,
     collectionId: isScratch(collectionId) ? undefined : collectionId,
     name: item.name,
     maxBodyBytes: getReplyLimit()

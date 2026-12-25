@@ -157,12 +157,15 @@ describe('readCollectionJson', () => {
       if (filePart.kind === 'file') expect(filePart.path).toBe('');
     }
 
+    expect(getUser.examples).toEqual([
+      { id: 'ex_1', name: '200 OK', status: 0, statusText: 'OK', headers: [] },
+      { id: 'ex_2', name: '404', status: 0, statusText: 'Not Found', headers: [] }
+    ]);
     expect(result.notes).toEqual(
       expect.arrayContaining([
         { kind: 'secrets-moved', count: 3 },
         { kind: 'file-path-cleared', count: 1 },
         { kind: 'scripts-kept', count: 2 },
-        { kind: 'examples-omitted', count: 2 },
         { kind: 'graphql-converted', count: 1 },
         { kind: 'unsupported-auth', name: 'digest' }
       ])

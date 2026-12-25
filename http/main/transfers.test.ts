@@ -48,7 +48,8 @@ beforeEach(async () => {
     saveEnvironment,
     addSecrets,
     openEnvironment: async () => parsed.environment,
-    copyText
+    copyText,
+    captured: { valuesOf: () => new Map() }
   });
 });
 afterEach(() => engine.stop());

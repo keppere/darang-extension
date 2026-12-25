@@ -14,10 +14,15 @@ const { httpApi } = vi.hoisted(() => ({
     addSecrets: vi.fn(),
     listEnvironments: vi.fn(),
     signInStatus: vi.fn(),
-    pickBodyFile: vi.fn()
+    pickBodyFile: vi.fn(),
+    listCaptured: vi.fn()
   }
 }));
 vi.mock('../http.api', () => ({ httpApi }));
+vi.mock('@host/renderer/ipc', async original => ({
+  ...(await original<object>()),
+  onExtensionEvent: () => () => {}
+}));
 const { importCurlInto } = vi.hoisted(() => ({ importCurlInto: vi.fn() }));
 vi.mock('../transfer/importCurl', () => ({ importCurlInto }));
 const { prompt } = vi.hoisted(() => ({

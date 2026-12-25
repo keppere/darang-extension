@@ -1,7 +1,16 @@
 import { fillProblemText } from '@ext/http/shared/fillProblemText';
 import type { RequestProblem } from '@ext/http/shared/send.types';
 
-export type SectionId = 'params' | 'headers' | 'body' | 'sign-in' | 'settings' | 'docs';
+export type SectionId =
+  | 'params'
+  | 'headers'
+  | 'body'
+  | 'sign-in'
+  | 'checks'
+  | 'captures'
+  | 'examples'
+  | 'settings'
+  | 'docs';
 
 /** Where in the editor a problem is put right: a section, or the row with the URL. */
 export function sectionOf({ place, fieldId }: RequestProblem): SectionId | 'url' {

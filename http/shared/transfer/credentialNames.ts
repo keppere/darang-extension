@@ -1,3 +1,4 @@
+import { SECRET_MASK } from '@ext/http/shared/markedText';
 import { parseTemplate } from '@ext/http/shared/variables';
 
 /** Shared normalized credential names used across query params, fragments, bodies, variables and auth. */
@@ -74,6 +75,15 @@ const CREDENTIAL_SUFFIX =
 const UNSUPPORTED_AUTH_SUFFIX = /(?:password|passphrase|secret|token|key|credential|credentials)$/i;
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_.-]{20,}$/;
+
+/** Tokens that say what they are by how they begin, whatever the name of their field: code hosts, clouds, payments, chats, JWTs. */
+const KNOWN_TOKEN =
+  /(?<![A-Za-z0-9])(?:(?:gh[opsur]_|github_pat_|glpat-|rk_live_|xox[abeoprs]-|AKIA|ASIA|AIza)[\w-]{10}|sk[-_][\w-]{20})|(?<![\w-])eyJ[\w-]{5,}\.eyJ[\w-]{10}/;
+/** To their end, with the signature a JWT has. */
+const KNOWN_TOKENS = new RegExp(`(?:${KNOWN_TOKEN.source})[\\w-]*(?:\\.[\\w-]+)*`, 'g');
+
+export const holdsKnownToken = (text: string): boolean => KNOWN_TOKEN.test(text);
+export const maskKnownTokens = (text: string): string => text.replace(KNOWN_TOKENS, SECRET_MASK);
 
 const normalizeName = (name: string): string => name.trim().toLowerCase().replace(/[-_]/g, '');
 

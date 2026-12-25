@@ -18,9 +18,10 @@ vi.mock('../http.api', () => ({ httpApi: {} }));
 
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { emptyCollection, serializeCollection } from '@ext/http/shared/collectionDocument';
-import { addRequest } from '@ext/http/shared/collectionEdits';
+import { addRequest, editRequestItem } from '@ext/http/shared/collectionEdits';
 import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
 import {
+  editCollection,
   forgetCollection,
   getOpenCollection,
   showCollection
@@ -103,4 +104,31 @@ it('opens a request also when the device has no room to remember it', () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('takes the checks, captured values and examples along, or leaves the request where it is', async () => {
+  const from = scratch({ url: 'https://a.test' });
+  const example = { id: 'e', name: 'E', status: 200, statusText: '', headers: [], body: 'x' };
+  const lists = {
+    checks: [{ kind: 'time' as const, id: 'k', expected: '1' }],
+    captures: [{ kind: 'header' as const, id: 'c', variable: 'v', name: 'X' }],
+    examples: [example]
+  };
+  editCollection(from.collectionId, now =>
+    editRequestItem(now, from.requestId, item => ({
+      ...item,
+      ...lists,
+      examples: [{ ...example, body: 'x'.repeat(600_000) }]
+    }))
+  );
+  expect(isScratchWorthKeeping(from.collectionId)).toBe(true);
+  await expect(saveScratchTo(from, 'c1')).rejects.toThrow('512 KB');
+  expect(getOpenCollection(from.collectionId)).toBeDefined();
+  expect(getOpenCollection('c1')?.collection.items).toHaveLength(1);
+
+  editCollection(from.collectionId, now =>
+    editRequestItem(now, from.requestId, item => ({ ...item, ...lists }))
+  );
+  await saveScratchTo(from, 'c1');
+  expect(getOpenCollection('c1')?.collection.items[1]).toMatchObject(lists);
 });

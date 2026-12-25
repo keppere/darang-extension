@@ -6,6 +6,7 @@ import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
 import type { OAuthToken } from '../shared/oauth';
 import type { HttpSignInOutcome, HttpSignInTarget } from '../shared/send.types';
 import { closeServers, serve, startEngine } from './engine/testing/engineHarness';
+import { CapturedValues } from './capturedValues';
 import { createExchange, createOriginMemory } from './exchange';
 import { createRequestRunner } from './requestRunner';
 import { createSignIns } from './signIn';
@@ -113,13 +114,16 @@ function start({ allowsProvider = true } = {}) {
   const openPage = vi.fn((page: string) => provider.visit(page));
   const rememberOrigin = createOriginMemory(allowOrigin, { debug() {} });
   const openEnvironment = async () => environment;
+  const captured = new CapturedValues(() => {});
   const sendThroughEngine = createExchange({
     engine: client,
     rememberOrigin,
-    userAgent: 'Darang/test'
+    userAgent: 'Darang/test',
+    captured
   });
   const signIns = createSignIns({
-    tokens: createTokens({ engine: client, sendThroughEngine, store }),
+    tokens: createTokens({ engine: client, sendThroughEngine, store, captured }),
+    captured,
     openEnvironment,
     problemsOf: () => [],
     rememberOrigin,
@@ -131,6 +135,7 @@ function start({ allowsProvider = true } = {}) {
     signIns,
     openEnvironment,
     history: { start: () => async () => {} },
+    captured,
     grantedFiles: { ofRequest: () => [], ofEnvironment: () => [] }
   });
   return { environment, store, allowOrigin, openPage, signIns, runner };

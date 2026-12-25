@@ -4,7 +4,7 @@ import { isInSelectedWorkspace } from '@host/renderer/workspaceScope';
 import type { DraftHttpRequestAction, OpenHttpRequestAction } from '@ext/http/shared/ai';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { historyTemplate } from '@ext/http/shared/historyTemplate';
-import { holdsKnownToken } from '@ext/http/shared/transfer/exportedSecrets';
+import { holdsKnownToken } from '@ext/http/shared/transfer/credentialNames';
 import { templateOf } from '@ext/http/shared/writtenRequest';
 import { showInCollection } from './collections/collectionTabs';
 import { findEnvironment, useEnvironmentsStore } from './environments.store';

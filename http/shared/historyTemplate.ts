@@ -3,7 +3,7 @@ import { holdsLiteralCredential, isCredentialHeader } from './headers';
 import { walkJson } from './jsonWalk';
 import { SECRET_MASK } from './markedText';
 import { createSecretFinder, maskSecrets } from './secretFinder';
-import { isCredentialName, looksLikeToken } from './transfer/credentialNames';
+import { isCredentialName, looksLikeToken, maskKnownTokens } from './transfer/credentialNames';
 import { hasLiteralText, parseTemplate, VARIABLE_REFERENCE } from './variables';
 
 /** Longer requests are kept without their body: a thousand of them would fill the local database. */
@@ -300,6 +300,19 @@ export function holdsTypedCredential(body: HttpBody | undefined): boolean {
   if (isLong || JSON.stringify(body).length > MAX_TEMPLATE_CHARS) return false;
   const literals = new LiteralMask();
   return literals.hasUnmasked(literals.body(body)) || literals.hidden.length > 0;
+}
+
+/**
+ * The text of a reply without the credentials it names, for a place that syncs. `undefined` when one is where it cannot
+ * be masked for certain. `hidden` are the credentials of its request, which a server can repeat.
+ */
+export function maskedReplyText(text: string, hidden: readonly string[]): string | undefined {
+  const literals = new LiteralMask();
+  const body = literals.body({ kind: 'json', text });
+  if (body.kind !== 'json' || literals.hasUnmasked(body)) return undefined;
+  const values = [...hidden, ...literals.hidden].filter(value => value.length >= MIN_COOKIE_CHARS);
+  const findHidden = createSecretFinder(values.map(value => ({ name: '', value })));
+  return maskKnownTokens(maskSecrets(body.text, findHidden));
 }
 
 /** Whether an earlier request has gaps where its credentials were. */

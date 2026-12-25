@@ -12,6 +12,7 @@ import type {
   HttpAnswer,
   HttpBodyPart,
   HttpBodyView,
+  HttpCapturedValue,
   HttpOpenedBodyView,
   HttpPreview,
   HttpSendOutcome,
@@ -69,6 +70,15 @@ declare module '@shared/types/ipc.types' {
     };
     /** Removes one cookie, or all of them without a `cookieId`. */
     'http:cookies-remove': { req: { environmentId: string; cookieId?: string }; res: void };
+    /** The values captured from replies for an environment, without the values. They last until Darang closes. */
+    'http:captured-list': { req: { environmentId: string }; res: HttpCapturedValue[] };
+    /** One of them, for the user who asked to see it. */
+    'http:captured-reveal': {
+      req: { environmentId: string; name: string };
+      res: string | undefined;
+    };
+    /** Removes one of them, or all without a `name`. */
+    'http:captured-remove': { req: { environmentId: string; name?: string }; res: void };
     /**
      * Opens a text body formatted or filtered. The view's id works like a `replyId` in `http:read-body`,
      * `http:index-body` and `http:search-body`, until the reply is discarded or several newer views of it are opened.
@@ -127,5 +137,6 @@ declare module '@shared/types/ipc.types' {
 declare module '@shared/types/ipc.events' {
   interface IpcEvents {
     'http:history-changed': undefined;
+    'http:captured-changed': undefined;
   }
 }

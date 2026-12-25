@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { errorMessage } from '@shared/utils/errors';
-import type { SecretValue } from '@ext/http/shared/environment';
-import { maskSecrets, type SecretFinder } from '@ext/http/shared/secretFinder';
 import type { HttpBodyProblem, HttpReply } from '@ext/http/shared/send.types';
 import type { BodyStore, BodyWriter } from './bodyStore';
-import { contentKindOf } from './contentKind';
+import { contentKindOf, type ContentKind } from './contentKind';
 import { decodeBody } from './decodeBody';
 import { TimeoutError, type HopControl, type ReplyHead } from './hop';
+import type { KnownSecrets } from './knownSecrets';
 import { longestSecretBytes } from './maskedPart';
 
 const FIRST_PART_BYTES = 1024 * 1024;
@@ -18,6 +17,14 @@ export interface KeptBody {
   body: HttpReply['body'];
 }
 
+/** A body as it came, before anyone else can read it. */
+export interface WrittenBody extends ContentKind {
+  size: number;
+  problem?: HttpBodyProblem;
+  /** Its bytes. Absent for one that went to a file of the user. */
+  read?(): Promise<Uint8Array>;
+}
+
 export interface KeepOptions {
   bodies: BodyStore;
   /** Of the request: a reply to HEAD has no body, whatever its headers say. */
@@ -26,8 +33,9 @@ export interface KeepOptions {
   isInMemory: boolean;
   /** The body goes to this file and nowhere else, whatever its size. */
   downloadTo?: string;
-  secrets: readonly SecretValue[];
-  findSecrets: SecretFinder;
+  secrets: KnownSecrets;
+  /** Called before the body can be read as text: what it adds to `secrets` is masked in this very body. */
+  onReceived(body: WrittenBody): Promise<void>;
   /** Aborts when the user cancels; the hop's also at the time limit, which keeps what came before. */
   signal: AbortSignal;
   hop: HopControl;
@@ -51,10 +59,10 @@ async function receive(
   {
     method,
     maxBodyBytes,
-    findSecrets,
+    secrets,
     signal,
     hop
-  }: Pick<KeepOptions, 'method' | 'maxBodyBytes' | 'findSecrets' | 'signal' | 'hop'>
+  }: Pick<KeepOptions, 'method' | 'maxBodyBytes' | 'secrets' | 'signal' | 'hop'>
 ): Promise<ReceivedBody> {
   let size = 0;
   let start = Buffer.alloc(0);
@@ -63,7 +71,7 @@ async function receive(
     ? { chunks: source }
     : decodeBody(source, head.headers['content-encoding']);
   if (unknownEncoding) {
-    problem = { kind: 'unknown-encoding', encoding: maskSecrets(unknownEncoding, findSecrets) };
+    problem = { kind: 'unknown-encoding', encoding: secrets.hide(unknownEncoding) };
   }
   try {
     for await (const chunk of chunks) {
@@ -88,9 +96,10 @@ async function receive(
         ? cause.message
         : ((await hop.explainLoss(cause)) ??
           `The body could not be read to its end: ${errorMessage(cause)}`);
-    problem = { kind: 'incomplete', message: maskSecrets(message, findSecrets) };
+    problem = { kind: 'incomplete', message: secrets.hide(message) };
   }
   signal.throwIfAborted();
+  hop.markEnd();
   return { size, start, problem };
 }
 
@@ -109,13 +118,15 @@ async function downloadBody(
     if (isWhole) await writer.close();
     else await undo();
     const contentType = head.headers['content-type'];
+    const kind = contentKindOf(contentType, start);
+    await options.onReceived({ ...kind, size, problem });
     return {
       // Of nothing that is kept: there is only the file.
       replyId: randomUUID(),
       body: {
         size,
-        isText: contentKindOf(contentType, start).isText,
-        contentType: contentType && maskSecrets(contentType, options.findSecrets),
+        isText: kind.isText,
+        contentType: contentType && options.secrets.hide(contentType),
         problem,
         savedTo: isWhole ? destination : undefined
       }
@@ -132,24 +143,27 @@ export async function keepBody(
   source: AsyncIterable<Buffer>,
   options: KeepOptions
 ): Promise<KeptBody> {
-  const { bodies, isInMemory, downloadTo, secrets, findSecrets, signal } = options;
+  const { bodies, isInMemory, downloadTo, secrets, onReceived, signal } = options;
   if (downloadTo !== undefined) return downloadBody(head, source, downloadTo, options);
   const { replyId, writer } = await bodies.create({ isInMemory });
+  const contentType = head.headers['content-type'];
   let received: ReceivedBody;
+  let kind: ContentKind;
   try {
     received = await receive(head, source, writer, options);
     await writer.close();
+    kind = contentKindOf(contentType, received.start);
+    const { size, problem } = received;
+    await onReceived({ ...kind, size, problem, read: () => bodies.readWritten(replyId) });
   } catch (err) {
     await bodies.abandon(replyId, writer);
     throw err;
   }
 
-  const { size, start, problem } = received;
-  const contentType = head.headers['content-type'];
-  const kind = contentKindOf(contentType, start);
-  const longestSecret = longestSecretBytes(secrets);
+  const { size, problem } = received;
+  const longestSecret = longestSecretBytes(secrets.values);
   try {
-    await bodies.keep(replyId, { ...kind, size, findSecrets, longestSecret });
+    await bodies.keep(replyId, { ...kind, size, findSecrets: secrets.find, longestSecret });
     const firstPart =
       kind.isText && size > 0 && !isInMemory
         ? await bodies.readText(replyId, 0, FIRST_PART_BYTES)
@@ -160,7 +174,7 @@ export async function keepBody(
       body: {
         size,
         isText: kind.isText,
-        contentType: contentType && maskSecrets(contentType, findSecrets),
+        contentType: contentType && secrets.hide(contentType),
         problem,
         firstPart
       }

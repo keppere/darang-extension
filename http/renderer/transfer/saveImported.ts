@@ -11,7 +11,13 @@ import {
   parseCollection,
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
-import { addRequest, editRequest, findRequest, freeName } from '@ext/http/shared/collectionEdits';
+import {
+  addRequest,
+  capturedNames,
+  editRequest,
+  findRequest,
+  freeName
+} from '@ext/http/shared/collectionEdits';
 import type { ImportPreview } from '@ext/http/shared/transfer/import.types';
 import {
   chooseEnvironment,
@@ -59,7 +65,9 @@ const targetCollection = ({ ref }: ImportContext, form: ImportForm): string =>
 export function reservedNamesIn(context: ImportContext, form: ImportForm): string[] {
   const collectionId = targetCollection(context, form);
   if (collectionId === NO_COLLECTION) return [];
-  return (collectionOf(collectionId)?.variables ?? []).map(({ name }) => name.trim());
+  const collection = collectionOf(collectionId);
+  if (!collection) return [];
+  return [...collection.variables.map(({ name }) => name.trim()), ...capturedNames(collection)];
 }
 
 /** A collection that has an environment keeps it: its other requests are sent with it. */

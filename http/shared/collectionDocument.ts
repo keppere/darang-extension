@@ -1,7 +1,8 @@
 import { isRecord } from '@shared/utils/guards';
 import { utf8ByteLength } from '@shared/utils/utf8Size';
-import type { HttpAuth, HttpBody, HttpCollection, HttpItem } from './collection.types';
-import { readAuth, readFields, readItems, repairParents } from './collectionReader';
+import type { HttpAuth, HttpBody, HttpCollection, HttpItem, Unsupported } from './collection.types';
+import { readAuth, readItems, repairParents } from './collectionReader';
+import { readFields } from './fieldReader';
 
 export const COLLECTION_TYPE = 'http-collection';
 export const COLLECTION_VERSION = 1;
@@ -93,16 +94,21 @@ export function areCollectionsEquivalent(
   return left !== undefined && right !== undefined && isSameJson(left, right);
 }
 
+const isUnsupported = <T extends { kind: string }>(entry: T | Unsupported): entry is Unsupported =>
+  entry.kind === 'unsupported';
+
 const restoreAuth = (auth: HttpAuth | undefined): unknown =>
   auth?.kind === 'unsupported' ? auth.original : auth;
+
+/** An entry of a list. It can have been given a new id. */
+const restoreEntry = <T extends { id: string; kind: string }>(
+  entry: T | (Unsupported & { id: string })
+): unknown => (isUnsupported(entry) ? { ...entry.original, id: entry.id } : entry);
 
 function restoreBody(body: HttpBody | undefined): unknown {
   if (body?.kind === 'unsupported') return body.original;
   if (body?.kind !== 'multipart') return body;
-  const parts = body.parts.map(part =>
-    part.kind === 'unsupported' ? { ...part.original, id: part.id } : part
-  );
-  return { ...body, parts };
+  return { ...body, parts: body.parts.map(restoreEntry) };
 }
 
 function restoreItem(item: HttpItem): unknown {
@@ -113,6 +119,8 @@ function restoreItem(item: HttpItem): unknown {
       const { request } = item;
       return {
         ...item,
+        checks: item.checks?.map(restoreEntry),
+        captures: item.captures?.map(restoreEntry),
         request: { ...request, auth: restoreAuth(request.auth), body: restoreBody(request.body) }
       };
     }

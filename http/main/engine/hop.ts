@@ -130,6 +130,8 @@ export interface HopControl {
   signal: AbortSignal;
   /** What to say when the way to the server is what cut the body off. */
   explainLoss(failure: unknown): Promise<string | undefined>;
+  /** The body is there. What is done with it after this is no part of the request's time. */
+  markEnd(): void;
 }
 
 /**
@@ -183,7 +185,8 @@ export async function performHop<T>(
     };
     const value = await read(head, response as AsyncIterable<Buffer>, {
       signal,
-      explainLoss: async failure => tunnel?.explain(failure, options.signal)
+      explainLoss: async failure => tunnel?.explain(failure, options.signal),
+      markEnd: () => clock.mark('end')
     });
     clock.mark('end');
     return { head, timings: clock.timings(), value };

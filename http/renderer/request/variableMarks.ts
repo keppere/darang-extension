@@ -1,6 +1,7 @@
 import type { TextMark } from '@host/renderer/textEditor';
 import type { HttpVariable } from '@ext/http/shared/collection.types';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
+import type { HttpCapturedValue } from '@ext/http/shared/send.types';
 import { createVariableScope, VARIABLE_REFERENCE } from '@ext/http/shared/variables';
 
 /** Says where a name gets its value, or answers `undefined` for one that has none. */
@@ -9,9 +10,11 @@ export type VariableHint = (name: string) => string | undefined;
 /** The window knows which secrets there are, and not what they hold. */
 export function variableHints(
   environment: HttpEnvironmentSummary | undefined,
-  collectionVariables: readonly HttpVariable[]
+  collectionVariables: readonly HttpVariable[],
+  captured: readonly Pick<HttpCapturedValue, 'name'>[] = []
 ): VariableHint {
   const scope = createVariableScope({
+    captured: new Map(captured.map(({ name }) => [name, ''])),
     environment: environment && {
       baseUrl: environment.baseUrl,
       variables: environment.variables,
@@ -23,6 +26,7 @@ export function variableHints(
     const variable = scope(name);
     if (!variable) return undefined;
     if (variable.kind === 'secret') return `A secret of ${environment?.name ?? 'the environment'}`;
+    if (variable.kind === 'captured') return 'A value captured from a reply';
     if (name.startsWith('$')) return `A new value for each request, such as ${variable.value}`;
     return variable.value === '' ? 'Empty' : variable.value;
   };

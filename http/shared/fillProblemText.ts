@@ -51,9 +51,9 @@ export function fillProblemText(problem: FillProblem): string {
         ? `${references(problem.names)} holds characters that a host cannot have.`
         : 'The host holds characters it cannot have.';
     case 'secret-in-host':
-      return `${references(problem.names)} is a secret, and a host is visible on the network.`;
+      return `${references(problem.names)} is a secret or a captured value, and a host is visible on the network.`;
     case 'secret-in-name':
-      return `${references(problem.names)} is a secret, and header names are not hidden.`;
+      return `${references(problem.names)} is a secret or a captured value, and header names are not hidden.`;
     case 'dot-segment':
       return 'A variable turns part of the path into "." or "..", which would lead to another address.';
     case 'unsupported-sign-in':

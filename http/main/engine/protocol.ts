@@ -1,4 +1,5 @@
 import type { BodyIndexStep, BodySearchStep } from '@ext/http/shared/bodyRows';
+import type { PreparedCapture, PreparedCheck } from '@ext/http/shared/checks/prepareChecks';
 import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environment';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
@@ -17,6 +18,11 @@ import type {
 import type { OfferedEnvironment } from '@ext/http/shared/transfer/importFormats';
 import type { ImportedEnvironment } from '@ext/http/shared/transfer/importResult';
 
+/** What a send ends in. The captured values are for main alone, which takes them out before it answers the window. */
+export type EngineOutcome =
+  | Exclude<HttpSendOutcome, { kind: 'reply' }>
+  | (Extract<HttpSendOutcome, { kind: 'reply' }> & { capturedValues?: readonly SecretValue[] });
+
 /** Everything one send needs. It holds secrets: it goes from main to the worker and nowhere else. */
 export interface EngineRequest {
   request: PreparedRequest;
@@ -33,6 +39,9 @@ export interface EngineRequest {
   keepsBodyInMemory?: boolean;
   /** The file the body of a successful reply goes to, whatever its size. */
   downloadTo?: string;
+  /** What to look at in the reply, and what to take from it. */
+  checks?: readonly PreparedCheck[];
+  captures?: readonly PreparedCapture[];
   /** The `User-Agent` of a request that sets none. */
   userAgent: string;
 }
@@ -52,8 +61,8 @@ export interface DraftSecrets {
 
 /** What main asks of the worker and waits for. */
 export interface EngineCalls {
-  send: { params: { sendId: string; request: EngineRequest }; result: HttpSendOutcome };
-  answer: { params: { sendId: string; isAllowed: boolean }; result: HttpSendOutcome };
+  send: { params: { sendId: string; request: EngineRequest }; result: EngineOutcome };
+  answer: { params: { sendId: string; isAllowed: boolean }; result: EngineOutcome };
   read: { params: { replyId: string; start: number; length: number }; result: HttpBodyPart };
   'open-view': { params: { replyId: string; view: HttpBodyView }; result: HttpOpenedBodyView };
   /** `id` is a reply's or a view's, as in `read`. */

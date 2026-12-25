@@ -1,5 +1,11 @@
 import type { BodyFormat } from './bodyFormat';
-import type { HttpAuth, HttpRequestTemplate, HttpVariable } from './collection.types';
+import type {
+  HttpAuth,
+  HttpCapture,
+  HttpCheck,
+  HttpRequestTemplate,
+  HttpVariable
+} from './collection.types';
 import type { RedirectStop } from './redirects';
 import type { FillProblem } from './variables';
 
@@ -14,6 +20,9 @@ export interface HttpSendRequest {
   /** Its `auth` is the one it uses, inherited ones resolved (`signInOf`). Without one, the environment's applies. */
   request: HttpRequestTemplate;
   collectionVariables: HttpVariable[];
+  /** What to look at in the reply, and what to take from it for later requests. */
+  checks?: HttpCheck[];
+  captures?: HttpCapture[];
   /** Where it is saved and what it is called, for the history. */
   collectionId?: string;
   name?: string;
@@ -32,6 +41,8 @@ export interface HttpAsk {
   origin: string;
   /** Names of the secrets that would go there. */
   secrets: string[];
+  /** Which of those are values captured from replies. */
+  captured?: string[];
   sendsFiles: boolean;
   /** The server sent the request on to this origin, as opposed to the user's own URL. */
   isRedirect: boolean;
@@ -113,6 +124,37 @@ export type HttpOpenedBodyView =
   | { ok: false; reason: 'too-large' | 'not-formattable' }
   | { ok: false; reason: 'bad-filter'; message: string };
 
+/** What became of one check. It holds no secret: a value with one in it is masked. */
+export interface HttpCheckResult {
+  id: string;
+  /** What was looked at, such as "Status" or a path. */
+  subject: string;
+  /** What it should be, such as "is 200". Absent for a check this version does not know. */
+  demand?: string;
+  isPassed: boolean;
+  /** What came. */
+  actual?: string;
+  /** Why there was nothing to compare. */
+  problem?: string;
+}
+
+/** Whether a value of the reply was saved, without the value. */
+export interface HttpCaptureResult {
+  id: string;
+  variable: string;
+  /** Why it was not saved. An earlier value of the variable is kept then. */
+  problem?: string;
+}
+
+/** A value saved from a reply, as the window lists it. */
+export interface HttpCapturedValue {
+  name: string;
+  /** Milliseconds since 1970. */
+  capturedAt: number;
+  /** The name of the request that brought it. */
+  from?: string;
+}
+
 export interface HttpReply {
   /** Names the body for `http:read-body`, `http:save-body` and `http:discard`. */
   replyId: string;
@@ -139,6 +181,9 @@ export interface HttpReply {
   stoppedRedirect?: RedirectStop;
   /** A 401 to the token of the request's OAuth 2.0 sign-in. */
   isSignInRefused?: true;
+  /** Absent for a request that has none. */
+  checks?: HttpCheckResult[];
+  captured?: HttpCaptureResult[];
 }
 
 export type HttpSendOutcome =
@@ -198,5 +243,7 @@ export type HttpPreview =
       body?: string;
       /** Secrets that would need the user's approval for this URL's origin. */
       secretsToApprove: string[];
+      /** The captured values it uses, by name. */
+      captured: string[];
     }
   | { ok: false; problems: RequestProblem[] };

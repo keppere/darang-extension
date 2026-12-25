@@ -51,6 +51,12 @@ export const httpApi = {
   /** All of them without a `cookieId`. */
   removeCookies: (environmentId: string, cookieId?: string) =>
     extensionInvoke('http:cookies-remove', { environmentId, cookieId }),
+  listCaptured: (environmentId: string) => extensionInvoke('http:captured-list', { environmentId }),
+  revealCaptured: (environmentId: string, name: string) =>
+    extensionInvoke('http:captured-reveal', { environmentId, name }),
+  /** All of them without a `name`. */
+  removeCaptured: (environmentId: string, name?: string) =>
+    extensionInvoke('http:captured-remove', { environmentId, name }),
   listHistory: (filter: HttpHistoryFilter) => extensionInvoke('http:history-list', filter),
   readHistory: (id: string) => extensionInvoke('http:history-get', { id }),
   clearHistory: (collectionId?: string) => extensionInvoke('http:history-clear', { collectionId }),

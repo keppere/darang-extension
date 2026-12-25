@@ -409,4 +409,34 @@ describe('the response pane', () => {
     expect(frame.getAttribute('srcdoc')).toContain('<p>Hi</p>');
     expect(frame.getAttribute('srcdoc')).not.toContain('x()');
   });
+
+  it('counts the checks, and says what was expected and what came', async () => {
+    await show(
+      replyWith(
+        '{}',
+        {},
+        {
+          checks: [
+            { id: 'a', subject: 'Status', demand: 'is 200', isPassed: true, actual: '200' },
+            { id: 'b', subject: '$.id', demand: 'is 7', isPassed: false, actual: '8' },
+            {
+              id: 'c',
+              subject: '$.x',
+              demand: 'exists',
+              isPassed: false,
+              problem: 'Nothing there.'
+            }
+          ],
+          captured: [
+            { id: 'd', variable: 'session' },
+            { id: 'e', variable: 'other', problem: 'The value is empty.' }
+          ]
+        }
+      )
+    );
+    choose('Checks (2 of 3 failed)');
+    const results = screen.getAllByTestId('http-check-result').map(row => row.textContent);
+    expect(results).toEqual(['Status is 200', '$.id is 7It was 8', '$.x existsNothing there.']);
+    expect(screen.getAllByTestId('http-capture-result')[1].textContent).toContain('is empty');
+  });
 });
