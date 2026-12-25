@@ -106,6 +106,8 @@ export interface UnattendedSend {
   approve(request: ShownRequest): Promise<boolean>;
   /** `false` keeps it out of the history, for what is sent again and again. */
   isRecorded?: boolean;
+  /** Keeps the variables its scripts set, as a run does, for the requests after it. */
+  keepsVariables?: boolean;
 }
 
 /** One request of a run. */
@@ -271,6 +273,40 @@ const capturesOf = (
 ) =>
   captures && prepareCaptures(captures, { environment: opened?.environment, collectionVariables });
 
+type Run = (
+  given: Omit<HttpSendRequest, 'sendId'>,
+  turn: Turn,
+  options?: RunOptions
+) => Promise<FinalOutcome>;
+
+/** Sends what `approve` agrees to. A question on the way is answered with that, and never with more. */
+async function sendUnattended(
+  run: Run,
+  sending: Omit<HttpSendRequest, 'sendId' | 'download'>,
+  { signal, approve, ...options }: UnattendedSend
+): Promise<FinalOutcome> {
+  let approvedOrigin: string | undefined;
+  const turn: Turn = {
+    signal,
+    ask: async ({ origin, isRedirect }) => ({
+      isAllowed: !isRedirect && origin === approvedOrigin
+    })
+  };
+  try {
+    return await run(sending, turn, {
+      ...options,
+      async approve(request) {
+        if (!(await approve(request))) return false;
+        approvedOrigin = request.origin;
+        return true;
+      }
+    });
+  } catch (err) {
+    if (signal.aborted) return { kind: 'cancelled' };
+    throw err;
+  }
+}
+
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   const sends = new Conversations<FinalOutcome>();
@@ -297,7 +333,14 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   async function run(
     given: Omit<HttpSendRequest, 'sendId'>,
     turn: Turn,
-    { sendId, chooseFile, approve, isRecorded = true, inRun }: RunOptions = {}
+    {
+      sendId,
+      chooseFile,
+      approve,
+      isRecorded = true,
+      keepsVariables = approve === undefined,
+      inRun
+    }: RunOptions = {}
   ): Promise<FinalOutcome> {
     const isSocket = given.request.socket !== undefined;
     if (isSocket && sendId === undefined) {
@@ -320,7 +363,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         iteration: inRun?.iteration,
         row: inRun?.row,
         moreSecrets,
-        keepsVariables: approve === undefined,
+        keepsVariables,
         scopeWith: own => scopeOf(deps.captured, opened, collectionVariables, inRun, own),
         signal: turn.signal
       },
@@ -376,7 +419,13 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     const id = randomUUID();
     if (sendId !== undefined) {
       const secrets = () => [...moreSecrets, ...sendScripts.unsavedSecrets()];
-      deps.liveSends.open(id, { sendId, opened, scope: () => sendScripts.scope(), secrets });
+      deps.liveSends.open(id, {
+        sendId,
+        opened,
+        name: sending.name,
+        scope: () => sendScripts.scope(),
+        secrets
+      });
     }
     const outcome = await deps
       .sendThroughEngine(
@@ -430,28 +479,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         }
       }),
     answer: async ({ sendId, ...answer }) => sends.answer(sendId, answer),
-    async sendUnattended(sending, { signal, approve, isRecorded }) {
-      let approvedOrigin: string | undefined;
-      const turn: Turn = {
-        signal,
-        ask: async ({ origin, isRedirect }) => ({
-          isAllowed: !isRedirect && origin === approvedOrigin
-        })
-      };
-      try {
-        return await run(sending, turn, {
-          isRecorded,
-          async approve(request) {
-            if (!(await approve(request))) return false;
-            approvedOrigin = request.origin;
-            return true;
-          }
-        });
-      } catch (err) {
-        if (signal.aborted) return { kind: 'cancelled' };
-        throw err;
-      }
-    },
+    sendUnattended: (sending, options) => sendUnattended(run, sending, options),
     sendInRun: (sending, inRun) => run(sending, inRun.turn, { inRun }),
     cancel: sendId => sends.cancel(sendId),
     cancelAll: () => sends.cancelAll(),

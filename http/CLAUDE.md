@@ -205,10 +205,19 @@ their tabs.
   certificates are those of every request, and its outcome is a reply. Never open one past them, with a library or in the window.
 - What goes into a live log is masked before it is cut, and once more when a secret is learned later. A message is asked about like a request: a
   secret goes only to an address the environment names or the user agreed to for this connection.
+- **A tool sends through `sendGated` only** (`main/ai/gatedSend.ts`): one request, one question. `http_run` has no yes for many, ends at the first
+  no, keeps no reply and asks no database. What a check found, and every text a script made, is content of the reply: it goes under its own
+  heading, and only where the environment shares content.
+- `http_live_messages` reads and does nothing else. `LiveSends.openIn` gives it the connections of the one environment it was opened for, and
+  `HttpAccess.readLive` refuses any other id.
+- **What the assistant proposes for a saved request is asked about in our own dialog** (`renderer/assistant/`), whole, each time. Its actions are
+  `safe` for the host only so that there are not two questions; one that changes something without `askAboutDraft` or a confirm asks nothing.
+- **A drafted script is one from elsewhere**: `noteForeign` before it is saved, never `noteTyped`. The yes that saves it does not allow it.
+- The assistant starts a mock server with "Let web pages use it" off, in the view too, since `MockSync` gives the server what the view says.
 - A WebSocket works only in the request's own tab. Runs, notebooks, dashboards and the assistant refuse it, and wait for the end of an event stream.
 - **A mock server listens on `127.0.0.1` only**, a constant that nothing passes in. It refuses a request whose `Host` is not this machine's
   with its port: a web page can make its own name lead here.
-- **It starts only by the user's click in its tab**, never with the app, a tab or a collection. It ends with its collection, its folder's link, the
+- **It starts only by the user's click in its tab, or their yes to the assistant**, never with the app, a tab or a collection. It ends with its collection, its folder's link, the
   workspace and the window that started it, also when that is only loaded again.
 - Web pages may read it only while the user lets them, which is not kept for the next start, and never with credentials. The `Access-Control-`
   headers of an example are left out: they are what another server allowed.

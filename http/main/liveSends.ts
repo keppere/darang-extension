@@ -1,6 +1,11 @@
 import type { SecretValue } from '../shared/environment';
 import { environmentSecretValues } from '../shared/environment';
-import type { HttpLiveChange, HttpLiveMessage, HttpLiveSent } from '../shared/live.types';
+import type {
+  HttpLiveChange,
+  HttpLiveMessage,
+  HttpLiveSent,
+  LiveState
+} from '../shared/live.types';
 import { fillText, type VariableScope } from '../shared/variables';
 import type { CapturedValues } from './capturedValues';
 import type { LiveNotice } from './engine/live/liveDesk';
@@ -12,9 +17,17 @@ interface LiveSend {
   /** The window's name for it. */
   sendId: string;
   opened: OpenEnvironment | undefined;
+  /** The request's name. */
+  name?: string;
   scope(): VariableScope;
   /** Those that are in no environment, such as a token. */
   secrets(): SecretValue[];
+}
+
+/** A connection the user has open, as the assistant is told of it. */
+export interface LiveConnection extends Pick<LiveState, 'kind'> {
+  liveId: string;
+  name: string;
 }
 
 interface MessageDeps {
@@ -26,6 +39,8 @@ interface MessageDeps {
 /** The sends a user looks at, by the name the engine knows them under. */
 export class LiveSends {
   private readonly running = new Map<string, LiveSend>();
+  /** Those of the running sends whose connection is open. The others wait for a reply like any request. */
+  private readonly connected = new Map<string, LiveState['kind']>();
 
   constructor(private readonly tell: (change: HttpLiveChange) => void) {}
 
@@ -35,12 +50,25 @@ export class LiveSends {
 
   close(liveId: string): void {
     this.running.delete(liveId);
+    this.connected.delete(liveId);
   }
 
   /** One that comes after the end is of no use: the outcome of the send tells the rest. */
   notice(notice: LiveNotice): void {
     const send = this.running.get(notice.liveId);
-    if (send) this.tell({ ...notice, sendId: send.sendId });
+    if (!send) return;
+    this.connected.set(notice.liveId, notice.kind);
+    this.tell({ ...notice, sendId: send.sendId });
+  }
+
+  /** The connections that are open with one environment. */
+  openIn(environmentId: string): LiveConnection[] {
+    return [...this.connected].flatMap(([liveId, kind]) => {
+      const send = this.running.get(liveId);
+      return send?.opened?.id === environmentId
+        ? [{ liveId, kind, name: send.name?.trim() || 'Untitled' }]
+        : [];
+    });
   }
 
   /** Fills in a message as the request was filled in, and sends it. */

@@ -2,6 +2,7 @@ import type {
   BodyOperator,
   DatabaseOperator,
   HeaderOperator,
+  KnownCapture,
   KnownCheck,
   StatusOperator
 } from '../collection.types';
@@ -79,6 +80,15 @@ export function checkDemand(check: KnownCheck, expected: string): string {
     default:
       return check satisfies never;
   }
+}
+
+/** What a captured value is, and where it goes. */
+export function captureText(capture: KnownCapture): string {
+  const source =
+    capture.kind === 'header'
+      ? `the header ${capture.name.trim() || '(no name)'}`
+      : `${capture.path.trim() || '(no path)'} of the JSON body`;
+  return `Save ${source} as {{${capture.variable.trim() || '(no name)'}}}`;
 }
 
 /** Whether what a check expects is a credential itself, which would be saved and synced as plain text. */

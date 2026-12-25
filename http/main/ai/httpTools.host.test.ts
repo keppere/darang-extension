@@ -29,6 +29,18 @@ const collection: HttpCollection = {
     },
     {
       kind: 'request',
+      id: 'r3',
+      name: 'Feed',
+      request: {
+        method: 'GET',
+        url: 'https://api.test/feed',
+        params: [],
+        headers: [],
+        socket: { messages: [{ id: 'm', name: 'Subscribe', text: '{"password":"typed-in"}' }] }
+      }
+    },
+    {
+      kind: 'request',
       id: 'r2',
       name: 'Users',
       request: { method: 'POST', url: '{{baseUrl}}/users', params: [], headers: [] }
@@ -126,6 +138,16 @@ describe('http_requests', () => {
     expect(content).toContain('"name": "Newest"');
     expect(content).toContain('Authorization');
     expect(content).not.toContain('typed-in');
+  });
+
+  it('says that a request opens a WebSocket, with its address and the names of its messages', async () => {
+    const { use } = world();
+    expect((await use('http_requests')).content).toContain('r3 | WS wss://api.test/feed | Feed');
+    const { content } = await use('http_requests', { request: 'r3' });
+    expect(content).toContain('"kind": "WebSocket"');
+    expect(content).toContain('"url": "wss://api.test/feed"');
+    expect(content).toContain('Subscribe');
+    expect(content).not.toMatch(/typed-in|"method"/);
   });
 
   it('asks which collection when there are several, and takes a name', async () => {

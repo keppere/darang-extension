@@ -62,6 +62,7 @@ const engineMock = {
   call: vi.fn(),
   cancel: vi.fn(),
   discard: vi.fn(),
+  stopLive: vi.fn(),
   forgetCookies: vi.fn(),
   close: vi.fn()
 };

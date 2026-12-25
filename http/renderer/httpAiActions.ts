@@ -1,23 +1,16 @@
 import type { ExtensionAiOutcome } from '@host/renderer/aiActions';
-import { getScopedCloudDocuments, openHostCloudDocumentTab } from '@host/renderer/cloudDocuments';
+import { openHostCloudDocumentTab } from '@host/renderer/cloudDocuments';
 import { isInSelectedWorkspace } from '@host/renderer/workspaceScope';
 import type { DraftHttpRequestAction, OpenHttpRequestAction } from '@ext/http/shared/ai';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { historyTemplate } from '@ext/http/shared/historyTemplate';
 import { holdsKnownToken } from '@ext/http/shared/transfer/credentialNames';
 import { templateOf } from '@ext/http/shared/writtenRequest';
+import { collectionNamed, TYPED_CREDENTIAL } from './assistant/namedCollection';
 import { showInCollection } from './collections/collectionTabs';
 import { findEnvironment, useEnvironmentsStore } from './environments.store';
 import { saveScratchTo } from './request/saveScratch';
 import { openScratch } from './request/scratch';
-
-function collectionNamed(id: string) {
-  const document = getScopedCloudDocuments().find(
-    candidate => candidate.id === id && candidate.type === COLLECTION_TYPE
-  );
-  if (!document) throw new Error(`Collection "${id}" was not found.`);
-  return document;
-}
 
 export function runOpenHttpRequest({
   collectionId,
@@ -37,9 +30,7 @@ export async function runDraftHttpRequest(
   const request = templateOf(action);
   const hasToken = [name, notes ?? '', JSON.stringify(request)].some(holdsKnownToken);
   if (hasToken || historyTemplate(request).hidden.length > 0) {
-    throw new Error(
-      'The request holds a password, token or key. Leave it out: the user keeps it as a secret of the environment, and the request names it as {{name}}.'
-    );
+    throw new Error(TYPED_CREDENTIAL);
   }
   if (environmentId) {
     const environment = findEnvironment(

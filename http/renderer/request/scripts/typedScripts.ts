@@ -60,3 +60,9 @@ export function noteTyped(editor: string, before: string, after: string): void {
 export function forgetOrigins(texts: readonly string[]): void {
   for (const text of texts) foreign.delete(withPlainLineEnds(text));
 }
+
+/**
+ * For a script the assistant wrote. It is asked about before it runs, whatever was typed here before, and so is what an
+ * undo, a redo or an edit makes of it.
+ */
+export const noteForeign = (text: string): void => keepForeign(text, text);

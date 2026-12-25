@@ -25,5 +25,10 @@ it('registers the connection kind and the collection document', async () => {
   } as unknown as MainContext);
   expect(kinds).toHaveBeenCalledWith({ core: httpKindCore });
   expect(shared).toHaveBeenCalledWith(httpShared);
-  expect(registerTools.mock.calls[0][0]).toHaveLength(2);
+  expect(registerTools.mock.calls[0][0].map(({ name }: { name: string }) => name)).toEqual([
+    'http_requests',
+    'http_send',
+    'http_run',
+    'http_live_messages'
+  ]);
 });
