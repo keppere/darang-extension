@@ -50,7 +50,7 @@ export function EditBar({ editing }: { readonly editing: DocumentEditing }) {
           <Outcomes editing={editing} />
           <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
             <Pencil size={13} className="text-warning shrink-0" aria-hidden="true" />
-            <span className="text-warning min-w-0 flex-1 font-medium" role="status">
+            <span className="text-warning-text min-w-0 flex-1 font-medium" role="status">
               {stagedSummary(documents)}
             </span>
             <Button

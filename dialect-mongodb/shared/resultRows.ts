@@ -116,6 +116,7 @@ function fieldInfo({ name, type = 'null', present }: Column, documents: number):
     name,
     type: type === 'mixed' || type === 'number' ? type : TYPE_NAMES[type],
     nullable: true,
+    ...(type === 'mixed' ? { isMixed: true } : {}),
     ...(type === 'date' ? { temporal: 'instant' as const } : {}),
     ...(present < documents ? { sparse: true } : {})
   };

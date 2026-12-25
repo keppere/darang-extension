@@ -38,7 +38,7 @@ export function CheckSummary({ outcome }: { readonly outcome: CheckOutcome }) {
   return (
     <div role="status" data-testid="mongo-validation-summary" className="text-xs">
       <p className="text-text-primary m-0 font-medium">{checkText(outcome.test)}</p>
-      {partial && <p className="text-warning m-0 mt-0.5">{partial}</p>}
+      {partial && <p className="text-warning-text m-0 mt-0.5">{partial}</p>}
     </div>
   );
 }

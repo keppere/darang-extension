@@ -133,6 +133,26 @@ export const mongoSearchOps = {
     }
   },
 
+  'mongo.updateSearchIndex': {
+    writes: true,
+    async run(adapter, request, { signal }) {
+      const { database, collection, index, definitionEjson, previousEjson } = request;
+      const definition = storedValue(definitionEjson, 'The definition', 'object');
+      const current = await adapter.runStoppable(
+        async (client, run) =>
+          (await readSearchIndexes(client, run, request)).find(({ name }) => name === index),
+        { signal }
+      );
+      if (current?.definitionEjson !== previousEjson) {
+        const what = current ? 'changed' : 'dropped';
+        return { kind: 'failed', message: `Someone else ${what} this index since it was read.` };
+      }
+      const command = { updateSearchIndex: collection, name: index, definition };
+      const write = await runCommand(adapter, database, command, signal);
+      return outcomeOf(write, 'The index may or may not have been changed.');
+    }
+  },
+
   'mongo.dropSearchIndex': {
     writes: true,
     async run(adapter, { database, collection, index }, { signal }) {

@@ -3,7 +3,7 @@
 // ──────────────────────────────────────────────
 
 import { useState, type ComponentProps } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
 import { Badge, Button } from '@host/renderer/ui';
 import { readEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
@@ -13,7 +13,7 @@ import { errorMessage } from '@shared/utils/errors';
 import type { MongoCollectionRef } from '../collectionTabs';
 import { Notice } from '../documents/DocumentsNotices';
 import { callMongo } from '../mongo.api';
-import { NewSearchIndexDialog } from './NewSearchIndexDialog';
+import { SearchIndexDialog } from './SearchIndexDialog';
 import type { SearchIndexesState } from './useSearchIndexes';
 
 const HEADINGS = ['Name', 'Type', 'Status', 'Documents', 'Definition'];
@@ -47,7 +47,7 @@ export function SearchIndexes({
   readonly search: SearchIndexesState;
 }) {
   const { connectionId, database, collection } = target;
-  const [isCreating, setIsCreating] = useState(false);
+  const [editing, setEditing] = useState<'new' | MongoSearchIndex>();
   const [dropping, setDropping] = useState<string>();
   const [unknown, setUnknown] = useState<string>();
   if (answer?.kind !== 'listed') {
@@ -96,7 +96,7 @@ export function SearchIndexes({
           data-testid="mongo-search-index-new"
           disabled={changeRefusal !== undefined}
           title={changeRefusal}
-          onClick={() => setIsCreating(true)}
+          onClick={() => setEditing('new')}
         >
           <Plus size={13} aria-hidden="true" />
           New Search Index
@@ -136,18 +136,20 @@ export function SearchIndexes({
                 index={index}
                 refusal={changeRefusal}
                 isChanging={dropping !== undefined}
+                onEdit={() => setEditing(index)}
                 onDrop={() => void drop(index)}
               />
             ))}
           </tbody>
         </table>
       )}
-      {isCreating && (
-        <NewSearchIndexDialog
+      {editing && (
+        <SearchIndexDialog
           target={target}
-          onClose={() => setIsCreating(false)}
+          index={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(undefined)}
           onSent={outcome => {
-            setIsCreating(false);
+            setEditing(undefined);
             setUnknown(outcome.kind === 'unknown' ? outcome.message : undefined);
             reload();
           }}
@@ -169,11 +171,13 @@ function SearchIndexRow({
   index: { name, kind, status, isQueryable, documentCount, definitionEjson, message },
   refusal,
   isChanging,
+  onEdit,
   onDrop
 }: {
   readonly index: MongoSearchIndex;
   readonly refusal: string | undefined;
   readonly isChanging: boolean;
+  readonly onEdit: () => void;
   readonly onDrop: () => void;
 }) {
   const { label, variant } = STATUS_LOOKS.get(status) ?? {
@@ -212,7 +216,18 @@ function SearchIndexRow({
       </td>
       <td className="px-3 py-1">
         {/* A disabled button shows no tooltip of its own. */}
-        <div className="flex justify-end" title={refusal}>
+        <div className="flex justify-end gap-1" title={refusal}>
+          <Button
+            variant="icon"
+            size="sm"
+            aria-label={`Edit search index ${name}`}
+            title={refusal ? undefined : `Edit search index ${name}`}
+            data-testid="mongo-search-index-edit"
+            disabled={isChanging || refusal !== undefined || status === 'DELETING'}
+            onClick={onEdit}
+          >
+            <Pencil size={13} />
+          </Button>
           <Button
             variant="icon"
             size="sm"

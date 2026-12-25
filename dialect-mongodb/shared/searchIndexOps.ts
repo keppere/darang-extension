@@ -44,6 +44,12 @@ export interface MongoCreateSearchIndexRequest extends MongoSearchIndexTarget {
   readonly definitionEjson: string;
 }
 
+export interface MongoUpdateSearchIndexRequest extends MongoSearchIndexTarget {
+  readonly definitionEjson: string;
+  /** The definition the change was made from: one that someone else has changed since is not written over. */
+  readonly previousEjson: string;
+}
+
 /** `done`: the server took it; the build itself goes on. `unknown`: it may have taken it. */
 export type MongoSearchIndexOutcome =
   { readonly kind: 'done' } | { readonly kind: 'failed' | 'unknown'; readonly message: string };

@@ -19,7 +19,7 @@ const COUNTS = [
   { key: 'written', label: 'Written', tone: 'text-success' },
   { key: 'skipped', label: 'Skipped', tone: 'text-text-primary' },
   { key: 'rejected', label: 'Rejected', tone: 'text-error' },
-  { key: 'unconfirmed', label: 'Unconfirmed', tone: 'text-warning' }
+  { key: 'unconfirmed', label: 'Unconfirmed', tone: 'text-warning-text' }
 ] as const;
 
 const TITLES: Readonly<Record<MongoImportResult['outcome'], string>> = {

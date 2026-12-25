@@ -51,6 +51,19 @@ const create = (
     { signal }
   );
 
+const change = (
+  adapter: MongoAdapter,
+  what: string,
+  index: string,
+  definition: string,
+  previousEjson: string
+) =>
+  mongoSearchOps['mongo.updateSearchIndex'].run(
+    adapter,
+    { ...targetOf(what), index, definitionEjson: ejsonOf(definition), previousEjson },
+    { signal }
+  );
+
 const drop = (adapter: MongoAdapter, what: string, index: string) =>
   mongoSearchOps['mongo.dropSearchIndex'].run(adapter, { ...targetOf(what), index }, { signal });
 
@@ -150,6 +163,30 @@ describe.skipIf(!hasSearch)('search indexes', () => {
     expect(await drop(adapter, 'fruit', '*')).toEqual(failed(/No index/));
   });
 
+  it('are changed, but not over the change of someone else', async () => {
+    expect(await create(adapter, 'fruit', 'edited', EVERY_FIELD)).toEqual({ kind: 'done' });
+    await untilReady('fruit');
+    const ONE_FIELD = '{ mappings: { dynamic: false, fields: { name: { type: "string" } } } }';
+    const read = ejsonOf(EVERY_FIELD);
+    expect(await change(adapter, 'fruit', 'edited', ONE_FIELD, read)).toEqual({ kind: 'done' });
+    const edited = async () =>
+      (await indexesOf(adapter, 'fruit')).find(({ name }) => name === 'edited');
+    await expect
+      .poll(async () => (await edited())?.definitionEjson, { timeout: 10_000 })
+      .toContain('"dynamic":false');
+    await untilReady('fruit');
+
+    expect(await change(adapter, 'fruit', 'edited', EVERY_FIELD, read)).toEqual({
+      kind: 'failed',
+      message: 'Someone else changed this index since it was read.'
+    });
+    expect((await edited())?.definitionEjson).toContain('"dynamic":false');
+    expect(await change(adapter, 'fruit', 'nope', EVERY_FIELD, read)).toEqual({
+      kind: 'failed',
+      message: 'Someone else dropped this index since it was read.'
+    });
+  }, 90_000);
+
   it('are dropped', async () => {
     expect(await create(adapter, 'fruit', 'extra', EVERY_FIELD)).toEqual({ kind: 'done' });
     const names = async () => (await indexesOf(adapter, 'fruit')).map(({ name }) => name);
@@ -167,6 +204,7 @@ describe.skipIf(!hasSearch)('search indexes', () => {
         changeRefusal: 'This connection is read-only.'
       });
       expect(mongoSearchOps['mongo.createSearchIndex'].writes).toBe(true);
+      expect(mongoSearchOps['mongo.updateSearchIndex'].writes).toBe(true);
       expect(mongoSearchOps['mongo.dropSearchIndex'].writes).toBe(true);
     } finally {
       await readOnly.disconnect();

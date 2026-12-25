@@ -14,6 +14,10 @@ export interface IntrospectionParts {
  */
 export interface IntrospectionLogCapabilities {
   introspectionLogSql: (kind: IntrospectionKind, parts: IntrospectionParts) => string;
+  /** The log text of listing the databases. Without it, `SHOW DATABASES;`. */
+  listDatabasesLogText?: string;
+  /** The log text of dropping a database. Without it, `DROP DATABASE …;`. */
+  dropDatabaseLogText?: (database: string) => string;
 }
 
 const q = (name?: string) => (name ? `\`${name}\`` : '');

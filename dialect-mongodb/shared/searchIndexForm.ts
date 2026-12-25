@@ -1,11 +1,14 @@
 // ──────────────────────────────────────────────
-// searchIndexForm.ts: the state of the New Search Index dialog, and the request it makes.
+// searchIndexForm.ts: the state of the dialog for a search index, new or not, and the request it makes.
 // ──────────────────────────────────────────────
 
 import { readStoredObject } from './formText';
+import { readEjson } from './mongoEjson';
+import { prettyShellText } from './mongoShellText';
 import {
   DEFAULT_SEARCH_INDEX,
   type MongoCreateSearchIndexRequest,
+  type MongoSearchIndex,
   type SearchIndexKind
 } from './searchIndexOps';
 
@@ -36,6 +39,15 @@ const STARTS: Readonly<Record<SearchIndexKind, SearchIndexForm>> = {
 };
 
 export const EMPTY_SEARCH_INDEX_FORM = STARTS.search;
+
+/** The form of an index that is there. */
+export function searchIndexFormOf({
+  name,
+  kind,
+  definitionEjson
+}: Pick<MongoSearchIndex, 'name' | 'kind' | 'definitionEjson'>): SearchIndexForm {
+  return { name, kind, definition: prettyShellText(readEjson(definitionEjson)) };
+}
 
 export function searchIndexFormReducer(
   form: SearchIndexForm,

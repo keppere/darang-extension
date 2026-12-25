@@ -364,6 +364,32 @@ describe('search indexes', () => {
     expect(screen.queryByTestId('mongo-search-index-create')).toBeNull();
   });
 
+  it('are changed from the definition that is shown, and only when it differs', async () => {
+    const index = searchIndex();
+    answers['mongo.listSearchIndexes'] = () => listed([index]);
+    answers['mongo.updateSearchIndex'] = () => ({ kind: 'done' });
+    await openTab();
+    fireEvent.click(await screen.findByTestId('mongo-search-index-edit'));
+    const save = screen.getByTestId<HTMLButtonElement>('mongo-search-index-save');
+    expect(screen.queryByTestId('mongo-search-index-name')).toBeNull();
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('mongo-search-index-definition'), {
+      target: { value: '{ mappings: { dynamic: false } }' }
+    });
+    const before = listing();
+    fireEvent.click(save);
+    await waitFor(() => expect(listing()).toBe(before + 1));
+    expect(requestsOf('mongo.updateSearchIndex')).toEqual([
+      {
+        ...target,
+        index: 'default',
+        definitionEjson: '{"mappings":{"dynamic":false}}',
+        previousEjson: index.definitionEjson
+      }
+    ]);
+    expect(screen.queryByTestId('mongo-search-index-save')).toBeNull();
+  });
+
   it('are dropped only once that was confirmed', async () => {
     answers['mongo.listSearchIndexes'] = () => listed([searchIndex()]);
     answers['mongo.dropSearchIndex'] = () => ({ kind: 'done' });
@@ -385,8 +411,9 @@ describe('search indexes', () => {
     await openTab();
     const buttons = [
       await screen.findByTestId<HTMLButtonElement>('mongo-search-index-new'),
+      screen.getByTestId<HTMLButtonElement>('mongo-search-index-edit'),
       screen.getByTestId<HTMLButtonElement>('mongo-search-index-drop')
     ];
-    expect(buttons.map(({ disabled }) => disabled)).toEqual([true, true]);
+    expect(buttons.map(({ disabled }) => disabled)).toEqual([true, true, true]);
   });
 });

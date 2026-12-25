@@ -36,7 +36,8 @@ import {
   type MongoCreateSearchIndexRequest,
   type MongoListSearchIndexesResult,
   type MongoSearchIndexOutcome,
-  type MongoSearchIndexTarget
+  type MongoSearchIndexTarget,
+  type MongoUpdateSearchIndexRequest
 } from './searchIndexOps';
 import {
   MAX_CAPPED_DOCUMENTS,
@@ -249,6 +250,7 @@ declare module '@host/shared/dialects/ops' {
     'mongo.dropIndex': { req: MongoIndexTarget; res: MongoDropIndexResult };
     'mongo.listSearchIndexes': { req: MongoCollectionTarget; res: MongoListSearchIndexesResult };
     'mongo.createSearchIndex': { req: MongoCreateSearchIndexRequest; res: MongoSearchIndexOutcome };
+    'mongo.updateSearchIndex': { req: MongoUpdateSearchIndexRequest; res: MongoSearchIndexOutcome };
     'mongo.dropSearchIndex': { req: MongoSearchIndexTarget; res: MongoSearchIndexOutcome };
     'mongo.previewPipeline': { req: MongoPreviewPipelineRequest; res: MongoPreviewOutcome };
     'mongo.runPipeline': { req: MongoRunPipelineRequest; res: MongoRunPipelineOutcome };
@@ -579,6 +581,15 @@ function parseCreateSearchIndex(value: unknown): MongoCreateSearchIndexRequest {
   };
 }
 
+function parseUpdateSearchIndex(value: unknown): MongoUpdateSearchIndexRequest {
+  const r = requestRecord(value);
+  return {
+    ...parseSearchIndexTarget(r),
+    definitionEjson: requestText(r.definitionEjson, 'definitionEjson'),
+    previousEjson: requestText(r.previousEjson, 'previousEjson')
+  };
+}
+
 function parseSetIndexHidden(value: unknown): MongoSetIndexHiddenRequest {
   const r = requestRecord(value);
   return { ...parseIndexTarget(r), isHidden: requestBoolean(r.isHidden, 'isHidden') };
@@ -745,6 +756,7 @@ export const MONGO_REQUEST_PARSERS = {
   'mongo.dropIndex': parseIndexTarget,
   'mongo.listSearchIndexes': parseCollectionTarget,
   'mongo.createSearchIndex': parseCreateSearchIndex,
+  'mongo.updateSearchIndex': parseUpdateSearchIndex,
   'mongo.dropSearchIndex': parseSearchIndexTarget,
   'mongo.previewPipeline': parsePreviewPipeline,
   'mongo.runPipeline': parseRunPipeline,

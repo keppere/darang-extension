@@ -64,6 +64,11 @@ export interface FieldInfo {
   /** Reason why the column data is lossy */
   lossyReason?: string;
   /**
+   * Values of the column have several types. The grid puts text that reads as a number, true, false or null in quotes;
+   * copies and exports keep it as it is.
+   */
+  isMixed?: boolean;
+  /**
    * How a read-only grid draws the column (set by an extension's object lists; database results leave it unset):
    * `link` is clickable text that opens something, `status` is coloured by what it says, and `age` holds an
    * ISO timestamp the grid shows as an elapsed time that keeps counting.

@@ -36,6 +36,19 @@ describe('documentTable', () => {
     ]);
   });
 
+  it('tells lookalikes apart in a column of several types', () => {
+    const { rows } = documentTable(
+      page(
+        '{"a":{"$numberInt":"10"}}',
+        '{"a":"10"}',
+        '{"a":{"$numberLong":"10"}}',
+        '{"a":null}',
+        '{"b":true}'
+      )
+    );
+    expect(rows.map(row => row.a)).toEqual(['10', '"10"', 'NumberLong("10")', null, '']);
+  });
+
   it('keeps fields named like members of every object', () => {
     const { columns, rows } = documentTable(
       page('{"__proto__":"p","constructor":"c"}', '{"a":"1"}')

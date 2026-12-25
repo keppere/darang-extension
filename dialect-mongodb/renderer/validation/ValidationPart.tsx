@@ -401,7 +401,7 @@ function CheckPanel({
       )}
       {outcome && <CheckSummary outcome={outcome} />}
       {outcome && isOutdated && (
-        <p data-testid="mongo-validation-outdated" className="text-warning m-0 text-xs">
+        <p data-testid="mongo-validation-outdated" className="text-warning-text m-0 text-xs">
           The rules were edited since this check.
         </p>
       )}

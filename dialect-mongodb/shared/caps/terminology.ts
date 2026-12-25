@@ -26,6 +26,7 @@ export const mongoTerminology: DialectTerminology = {
   viewRowDetailsLabel: 'View Document',
   readOnlyColumnLabel: 'Read-only field',
   deleteTableConsequence: 'Every document in it is deleted along with the collection.',
+  destructiveExamples: 'dropping a collection or running updateMany() without a filter',
   tableReadOnlyInsertWarning: 'Query results are read-only in the grid.',
   previewActionLabel: 'Preview Commands',
   previewItemPlural: 'Commands',

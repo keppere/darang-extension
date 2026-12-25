@@ -338,6 +338,7 @@ var defaultTerminology = {
   viewRowDetailsLabel: "View Row Details",
   readOnlyColumnLabel: "Read-only column",
   deleteTableConsequence: "Every row in it is deleted along with the table.",
+  destructiveExamples: "dropping a table or running an unqualified UPDATE",
   tableReadOnlyInsertWarning: "Table is read-only \u2014 primary key not in result set",
   generatedStatementSeparator: "\n",
   previewActionLabel: "Preview SQL Queries",

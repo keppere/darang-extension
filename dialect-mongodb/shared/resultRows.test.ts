@@ -31,6 +31,7 @@ describe('documentRows', () => {
       doc({ a: text('1'), b: int(1), c: int(2), d: nil })
     ]);
     expect(fields.map(field => field.type)).toEqual(['mixed', 'int', 'int', 'null']);
+    expect(fields.map(field => field.isMixed)).toEqual([true, undefined, undefined, undefined]);
   });
 
   it('never rounds a number', () => {
