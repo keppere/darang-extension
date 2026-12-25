@@ -35,6 +35,7 @@ import { createTokens } from './tokens';
 import { createTokenStore } from './tokenStore';
 import { createTransfers } from './transfers';
 import { createWidgetRows } from './widgetRows';
+import { createWindowEnd } from './windowEnd';
 
 const log = rootLog.child('http');
 
@@ -96,6 +97,7 @@ export function registerHttpHandlers(
     history: createRequestHistory(log),
     captured,
     runQuery: runReadOnlyQuery,
+    onAsking: asking => broadcast('http:asking-database', asking),
     grantedFiles: FileGrants
   });
   const runs = registerRunHandlers(handle, {
@@ -107,7 +109,10 @@ export function registerHttpHandlers(
   handle('http:env-test', async change =>
     runner.test(await openChanged(change), FileGrants.whileEditing(change.id))
   );
+  // An open connection has no end of its own, and would keep its place among those that can be open.
+  const watch = createWindowEnd(() => runner.cancelAll());
   handle('http:send', (request, event) => {
+    watch(event.sender);
     const { download } = request;
     return runner.send(
       request,

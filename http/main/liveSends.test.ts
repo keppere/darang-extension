@@ -52,6 +52,7 @@ async function setUp({ allowsServer = true } = {}) {
   const rememberOrigin = vi.fn(async () => undefined);
   const runScript = vi.fn(interpreter);
   const runner = createRequestRunner({
+    onAsking() {},
     engine,
     liveSends,
     captured,

@@ -40,6 +40,7 @@ import type { EngineClient } from './engineClient';
 import type { FinalOutcome, OpenEnvironment, SendThroughEngine } from './exchange';
 import type { ScriptHeader } from '../shared/scripts/script.types';
 import { isBlankScript, scriptTextsOf } from '../shared/scripts/scriptTexts';
+import type { HttpAskingDatabase } from '../shared/live.types';
 import type { LiveSends } from './liveSends';
 import type { RequestHistory } from './requestHistory';
 import type { ScriptClient } from './scripts/scriptClient';
@@ -79,6 +80,8 @@ export interface RequestRunnerDeps {
   };
   /** Asks a saved connection, for the checks that look into a database. */
   runQuery: RunReadOnlyQuery;
+  /** The reply of a send is there, and a database is asked now. */
+  onAsking(asking: HttpAskingDatabase): void;
   /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
   grantedFiles: {
     ofRequest(requestId: string): string[];
@@ -467,7 +470,12 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         scope: sendScripts.scope(),
         ...secretsOf(deps.captured, opened, [...moreSecrets, ...sendScripts.unsavedSecrets()])
       }),
-      { runQuery: deps.runQuery, discard: deps.engine.discard, signal: turn.signal }
+      {
+        runQuery: deps.runQuery,
+        onAsking: sendId === undefined ? undefined : status => deps.onAsking({ sendId, status }),
+        discard: deps.engine.discard,
+        signal: turn.signal
+      }
     );
     return signIn ? withRefusedSignIn(checkedOutcome) : checkedOutcome;
   }

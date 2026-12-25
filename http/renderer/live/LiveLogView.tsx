@@ -53,6 +53,8 @@ function EntryText({ liveId, entry }: { liveId: string; entry: LiveEntry }) {
     };
   }, [liveId, entry, hasMore]);
   const text = whole?.text ?? preview;
+  // Formatted, a text that was cut would lose the value it was cut in.
+  const isWhole = whole ? !whole.isCut : !hasMore;
   return (
     <div className="border-border-subtle ml-6 border-l pl-3">
       {error !== undefined && (
@@ -61,7 +63,7 @@ function EntryText({ liveId, entry }: { liveId: string; entry: LiveEntry }) {
         </p>
       )}
       <pre className="m-0 max-h-80 overflow-auto font-mono text-xs break-words whitespace-pre-wrap">
-        {(entry.kind === 'text' && formatJson(text)) || text}
+        {(entry.kind === 'text' && isWhole && formatJson(text)) || text}
       </pre>
       <div className="text-text-muted flex items-center gap-2 text-xs">
         <CopyButton
@@ -209,7 +211,7 @@ export function LiveLogView({ liveId, nextId: grownTo }: LiveLogViewProps) {
         aria-live="off"
         aria-label="Messages"
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-auto py-1 [overflow-anchor:none]"
+        className="min-h-0 flex-1 overflow-auto pt-1 pb-10 [overflow-anchor:none]"
         onScroll={({ currentTarget: list }) => {
           const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
           if (!isAtEnd) dispatch({ type: 'pause' });

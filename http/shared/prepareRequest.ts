@@ -8,7 +8,7 @@ import { plainText, type MarkedText } from './markedText';
 import type { BodyPiece } from './requestBody';
 import { placeOfSignature, type PreparedSigning } from './signing';
 import type { RequestProblem } from './send.types';
-import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
+import { fillJson, fillText, type FillProblem, type Filled, type VariableScope } from './variables';
 
 /** A request with its variables filled in, and nothing sent yet. */
 export interface PreparedRequest {
@@ -52,7 +52,7 @@ function fillBody(body: HttpBody, scope: VariableScope): Filled<FilledBody> {
   const badType: Filled<FilledBody> = { ok: false, problems: [{ kind: 'invalid-header-value' }] };
   switch (body.kind) {
     case 'json':
-      return asText(fillText(body.text, scope), 'application/json');
+      return asText(fillJson(body.text, scope), 'application/json');
     case 'text': {
       const contentType = typed(body.contentType, 'text/plain; charset=utf-8');
       return contentType ? asText(fillText(body.text, scope), contentType) : badType;

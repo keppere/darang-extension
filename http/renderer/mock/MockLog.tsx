@@ -51,7 +51,10 @@ export function MockLog({ log }: { log: readonly MockLogEntry[] }) {
               {status !== undefined && (
                 <span className={`shrink-0 font-semibold ${statusColor(status)}`}>{status}</span>
               )}
-              <span className="text-text-secondary max-w-[40%] shrink-0 truncate">
+              <span
+                className="text-text-secondary max-w-[60%] shrink-0 truncate"
+                title={resultText(result)}
+              >
                 {resultText(result)}
               </span>
             </li>

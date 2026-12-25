@@ -85,6 +85,14 @@ it('stays where it is while a message is open, and reads the whole of it', async
   await screen.findByText('message 2');
 });
 
+it('shows what was kept of a message that was cut, as it came', async () => {
+  add(1, { preview: '{"a":"', hasMore: true });
+  httpApi.readLiveText.mockResolvedValue({ text: '{"a":"xxxx', isCut: true });
+  render(view(2));
+  fireEvent.click(await screen.findByRole('button', { name: /"a":"/ }));
+  expect(await screen.findByText('{"a":"xxxx')).toBeDefined();
+});
+
 it('says why a log cannot be read', async () => {
   httpApi.readLive.mockRejectedValue(new Error('The log of this connection is gone.'));
   render(view(2));

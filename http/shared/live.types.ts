@@ -55,6 +55,12 @@ export const LIVE_LIMITS = {
   message: 16 * 1024 * 1024
 } as const;
 
+/** The reply of a send is there, and its checks now ask a database, which can take minutes. */
+export interface HttpAskingDatabase {
+  sendId: string;
+  status: number;
+}
+
 /** What kind of connection it is, once it is open. */
 export interface LiveState {
   kind: 'socket' | 'stream';

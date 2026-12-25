@@ -191,7 +191,11 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
       )}
       {running && !running.ask && (
         <p role="status" className="text-text-secondary px-3 pb-3 text-xs">
-          {running.live ? 'Receiving events…' : 'Sending…'}
+          {running.live
+            ? 'Receiving events…'
+            : running.askingDatabase === undefined
+              ? 'Sending…'
+              : `Answered with ${running.askingDatabase}. Asking the database…`}
         </p>
       )}
       {running?.live ? (

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ExternalLink, FolderPlus, History, Plus, Settings } from 'lucide-react';
+import { ExternalLink, FolderPlus, History, Play, Plus, Settings } from 'lucide-react';
 import { Button, SearchBox } from '@host/renderer/ui';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import { openHistoryTab } from '../history/openHistoryTab';
 import { RequestPane } from '../request/RequestPane';
+import { openRunTab } from '../run/runTabs';
 import { addItem } from './collectionActions';
 import { CollectionGate } from './CollectionGate';
 import type { OpenCollection } from './collections.store';
@@ -32,11 +33,11 @@ function CollectionBody({
   const { requestId, settingsOf } = useCollectionView(collectionId);
   const request = requestId === undefined ? undefined : findRequest(collection, requestId);
   return (
-    <div className="flex min-h-0 flex-1" {...importDropHandlers(collectionId)}>
-      <div className="border-border bg-bg-surface flex h-full w-72 shrink-0 flex-col border-r">
-        <div className="border-border-subtle flex items-center gap-1 border-b p-2">
+    <div className="flex min-h-0 flex-1 overflow-x-auto" {...importDropHandlers(collectionId)}>
+      <div className="border-border bg-bg-surface flex h-full w-72 min-w-44 shrink flex-col border-r">
+        <div className="border-border-subtle flex flex-wrap items-center gap-1 border-b p-2">
           <SearchBox
-            className="min-w-0 flex-1"
+            className="w-full"
             placeholder="Search requests"
             value={search}
             onChange={setSearch}
@@ -58,6 +59,15 @@ function CollectionBody({
             onClick={() => addItem(collectionId, 'folder')}
           >
             <FolderPlus size={14} />
+          </Button>
+          <Button
+            variant="icon"
+            size="sm"
+            title="Run the collection"
+            aria-label="Run the collection"
+            onClick={() => openRunTab(collectionId)}
+          >
+            <Play size={14} />
           </Button>
           <Button
             variant="icon"
@@ -89,8 +99,8 @@ function CollectionBody({
           isVisible={isActive}
         />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="border-border-subtle flex shrink-0 items-center justify-end gap-2 border-b p-2">
+      <div className="flex min-w-64 flex-1 flex-col">
+        <div className="border-border-subtle flex shrink-0 flex-wrap items-center justify-end gap-2 border-b p-2">
           {request && !settingsOf && (
             <Button
               variant="ghost"

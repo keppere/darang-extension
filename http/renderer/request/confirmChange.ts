@@ -37,22 +37,27 @@ export function environmentToConfirm({
     : undefined;
 }
 
+/** With the base URL the user knows the server by, and other variables by their names. */
+const addressOf = (request: Sending['request'], baseUrl: string): string =>
+  shownUrl(request).replace(/^\s*\{\{\s*baseUrl\s*\}\}/, () => baseUrl.replace(/\/$/, ''));
+
 /** Answers whether to send it. */
 export function confirmChange(
-  { name }: HttpEnvironmentSummary,
+  { name, baseUrl }: HttpEnvironmentSummary,
   { request }: Sending
 ): Promise<boolean> {
+  const address = addressOf(request, baseUrl);
   if (request.socket) {
     return hostDialogs.confirm({
       title: `Connect to ${name}?`,
-      message: `${name} is a production environment, and each message you send can change data there. You are asked once, when you connect.\n\n${shownUrl(request)}`,
+      message: `${name} is a production environment, and each message you send can change data there. You are asked once, when you connect.\n\n${address}`,
       confirmText: 'Connect',
       isDangerous: true
     });
   }
   return hostDialogs.confirm({
     title: `Send to ${name}?`,
-    message: `${name} is a production environment, and this request can change data there.\n\n${request.method.trim()} ${shownUrl(request)}`,
+    message: `${name} is a production environment, and this request can change data there.\n\n${request.method.trim()} ${address}`,
     confirmText: 'Send',
     isDangerous: true
   });

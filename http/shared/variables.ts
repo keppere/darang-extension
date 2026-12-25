@@ -1,6 +1,6 @@
 import type { HttpVariable } from './collection.types';
 import type { HttpEnvironment } from './environment';
-import { joinMarked, plainText, secretText, type MarkedText } from './markedText';
+import { encodeMarked, joinMarked, plainText, secretText, type MarkedText } from './markedText';
 
 /** How many variables deep a value may go: a template's own variable is the first. */
 export const MAX_VARIABLE_DEPTH = 5;
@@ -324,7 +324,35 @@ export function fillParts(template: string, scope: VariableScope): Filled<Filled
     : { ok: false, problems: expansion.problems };
 }
 
-/** Fills in a template whose values go in as they are: a JSON or text body, a user name, a token. */
+/** Whether the text after `json` is inside a string of it, when the text before `json` was, or was not. */
+function isInStringAfter(json: string, wasInString: boolean): boolean {
+  let isInString = wasInString;
+  for (let index = 0; index < json.length; index++) {
+    if (json[index] === '"') isInString = !isInString;
+    else if (json[index] === '\\' && isInString) index++;
+  }
+  return isInString;
+}
+
+const inJsonString = (text: string): string => JSON.stringify(text).slice(1, -1);
+
+/**
+ * Fills in a JSON body. A value inside quotes is written as JSON writes it, so that a quote or a line break in it does not
+ * end the string. A value outside quotes goes in as it is: it can be a number, or JSON of its own.
+ */
+export function fillJson(template: string, scope: VariableScope): Filled<MarkedText> {
+  const parts = fillParts(template, scope);
+  if (!parts.ok) return parts;
+  let isInString = false;
+  const pieces = parts.value.flat().map(({ path, content }) => {
+    if (path.length > 0) return isInString ? encodeMarked(content, inJsonString) : content;
+    isInString = isInStringAfter(content.text, isInString);
+    return content;
+  });
+  return { ok: true, value: joinMarked(pieces) };
+}
+
+/** Fills in a template whose values go in as they are: a text body, a user name, a token. */
 export function fillText(template: string, scope: VariableScope): Filled<MarkedText> {
   const parts = fillParts(template, scope);
   return parts.ok

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { HttpCheck } from '../shared/collection.types';
 import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
 import type { HttpSendRequest } from '../shared/send.types';
+import type { RunReadOnlyQuery } from './checks/databaseChecks';
 import { CapturedValues } from './capturedValues';
 import { createExchange, createOriginMemory } from './exchange';
 import { createRequestRunner } from './requestRunner';
@@ -44,7 +46,8 @@ function runner(openEnvironment = async () => environment()) {
     userAgent: 'Darang/1',
     captured
   });
-  const runQuery = vi.fn(async () => ({
+  const onAsking = vi.fn();
+  const runQuery = vi.fn<RunReadOnlyQuery>(async () => ({
     columns: ['n'],
     types: ['int'],
     rows: [[1]],
@@ -52,12 +55,14 @@ function runner(openEnvironment = async () => environment()) {
   }));
   return {
     engine,
+    onAsking,
     runQuery,
     captured,
     allowOrigin,
     accessToken,
     recordEnd,
     ...createRequestRunner({
+      onAsking,
       engine,
       liveSends: { open() {}, close() {} },
       sendThroughEngine,
@@ -159,6 +164,41 @@ describe('createRequestRunner', () => {
     ];
     expect(query.valueFor('orderId')).toBe('4711');
     expect(() => query.valueFor('key')).toThrow('is the secret "key"');
+  });
+
+  it('keeps the reply when the send is cancelled while a database is asked', async () => {
+    const { send, cancel, engine, runQuery, onAsking } = runner();
+    const reply = { kind: 'reply', reply: { replyId: 'r', status: 201, checks: [] } };
+    engine.call.mockResolvedValue(reply as never);
+    runQuery.mockImplementation(
+      ({ signal }) =>
+        new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))
+    );
+    const check = (id: string): HttpCheck => ({
+      id,
+      kind: 'database',
+      connectionId: 'db',
+      query: { text: 'SELECT 1' },
+      measure: 'first-value',
+      operator: 'equals',
+      expected: '1'
+    });
+    const sent = send(sending('{{baseUrl}}', { checks: [check('c'), check('d')] }));
+    await vi.waitFor(() => expect(runQuery).toHaveBeenCalledOnce());
+    expect(onAsking).toHaveBeenCalledExactlyOnceWith({ sendId: 'a', status: 201 });
+    cancel('a');
+    const problem = expect.stringContaining('cancelled');
+    expect(await sent).toMatchObject({
+      kind: 'reply',
+      reply: {
+        checks: [
+          { id: 'c', isPassed: false, problem },
+          { id: 'd', isPassed: false, problem }
+        ]
+      }
+    });
+    expect(runQuery).toHaveBeenCalledOnce();
+    expect(engine.discard).not.toHaveBeenCalled();
   });
 
   it('asks no database for a request nobody watches', async () => {

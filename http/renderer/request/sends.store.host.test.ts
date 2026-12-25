@@ -20,7 +20,14 @@ vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm } }));
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import { useScriptReviews } from './scripts/scriptReview.store';
 import { useEnvironmentsStore } from '../environments.store';
-import { answerSend, cancelSend, dropSends, startSend, useRequestSend } from './sends.store';
+import {
+  answerSend,
+  cancelSend,
+  dropSends,
+  followAsking,
+  startSend,
+  useRequestSend
+} from './sends.store';
 
 const ref = { collectionId: 'c1', requestId: 'r1' };
 const request = {
@@ -81,6 +88,20 @@ it('shows an error of the call itself as a failed send', async () => {
     kind: 'failed',
     message: 'Unlock your master secret key first.'
   });
+});
+
+it('waits for the reply when it is cancelled while a database is asked', async () => {
+  const late = Promise.withResolvers<HttpSendOutcome>();
+  httpApi.send.mockReturnValueOnce(late.promise);
+  const sending = startSend(ref, request);
+  await vi.waitFor(() => expect(now().running).toBeDefined());
+  followAsking({ sendId: sentId(), status: 201 });
+  cancelSend(ref);
+  expect(httpApi.cancel).toHaveBeenCalledWith(sentId());
+  expect(now().running?.askingDatabase).toBe(201);
+  late.resolve(reply('one'));
+  await sending;
+  expect(now()).toEqual({ ended: expect.objectContaining({ result: reply('one') }) });
 });
 
 it('lets go of a cancelled or dropped request, also of what still comes back for it', async () => {
@@ -159,7 +180,7 @@ describe('production', () => {
   const change = {
     ...request,
     environmentId: 'p',
-    request: { ...request.request, method: 'post' }
+    request: { ...request.request, method: 'post', url: '{{baseUrl}}/orders/{{id}}' }
   };
   const setEnvironment = (environment: Partial<HttpEnvironmentSummary>) =>
     useEnvironmentsStore.setState({
@@ -167,6 +188,7 @@ describe('production', () => {
         {
           id: 'p',
           name: 'Live',
+          baseUrl: 'https://live.test/',
           environment: 'production',
           asksBeforeChanges: true,
           ...environment
@@ -186,7 +208,10 @@ describe('production', () => {
     const first = startSend(ref, change);
     await startSend(ref, change);
     expect(confirm).toHaveBeenCalledOnce();
-    expect(confirm.mock.lastCall?.[0]).toMatchObject({ title: 'Send to Live?' });
+    expect(confirm.mock.lastCall?.[0]).toMatchObject({
+      title: 'Send to Live?',
+      message: expect.stringContaining('post https://live.test/orders/{{id}}')
+    });
     answer.resolve(false);
     await first;
     expect(httpApi.send).not.toHaveBeenCalled();

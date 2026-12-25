@@ -97,6 +97,7 @@ function world(
   const history = { start: vi.fn(() => async () => undefined) };
   const runQuery = vi.fn();
   const runner = createRequestRunner({
+    onAsking() {},
     engine,
     liveSends: { open() {}, close() {} },
     captured,

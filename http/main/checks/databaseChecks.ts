@@ -10,7 +10,7 @@ import { fillProblemText } from '@ext/http/shared/fillProblemText';
 import { maskMarked, type MarkedText } from '@ext/http/shared/markedText';
 import { createSecretFinder, maskSecrets } from '@ext/http/shared/secretFinder';
 import type { SecretValue } from '@ext/http/shared/environment';
-import type { HttpCheckResult } from '@ext/http/shared/send.types';
+import type { HttpCheckResult, HttpReply } from '@ext/http/shared/send.types';
 import { fillText, type VariableScope } from '@ext/http/shared/variables';
 import type { FinalOutcome } from '../exchange';
 import { withReply } from '../withReply';
@@ -93,7 +93,20 @@ async function ask(
   }
 }
 
-/** Makes the checks that ask a database, one after another. Rejects when the signal aborts. */
+const NOT_ASKED = 'It was cancelled before the database gave the expected answer.';
+
+async function askUnlessCancelled(...asked: Parameters<typeof ask>): Promise<DatabaseFinding> {
+  const [, , { signal }] = asked;
+  try {
+    signal.throwIfAborted();
+    return await ask(...asked);
+  } catch (err) {
+    if (!signal.aborted) throw err;
+    return { isPassed: false, problem: NOT_ASKED };
+  }
+}
+
+/** Makes the checks that ask a database, one after another. Those that a cancel leaves open fail, and say so. */
 export async function runDatabaseChecks(
   checks: readonly DatabaseCheck[],
   input: DatabaseCheckInput,
@@ -118,7 +131,7 @@ export async function runDatabaseChecks(
           : queryProblem(check);
     const finding: DatabaseFinding =
       known === undefined && expected
-        ? await ask(check, expected.text, input, runQuery)
+        ? await askUnlessCancelled(check, expected.text, input, runQuery)
         : { isPassed: false, problem: known };
     results.push({
       id: check.id,
@@ -144,6 +157,8 @@ function inOrderOf(
 
 export interface WithDatabaseDeps {
   runQuery: RunReadOnlyQuery;
+  /** For somebody who waits for the reply. A cancel then only ends the asking: the request was sent and answered. */
+  onAsking?: (status: number) => void;
   discard(replyIds: string[]): void;
   signal: AbortSignal;
 }
@@ -153,16 +168,16 @@ export async function withDatabaseChecks(
   outcome: FinalOutcome,
   checks: readonly HttpCheck[],
   readInput: () => Omit<DatabaseCheckInput, 'signal'>,
-  { runQuery, discard, signal }: WithDatabaseDeps
+  { runQuery, onAsking, discard, signal }: WithDatabaseDeps
 ): Promise<FinalOutcome> {
   const ofDatabase = databaseChecksOf(checks);
   if (outcome.kind !== 'reply' || ofDatabase.length === 0) return outcome;
-  return withReply(
-    outcome,
-    async reply => {
-      const results = await runDatabaseChecks(ofDatabase, { ...readInput(), signal }, runQuery);
-      return { ...reply, checks: inOrderOf(checks, [...(reply.checks ?? []), ...results]) };
-    },
-    { signal, discard }
-  );
+  const work = async (reply: HttpReply): Promise<HttpReply> => {
+    const input = { ...readInput(), signal };
+    const results = await runDatabaseChecks(ofDatabase, input, runQuery);
+    return { ...reply, checks: inOrderOf(checks, [...(reply.checks ?? []), ...results]) };
+  };
+  if (!onAsking) return withReply(outcome, work, { signal, discard });
+  onAsking(outcome.reply.status);
+  return { ...outcome, reply: await work(outcome.reply) };
 }

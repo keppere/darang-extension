@@ -130,6 +130,7 @@ function start({ allowsProvider = true } = {}) {
     openPage
   });
   const runner = createRequestRunner({
+    onAsking() {},
     engine: client,
     liveSends: { open() {}, close() {} },
     sendThroughEngine,

@@ -11,6 +11,7 @@ import type {
 import type { FolderLink, FolderPick, FolderPlan, FolderPlanRequest } from './folder/folder.types';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
 import type {
+  HttpAskingDatabase,
   HttpLiveChange,
   HttpLiveMessage,
   HttpLiveSent,
@@ -232,6 +233,7 @@ declare module '@shared/types/ipc.events' {
     'http:history-changed': undefined;
     /** A live connection opened, or its log grew. At most ten times a second for each. */
     'http:live-changed': HttpLiveChange;
+    'http:asking-database': HttpAskingDatabase;
     'http:captured-changed': undefined;
     'http:run-changed': { runId: string };
     'http:mock-changed': { collectionId: string };

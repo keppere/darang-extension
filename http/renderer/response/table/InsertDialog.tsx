@@ -255,7 +255,7 @@ export function InsertDialog({ table: { columns, rows, rowCount }, onClose }: In
       </Dialog.Body>
       <Dialog.Footer>
         <Button disabled={isBusy} onClick={close}>
-          {phase.kind === 'done' ? 'Close' : 'Cancel'}
+          {phase.kind === 'done' || connections.length === 0 ? 'Close' : 'Cancel'}
         </Button>
         {phase.kind !== 'done' && connections.length > 0 && (
           <Button

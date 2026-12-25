@@ -42,14 +42,15 @@ export function RequestReferenceFields({
   const requests = useMemo(() => {
     const parsed = content === undefined ? undefined : parseCollection(content);
     if (!parsed?.ok) return [];
-    return parsed.collection.items.flatMap(item =>
-      item.kind === 'request' &&
-      !item.request.socket &&
-      (!isForWidget || canFeed(item.request.method))
-        ? [{ value: item.id, label: `${item.request.method.toUpperCase()} ${item.name}` }]
-        : []
-    );
-  }, [content, isForWidget]);
+    return parsed.collection.items.flatMap(item => {
+      if (item.kind !== 'request') return [];
+      const { method, socket } = item.request;
+      const canBeChosen = !socket && (!isForWidget || canFeed(method));
+      // One that was chosen before it became a WebSocket still has its name.
+      if (!canBeChosen && item.id !== requestId) return [];
+      return [{ value: item.id, label: `${socket ? 'WS' : method.toUpperCase()} ${item.name}` }];
+    });
+  }, [content, isForWidget, requestId]);
 
   return (
     <div className="grid w-full max-w-xl gap-3" data-testid="http-reference-fields">

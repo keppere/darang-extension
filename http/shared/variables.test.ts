@@ -3,6 +3,7 @@ import { maskMarked } from './markedText';
 import {
   baseUrlNames,
   createVariableScope,
+  fillJson,
   fillText,
   hasLiteralText,
   parseTemplate,
@@ -188,5 +189,38 @@ describe('nested values', () => {
     expect(problems('{{v1}}', { collection })).toEqual([{ kind: 'too-large' }]);
     const big = { a: 'x'.repeat(1_000_000), b: '{{a}}'.repeat(30) };
     expect(problems('{{b}}', { collection: big })).toEqual([{ kind: 'too-large' }]);
+  });
+});
+
+describe('fillJson', () => {
+  const json = (template: string, values: Values) => {
+    const filled = fillJson(template, scope(values));
+    if (!filled.ok) throw new Error(JSON.stringify(filled.problems));
+    return filled.value;
+  };
+  const awkward = 'say "hi" \\ to\n\tAda';
+
+  it('writes a value inside a string as JSON does', () => {
+    const { text } = json('{"a \\"{{x}}":"{{x}} and {{y}}","b":"\\\\"}', {
+      environment: { y: 'then {{x}}' },
+      run: { x: awkward }
+    });
+    expect(JSON.parse(text)).toEqual({
+      [`a "${awkward}`]: `${awkward} and then ${awkward}`,
+      b: '\\'
+    });
+  });
+
+  it('leaves a value outside a string as it is', () => {
+    const { text } = json('{"n":{{n}},"list":{{list}},"s":"{{n}}"}', {
+      run: { n: '9007199254740993', list: '["a","b"]' }
+    });
+    expect(text).toBe('{"n":9007199254740993,"list":["a","b"],"s":"9007199254740993"}');
+  });
+
+  it('keeps a secret marked in the form it is written in', () => {
+    const filled = json('{"key":"{{key}}"}', { secrets: { key: 'a"b' } });
+    expect(filled.text).toBe('{"key":"a\\"b"}');
+    expect(maskMarked(filled)).toBe('{"key":"••••"}');
   });
 });

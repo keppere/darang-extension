@@ -68,9 +68,11 @@ export function ResponsePane({ requestRef, isSocket, onSend, onDownload }: Respo
               ? 'Waiting for your answer'
               : running.live
                 ? LIVE_TEXTS[running.live.kind]
-                : isSocket
-                  ? 'Connecting…'
-                  : 'Sending…'}{' '}
+                : running.askingDatabase !== undefined
+                  ? `Answered with ${running.askingDatabase}. Asking the database…`
+                  : isSocket
+                    ? 'Connecting…'
+                    : 'Sending…'}{' '}
             {running.live?.protocol !== undefined && `with ${running.live.protocol} `}
             <Elapsed since={running.startedAt} />
           </span>

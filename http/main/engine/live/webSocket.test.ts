@@ -57,3 +57,14 @@ it('does not take a message for a connection that is gone', async () => {
   session.stop();
   await expect(Promise.race([session.ended, wait(1000)])).resolves.toMatchObject({ by: 'user' });
 });
+
+it('tells the server that it leaves when it is cancelled', async () => {
+  const cancel = new AbortController();
+  const { server, start } = open({ signal: cancel.signal });
+  const received: Buffer[] = [];
+  server.on('data', (chunk: Buffer) => received.push(chunk));
+  const session = start();
+  cancel.abort(CANCELLED);
+  await expect(session.ended).rejects.toBe(CANCELLED);
+  await vi.waitFor(() => expect(received[0]?.[0]).toBe(0x88));
+});

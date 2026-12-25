@@ -148,10 +148,11 @@ describe('runDatabaseChecks', () => {
       input({ signal: controller.signal }),
       answers('new')
     );
-    const stopped = expect(asked).rejects.toThrow();
     await vi.advanceTimersByTimeAsync(1000);
     controller.abort();
-    await stopped;
+    expect(await asked).toMatchObject([
+      { id: 'c', isPassed: false, problem: expect.stringContaining('cancelled') }
+    ]);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

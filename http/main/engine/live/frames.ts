@@ -6,7 +6,13 @@ import { isUtf8 } from 'node:buffer';
 const OPCODES = { continuation: 0, text: 1, binary: 2, close: 8, ping: 9, pong: 10 } as const;
 const MAX_CONTROL_BYTES = 125;
 
-export const CLOSE = { normal: 1000, protocol: 1002, badText: 1007, tooBig: 1009 } as const;
+export const CLOSE = {
+  normal: 1000,
+  leaving: 1001,
+  protocol: 1002,
+  badText: 1007,
+  tooBig: 1009
+} as const;
 
 export type SocketMessage =
   | { kind: 'text'; text: string; size: number }

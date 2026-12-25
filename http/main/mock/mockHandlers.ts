@@ -1,7 +1,8 @@
-import type { UtilityProcess, WebContents } from 'electron';
+import type { UtilityProcess } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { broadcast } from '@host/main/ipcEvents';
 import { log as rootLog } from '@host/main/log';
+import { createWindowEnd } from '../windowEnd';
 import { MockDesk } from './mockDesk';
 import { readCollectionId, readMockSettings, readMockStart } from './readMockRequest';
 
@@ -16,15 +17,8 @@ export function registerMockHandlers(
     log: rootLog.child('http-mocks')
   });
   const closeAll = (): void => desk.closeAll();
-  const watched = new WeakSet<WebContents>();
-  /** A window that was closed or loaded anew has lost the collections it served, and could not keep them in step. */
-  const watch = (window: WebContents): void => {
-    if (watched.has(window)) return;
-    watched.add(window);
-    window.on('did-navigate', closeAll);
-    window.on('render-process-gone', closeAll);
-    window.once('destroyed', closeAll);
-  };
+  // Such a window has lost the collections it served, and could not keep them in step.
+  const watch = createWindowEnd(closeAll);
 
   handle('http:mock-start', async (request, { sender }) => {
     const start = readMockStart(request);

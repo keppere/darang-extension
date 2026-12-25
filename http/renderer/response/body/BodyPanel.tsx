@@ -175,6 +175,11 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
             onChange={setChosen}
           />
         )}
+        {format !== undefined && body.size > MAX_FORMATTED_BYTES && (
+          <span className="text-text-muted text-xs">
+            Over {formatBytesKB(MAX_FORMATTED_BYTES)}: only as it came
+          </span>
+        )}
         {isFilterable && (
           <div className="min-w-40 flex-1">
             <Input

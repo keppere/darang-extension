@@ -34,6 +34,9 @@ export function failureText({ failure, checksFailed = 0 }: HttpRunEntry): string
   const [first] = failure.checks ?? [];
   const others = checksFailed - 1;
   if (!first) return `${checksFailed} ${checksFailed === 1 ? 'check' : 'checks'} failed.`;
-  const text = `${first.subject} ${first.demand ?? ''}`.trim();
-  return others > 0 ? `${text}, and ${others} more` : text;
+  const { subject, demand = '', actual, problem } = first;
+  const found =
+    problem ?? (actual === undefined ? '' : `It was ${actual === '' ? 'empty' : actual}.`);
+  const more = others > 0 ? `${others} more ${others === 1 ? 'check' : 'checks'} failed.` : '';
+  return [`Expected: ${`${subject} ${demand}`.trim()}.`, found, more].filter(Boolean).join(' ');
 }

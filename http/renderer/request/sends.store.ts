@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { log as rootLog } from '@host/renderer/log';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
-import type { HttpLiveChange } from '@ext/http/shared/live.types';
+import type { HttpAskingDatabase, HttpLiveChange } from '@ext/http/shared/live.types';
 import type { HttpAsk, HttpSendOutcome, HttpSendRequest } from '@ext/http/shared/send.types';
 import { confirmChange, ensureListed, environmentToConfirm } from './confirmChange';
 import { ensureScriptsAllowed } from './scripts/allowScripts';
@@ -28,6 +28,8 @@ export interface RequestSend {
     readonly ask?: HttpAsk;
     /** Its connection is open: an event stream, or a WebSocket. */
     readonly live?: HttpLiveChange;
+    /** The reply is there, with this status, and its checks ask a database. */
+    readonly askingDatabase?: number;
   };
   readonly ended?: {
     readonly result: SendResult;
@@ -134,14 +136,21 @@ export async function startSend(
   settle(key, sendId, await httpApi.send({ ...sending, sendId }).catch(failure));
 }
 
-/** Takes over what main tells of the open connection of a send. */
-export function followLive(live: HttpLiveChange): void {
+type Running = NonNullable<RequestSend['running']>;
+
+function changeRunning(sendId: string, change: Partial<Running>): void {
   const { sends } = useSendsStore.getState();
-  const found = Object.entries(sends).find(([, { running }]) => running?.sendId === live.sendId);
+  const found = Object.entries(sends).find(([, { running }]) => running?.sendId === sendId);
   if (!found?.[1].running) return;
   const [key, { ended, running }] = found;
-  setSend(key, { ended, running: { ...running, live } });
+  setSend(key, { ended, running: { ...running, ...change } });
 }
+
+/** Takes over what main tells of the open connection of a send. */
+export const followLive = (live: HttpLiveChange): void => changeRunning(live.sendId, { live });
+
+export const followAsking = ({ sendId, status }: HttpAskingDatabase): void =>
+  changeRunning(sendId, { askingDatabase: status, live: undefined });
 
 /** Ends the open connection of a request well. Its reply comes as that of any other send. */
 export function stopLive(ref: RequestRef): void {
@@ -177,7 +186,8 @@ export function cancelSend(ref: RequestRef): void {
   const { running, ended } = getSend(key);
   starting.delete(key);
   if (!running) return;
-  setSend(key, { ended });
+  // Then only the asking ends, and the reply comes.
+  if (running.askingDatabase === undefined) setSend(key, { ended });
   void bestEffort(httpApi.cancel(running.sendId), 'cancel a request', log);
 }
 

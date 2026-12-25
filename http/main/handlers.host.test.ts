@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import type { HttpEnvironmentChange, HttpEnvironmentSummary } from '../shared/environmentSummary';
@@ -121,10 +122,12 @@ function openDb(): Database.Database {
   return db;
 }
 
+const sender = new EventEmitter();
+
 async function call(channel: string, req?: unknown): Promise<unknown> {
   const handler = ipcHandlers.get(channel);
   if (!handler) throw new Error(`no handler for ${channel}`);
-  const reply = await handler({}, req);
+  const reply = await handler({ sender }, req);
   if (!reply.success) throw new Error(reply.error);
   return reply.data;
 }
@@ -468,6 +471,17 @@ describe('a sign-in', () => {
     handlers.cancelAll();
     expect(await outcome).toEqual({ kind: 'cancelled' });
   });
+});
+
+it('cancels what a window sent when it is loaded anew', async () => {
+  const outcome = Promise.withResolvers<object>();
+  engineMock.call.mockClear().mockReturnValueOnce(outcome.promise);
+  engineMock.cancel.mockImplementationOnce(() => outcome.resolve({ kind: 'cancelled' }));
+  const request = { method: 'GET', url: 'https://api.example.com', params: [], headers: [] };
+  const sending = call('http:send', { sendId: 'open', request, collectionVariables: [] });
+  await vi.waitFor(() => expect(engineMock.call).toHaveBeenCalled());
+  sender.emit('did-navigate');
+  expect(await sending).toEqual({ kind: 'cancelled' });
 });
 
 describe('files', () => {

@@ -41,7 +41,7 @@ export interface SocketOptions {
   times?: SocketTimes;
 }
 
-/** A WebSocket after its handshake. It lets go of the connection when it ends, and does not close it on an abort. */
+/** A WebSocket after its handshake. It lets go of the connection when it ends, and does not wait for the server on an abort. */
 export class WebSocketSession {
   private readonly reader = new MessageReader(LIVE_LIMITS.message);
   private readonly outcome = Promise.withResolvers<SocketEnd>();
@@ -110,6 +110,9 @@ export class WebSocketSession {
   }
 
   private readonly abort = (): void => {
+    if (!this.isOver && !this.isStopping && this.socket.writable) {
+      this.socket.write(frameOf('close', closePayload(CLOSE.leaving)));
+    }
     this.letGo();
     clearTimeout(this.closeTimer);
     this.outcome.reject(this.options.signal.reason as Error);

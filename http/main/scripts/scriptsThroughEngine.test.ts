@@ -55,6 +55,7 @@ function setUp(baseUrl: string) {
   const run = vi.fn((input: ScriptInput, _signal?: AbortSignal) => interpreter(input));
   const isAllowed = vi.fn((_text: string) => true);
   const runner = createRequestRunner({
+    onAsking() {},
     engine,
     liveSends: { open() {}, close() {} },
     captured,

@@ -5,6 +5,7 @@ import { segmentsOf, type MarkedText } from '@ext/http/shared/markedText';
 import type { SecretFinder } from '@ext/http/shared/secretFinder';
 import { shownUrl } from '@ext/http/shared/urlParams';
 import {
+  fillJson,
   fillText,
   parseTemplate,
   renameReferences,
@@ -49,6 +50,7 @@ const visible = (filled: Filled<MarkedText>, written: string, secrets: Secrets):
 function visibleBody(body: HttpBody, scope: VariableScope, secrets: Secrets): ScriptBody {
   switch (body.kind) {
     case 'json':
+      return { text: visible(fillJson(body.text, scope), body.text, secrets) };
     case 'text':
       return { text: visible(fillText(body.text, scope), body.text, secrets) };
     case 'form': {

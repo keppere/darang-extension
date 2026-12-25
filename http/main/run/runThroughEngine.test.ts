@@ -41,6 +41,7 @@ function deskFor(baseUrl: string, variables: { id: string; name: string; value: 
   const captured = new CapturedValues(() => undefined);
   const history = { start: vi.fn() };
   const runner = createRequestRunner({
+    onAsking() {},
     engine,
     liveSends: { open() {}, close() {} },
     captured,
