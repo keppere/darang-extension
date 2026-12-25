@@ -4,6 +4,7 @@ import type { MainContext } from '@host/main/lifecycle';
 vi.mock('./handlers', () => ({
   registerHttpHandlers: vi.fn(() => ({ cancelAll() {}, runner: {} }))
 }));
+vi.mock('./folder/folderHandlers', () => ({ registerFolderHandlers: vi.fn() }));
 vi.mock('./mainEngine', () => ({ createMainEngine: vi.fn() }));
 vi.mock('./environmentStore', () => ({ listEnvironments: vi.fn() }));
 

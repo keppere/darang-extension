@@ -64,7 +64,8 @@ export function parseCollection(text: string): ParsedCollection {
   };
 }
 
-function isSameJson(a: unknown, b: unknown): boolean {
+/** Whatever the order of the keys. */
+export function isSameJson(a: unknown, b: unknown): boolean {
   if (Array.isArray(a)) {
     return (
       Array.isArray(b) &&

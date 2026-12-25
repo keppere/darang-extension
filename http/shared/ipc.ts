@@ -1,4 +1,5 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
+import type { HttpRowsOutcome, HttpRowsRequest } from './blocks/rows.types';
 import type { BodyIndexStep, BodySearchStep } from './bodyRows';
 import type { CookieSummary } from './cookieJar';
 import type {
@@ -7,6 +8,7 @@ import type {
   NewSecrets,
   ProjectLink
 } from './environmentSummary';
+import type { FolderLink, FolderPick, FolderPlan, FolderPlanRequest } from './folder/folder.types';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
 import type { HttpReplyTable } from './replyTable';
 import type {
@@ -29,7 +31,8 @@ import type {
   HttpRunData,
   HttpRunExportFormat,
   HttpRunPage,
-  HttpRunStart
+  HttpRunStart,
+  DatabaseQuery
 } from './run/run.types';
 import type { CopyCurlRequest, CopiedCurl } from './transfer/curlWithValues';
 import type {
@@ -56,8 +59,13 @@ declare module '@shared/types/ipc.types' {
     'http:env-add-secrets': { req: NewSecrets; res: string[] };
     /** Fills in and sends a request. A question is an outcome too: `http:answer` gives the next one. */
     'http:send': { req: HttpSendRequest; res: HttpSendOutcome };
+    /**
+     * Sends a request that only reads, to an address its environment names, and answers with rows of its reply. Asks
+     * nothing: what would is a refusal. `http:cancel` stops it.
+     */
+    'http:read-rows': { req: HttpRowsRequest; res: HttpRowsOutcome };
     'http:answer': { req: HttpAnswer; res: HttpSendOutcome };
-    /** Stops a send or a sign-in. */
+    /** Stops a send, a widget's included, or a sign-in. */
     'http:cancel': { req: { sendId: string }; res: void };
     /** What a request would send, secrets masked. Sends nothing. */
     'http:preview': { req: Omit<HttpSendRequest, 'sendId'>; res: HttpPreview };
@@ -147,6 +155,8 @@ declare module '@shared/types/ipc.types' {
     'http:copy-curl': { req: CopyCurlRequest; res: CopiedCurl };
     /** Asks for a CSV or JSON file with a row for each iteration of a run, and keeps the rows. */
     'http:run-pick-data': { req: void; res: HttpRunData | undefined };
+    /** Runs a query that only reads, and keeps its rows for a run. */
+    'http:run-query-data': { req: DatabaseQuery; res: HttpRunData };
     'http:run-forget-data': { req: { dataId: string }; res: void };
     /** Starts a run in main. `http:run-changed` says when there is more of its report to read. */
     'http:run-start': { req: HttpRunStart; res: { runId: string } };
@@ -168,6 +178,22 @@ declare module '@shared/types/ipc.types' {
     'http:run-reply': { req: { runId: string; entry: number }; res: HttpReply | undefined };
     /** Asks where to save the report of a run that ended. Answers whether it was saved. */
     'http:run-export': { req: { runId: string; format: HttpRunExportFormat }; res: boolean };
+    /** The collections of this device that are kept in a folder too. */
+    'http:folder-links': { req: void; res: FolderLink[] };
+    /** Asks for a folder, and says what is in it. Nothing when none was picked. */
+    'http:folder-pick': { req: void; res: FolderPick | undefined };
+    /** Links a collection to the folder that was picked. Neither of them is changed. */
+    'http:folder-connect': { req: { pickId: string; collectionId: string }; res: FolderLink };
+    /** Forgets the link. The files stay. */
+    'http:folder-disconnect': { req: { collectionId: string }; res: void };
+    /** What a write or a read would do. Changes neither side. */
+    'http:folder-plan': { req: FolderPlanRequest; res: FolderPlan };
+    /** Writes the files of a plan. Refused while a credential in them is not accepted by its key. */
+    'http:folder-write': { req: { planId: string; acceptedSecrets: string[] }; res: void };
+    /** The collection a read ends in, to be saved by the window. */
+    'http:folder-take': { req: { planId: string }; res: { name: string; content: string } };
+    /** The window saved it as this collection, which is linked to the folder from now on. */
+    'http:folder-taken': { req: { planId: string; collectionId: string }; res: void };
   }
 }
 

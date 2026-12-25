@@ -49,6 +49,9 @@ their tabs.
   captured value), `evaluateChecks.ts` (pure, for the engine now and a runner later), `captureValues.ts`, `replyJson.ts`.
   `main/engine/inspectReply.ts` runs them on the unmasked body, `main/capturedValues.ts` keeps what was captured.
   `renderer/request/checks/` edits them, `renderer/response/ChecksPanel.tsx` shows the results.
+  A check that asks a database is made in main instead, once the reply is there: `main/checks/databaseChecks.ts` asks,
+  `shared/checks/databaseFinding.ts` compares. `main/run/queryRows.ts` gets the rows of a run from a query. Both go through
+  `@host/main/readOnlyQuery`, and `renderer/database/QueryFields.tsx` edits both.
 - `shared/run/` is a run of a folder or a collection: `runPlan.ts` (which requests, in which order), `dataFile.ts` (a file as rows),
   `runLimits.ts`, `verdict.ts` (what failed), `exportRun.ts` (JSON and JUnit XML). `main/run/collectionRun.ts` is one run and its report,
   `runDesk.ts` all of them, `runRows.ts` the rows that wait, `runApprovals.ts` what the user allowed for one run. `renderer/run/` is its
@@ -123,6 +126,18 @@ their tabs.
 - A name an import refers to and does not define is the reader's: no secret moved out of it takes that name.
 - Main reads a file for an import only from its own dialog; the window sends text, never a path. A cURL command with values is filled in
   and copied by main.
+- **A collection's folder is changed, and read, only by a user's action that showed the changes first** (`shared/folder/`, `main/folder/`,
+  `renderer/folder/`). The files are read and written in the engine's process. The window names a folder by a pick or by its collection, and
+  main never takes a path from it. The link and its base are this device's (`http_folder_links`).
+  - One file per request, a directory with a `folder.yaml` per folder, `collection.yaml` at the top. Order is a number in each file with gaps
+    between, so an added or moved request changes its own file only. A file keeps its name, also one a person gave it, until its item is renamed.
+  - A file whose content is the same as Darang's is not rewritten, so its comments stay. A changed one is written anew, without them.
+  - One file that cannot be read stops all of it, with its name. A missing `collection.yaml` or `folder.yaml` is a problem, never a deletion.
+    Links are not followed, YAML aliases and tags are refused.
+  - The merge is by request, with the last common state as its base, and does not decide by chance: what contradicts is asked about. After a
+    write the base is what Darang had, after a read what the folder had, so that the other side's changes stay changes.
+  - `planWrite` reads its own result back before anything is written. Only files that were read as items are ever removed.
+  - A credential in a file that would be written stops the write until it is confirmed by its key. A device path is written as an empty one.
 - **The assistant sends only what the user could predict.** Its tools (`main/ai/`) go through `sendUnattended`, which shows the filled-in
   request, secrets masked, to the host's gate before a token is asked for. `assistantPolicy.ts` rates it: another origin than the
   environment's is `destructive` whatever the method. A redirect to any other origin is not followed, and a question of the engine is answered with
@@ -136,6 +151,10 @@ their tabs.
 - **Checks run in the engine, on the body as it came, and their results are for the window:** masked, then cut, never with the length of a
   secret. What could not be looked at has failed: an unknown kind, a body that is cut, a variable without a value. A pattern comes from
   the collection, so it runs under `node:vm` with a time limit (`matchPattern.ts`).
+- **A database gets values as bound parameters only, and no secret of the environment**, not through a variable that holds one either: a
+  database logs what it is asked. A captured value may go there. `{{name}}` in the text of a query is refused, not filled in.
+- A database check has the variables as they are after the reply. It is made for a send of the user's and in a run, never for an
+  unattended send: nobody agreed to it there.
 - **A captured value is treated like a secret.** Its kind in the scope is `captured`, and what is made from it is a `MarkedText`. The engine
   learns it before the body can be read, so the reply it came with is masked too. `exchange.ts` is the one place that takes the values out
   of an outcome. Every scope in main gets them (`CapturedValues.valuesOf`), and everything that masks (`secretsOf`).
@@ -161,4 +180,11 @@ their tabs.
   out a body where that is not certain, or that was not read whole. Every way in goes through it, an import too, and through a size limit.
 - A new list on a request is optional in the reader, and `emptyLists` starts it for new requests: two devices that each add a first entry
   then merge. An entry of an unknown kind, or whose operator is not one of its kind, stays `unsupported` as it was written.
+- **Other documents name a request by its ids, and hold nothing else of it** (`shared/blocks/`): a notebook block and a dashboard widget. The
+  request is read from its saved collection each time. What is gone is named on screen, and the ids stay.
+- **A notebook block sends only when its Send is clicked**, through `sends.store.ts` under a key of its own, so every question is asked as in
+  the request's tab.
+- **A widget only reads, and never asks.** `main/widgetRows.ts` judges the filled-in request: GET or HEAD without a header that overrides
+  the method, to an origin the environment knows. Anything else is refused with a reason, which `rowsProblem.ts` words. Its sends are not in
+  the history, capture nothing, and leave no reply behind.
 - No other API client's product name in code, UI text, tests or fixtures.

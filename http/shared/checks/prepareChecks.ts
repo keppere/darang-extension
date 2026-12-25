@@ -1,9 +1,10 @@
 import type {
+  DatabaseCheck,
   HttpCapture,
   HttpCheck,
   HttpVariable,
   KnownCapture,
-  KnownCheck
+  ReplyCheck
 } from '../collection.types';
 import type { HttpEnvironment } from '../environment';
 import { isReferenceable } from '../environmentRules';
@@ -18,9 +19,9 @@ const MAX_EXPECTED_LENGTH = 100_000;
 
 /** A check with its expected value filled in, for whoever has the reply. */
 export type PreparedCheck =
-  | { id: string; check: KnownCheck; expected: MarkedText }
+  | { id: string; check: ReplyCheck; expected: MarkedText }
   /** It cannot be looked at, and so did not pass. */
-  | { id: string; check?: KnownCheck; problem: string };
+  | { id: string; check?: ReplyCheck; problem: string };
 
 export type PreparedCapture = { id: string; variable: string } & (
   { source: KnownCapture } | { problem: string }
@@ -28,23 +29,42 @@ export type PreparedCapture = { id: string; variable: string } & (
 
 const UNKNOWN = 'This version of Darang does not know this kind of check.';
 
+const isOn = (check: HttpCheck): boolean => check.kind === 'unsupported' || check.enabled !== false;
+
+const isOfReply = (check: HttpCheck): check is Exclude<HttpCheck, DatabaseCheck> =>
+  check.kind !== 'database';
+
+/** The checks that are on and ask a database. They are made after the others, by whoever may ask one. */
+export const databaseChecksOf = (checks: readonly HttpCheck[]): DatabaseCheck[] =>
+  checks.filter(isOn).filter(check => !isOfReply(check));
+
+/** What an expected value stands for, or why it stands for nothing. */
+export function fillExpected(
+  expected: string,
+  scope: VariableScope
+): { value: MarkedText } | { problem: string } {
+  const filled = fillText(expected, scope);
+  if (!filled.ok) return { problem: fillProblemText(filled.problems[0]) };
+  if (filled.value.text.length > MAX_EXPECTED_LENGTH) {
+    return { problem: 'The expected value is too long.' };
+  }
+  return { value: filled.value };
+}
+
 /**
- * Fills in what the checks that are on expect. A value that cannot be filled in does not stop the request: its check
+ * Fills in what the checks of a reply that are on expect. A value that cannot be filled in does not stop the request: its check
  * says so and fails.
  */
 export function prepareChecks(checks: readonly HttpCheck[], scope: VariableScope): PreparedCheck[] {
-  const enabled = checks.filter(check => check.kind === 'unsupported' || check.enabled !== false);
+  const enabled = checks.filter(isOn).filter(isOfReply);
   const prepared = enabled.slice(0, MAX_CHECKS).map((check): PreparedCheck => {
     const { id } = check;
     if (check.kind === 'unsupported') return { id, problem: UNKNOWN };
     if ('operator' in check && check.operator === 'exists') {
       return { id, check, expected: plainText('') };
     }
-    const filled = fillText(check.expected, scope);
-    if (!filled.ok) return { id, check, problem: fillProblemText(filled.problems[0]) };
-    if (filled.value.text.length > MAX_EXPECTED_LENGTH) {
-      return { id, check, problem: 'The expected value is too long.' };
-    }
+    const filled = fillExpected(check.expected, scope);
+    if ('problem' in filled) return { id, check, problem: filled.problem };
     return { id, check, expected: filled.value };
   });
   if (enabled.length > MAX_CHECKS) {

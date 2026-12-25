@@ -7,7 +7,8 @@ import { resolveTimeRange, expandQuery } from '@ext/dashboard/renderer/utils/das
 import { assessWidgetSql } from '@host/shared/sql';
 import { type DashboardRunner, DEFAULT_TIMEOUT_MS } from './DashboardRunner';
 import { errorMessage } from '@shared/utils/errors';
-import { clamp } from '@shared/utils/math';
+import { runSourceWidget } from './runSourceWidget';
+import { widgetMaxRows } from './widgetMaxRows';
 
 export interface WidgetRunDeps {
   runner: DashboardRunner;
@@ -42,6 +43,8 @@ export async function runWidget(
   ctx?: WidgetRunContext
 ): Promise<RunResult> {
   try {
+    if (widget.source) return await runSourceWidget(deps, widget, widget.source);
+
     // 1. Empty SQL: return (as today, no error).
     if (!widget.sql.trim()) {
       return { status: 'skipped', reason: 'empty_sql' };
@@ -110,13 +113,9 @@ export async function runWidget(
       return { status: 'error', error: new Error(msg) };
     }
 
-    // 7. setRunning(true), then runner.run(widget.id, signal => deps.executeWidget({ connectionId, sql: expanded, database, runId: crypto.randomUUID(), maxRows: clamp(widget.maxRows ?? 10_000, 1, 100_000) })).
+    // 7. setRunning(true), then runner.run(widget.id, signal => deps.executeWidget({ connectionId, sql: expanded, database, runId: crypto.randomUUID(), maxRows })).
     deps.setRunning(widget.id, true);
-    const rawMaxRows =
-      typeof widget.maxRows === 'number' && Number.isFinite(widget.maxRows)
-        ? widget.maxRows
-        : 10_000;
-    const maxRows = clamp(Math.round(rawMaxRows), 1, 100_000);
+    const maxRows = widgetMaxRows(widget);
 
     // An abort (timeout, a newer run of the widget, the dashboard closing) cancels this one
     // statement on the server instead of leaving it running.

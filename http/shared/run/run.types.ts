@@ -15,9 +15,18 @@ export interface RunRows {
   rows: (string | undefined)[][];
 }
 
-/** A data file as the window sees it. The rows are in main. */
+/** What asks a saved connection for the rows of a run. */
+export interface DatabaseQuery {
+  connectionId: string;
+  database?: string;
+  sql: string;
+}
+
+/** The data of a run as the window sees it. The rows are in main. */
 export interface HttpRunData {
   dataId: string;
+  /** They come from a database, and so from work that is there already: how many may come as a surprise. */
+  isFromQuery?: boolean;
   /** What the rows are called: the name of their file. */
   name: string;
   columns: string[];

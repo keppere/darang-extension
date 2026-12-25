@@ -44,8 +44,15 @@ function runner(openEnvironment = async () => environment()) {
     userAgent: 'Darang/1',
     captured
   });
+  const runQuery = vi.fn(async () => ({
+    columns: ['n'],
+    types: ['int'],
+    rows: [[1]],
+    isCut: false
+  }));
   return {
     engine,
+    runQuery,
     captured,
     allowOrigin,
     accessToken,
@@ -57,6 +64,7 @@ function runner(openEnvironment = async () => environment()) {
       openEnvironment,
       history: { start: () => recordEnd },
       captured,
+      runQuery,
       grantedFiles
     })
   };
@@ -116,6 +124,36 @@ describe('createRequestRunner', () => {
     // As it was when the run began.
     expect(openEnvironment).not.toHaveBeenCalled();
     expect(recordEnd).not.toHaveBeenCalled();
+  });
+
+  it('asks the database once the reply is there, with the values it has by then', async () => {
+    const { send, engine, runQuery, captured } = runner();
+    const reply = { kind: 'reply', reply: { replyId: 'r', status: 200, checks: [] } };
+    engine.call.mockImplementation(async () => {
+      captured.keep('e1', [{ name: 'orderId', value: '4711' }], 'Order');
+      return reply as never;
+    });
+    const outcome = await send(
+      sending('{{baseUrl}}', {
+        checks: [
+          {
+            id: 'c',
+            kind: 'database',
+            connectionId: 'db',
+            query: { text: 'SELECT count(*) FROM orders WHERE id = :orderId' },
+            measure: 'first-value',
+            operator: 'equals',
+            expected: '1'
+          }
+        ]
+      })
+    );
+    expect(outcome).toMatchObject({ reply: { checks: [{ id: 'c', isPassed: true }] } });
+    const [query] = runQuery.mock.calls[0] as unknown as [
+      { valueFor: (name: string) => string | undefined }
+    ];
+    expect(query.valueFor('orderId')).toBe('4711');
+    expect(() => query.valueFor('key')).toThrow('is the secret "key"');
   });
 
   it('asks where a download goes once nothing is wrong, and sends nothing without an answer', async () => {
@@ -454,6 +492,15 @@ describe('a send with nobody to answer questions', () => {
     expect(await answers('https://other.test', true)).toMatchObject({ isAllowed: false });
     expect(await answers('https://token.test', false)).toMatchObject({ isAllowed: false });
     expect(allowOrigin).not.toHaveBeenCalled();
+  });
+
+  it('stays out of the history when it is told to', async () => {
+    const { sendUnattended, recordEnd } = runner();
+    const options = { signal, approve: async () => true };
+    await sendUnattended(sending('{{baseUrl}}'), { ...options, isRecorded: false });
+    expect(recordEnd).not.toHaveBeenCalled();
+    await sendUnattended(sending('{{baseUrl}}'), options);
+    expect(recordEnd).toHaveBeenCalledTimes(1);
   });
 
   it('stays at the server the user approved', async () => {

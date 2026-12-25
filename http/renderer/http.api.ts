@@ -1,4 +1,6 @@
 import type { HttpEnvironmentChange, NewSecrets, ProjectLink } from '../shared/environmentSummary';
+import type { HttpRowsRequest } from '../shared/blocks/rows.types';
+import type { FolderPlanRequest } from '../shared/folder/folder.types';
 import type { HttpHistoryFilter } from '../shared/history.types';
 import type {
   HttpAnswer,
@@ -7,7 +9,12 @@ import type {
   HttpSignInRequest,
   HttpSignInTarget
 } from '../shared/send.types';
-import type { HttpRunAnswer, HttpRunExportFormat, HttpRunStart } from '../shared/run/run.types';
+import type {
+  DatabaseQuery,
+  HttpRunAnswer,
+  HttpRunExportFormat,
+  HttpRunStart
+} from '../shared/run/run.types';
 import type { CopyCurlRequest } from '../shared/transfer/curlWithValues';
 import type { StoredSecrets, StoreSecretsRequest } from '../shared/transfer/import.types';
 import { extensionInvoke } from '@host/renderer/ipc';
@@ -31,6 +38,8 @@ export const httpApi = {
   signInStatus: (target: HttpSignInTarget) => extensionInvoke('http:oauth-status', target),
   forgetSignIn: (target: HttpSignInTarget) => extensionInvoke('http:oauth-clear', target),
   send: (request: HttpSendRequest) => extensionInvoke('http:send', request),
+  /** For a widget. */
+  readRows: (request: HttpRowsRequest) => extensionInvoke('http:read-rows', request),
   answer: (answer: HttpAnswer) => extensionInvoke('http:answer', answer),
   /** Of a send or a sign-in. */
   cancel: (sendId: string) => extensionInvoke('http:cancel', { sendId }),
@@ -77,6 +86,7 @@ export const httpApi = {
     extensionInvoke('http:export-save', { content, name }),
   copyCurlWithValues: (request: CopyCurlRequest) => extensionInvoke('http:copy-curl', request),
   pickRunData: () => extensionInvoke('http:run-pick-data'),
+  queryRunData: (query: DatabaseQuery) => extensionInvoke('http:run-query-data', query),
   forgetRunData: (dataId: string) => extensionInvoke('http:run-forget-data', { dataId }),
   startRun: (start: HttpRunStart) => extensionInvoke('http:run-start', start),
   /** The report from the entry at `from`, or nothing when it is gone. */
@@ -89,5 +99,19 @@ export const httpApi = {
   readRunReply: (runId: string, entry: number) =>
     extensionInvoke('http:run-reply', { runId, entry }),
   exportRun: (runId: string, format: HttpRunExportFormat) =>
-    extensionInvoke('http:run-export', { runId, format })
+    extensionInvoke('http:run-export', { runId, format }),
+  listFolderLinks: () => extensionInvoke('http:folder-links'),
+  /** Main asks for the folder. */
+  pickFolder: () => extensionInvoke('http:folder-pick'),
+  connectFolder: (pickId: string, collectionId: string) =>
+    extensionInvoke('http:folder-connect', { pickId, collectionId }),
+  disconnectFolder: (collectionId: string) =>
+    extensionInvoke('http:folder-disconnect', { collectionId }),
+  planFolder: (request: FolderPlanRequest) => extensionInvoke('http:folder-plan', request),
+  writeFolder: (planId: string, acceptedSecrets: string[]) =>
+    extensionInvoke('http:folder-write', { planId, acceptedSecrets }),
+  takeFolder: (planId: string) => extensionInvoke('http:folder-take', { planId }),
+  /** The collection a read ended in was saved. */
+  folderTaken: (planId: string, collectionId: string) =>
+    extensionInvoke('http:folder-taken', { planId, collectionId })
 };

@@ -2,6 +2,7 @@ import { app, clipboard, shell } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { broadcast } from '@host/main/ipcEvents';
 import { log as rootLog } from '@host/main/log';
+import { runReadOnlyQuery } from '@host/main/readOnlyQuery';
 import { clamp } from '@shared/utils/math';
 // The `http:` channels this file registers, merged into IpcChannels.
 import { safeFileName } from '../shared/fileName';
@@ -29,6 +30,7 @@ import { createSignIns } from './signIn';
 import { createTokens } from './tokens';
 import { createTokenStore } from './tokenStore';
 import { createTransfers } from './transfers';
+import { createWidgetRows } from './widgetRows';
 
 const log = rootLog.child('http');
 
@@ -82,9 +84,15 @@ export function registerHttpHandlers(
     openEnvironment: openForSending,
     history: createRequestHistory(log),
     captured,
+    runQuery: runReadOnlyQuery,
     grantedFiles: FileGrants
   });
-  const runs = registerRunHandlers(handle, { engine, runner, openEnvironment: openForSending });
+  const runs = registerRunHandlers(handle, {
+    engine,
+    runner,
+    runQuery: runReadOnlyQuery,
+    openEnvironment: openForSending
+  });
   handle('http:env-test', async change =>
     runner.test(await openChanged(change), FileGrants.whileEditing(change.id))
   );
@@ -95,10 +103,13 @@ export function registerHttpHandlers(
       download && (() => askWhereToSave(event.sender, download.suggestedName))
     );
   });
+  const widgetRows = createWidgetRows({ runner, engine });
+  handle('http:read-rows', request => widgetRows.read(request));
   handle('http:answer', answer => runner.answer(answer));
   handle('http:cancel', async ({ sendId }) => {
     runner.cancel(sendId);
     signIns.cancel(sendId);
+    widgetRows.cancel(sendId);
   });
   handle('http:oauth-start', request => signIns.start(request));
   handle('http:oauth-answer', answer => signIns.answer(answer));
@@ -191,6 +202,7 @@ export function registerHttpHandlers(
       runs.closeAll();
       runner.cancelAll();
       signIns.cancelAll();
+      widgetRows.cancelAll();
       captured.clear();
     }
   };

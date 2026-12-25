@@ -111,6 +111,10 @@ registered **first** in `activate` (the AI action handlers and anything else tha
   (`ui.ts`, `editor.ts`, `results.ts`, `connection.ts`, `icon.tsx`, `telemetry.ts`), and `worker/index.ts` exports
   `createAdapter` and its `core` (the DB worker registers it). A pack is bound to its package when its main half registers, and main sends
   its verified `worker/index.mjs` with each connect request. `extension-registry/dialects.ts` (`DIALECT_CORES`) is for tests only.
+- **A block in a notebook or a data source of a dashboard widget** comes from another extension through `ctx.notebookBlocks.register(def)`
+  and `ctx.widgetSources.register(def)` (`@host/renderer/notebookBlocks`, `@host/renderer/widgetSources`). A document holds
+  `<extension id>.<def.id>` and the block's own JSON config, so neither id may change. Without the extension the notebook and the
+  dashboard show what is missing and save the entry as it was. The config syncs: ids and choices only, no secret and no result.
 - Contribution-point registries accept registrations at any time and every `register` returns a `Disposable` (the extension's
   `ExtensionScope` disposes them together). A duplicate id throws, so renderer dev HMR of a module that registers needs a page
   reload. Components that render a registry subscribe with `useRegistryList(registry)`; ones that read it through helpers call

@@ -312,6 +312,26 @@ describe('DashboardRunner', () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 
+  it('cancels what one widget runs or waits for, and gives its slot to the next', async () => {
+    const runner = new DashboardRunner({ maxConcurrent: 1 });
+    const signals: AbortSignal[] = [];
+    const never = (signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<string>(() => {});
+    };
+    const running = runner.run('a', never);
+    const waiting = runner.run('b', never);
+    const next = runner.run('c', async () => 'rows');
+
+    expect(runner.cancel('b')).toBe(true);
+    await expect(waiting).resolves.toEqual({ status: 'superseded' });
+    expect(runner.cancel('a')).toBe(true);
+    expect(signals.map(signal => signal.aborted)).toEqual([true]);
+    await expect(running).resolves.toEqual({ status: 'superseded' });
+    await expect(next).resolves.toEqual({ status: 'ok', value: 'rows' });
+    expect(runner.cancel('a')).toBe(false);
+  });
+
   it('dispose aborts executing tasks, supersedes queued tasks, and ignores subsequent late settlement', async () => {
     const runner = new DashboardRunner({ maxConcurrent: 2 });
     const d1 = createDeferred<string>();

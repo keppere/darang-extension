@@ -6,6 +6,7 @@ import type { ProseMirrorNode as ProseMirrorJsonNode } from '@ext/notebook/share
 import { isNoteColorId, type NoteColorId } from '@ext/notebook/renderer/noteColors';
 import { NOTE_COLOR_BLOCK_TYPES } from '@ext/notebook/renderer/notebookColorExtensions';
 import { recordRecentNoteColor, type NoteColorKind } from '@ext/notebook/renderer/noteColorHistory';
+import { EXTENSION_BLOCK_NODE, toStoredDoc } from '@ext/notebook/renderer/extensionBlocks';
 import { serializeNotebookMarkdown } from '@ext/notebook/renderer/notebookSchema';
 
 export type BlockTurnIntoKind =
@@ -34,9 +35,10 @@ const NON_CONVERTIBLE_BLOCK_TYPES = new Set([
   'horizontalRule',
   'image',
   'pageBlock',
-  'pageLink'
+  'pageLink',
+  EXTENSION_BLOCK_NODE
 ]);
-const COLORABLE_BLOCK_TYPES = new Set<string>(NOTE_COLOR_BLOCK_TYPES);
+const COLORABLE_BLOCK_TYPES = new Set<string>([...NOTE_COLOR_BLOCK_TYPES, EXTENSION_BLOCK_NODE]);
 
 /** Resolve any document position to its enclosing top-level block node and start position. */
 export function resolveTopLevelBlock(doc: ProseMirrorNode, pos: number): BlockTarget | null {
@@ -544,14 +546,19 @@ function unwrapToTextBlocks(
   return [node];
 }
 
+const blocksToMarkdown = (blocks: readonly ProseMirrorNode[]): string =>
+  serializeNotebookMarkdown(
+    toStoredDoc({
+      type: 'doc',
+      content: blocks.map(block => block.toJSON() as ProseMirrorJsonNode)
+    })
+  );
+
 function convertToCodeBlock(schema: Schema, node: ProseMirrorNode): ProseMirrorNode {
   if (node.type.name === 'codeBlock') {
     return node;
   }
-  const markdown = serializeNotebookMarkdown({
-    type: 'doc',
-    content: [node.toJSON() as ProseMirrorJsonNode]
-  }).replace(/\n+$/, '');
+  const markdown = blocksToMarkdown([node]).replace(/\n+$/, '');
   return schema.nodes.codeBlock.create(
     extractBlockColorAttrs(node),
     markdown ? [schema.text(markdown)] : undefined
@@ -709,10 +716,7 @@ function buildMultiBlockReplacement(
       return inner.length > 0 ? [schema.nodes.blockquote.create(quoteColors, inner)] : [];
     }
     case 'codeBlock': {
-      const markdown = serializeNotebookMarkdown({
-        type: 'doc',
-        content: blocks.map(block => block.toJSON() as ProseMirrorJsonNode)
-      }).replace(/\n+$/, '');
+      const markdown = blocksToMarkdown(blocks).replace(/\n+$/, '');
       return [
         schema.nodes.codeBlock.create(
           firstBlockColorAttrs(blocks),

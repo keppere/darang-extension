@@ -13,6 +13,8 @@ vi.hoisted(() => {
 import type { AnyDocumentKindUi } from '@host/renderer/documentKinds';
 import type { LauncherApp } from '@host/renderer/launcherApps';
 import type { RendererContext } from '@host/renderer/lifecycle';
+import type { NotebookBlockDef } from '@host/renderer/notebookBlocks';
+import type { WidgetSourceDef } from '@host/renderer/widgetSources';
 import type { AnyTabKindDef } from '@host/renderer/tabKinds';
 import { httpShared } from '../shared';
 import { httpRenderer, httpRendererPack } from './index';
@@ -25,6 +27,8 @@ it('registers the connection kind, the collection document and the tabs that sho
   const appEffects = vi.fn();
   const launcherApps = vi.fn<(app: LauncherApp) => void>();
   const aiActions = vi.fn();
+  const notebookBlocks = vi.fn<(def: NotebookBlockDef) => void>();
+  const widgetSources = vi.fn<(def: WidgetSourceDef) => void>();
   httpRenderer.activate({
     kinds: { register: kinds },
     shared: { register: shared },
@@ -32,7 +36,9 @@ it('registers the connection kind, the collection document and the tabs that sho
     documentKinds: { register: documentKinds },
     appEffects: { register: appEffects },
     launcherApps: { register: launcherApps },
-    aiActions: { register: aiActions }
+    aiActions: { register: aiActions },
+    notebookBlocks: { register: notebookBlocks },
+    widgetSources: { register: widgetSources }
   } as unknown as RendererContext);
 
   expect(kinds).toHaveBeenCalledWith(httpRendererPack);
@@ -50,6 +56,9 @@ it('registers the connection kind, the collection document and the tabs that sho
   expect(documentKinds.mock.calls.map(([def]) => [def.id, def.tabKind])).toEqual([
     ['http-collection', 'http-collection']
   ]);
-  expect(appEffects).toHaveBeenCalledTimes(3);
+  // Saved in notebooks and dashboards.
+  expect(notebookBlocks.mock.calls.map(([def]) => def.id)).toEqual(['request']);
+  expect(widgetSources.mock.calls.map(([def]) => def.id)).toEqual(['request']);
+  expect(appEffects).toHaveBeenCalledTimes(4);
   expect(launcherApps.mock.calls.map(([app]) => app.id)).toEqual(httpShared.launcherAppIds);
 });

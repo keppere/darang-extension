@@ -1,4 +1,4 @@
-import type { KnownCheck } from '../collection.types';
+import type { ReplyCheck } from '../collection.types';
 import { isCredentialHeader } from '../headers';
 import type { JsonValue } from '../jsonPath';
 import { maskMarked, SECRET_MASK } from '../markedText';
@@ -57,7 +57,7 @@ function isSameValue(value: JsonValue, expected: string): boolean {
 }
 
 function checkStatus(
-  { operator }: Extract<KnownCheck, { kind: 'status' }>,
+  { operator }: Extract<ReplyCheck, { kind: 'status' }>,
   expected: string,
   status: number
 ): Finding {
@@ -80,7 +80,7 @@ function checkStatus(
 }
 
 function checkHeader(
-  { name, operator }: Extract<KnownCheck, { kind: 'header' }>,
+  { name, operator }: Extract<ReplyCheck, { kind: 'header' }>,
   expected: string,
   { headers }: CheckedReply,
   { matches }: CheckTools
@@ -156,7 +156,7 @@ function checkLength(value: JsonValue, expected: string): Finding {
 }
 
 function checkBody(
-  { path, operator }: Extract<KnownCheck, { kind: 'body' }>,
+  { path, operator }: Extract<ReplyCheck, { kind: 'body' }>,
   expected: string,
   json: ReplyJson
 ): Finding {
@@ -199,7 +199,7 @@ function checkBody(
 }
 
 function look(
-  check: KnownCheck,
+  check: ReplyCheck,
   expected: string,
   reply: CheckedReply,
   tools: CheckTools

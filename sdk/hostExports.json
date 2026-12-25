@@ -74,6 +74,7 @@
       "GENERIC_INSERT_SCRIPT",
       "getConnectionCapabilities",
       "getSqlSyntaxCapabilities",
+      "isQueriedInSql",
       "offersQueryModeChoice"
     ],
     "@host/renderer/dialogs": [
@@ -227,6 +228,12 @@
     ],
     "@host/renderer/log": [
       "log"
+    ],
+    "@host/renderer/notebookBlocks": [
+      "NotebookBlockView",
+      "listNotebookBlocks",
+      "notebookBlockRegistry",
+      "registerNotebookBlock"
     ],
     "@host/renderer/objectEditors": [
       "ObjectTitle",
@@ -386,6 +393,14 @@
       "useThemeMode",
       "writeHostClipboardText"
     ],
+    "@host/renderer/widgetSources": [
+      "MissingWidgetSource",
+      "WidgetSourceEditor",
+      "getWidgetSource",
+      "registerWidgetSource",
+      "useWidgetSources",
+      "widgetSourceRegistry"
+    ],
     "@host/renderer/workspaceScope": [
       "activeWorkspaceProjects",
       "isInSelectedWorkspace",
@@ -473,6 +488,9 @@
     ],
     "@host/main/privateEndpoint": [
       "privateEndpoint"
+    ],
+    "@host/main/readOnlyQuery": [
+      "runReadOnlyQuery"
     ],
     "@host/main/sealedConnections": [
       "SealedConnectionStore",

@@ -10,6 +10,8 @@ import { AppEffectComponent } from '@host/renderer/appEffects';
 import { ExtensionScope } from '@host/shared/scope';
 import { AiActionHandler } from '@host/renderer/aiActions';
 import { ExtensionAppAction } from '@shared/types/ai.types';
+import { NotebookBlockDef } from '@host/renderer/notebookBlocks';
+import { WidgetSourceDef } from '@host/renderer/widgetSources';
 import { LauncherApp } from '@host/renderer/launcherApps';
 import { DialectRendererPack } from '@host/renderer/dialectPacks';
 import { ExtensionSharedContribution } from '@host/shared/sharedContributions';
@@ -155,6 +157,14 @@ interface RendererContext {
     };
     menuActions: {
         register(id: string, handler: MenuActionHandler): Disposable;
+    };
+    /** Blocks for notebooks (`notebookBlocks.tsx`). */
+    notebookBlocks: {
+        register(def: NotebookBlockDef): Disposable;
+    };
+    /** Where widgets can get rows from (`widgetSources.tsx`). */
+    widgetSources: {
+        register(def: WidgetSourceDef): Disposable;
     };
     resultVisualizer?: {
         register(component: LazyResultVisualizerComponent): Disposable;

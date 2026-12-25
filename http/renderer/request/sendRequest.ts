@@ -1,32 +1,17 @@
 import { errorMessage } from '@shared/utils/errors';
-import { findRequest } from '@ext/http/shared/collectionEdits';
-import type { HttpSendRequest } from '@ext/http/shared/send.types';
-import { signInOf } from '@ext/http/shared/signIn';
-import { getOpenCollection, isScratch } from '../collections/collections.store';
+import { getOpenCollection } from '../collections/collections.store';
 import { getCollectionView } from '../collections/collectionViews.store';
 import { suggestedFileName } from '../response/replyTexts';
 import { hasHeldCredentials, saveHeldCredentials } from './heldCredentials.store';
-import { getReplyLimit } from './replyLimit.store';
+import { sendingOf, type Sending } from './sendingOf';
 import { startSend, type RequestRef } from './sends.store';
 
-type Sending = Omit<HttpSendRequest, 'sendId'>;
-
 /** A request as it is on screen now, with the environment chosen for its collection. */
-function currentRequest({ collectionId, requestId }: RequestRef): Sending | undefined {
-  const collection = getOpenCollection(collectionId)?.collection;
-  const item = collection && findRequest(collection, requestId);
-  if (!item) return undefined;
-  return {
-    environmentId: getCollectionView(collectionId).environmentId,
-    requestId,
-    request: { ...item.request, auth: signInOf(collection, requestId) },
-    collectionVariables: collection.variables,
-    checks: item.checks,
-    captures: item.captures,
-    collectionId: isScratch(collectionId) ? undefined : collectionId,
-    name: item.name,
-    maxBodyBytes: getReplyLimit()
-  };
+function currentRequest(ref: RequestRef): Sending | undefined {
+  const collection = getOpenCollection(ref.collectionId)?.collection;
+  return (
+    collection && sendingOf(collection, ref, getCollectionView(ref.collectionId).environmentId)
+  );
 }
 
 /** The same request, once the credentials that were typed into it are secrets of its environment. */
