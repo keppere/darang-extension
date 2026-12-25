@@ -96,12 +96,13 @@ function readProxy(value: unknown): HttpProxy | undefined {
 }
 
 /**
- * Reads an unsealed environment. Missing settings take the safe value. A proxy or client certificate that cannot be read
- * is refused rather than left out: sending without it could go around what the user set up.
+ * Reads an unsealed environment. Missing settings take the safe value. Network settings that cannot be read
+ * are refused rather than left out: sending without them could go around what the user set up.
  */
 export function parseEnvironment(value: unknown): ParsedEnvironment {
   if (!isRecord(value)) return { ok: false, reason: 'not-an-environment' };
-  const network = isRecord(value.network) ? value.network : {};
+  const { network = {} } = value;
+  if (!isRecord(network)) return { ok: false, reason: 'not-an-environment' };
   const proxy = readProxy(network.proxy);
   if (!proxy) return { ok: false, reason: 'invalid-proxy' };
   let clientCertificate: HttpClientCertificate | undefined;

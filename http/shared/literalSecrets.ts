@@ -12,7 +12,8 @@ export interface LiteralSecret {
 }
 
 function inAuth(auth: HttpAuth | undefined): LiteralSecret['field'] | undefined {
-  switch (auth?.kind) {
+  if (!auth) return undefined;
+  switch (auth.kind) {
     case 'basic':
       return hasLiteralText(auth.password) ? 'password' : undefined;
     case 'bearer':
@@ -21,13 +22,20 @@ function inAuth(auth: HttpAuth | undefined): LiteralSecret['field'] | undefined 
       return hasLiteralText(auth.value) ? 'api-key' : undefined;
     case 'oauth2':
       return hasLiteralText(auth.clientSecret) ? 'client-secret' : undefined;
-    default:
+    case 'none':
+    case 'inherit':
+    case 'unsupported':
       return undefined;
+    default:
+      return auth satisfies never;
   }
 }
 
-/** `https://user:password@host`, which cannot be sent and should not be saved. */
-const URL_PASSWORD = /^[^/?#]*:\/\/[^/?#@]*:([^/?#]*)@/;
+/**
+ * `https://user:password@host`, which cannot be sent and should not be saved. As in a URL parser, the password starts
+ * at the first colon and ends at the last `@`.
+ */
+const URL_PASSWORD = /^[^/?#\\]*:\/\/[^/?#\\:]*:([^/?#\\]*)@/;
 
 function inRequest(request: HttpRequestTemplate): Omit<LiteralSecret, 'itemId'>[] {
   const found: Omit<LiteralSecret, 'itemId'>[] = request.headers

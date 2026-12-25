@@ -34,12 +34,15 @@ function percentPattern(value: string): string {
 
 /** As it stands inside a JSON string, also when the writer escapes more than it must. */
 function jsonPattern(value: string): string {
-  return value
-    .split('')
-    .map(unit => {
-      const code = `\\\\u${anyCaseHex(unit.charCodeAt(0).toString(16).padStart(4, '0'))}`;
-      const escaped = JSON.stringify(unit).slice(1, -1);
-      const slash = unit === '/' ? '|\\\\/' : '';
+  return [...value]
+    .map(character => {
+      // A character beyond U+FFFF is escaped as two units, or stands there whole.
+      const code = character
+        .split('')
+        .map(unit => `\\\\u${anyCaseHex(unit.charCodeAt(0).toString(16).padStart(4, '0'))}`)
+        .join('');
+      const escaped = JSON.stringify(character).slice(1, -1);
+      const slash = character === '/' ? '|\\\\/' : '';
       return `(?:${escapeRegExp(escaped)}|${code}${slash})`;
     })
     .join('');

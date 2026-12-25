@@ -94,7 +94,8 @@ function byName(variables: readonly HttpVariable[]): Map<string, string> {
  * secret is never searched for variables: a reply that says `{{apiToken}}` must not receive the token, and a password
  * that holds braces must not turn up in an error.
  *
- * A name that starts with `$` is a built-in value and nothing else. `baseUrl` is the environment's own.
+ * A name that starts with `$` is a built-in value and nothing else. `baseUrl` is the environment's own setting. Without
+ * one, the collection may supply it, as imported collections do, but never a run: a reply must not choose the server.
  */
 export function createVariableScope(sources: VariableSources): VariableScope {
   const { run, environment, collection, builtIns = SYSTEM_BUILT_INS } = sources;
@@ -103,7 +104,6 @@ export function createVariableScope(sources: VariableSources): VariableScope {
   const collectionVariables = byName(collection?.variables ?? []);
   // `{{baseUrl}}/users` should not become `//users`.
   const baseUrl = environment?.baseUrl.trim().replace(/\/$/, '');
-  if (baseUrl) environmentVariables.set('baseUrl', baseUrl);
 
   return name => {
     if (name.startsWith('$')) {
@@ -112,9 +112,11 @@ export function createVariableScope(sources: VariableSources): VariableScope {
     }
     const secret = secrets.get(name);
     if (secret !== undefined) return { value: secret, kind: 'secret' };
-    const own = run?.get(name);
+    const isBaseUrl = name === 'baseUrl';
+    const own = isBaseUrl ? undefined : run?.get(name);
     if (own !== undefined) return { value: own, kind: 'text' };
-    const value = environmentVariables.get(name) ?? collectionVariables.get(name);
+    const fromEnvironment = isBaseUrl ? baseUrl || undefined : environmentVariables.get(name);
+    const value = fromEnvironment ?? collectionVariables.get(name);
     return value === undefined ? undefined : { value, kind: 'template' };
   };
 }
@@ -146,12 +148,15 @@ export function hasLiteralText(template: string): boolean {
   return parseTemplate(template).some(part => part.kind === 'text' && part.text.trim() !== '');
 }
 
-/** A piece of the template: its own text, or what one of its variables stands for. */
-export interface FilledPart {
-  /** `undefined` for the template's own text. */
-  variable?: string;
+/** Text from one place: the template itself, or the value of one variable without what other variables put in it. */
+export interface FilledPiece {
+  /** The variables it came through, outermost first. Empty for the template's own text. */
+  path: readonly string[];
   content: MarkedText;
 }
+
+/** What a stretch of the template's own text, or one of its variables, stands for. */
+export type FilledPart = readonly FilledPiece[];
 
 class Expansion {
   readonly problems: FillProblem[] = [];
@@ -161,53 +166,63 @@ class Expansion {
 
   constructor(private readonly scope: VariableScope) {}
 
-  parts(template: string, path: readonly string[]): FilledPart[] {
+  parts(template: string): FilledPart[] {
     const parts: FilledPart[] = [];
     for (const part of parseTemplate(template)) {
       if (this.isTooLarge()) break;
-      parts.push(
-        part.kind === 'text'
-          ? { content: this.leaf(plainText(part.text)) }
-          : { variable: part.name, content: this.variable(part.name, path) }
-      );
+      const pieces: FilledPiece[] = [];
+      this.expand(part, [], pieces);
+      parts.push(pieces);
     }
     return parts;
   }
 
-  private variable(name: string, path: readonly string[]): MarkedText {
+  private expand(part: TemplatePart, path: readonly string[], pieces: FilledPiece[]): void {
+    if (part.kind === 'text') this.add({ path, content: plainText(part.text) }, pieces);
+    else this.expandVariable(part.name, path, pieces);
+  }
+
+  private expandVariable(name: string, outer: readonly string[], pieces: FilledPiece[]): void {
     this.uses++;
-    const names = [...path, name];
-    if (path.includes(name)) {
-      this.report({ kind: 'variable-loop', names: names.slice(path.indexOf(name)) });
-      return plainText('');
+    const path = [...outer, name];
+    if (outer.includes(name)) {
+      this.report({ kind: 'variable-loop', names: path.slice(outer.indexOf(name)) });
+      return;
     }
-    if (names.length > MAX_VARIABLE_DEPTH) {
-      this.report({ kind: 'variable-too-deep', names });
-      return plainText('');
+    if (path.length > MAX_VARIABLE_DEPTH) {
+      this.report({ kind: 'variable-too-deep', names: path });
+      return;
     }
     const found = this.scope(name);
     if (!found) {
       this.report({ kind: 'unknown-variable', name });
-      return plainText('');
+      return;
     }
     switch (found.kind) {
       case 'secret':
-        return this.leaf(secretText(found.value, name));
+        this.add({ path, content: secretText(found.value, name) }, pieces);
+        break;
       case 'text':
-        return this.leaf(plainText(found.value));
+        this.add({ path, content: plainText(found.value) }, pieces);
+        break;
       case 'template':
-        return joinMarked(this.parts(found.value, names).map(part => part.content));
+        for (const part of parseTemplate(found.value)) {
+          if (this.isTooLarge()) break;
+          this.expand(part, path, pieces);
+        }
+        break;
       default:
-        return found.kind satisfies never;
+        found.kind satisfies never;
     }
   }
 
-  private leaf(text: MarkedText): MarkedText {
-    this.length += text.text.length;
-    return text;
+  private add(piece: FilledPiece, pieces: FilledPiece[]): void {
+    this.length += piece.content.text.length;
+    pieces.push(piece);
   }
 
-  private isTooLarge(): boolean {
+  /** Reports it too. */
+  isTooLarge(): boolean {
     if (this.length <= MAX_FILLED_LENGTH && this.uses <= MAX_VARIABLE_USES) return false;
     this.report({ kind: 'too-large' });
     return true;
@@ -224,12 +239,9 @@ class Expansion {
 /** Fills in a template and keeps its pieces apart, for a place that treats a variable's value differently. */
 export function fillParts(template: string, scope: VariableScope): Filled<FilledPart[]> {
   const expansion = new Expansion(scope);
-  const value = expansion.parts(template, []);
+  const value = expansion.parts(template);
   // A last value can pass the limit with nothing after it to notice.
-  const length = value.reduce((sum, part) => sum + part.content.text.length, 0);
-  if (expansion.problems.length === 0 && length > MAX_FILLED_LENGTH) {
-    return { ok: false, problems: [{ kind: 'too-large' }] };
-  }
+  if (expansion.problems.length === 0) expansion.isTooLarge();
   return expansion.problems.length === 0
     ? { ok: true, value }
     : { ok: false, problems: expansion.problems };
@@ -238,5 +250,7 @@ export function fillParts(template: string, scope: VariableScope): Filled<Filled
 /** Fills in a template whose values go in as they are: a JSON or text body, a user name, a token. */
 export function fillText(template: string, scope: VariableScope): Filled<MarkedText> {
   const parts = fillParts(template, scope);
-  return parts.ok ? { ok: true, value: joinMarked(parts.value.map(part => part.content)) } : parts;
+  return parts.ok
+    ? { ok: true, value: joinMarked(parts.value.flat().map(piece => piece.content)) }
+    : parts;
 }

@@ -56,6 +56,14 @@ describe('headers', () => {
     });
   });
 
+  it('names every secret in a header name', () => {
+    const secrets = [row('a', '1'), row('b', '2')];
+    const scope = createVariableScope({ environment: { baseUrl: '', variables: [], secrets } });
+    expect(fillHeaders([row('X-{{a}}-{{b}}', '1')], scope)).toMatchObject({
+      problems: [{ kind: 'secret-in-name', names: ['a', 'b'] }]
+    });
+  });
+
   it('hides a credential header whole, also one that was typed in', () => {
     expect(maskHeader({ name: 'cookie', value: plainText('a=b') }).value).toBe('••••');
     const bearer = { name: 'X-Forwarded', value: bearerCredentials(secretText('t', 'token')) };
@@ -70,6 +78,9 @@ describe('headers', () => {
     ['Authorization', 'Bearer {{t}}abc', true],
     ['X-Api-Key', 'abc', true],
     ['X-Api-Key', '', false],
+    ['X-Api-Key', 'sk_live_abc123 {{region}}', true],
+    ['X-Api-Key', '{{t}}', false],
+    ['Proxy-Authorization', 'Basic {{t}}', false],
     ['Cookie', 'sid={{t}}; b={{u}}', false],
     ['Cookie', 'sid={{t}}; b=1', true],
     ['Accept', 'abc', false]

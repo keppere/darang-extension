@@ -8,15 +8,21 @@ export interface FileGrant {
 
 /** The files a body would send. An empty path is a field whose file was not chosen yet. */
 export function filesOf(body: HttpBody | undefined): string[] {
-  switch (body?.kind) {
+  if (!body) return [];
+  switch (body.kind) {
     case 'file':
       return [body.path];
     case 'multipart':
       return body.parts.flatMap(part =>
         part.kind === 'file' && part.enabled !== false ? [part.path] : []
       );
-    default:
+    case 'json':
+    case 'text':
+    case 'form':
+    case 'unsupported':
       return [];
+    default:
+      return body satisfies never;
   }
 }
 

@@ -5,6 +5,7 @@ import {
   maskMarked,
   plainText,
   SECRET_MASK,
+  secretNamesIn,
   type MarkedText
 } from './markedText';
 import {
@@ -96,8 +97,10 @@ export function fillHeader(
     };
   }
   // Names are shown, logged and kept in history as they are.
-  const [secret] = name.value.secrets;
-  if (secret) return { ok: false, problems: [{ kind: 'secret-in-name', names: secret.names }] };
+  const secrets = secretNamesIn(name.value);
+  if (secrets.length > 0) {
+    return { ok: false, problems: [{ kind: 'secret-in-name', names: secrets }] };
+  }
   return checkHeader({ name: name.value.text, value: value.value });
 }
 
@@ -126,17 +129,19 @@ export function maskHeader(header: OutgoingHeader): { name: string; value: strin
 /** Whether a header template holds a credential itself, which would be saved and synced as plain text. */
 export function holdsLiteralCredential(header: Pick<HttpField, 'name' | 'value'>): boolean {
   if (!isCredentialHeader(header.name)) return false;
-  if (header.name.trim().toLowerCase() === 'cookie') {
+  const headerName = header.name.trim().toLowerCase();
+  if (headerName === 'cookie') {
     return header.value.split(';').some(pair => {
       const equals = pair.indexOf('=');
       return hasLiteralText(equals === -1 ? pair : pair.slice(equals + 1));
     });
   }
-  // `Bearer {{token}}`: the scheme is not the credential.
   const [first, ...rest] = parseTemplate(header.value.trim());
   if (first?.kind !== 'text') return hasLiteralText(header.value);
   if (rest.length === 0) return true;
-  const isScheme = /^[A-Za-z][\w-]*\s+$/.test(first.text);
+  // `Bearer {{token}}`: the scheme is not the credential. Other headers have no scheme.
+  const isScheme =
+    /^(?:proxy-)?authorization$/.test(headerName) && /^[A-Za-z][\w-]*\s+$/.test(first.text);
   return !isScheme || rest.some(part => part.kind === 'text' && part.text.trim() !== '');
 }
 

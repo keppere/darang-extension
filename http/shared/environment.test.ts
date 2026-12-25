@@ -34,6 +34,9 @@ describe('environments', () => {
       ok: false,
       reason: 'invalid-client-certificate'
     });
+    for (const network of [null, 'corrupt', []]) {
+      expect(parseEnvironment({ network })).toEqual({ ok: false, reason: 'not-an-environment' });
+    }
     expect(parseEnvironment([])).toEqual({ ok: false, reason: 'not-an-environment' });
   });
 

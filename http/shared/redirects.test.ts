@@ -40,7 +40,9 @@ describe('what follows a redirect', () => {
     [302, 'POST', 'GET', false],
     [302, 'PUT', 'PUT', true],
     [303, 'PUT', 'GET', false],
-    [303, 'HEAD', 'HEAD', true],
+    [303, 'GET', 'GET', false],
+    [303, 'HEAD', 'HEAD', false],
+    [302, 'GET', 'GET', true],
     [307, 'POST', 'POST', true],
     [308, 'DELETE', 'DELETE', true]
   ])('%i after %s sends %s', (status, method, expected, keepsBody) => {
@@ -115,6 +117,37 @@ describe('a new origin', () => {
     const findSecrets = createSecretFinder([{ name: 'key', value: 'AbCdEf' }]);
     const input = { location: 'https://AbCdEf.evil.test/x', findSecrets };
     expect(decide(input)).toMatchObject({ kind: 'ask', secrets: ['key'] });
+  });
+
+  it.each([
+    ['https://AbCdEf.evil.test/x', 'https://••••'],
+    ['https://AbCdEf.evil.test/x?k=AbCdEf', 'https://••••'],
+    ['https://%41bCdEf.evil.test/x', 'https://••••'],
+    ['http:AbCdEf.evil.test/x', 'http://••••'],
+    ['https://evil.test/AbCdEf/../x', 'https://evil.test••••'],
+    ['https://evil.test/x#AbCdEf', 'https://evil.test/x']
+  ])('hides a secret in the host of %s', (location, shown) => {
+    const { hostname, origin } = new URL(location);
+    const trust = { allowedOrigins: new Set([origin]) };
+    const findSecrets = createSecretFinder([{ name: 'key', value: 'AbCdEf' }]);
+    const { url } = follow({ location, findSecrets, trust, allowsInsecureRedirect: true }).request;
+    expect(new URL(url.text).hostname).toBe(hostname);
+    expect(maskMarked(url)).toBe(shown);
+  });
+
+  it('hides a secret that runs from the host into the path, or has letters beyond ASCII', () => {
+    const shown = (location: string, value: string) => {
+      const trust = { allowedOrigins: new Set([new URL(location).origin]) };
+      const findSecrets = createSecretFinder([{ name: 'key', value }]);
+      const bytes = Buffer.from(location).toString('latin1');
+      return maskMarked(follow({ location: bytes, findSecrets, trust }).request.url);
+    };
+    expect(shown('https://Evil.test/Key', 'Evil.test/Key')).toBe('https://••••');
+    expect(shown('https://schlüssel.test/x', 'schlüssel')).toBe('https://••••');
+  });
+
+  it('does not ask about a secret in a fragment, which is not sent', () => {
+    expect(decide({ location: `${EVIL}#${TOKEN}` }).kind).toBe('follow');
   });
 
   it('asks before it repeats a body with a secret or a file, and follows once approved', () => {

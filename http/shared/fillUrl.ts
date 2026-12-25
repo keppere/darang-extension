@@ -41,8 +41,9 @@ interface PathPiece {
 }
 
 /**
- * Builds a URL piece by piece. A variable that opens it may hold a whole base URL; after that, the text the user wrote
- * shapes the URL and values are encoded into it. A secret is a value wherever it is, also inside a base URL.
+ * Builds a URL piece by piece. The template's own text shapes it, and so does the own text of a variable that opens it,
+ * which may hold a whole base URL. Everything else is a value, encoded for the place it lands in: other variables, those
+ * inside a base URL, and every secret.
  */
 class UrlBuilder {
   readonly problems: FillProblem[] = [];
@@ -51,13 +52,15 @@ class UrlBuilder {
   private readonly path: PathPiece[] = [];
   private readonly query: MarkedText[] = [];
 
-  add({ variable, content }: FilledPart): void {
-    const mayHoldUrl = this.place === 'head' && this.head === '';
-    for (const segment of segmentsOf(content)) {
-      const isValue = segment.names.length > 0 || (variable !== undefined && !mayHoldUrl);
-      if (!isValue) this.addSyntax(segment.text);
-      else if (this.place === 'head') this.addToHost(segment.text, segment.names, variable);
-      else this.addValue(fromSegment(segment));
+  add(part: FilledPart): void {
+    const opensUrl = this.place === 'head' && this.head === '';
+    for (const { path, content } of part) {
+      const isSyntax = path.length === 0 || (path.length === 1 && opensUrl);
+      for (const segment of segmentsOf(content)) {
+        if (isSyntax && segment.names.length === 0) this.addSyntax(segment.text);
+        else if (this.place === 'head') this.addToHost(segment.text, segment.names, path.at(-1));
+        else this.addValue(fromSegment(segment));
+      }
     }
   }
 
@@ -73,8 +76,8 @@ class UrlBuilder {
   }
 
   build(): Filled<FilledUrl> {
-    if (this.place === 'head' && !HEAD.test(this.head)) return failed({ kind: 'invalid-url' });
     if (this.problems.length > 0) return { ok: false, problems: this.problems };
+    if (this.place === 'head' && !HEAD.test(this.head)) return failed({ kind: 'invalid-url' });
     const base = parseHead(this.head);
     if (!base.ok) return base;
     if (this.hasDotSegmentFromValue()) return failed({ kind: 'dot-segment' });
@@ -176,8 +179,10 @@ const failed = (problem: FillProblem): { ok: false; problems: FillProblem[] } =>
 function parseHead(head: string): Filled<string> {
   if (!/^https?:/i.test(head)) return failed({ kind: 'unsupported-scheme' });
   if (head.includes('@')) return failed({ kind: 'credentials-in-url' });
-  return URL.canParse(head)
-    ? { ok: true, value: new URL(head).origin }
+  // With its slash: a parser trims spaces from the end of its input, but refuses them in the URL this becomes.
+  const url = `${head}/`;
+  return URL.canParse(url)
+    ? { ok: true, value: new URL(url).origin }
     : failed({ kind: 'invalid-url' });
 }
 

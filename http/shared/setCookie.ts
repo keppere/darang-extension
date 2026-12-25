@@ -16,7 +16,8 @@ export interface ParsedSetCookie {
 
 const MAX_COOKIE_BYTES = 4096;
 const MAX_ATTRIBUTE_LENGTH = 1024;
-const CONTROL_CHARACTERS = /[^\t\x20-\x7e\x80-\uffff]/;
+/** Anything but a tab and what fits in one byte, which is all a `Cookie` header can carry back. */
+const UNSENDABLE_CHARACTERS = /[^\t\x20-\x7e\x80-\xff]/;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
@@ -57,7 +58,7 @@ export function parseCookieDate(text: string): number | undefined {
 }
 
 export function parseSetCookie(header: string, now: number): ParsedSetCookie | undefined {
-  if (CONTROL_CHARACTERS.test(header)) return undefined;
+  if (UNSENDABLE_CHARACTERS.test(header)) return undefined;
   const [pair, ...attributes] = header.split(';');
   const equals = pair.indexOf('=');
   if (equals === -1) return undefined;
@@ -80,7 +81,7 @@ export function parseSetCookie(header: string, now: number): ParsedSetCookie | u
     if (setting.length > MAX_ATTRIBUTE_LENGTH) continue;
     switch (key) {
       case 'domain':
-        cookie.domain = setting.replace(/^\./, '') || undefined;
+        cookie.domain = setting.replace(/^\./, '') || cookie.domain;
         break;
       case 'path':
         cookie.path = setting.startsWith('/') ? setting : undefined;

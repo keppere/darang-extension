@@ -12,13 +12,14 @@ export function originOf(url: string): string | undefined {
 
 /**
  * The origins an environment's secrets may go to. The base URL is filled in from the environment alone: a collection or
- * a row that could supply part of it would choose where the secrets go.
+ * a row that could supply part of it would choose where the secrets go. It is read as requests read it, so what cannot
+ * open their URL allows nothing.
  */
 export function allowedOriginsOf(
   environment: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets' | 'allowedOrigins'>
 ): Set<string> {
   const origins = new Set<string>();
-  const base = fillUrl(environment.baseUrl, [], createVariableScope({ environment }));
+  const base = fillUrl('{{baseUrl}}', [], createVariableScope({ environment }));
   if (base.ok) origins.add(base.value.origin);
   for (const entry of environment.allowedOrigins) {
     const origin = originOf(entry.trim());
