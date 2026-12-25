@@ -270,7 +270,12 @@ describe('a folder someone else wrote', () => {
 
   it.each<[string, (files: Map<string, string>) => void, string]>([
     ['a marker', inList(text => `<<<<<<< HEAD\n${text}`), 'Users/List.yaml has a merge conflict'],
-    ['no id', inList(text => text.replace('id: a\n', '')), 'Users/List.yaml: has no "id"'],
+    [
+      'no id',
+      inList(text => text.replace('id: a\n', '')),
+      'Users/List.yaml: has no "id". Add a line such as "id: my-request"'
+    ],
+    ['a number for an id', inList(text => text.replace('id: a\n', 'id: 5\n')), 'Put it in quotes'],
     ['no kind', inList(text => text.replace('kind: request\n', '')), 'has no "kind"'],
     ['a key twice', inList(text => `${text}id: b\n`), 'Users/List.yaml has "id" twice'],
     [

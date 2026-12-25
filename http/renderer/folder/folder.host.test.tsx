@@ -262,16 +262,22 @@ describe('reading from the folder', () => {
       { ...conflict, places: ['request.url'] },
       { ...other, places: [] }
     ];
-    await open(planOf({ conflicts }), 'read');
+    await open(planOf({ changes: [], changeCount: 0, conflicts }), 'read');
     expect(button('Read from the Folder').disabled).toBe(true);
     const list = within(screen.getByTestId('http-folder-conflicts'));
     expect(list.getByText('changed on both sides: request.url')).toBeTruthy();
     http.planFolder.mockResolvedValue(
-      planOf({ conflicts: conflicts.map(each => ({ ...each, choice: 'folder' as const })) })
+      planOf({
+        changes: [],
+        changeCount: 0,
+        conflicts: conflicts.map(each => ({ ...each, choice: 'folder' as const }))
+      })
     );
+    expect(screen.getByTestId('http-folder').textContent).not.toContain('With this choice');
     await press('All as in the folder');
     expect(http.planFolder.mock.lastCall?.[0].choices).toEqual({ r1: 'folder', r2: 'folder' });
     expect(button('Read from the Folder').disabled).toBe(false);
+    expect(screen.getByTestId('http-folder').textContent).toContain('With this choice');
   });
 });
 

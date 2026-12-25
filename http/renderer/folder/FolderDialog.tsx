@@ -1,5 +1,5 @@
 import { Button, Dialog } from '@host/renderer/ui';
-import type { FolderPlan } from '@ext/http/shared/folder/folder.types';
+import type { FolderConflict, FolderPlan } from '@ext/http/shared/folder/folder.types';
 import {
   applyFolderPlan,
   applyProblem,
@@ -54,8 +54,10 @@ function Changes({
   );
 }
 
-function nothingToDo(isWrite: boolean, hasConflicts: boolean): string {
-  if (hasConflicts) return 'With this choice nothing changes here. It is remembered.';
+function nothingToDo(isWrite: boolean, conflicts: readonly FolderConflict[]): string | undefined {
+  // What happens depends on answers that are not there yet.
+  if (conflicts.some(({ choice }) => choice === undefined)) return undefined;
+  if (conflicts.length > 0) return 'With this choice nothing changes here. It is remembered.';
   return isWrite
     ? 'The folder has everything that is in the collection. There is nothing to write.'
     : 'The collection has everything that is in the folder. There is nothing to read.';
@@ -71,13 +73,12 @@ function PlanView({
   const { direction, accepted, collection, busy } = session;
   const isWrite = direction === 'write';
   const { changeCount, pendingCount, leftAlone, leftAloneCount } = plan;
+  const idleText = nothingToDo(isWrite, plan.conflicts);
   return (
     <>
       <FolderConflicts conflicts={plan.conflicts} isLocked={busy !== undefined} />
       {changeCount === 0 ? (
-        <p className="text-text-secondary m-0 text-sm">
-          {nothingToDo(isWrite, plan.conflicts.length > 0)}
-        </p>
+        idleText && <p className="text-text-secondary m-0 text-sm">{idleText}</p>
       ) : (
         <>
           <p className="text-text-secondary m-0 text-sm">
