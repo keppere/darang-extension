@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from 'react';
 import { FileUp } from 'lucide-react';
 import { Button, Dialog, Input } from '@host/renderer/ui';
+import { useEnvironmentsStore } from '../environments.store';
 import {
   closeImport,
   readDroppedFile,
@@ -56,9 +57,11 @@ function SourceStep({ isReading }: { isReading: boolean }) {
         onChange={event => setText(event.target.value)}
         onPaste={event => {
           const pasted = event.clipboardData.getData('text');
-          if (text !== '' || pasted.length < MAX_SHOWN_PASTE) return;
+          if (pasted.length < MAX_SHOWN_PASTE) return;
           event.preventDefault();
-          void readPastedText(pasted);
+          const { selectionStart, selectionEnd } = event.currentTarget;
+          const before = text.slice(0, selectionStart ?? text.length);
+          void readPastedText(before + pasted + text.slice(selectionEnd ?? text.length));
         }}
       />
       <div className="flex justify-end gap-2">
@@ -75,14 +78,22 @@ function SourceStep({ isReading }: { isReading: boolean }) {
   );
 }
 
-export function ImportDialog({ session }: { session: ImportSession }) {
+interface ImportDialogProps {
+  session: ImportSession;
+}
+
+export function ImportDialog({ session }: ImportDialogProps) {
   const { read, busy, error, context, stored } = session;
+  const environments = useEnvironmentsStore(s => s.environments);
+  const problem =
+    read && formProblem(read.preview, read.form, context, stored ? undefined : environments);
   const isSaving = busy === 'saving';
   const canDrop = !read && !busy;
   const handleDrop = (event: DragEvent) => {
     const file = droppedFile(event);
     if (!file) return;
     event.preventDefault();
+    event.stopPropagation();
     if (canDrop) void readDroppedFile(file);
   };
   return (
@@ -97,14 +108,22 @@ export function ImportDialog({ session }: { session: ImportSession }) {
         className="contents"
         data-testid="http-import"
         onDragOver={event => {
-          if (hasFiles(event)) event.preventDefault();
+          if (!hasFiles(event)) return;
+          event.preventDefault();
+          event.stopPropagation();
         }}
         onDrop={handleDrop}
       >
         <Dialog.Body>
           {error && <ErrorNote message={error} />}
           {read ? (
-            <ImportPreviewForm {...read} context={context} stored={stored} isLocked={isSaving} />
+            <ImportPreviewForm
+              {...read}
+              context={context}
+              problem={problem}
+              stored={stored}
+              isLocked={isSaving}
+            />
           ) : (
             <SourceStep isReading={busy === 'reading'} />
           )}
@@ -117,7 +136,7 @@ export function ImportDialog({ session }: { session: ImportSession }) {
             <Button
               variant="primary"
               loading={isSaving}
-              disabled={isSaving || formProblem(read.preview, read.form, context) !== undefined}
+              disabled={isSaving || problem !== undefined}
               onClick={() => void saveImport()}
             >
               Import

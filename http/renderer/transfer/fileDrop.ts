@@ -13,12 +13,14 @@ export const importDropHandlers = (collectionId: string) => ({
   onDragOver(event: DragEvent): void {
     if (!hasFiles(event)) return;
     event.preventDefault();
+    event.stopPropagation();
     event.dataTransfer.dropEffect = 'copy';
   },
   onDrop(event: DragEvent): void {
     const file = droppedFile(event);
     if (!file) return;
     event.preventDefault();
+    event.stopPropagation();
     openImport({ collectionId });
     void readDroppedFile(file);
   }

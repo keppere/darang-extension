@@ -37,6 +37,7 @@ export type ExportNote =
   | { kind: 'oauth2-omitted' }
   | { kind: 'unsupported-auth-omitted' }
   | { kind: 'unsupported-body-omitted' }
+  | { kind: 'unsupported-parts-omitted'; count: number }
   | { kind: 'basic-username-colon' }
   | { kind: 'multipart-part-name-equals'; name: string }
   | { kind: 'content-type-dropped'; name: string }
@@ -130,6 +131,8 @@ export function exportNoteText(note: ExportNote): string {
       return 'Omitted unsupported sign-in settings from the exported command.';
     case 'unsupported-body-omitted':
       return 'Omitted an unsupported request body from the exported command.';
+    case 'unsupported-parts-omitted':
+      return `Omitted ${plural(note.count, 'unsupported part', 'unsupported parts')} of the request body from the exported command.`;
     case 'basic-username-colon':
       return 'Omitted Basic authentication because cURL cannot represent a username containing a colon.';
     case 'multipart-part-name-equals':

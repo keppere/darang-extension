@@ -46,6 +46,20 @@ describe('writeCurlWithValues', () => {
     expect(command).toContain(`--data-raw '{"t":"s'\\''$(id) &1"}'`);
   });
 
+  it('says that it left out a part it does not know', () => {
+    const { command, notes } = commandOf({
+      body: {
+        kind: 'multipart',
+        parts: [
+          { kind: 'text', id: 'p1', name: 'user', value: 'me' },
+          { kind: 'unsupported', id: 'p2', original: { kind: 'later' } }
+        ]
+      }
+    });
+    expect(command).toContain(`--form-string 'user=me'`);
+    expect(notes).toEqual([{ kind: 'unsupported-parts-omitted', count: 1 }]);
+  });
+
   it('keeps the parts of a form apart, without a boundary or a path', () => {
     const { command } = commandOf({
       headers: [field('Content-Type', 'multipart/form-data; boundary=x')],

@@ -88,14 +88,16 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
   let view: HttpBodyView | undefined;
   if (path !== '') view = { kind: 'filter', path };
   else if (mode === 'pretty' && format) view = { kind: 'formatted', format };
-  const opened = useBodyView(replyId, view);
+  const hasBody = body.savedTo === undefined && body.size > 0;
+  const opened = useBodyView(replyId, hasBody ? view : undefined);
   const isText = mode === 'pretty' || mode === 'raw';
   const isFallback = opened.kind === 'failed' && path === '';
   const bodyId = opened.kind === 'ready' ? opened.bodyId : isFallback ? replyId : undefined;
 
-  const search = useBodySearch(isText ? bodyId : undefined, query);
+  const search = useBodySearch(isText && hasBody ? bodyId : undefined, query);
   const searchKey = JSON.stringify([bodyId, query]);
-  const at = position.key === searchKey ? Math.min(position.at, search.matches.length - 1) : 0;
+  const lastMatch = Math.max(0, search.matches.length - 1);
+  const at = position.key === searchKey ? Math.min(position.at, lastMatch) : 0;
   const move = (step: 1 | -1) => {
     const count = search.matches.length;
     if (count > 0) setPosition({ key: searchKey, at: (at + step + count) % count });
@@ -113,8 +115,11 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    const isFind = event.key.toLowerCase() === 'f' && (isMac ? event.metaKey : event.ctrlKey);
-    if (!isFind || !isText) return;
+    const [isWanted, isOther] = isMac
+      ? [event.metaKey, event.ctrlKey]
+      : [event.ctrlKey, event.metaKey];
+    const isPlain = isWanted && !isOther && !event.shiftKey && !event.altKey;
+    if (event.key.toLowerCase() !== 'f' || !isPlain || !isText) return;
     event.preventDefault();
     event.stopPropagation();
     searchField.current?.focus();
@@ -148,11 +153,14 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
             />
           </div>
         )}
-        {path !== '' && opened.kind === 'ready' && opened.count !== undefined && (
-          <span role="status" className="text-text-muted text-xs whitespace-nowrap">
-            {opened.count === 1 ? '1 value' : `${opened.count.toLocaleString()} values`}
-          </span>
-        )}
+        {path !== '' &&
+          opened.kind === 'ready' &&
+          !opened.isPending &&
+          opened.count !== undefined && (
+            <span role="status" className="text-text-muted text-xs whitespace-nowrap">
+              {opened.count === 1 ? '1 value' : `${opened.count.toLocaleString()} values`}
+            </span>
+          )}
         <div className="ml-auto flex items-center gap-1">
           {isText && (
             <BodySearchBar
@@ -174,6 +182,9 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
         <p role="alert" className="text-text-secondary shrink-0 px-3 py-1.5 text-xs">
           {opened.message}
         </p>
+      )}
+      {isText && opened.kind === 'loading' && (
+        <p className="text-text-muted p-4 text-xs">Formatting the body…</p>
       )}
       {isText && bodyId !== undefined && (
         <BodyText

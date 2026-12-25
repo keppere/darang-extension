@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, rename, rm, writeFile } from 'node:fs/promises';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { parseCollection } from '@ext/http/shared/collectionDocument';
 import { findLiteralSecrets } from '@ext/http/shared/literalSecrets';
@@ -22,9 +23,25 @@ const MAX_PLACES = 20;
 
 async function textOf(source: ImportSource): Promise<string> {
   if (source.kind === 'text') return source.text;
-  const { size } = await stat(source.path);
-  if (size > MAX_IMPORT_BYTES) throw new Error('The file is larger than the 20 MB import limit.');
-  return readFile(source.path, 'utf8');
+  // Opening a pipe would otherwise wait for someone to write to it.
+  const file = await open(source.path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!(await file.stat()).isFile()) throw new Error('This is not a file that can be read.');
+    const chunks: Buffer[] = [];
+    let size = 0;
+    // What it reads counts, not what the file said: a file can grow meanwhile.
+    for await (const chunk of file.createReadStream({ autoClose: false })) {
+      const bytes = chunk as Buffer;
+      size += bytes.length;
+      if (size > MAX_IMPORT_BYTES) {
+        throw new Error('The file is larger than the 20 MB import limit.');
+      }
+      chunks.push(bytes);
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  } finally {
+    await file.close();
+  }
 }
 
 function collectionIn(content: string): HttpCollection {
@@ -75,19 +92,27 @@ export class TransferDesk {
   check(content: string): ExportCheck {
     const collection = collectionIn(content);
     const nameOf = new Map(collection.items.map(({ id, name }) => [id, name]));
-    const places = new Set(
-      findLiteralSecrets(collection).map(({ itemId }) =>
+    const places = [...new Set(findLiteralSecrets(collection).map(({ itemId }) => itemId))].map(
+      itemId =>
         itemId === undefined ? 'The sign-in of the collection' : (nameOf.get(itemId) ?? 'Untitled')
-      )
     );
     return {
       notes: writeCollectionJson(collection).notes.map(exportNoteText),
-      literalSecrets: [...places].slice(0, MAX_PLACES),
-      literalSecretCount: places.size
+      literalSecrets: places.slice(0, MAX_PLACES),
+      literalSecretCount: places.length
     };
   }
 
   async write(content: string, name: string, path: string): Promise<void> {
-    await writeFile(path, writeCollectionJson(collectionIn(content), name).json);
+    const { json } = writeCollectionJson(collectionIn(content), name);
+    // The old file stays whole until the new one is.
+    const partial = `${path}.${randomUUID().slice(0, 8)}.part`;
+    try {
+      await writeFile(partial, json, { flag: 'wx' });
+      await rename(partial, path);
+    } catch (err) {
+      await rm(partial, { force: true });
+      throw err;
+    }
   }
 }

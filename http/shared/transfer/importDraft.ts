@@ -1,5 +1,6 @@
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { collectionSize, serializeCollection } from '@ext/http/shared/collectionDocument';
+import { isReferenceable } from '@ext/http/shared/environmentRules';
 import { renameReferences } from '@ext/http/shared/variables';
 import { environmentToSave } from './environmentToSave';
 import type { ImportedContent, ImportPreview } from './import.types';
@@ -54,6 +55,7 @@ export function previewOf(importId: string, draft: ImportDraft): ImportPreview {
     case 'environment': {
       const saved = environmentToSave({ ...draft.environment, secrets: draft.secrets });
       preview.variableCount = saved.variables.length;
+      preview.secrets = preview.secrets.filter(({ name }) => isReferenceable(name.trim()));
       notes.push(...saved.notes);
       break;
     }

@@ -8,6 +8,8 @@ import { httpApi } from '../http.api';
 
 /** A collection on its way to a file: what would be lost or given away, until the user says where to save it. */
 export interface ExportSession {
+  /** The same collection can be exported again before the answer to the first time is there. */
+  readonly id: string;
   readonly name: string;
   readonly content: string;
   readonly check?: ExportCheck;
@@ -31,7 +33,7 @@ function textOf(collectionId: string): Pick<ExportSession, 'name' | 'content'> |
 /** Changes the export `from` is an earlier state of, or nothing when that was closed. */
 function patch(from: ExportSession, change: Partial<ExportSession>): void {
   const { session } = useExportStore.getState();
-  if (session?.content !== from.content || session.name !== from.name) return;
+  if (session?.id !== from.id) return;
   useExportStore.setState({ session: { ...session, ...change } });
 }
 
@@ -39,8 +41,11 @@ export async function openExport(collectionId: string): Promise<void> {
   const text = textOf(collectionId);
   if (!text || useExportStore.getState().session?.isSaving) return;
   // An empty text is a collection nothing was saved to yet.
-  const session =
-    text.content === '' ? { ...text, content: serializeCollection(emptyCollection()) } : text;
+  const session: ExportSession = {
+    id: crypto.randomUUID(),
+    name: text.name,
+    content: text.content || serializeCollection(emptyCollection())
+  };
   useExportStore.setState({ session });
   try {
     patch(session, { check: await httpApi.checkExport(session.content) });

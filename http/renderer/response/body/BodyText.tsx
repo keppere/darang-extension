@@ -9,6 +9,7 @@ import {
   type RefObject,
   type UIEvent
 } from 'react';
+import { flushSync } from 'react-dom';
 import type { BodyFormat } from '@ext/http/shared/bodyFormat';
 import type { BodyMatch } from '@ext/http/shared/bodyRows';
 import { clamp } from '@shared/utils/math';
@@ -109,9 +110,11 @@ export function BodyText({ bodyId, label, format, matches, current }: BodyTextPr
   const { index, error: indexError } = useBodyIndex(bodyId);
   const scroller = useRef<HTMLDivElement>(null);
   const viewHeight = useViewHeight(scroller);
-  const [top, setTop] = useState(0);
+  const [wantedTop, setTop] = useState(0);
   const ownScrollTop = useRef<number>(undefined);
   const scale = scrollScale(index.rows * ROW_PX, viewHeight);
+  // A taller view reaches the end sooner.
+  const top = Math.min(wantedTop, scale.maxTop);
 
   const first = Math.max(0, Math.floor(top / ROW_PX) - OVERSCAN_ROWS);
   const last = Math.min(index.rows, Math.ceil((top + viewHeight) / ROW_PX) + OVERSCAN_ROWS) - 1;
@@ -128,14 +131,18 @@ export function BodyText({ bodyId, label, format, matches, current }: BodyTextPr
     return byPage;
   }, [matches]);
 
+  const placeScrollbar = (at: number) => {
+    const element = scroller.current;
+    if (!element) return;
+    element.scrollTop = scale.scrollTopOf(at);
+    // The scrollbar's own steps are coarser than a row in a very long body: its event must not round `top`.
+    ownScrollTop.current = element.scrollTop;
+  };
+
   const scrollTo = (target: number) => {
     const next = clamp(target, 0, scale.maxTop);
     setTop(next);
-    const element = scroller.current;
-    if (!element) return;
-    element.scrollTop = scale.scrollTopOf(next);
-    // The scrollbar's own steps are coarser than a row in a very long body: its event must not round `top`.
-    ownScrollTop.current = element.scrollTop;
+    placeScrollbar(next);
   };
 
   const handleScroll = ({ currentTarget: { scrollTop } }: UIEvent) => {
@@ -146,7 +153,7 @@ export function BodyText({ bodyId, label, format, matches, current }: BodyTextPr
 
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const page = viewHeight - ROW_PX;
+    const page = Math.max(ROW_PX, viewHeight - ROW_PX);
     const targets: Record<string, number> = {
       ArrowUp: top - ROW_PX,
       ArrowDown: top + ROW_PX,
@@ -164,18 +171,25 @@ export function BodyText({ bodyId, label, format, matches, current }: BodyTextPr
   const handleWheel = useEffectEvent((event: WheelEvent) => {
     if (event.ctrlKey || event.shiftKey || event.deltaY === 0) return;
     event.preventDefault();
-    scrollTo(
-      top + event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PX : 1)
-    );
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PX : 1;
+    if (scroller.current) scroller.current.scrollLeft += event.deltaX * unit;
+    scrollTo(top + event.deltaY * unit);
   });
   useEffect(() => {
     const element = scroller.current;
     if (!element || !isScaled) return;
     // Not through React, whose wheel listeners cannot prevent the scrolling.
-    const listener = (event: WheelEvent) => handleWheel(event);
+    // At once, since the next step counts from where this one ends.
+    const listener = (event: WheelEvent) => flushSync(() => handleWheel(event));
     element.addEventListener('wheel', listener, { passive: false });
     return () => element.removeEventListener('wheel', listener);
   }, [isScaled]);
+
+  const keepScrollbar = useEffectEvent(() => placeScrollbar(top));
+  useLayoutEffect(() => {
+    // As more rows are found, the same row is at another place of the scrollbar.
+    if (isScaled) keepScrollbar();
+  }, [isScaled, scale.maxTop]);
 
   const currentRow = current && rowOfPage(index, current.pageStart, current.row);
   const showMatch = useEffectEvent((row: number) => {
@@ -213,11 +227,15 @@ export function BodyText({ bodyId, label, format, matches, current }: BodyTextPr
       onKeyDown={handleKeyDown}
     >
       <div
-        className="min-w-full"
-        style={{ height: scale.height, width: `calc(${gutter} + ${index.longestRow + 2}ch)` }}
+        // Wide characters and tabs take more than the one `ch` they are counted as.
+        className="w-max"
+        style={{
+          height: scale.height,
+          minWidth: `max(100%, calc(${gutter} + ${index.longestRow + 2}ch))`
+        }}
       >
         <div
-          className="sticky top-0 overflow-clip"
+          className="sticky top-0 overflow-y-clip"
           style={{ height: Math.min(viewHeight, scale.height) }}
         >
           <div style={{ transform: `translateY(${first * ROW_PX - top}px)` }}>
