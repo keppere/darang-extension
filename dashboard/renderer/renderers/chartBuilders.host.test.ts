@@ -93,6 +93,36 @@ describe('thresholds on axis charts', () => {
     expect(axisOf(option, 'yAxis').max).toBeGreaterThanOrEqual(100);
   });
 
+  it('fills the regions from zero up to a step above the data', () => {
+    const option = buildLineChartOption(
+      context({
+        rows: [
+          { x: 'a', p: 5 },
+          { x: 'b', p: 9 }
+        ],
+        fields: [{ name: 'x' }, { name: 'p' }],
+        xAxisColumn: 'x',
+        yAxisColumns: ['p'],
+        options: { thresholdsStyle: 'area' },
+        fieldConfig: {
+          thresholds: {
+            mode: 'absolute',
+            steps: [
+              { value: null, color: 'green' },
+              { value: 80, color: 'red' }
+            ]
+          }
+        }
+      })
+    );
+    const { max } = axisOf(option, 'yAxis');
+    const regions = seriesOf(option)[0].markArea?.data as { yAxis: number }[][];
+    expect(regions.map(r => r.map(end => end.yAxis))).toEqual([
+      [0, 80],
+      [80, max]
+    ]);
+  });
+
   it('leaves the value axis alone when the user set a maximum or the steps are hidden', () => {
     const thresholds = {
       mode: 'absolute' as const,
@@ -150,7 +180,29 @@ describe('empty cells', () => {
   });
 });
 
+describe('histogram', () => {
+  it('counts no empty cell, and takes more rows than a function call has room for', () => {
+    const rows = Array.from({ length: 150_000 }, (_, i) => ({ v: 5 + (i % 2) * 2 }));
+    const option = buildBarChartOption(
+      context({
+        effectiveType: 'histogram',
+        rows: [...rows, { v: null }, { v: '' }],
+        fields: [{ name: 'v' }],
+        valueColumn: 'v',
+        options: { histogramBins: 2 }
+      })
+    );
+    expect(seriesOf(option)[0].data).toEqual([75_000, 75_000]);
+  });
+});
+
 describe('candlestick columns', () => {
+  it('takes no opening or closing time for a price', () => {
+    const names = ['symbol', 'open_time', 'close_time', 'open_price', 'close_price'];
+    expect(candleColumn(names, undefined, ['open', 'o'], 1, 'symbol')).toBe('open_price');
+    expect(candleColumn(names, undefined, ['close', 'c'], 2, 'symbol')).toBe('close_price');
+  });
+
   it('prefers an exact name and never takes the x column', () => {
     const names = ['open_time', 'open', 'high', 'low', 'close'];
     expect(candleColumn(names, undefined, ['open', 'o'], 1, 'open_time')).toBe('open');

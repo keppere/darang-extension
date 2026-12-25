@@ -15,10 +15,13 @@ function nameWords(name: string): string[] {
     .filter(Boolean);
 }
 
+/** Words that make a column a moment, not a price: an exchange's `close_time` is when the candle closed. */
+const TIME_WORDS = ['time', 'timestamp', 'ts', 'date', 'datetime', 'at'];
+
 /**
  * The column a candlestick reads a price from: the one the user picked; else, leaving out the x column, the first whose
  * whole name is one of the words ("open", "Open"); else the first whose name holds one of them as a word (whole words,
- * so "flow" is not a low and "disclosed" is not a close); else the column at the fallback index.
+ * so "flow" is not a low and "disclosed" is not a close) and is not a time; else the column at the fallback index.
  */
 export function candleColumn(
   names: readonly string[],
@@ -34,9 +37,11 @@ export function candleColumn(
     return nw.length === 1 && words.includes(nw[0]);
   });
   if (exact) return exact;
-  return (
-    candidates.find(n => nameWords(n).some(w => words.includes(w))) ?? names[fallbackIndex] ?? ''
-  );
+  const similar = candidates.find(n => {
+    const nw = nameWords(n);
+    return nw.some(w => words.includes(w)) && !nw.some(w => TIME_WORDS.includes(w));
+  });
+  return similar ?? names[fallbackIndex] ?? '';
 }
 
 // ── Heatmap color scheme presets ─────────────────────────────────────────────

@@ -40,7 +40,17 @@ export function withThresholds<T extends echarts.SeriesOption>(
   if (!style || style === 'off' || series.length === 0) return series;
   const range = plottedRange(ctx, valueColumns, scale, true);
   if (!range) return series;
-  const marks = thresholdMarks(ctx.fieldConfig?.thresholds, style, axis, range);
+  const thresholds = ctx.fieldConfig?.thresholds;
+  // Percentages are measured against the data; regions of absolute steps fill the axis, which starts at zero.
+  const filled =
+    scale === 'percent' || thresholds?.mode === 'percentage' || ctx.options?.logScale
+      ? range
+      : {
+          min: ctx.options?.min ?? Math.min(range.min, 0),
+          max: ctx.options?.max ?? Math.max(range.max, 0),
+          ...thresholdAxisBounds(ctx, valueColumns, scale)
+        };
+  const marks = thresholdMarks(thresholds, style, axis, filled);
   if (!marks.markLine && !marks.markArea) return series;
   const [first, ...rest] = series;
   return [{ ...first, ...marks } as T, ...rest];

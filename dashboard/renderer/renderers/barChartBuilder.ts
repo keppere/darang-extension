@@ -3,7 +3,11 @@ import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
-import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
+import {
+  columnNumbers,
+  toNumberOrNull,
+  valueExtent
+} from '@ext/dashboard/renderer/utils/fieldDisplay';
 import { thresholdAxisBounds, withThresholds, type ThresholdScale } from './thresholdSeries';
 
 export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOption | null {
@@ -27,11 +31,11 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
 
   if (effectiveType === 'histogram') {
     const col = valueColumn || fields[0]?.name || '';
-    const values = rows.map(r => Number(r[col])).filter(v => !isNaN(v));
-    if (values.length === 0) return null;
+    const values = columnNumbers(rows, col);
+    const extent = valueExtent(rows, [col]);
+    if (!extent) return null;
 
-    const minVal = Math.min(...values);
-    const maxVal = Math.max(...values);
+    const { min: minVal, max: maxVal } = extent;
     // ── Use user-configured bin count (default 10) ──
     const binCount = options?.histogramBins ?? 10;
     const step = (maxVal - minVal) / binCount || 1;
