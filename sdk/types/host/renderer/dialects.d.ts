@@ -1,29 +1,31 @@
-import { ComponentType, MutableRefObject, JSX } from 'react';
+import { JSX, ComponentType } from 'react';
+import { FieldInfo } from '@shared/types/query.types';
 import { MenuItem } from './ui.js';
 import { S as SectionDef } from '../../chunks/types-CQln_gRI.js';
 import { DbDraft } from './connectionDialog.js';
-import { TableSchema, CompletionDialectStrategy } from './sqlCompletion.js';
+import { CompletionDialectStrategy } from './sqlCompletion.js';
 import { DialectKeywordCatalog } from './sqlKeywords.js';
-import { T as TableMenuStrategy, R as RoutineCall, a as RoutineTemplates } from '../../chunks/dialectMenuTypes-8fNEBs91.js';
+import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-I7B7himx.js';
 import { DatabaseMenuContext } from './explorerMenus.js';
-import { FieldInfo } from '@shared/types/query.types';
 export { g as getConnectionCapabilities } from '../../chunks/registry-ok3KIaw2.js';
-import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
+import { DialectId } from '@shared/types/connection.types';
 import { SqlSyntaxCapabilities } from '@host/shared/dialects/sqlSyntax';
-import * as monaco from 'monaco-editor';
-import { QueryMode } from '@host/shared/dialects/queryExecution';
+export { D as DialectQueryModeContribution, Q as QueryModeCompletionContext, a as QueryModeDestructiveConfirmText, b as QueryModeEditorProps, c as QueryModeExplainRequest, e as QueryModeTranslationViewProps } from '../../chunks/queryModes-BNqAVJ1D.js';
 import 'lucide-react';
 import '@host/shared/kinds/core';
 import '@shared/types/connectionTest.types';
+import '../../chunks/schema.queries-CG57mtBQ.js';
+import '@host/shared/dialects/queryExecution';
 import 'zustand';
-import '../../chunks/tabs.types-DR1UpUmg.js';
+import '../../chunks/tabs.types-B7_XyxD7.js';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';
 import '@host/renderer/tabKinds';
-import '../../chunks/core-I6fLUjnD.js';
+import '../../chunks/core-CeT0ajQV.js';
 import '@shared/types/ipc.types';
 import '../../chunks/dialog.store-DGLxmLPr.js';
 import '@host/shared/dialects/connection';
+import 'monaco-editor';
 
 /** Core plan view kinds rendered by built-in host components. */
 type CorePlanViewKind = 'showplan-xml' | 'json-tree';
@@ -61,106 +63,6 @@ declare function offersQueryModeChoice(dialect: DialectId): boolean;
 
 declare function getSqlSyntaxCapabilities(dialect: DialectId): SqlSyntaxCapabilities;
 
-/** Labels and tooltips shown by the editor toolbar's Run button for a non-SQL query mode. */
-interface QueryModeRunLabels {
-    readonly mainTitlePrefix: string;
-    readonly currentLabel: string;
-    readonly currentTitlePrefix: string;
-    readonly allLabel: string;
-    readonly allTitlePrefix: string;
-}
-/** A single discrete request block parsed out of a multi-request console document. */
-interface QueryModeConsoleBlock {
-    readonly raw: string;
-    readonly startLine: number;
-    readonly endLine: number;
-}
-/** Console block parser for request-console query modes. */
-interface QueryModeConsoleParser {
-    parseBlocks(fullText: string): QueryModeConsoleBlock[];
-    getBlockAtLine(fullText: string, lineNumber: number): {
-        text: string;
-        startLine?: number;
-        endLine?: number;
-    };
-}
-/** Risk verdict returned by a query mode's classifier (`assessRisk`). */
-interface QueryModeRiskAssessment {
-    readonly risk: 'read' | 'write' | 'destructive';
-    readonly method?: string;
-    readonly path?: string;
-}
-/** Copy shown in the destructive/production confirmation dialog for a non-SQL query mode. */
-interface QueryModeDestructiveConfirmText {
-    readonly title: string;
-    readonly productionTitle: string;
-    readonly scope: string;
-    readonly body: string;
-}
-/** Props passed to a query mode's custom lazy editor component. */
-interface QueryModeEditorProps {
-    value: string;
-    onChange: (value: string) => void;
-    connectionId?: string;
-    database?: string;
-    theme: string;
-    readOnly?: boolean;
-    onRun?: () => void;
-    editorRef?: MutableRefObject<monaco.editor.IStandaloneCodeEditor | null>;
-    initialViewState?: unknown;
-    onSaveViewState?: (viewState: unknown) => void;
-}
-/** Props passed to a query mode's lazy EXPLAIN translation view component. */
-interface QueryModeTranslationViewProps {
-    jsonString: string;
-    dialect: DialectId;
-    connectionId?: string;
-    database?: string;
-    onOpenInTab?: (text: string, title: string, mode?: QueryMode) => void;
-}
-/** Host context handed to a query mode when registering Monaco completion and hover providers. */
-interface QueryModeCompletionContext {
-    readonly monaco: typeof monaco;
-    readonly getSchema: () => TableSchema[];
-    readonly connectionId: string;
-    readonly database: string;
-    readonly loadColumns: (connectionId: string, database: string, table: string, schema?: string) => Promise<void>;
-}
-/**
- * Renderer contribution for a non-SQL query mode (Monaco language, completion, formatting,
- * block parsing, risk assessment, destructive confirmation copy, and optional lazy UI views).
- */
-interface DialectQueryModeContribution {
-    readonly label: string;
-    readonly description: string;
-    readonly supportsParameters: boolean;
-    readonly supportsTargetIndex?: boolean;
-    readonly monacoLanguage: string;
-    readonly monarchTokenizer: monaco.languages.IMonarchLanguage;
-    readonly registerCompletion: (ctx: QueryModeCompletionContext) => {
-        completionProvider: monaco.languages.CompletionItemProvider;
-        hoverProvider: monaco.languages.HoverProvider;
-    };
-    readonly formatQuery?: (text: string) => string;
-    readonly formatLabel?: string;
-    readonly formatTooltip: string;
-    readonly formatUnsupportedReason?: string;
-    readonly console?: QueryModeConsoleParser;
-    readonly assessRisk?: (query: string, config?: ConnectionConfig) => QueryModeRiskAssessment;
-    readonly destructiveConfirm?: (query: string, config?: ConnectionConfig) => QueryModeDestructiveConfirmText | null;
-    readonly modifySort?: (query: string, column: string, direction: 'ASC' | 'DESC') => string;
-    readonly nonReadSortError?: string;
-    readonly browseQuery?: (limit: number) => string;
-    readonly runLabels: QueryModeRunLabels;
-    readonly Editor?: ComponentType<QueryModeEditorProps>;
-    readonly TranslationView?: ComponentType<QueryModeTranslationViewProps>;
-}
-declare module '@host/renderer/dialectPacks' {
-    interface DialectRendererPack {
-        readonly queryModes?: Partial<Record<QueryMode, DialectQueryModeContribution>>;
-    }
-}
-
 interface DialectIconProps {
     className?: string;
     width?: string | number;
@@ -183,10 +85,20 @@ interface DialectConnectionUi {
     readonly sections: SectionDef<DbDraft>[];
     readonly suggestName?: (draft: DbDraft) => string | undefined;
 }
+/** A table or view to open, from any surface that lists them. */
+interface OpenTableTarget {
+    connectionId: string;
+    database: string;
+    table: string;
+    schema?: string;
+}
 /** Explorer and schema-editor contributions of a dialect pack. Eager, like the core tables they join. */
 interface DialectUi {
     readonly tableMenu: TableMenuStrategy;
     readonly databaseMenu: (context: DatabaseMenuContext) => MenuItem[];
+    /** Opens a table or view in the pack's own tab (or focuses the one already on it) and resolves to the tab's id. Omitted: a
+     *  browse tab with its first rows, read with a `SELECT`. */
+    readonly openTable?: (target: OpenTableTarget) => Promise<string>;
     readonly routineCall: RoutineCall;
     readonly routineTemplates: RoutineTemplates | null;
     readonly readUserEnums: (ctx: UserEnumContext) => Promise<Map<string, string> | undefined>;
@@ -244,7 +156,13 @@ interface DialectResultsUi {
     readonly planUi: PlanUi;
     readonly planView?: DialectPlanView;
     readonly insertScript: InsertScriptStrategy;
+    /**
+     * The JSON of a cell whose text stands for a structured or typed value, for the JSON view and the JSON exports. Over
+     * several lines when `indent` is given, which is what the cell's line starts with. Undefined for a cell the app writes
+     * as it is.
+     */
+    readonly cellJson?: (value: unknown, field: FieldInfo, indent?: string) => string | undefined;
 }
 
 export { GENERIC_INSERT_SCRIPT, getSqlSyntaxCapabilities, offersQueryModeChoice };
-export type { DialectConnectionMeta, DialectConnectionUi, DialectEditorUi, DialectIcon, DialectIconProps, DialectPlanView, DialectQueryModeContribution, DialectResultsUi, DialectUi, ExtensionPlanViewKinds, InsertScriptStrategy, QualifiedSequenceFields, QueryModeCompletionContext, QueryModeDestructiveConfirmText, QueryModeEditorProps, QueryModeTranslationViewProps, SequenceFields, SequenceStatements, UserEnumContext };
+export type { DialectConnectionMeta, DialectConnectionUi, DialectEditorUi, DialectIcon, DialectIconProps, DialectPlanView, DialectResultsUi, DialectUi, ExtensionPlanViewKinds, InsertScriptStrategy, OpenTableTarget, QualifiedSequenceFields, SequenceFields, SequenceStatements, UserEnumContext };

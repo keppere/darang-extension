@@ -706,6 +706,10 @@ export interface IpcChannels {
     res: QueryResult & {
       /** Present when the worker refused the run with `ECONFIRM`; carries the reason to show the user. */
       confirmationRequired?: string;
+      /** Present when a stopped run of a query tab may still be going on the server; carries what to say about it. */
+      stopUnconfirmed?: string;
+      /** Present when a stopped run of a query tab may have made changes that stay; carries what is known about them. */
+      stoppedPartway?: string;
     };
   };
   'query:scan-file': { req: { connectionId: string; filePath: string }; res: RunFileScan };
@@ -1018,8 +1022,9 @@ export interface IpcChannels {
     req: { cloudDocumentId: string };
     res: string;
   };
+  /** `unsaved`: the staged edits that closing would throw away, in words; main asks before it closes over them. */
   'app:flush-complete': {
-    req: { requestId: string; ok: boolean; error?: string };
+    req: { requestId: string; ok: boolean; error?: string; unsaved?: string };
     res: void;
   };
 

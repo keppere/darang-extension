@@ -6,7 +6,7 @@ import { MainAi } from '@host/main/ai';
 import { ForkOptions, UtilityProcess } from 'electron';
 import { D as DialectMainPack } from '../../chunks/dialectPacks-IgNfFOnb.js';
 import { KindCore } from '@host/shared/kinds/core';
-import { C as CallDialectOp, O as OpenDialectStream, a as CloseDialectStream } from '../../chunks/dialectStreams-CG5CAM4S.js';
+import { C as CallDialectOp, O as OpenDialectStream, a as CloseDialectStream, S as StartDialectJob } from '../../chunks/dialectStreams-8puBaKq1.js';
 import { ExtensionSharedContribution } from '@host/shared/sharedContributions';
 import { Disposable } from '@host/shared/registry';
 import '@host/shared/dialects';
@@ -41,14 +41,15 @@ interface MainContext {
     /** Starts the extension's utility processes (the manifest's `workers`). */
     workers: ExtensionWorkers;
     /**
-     * A dialect package registers its dialect, calls its dialect ops, and opens
-     * MessagePort streams on open connections of the dialects it registered.
+     * A dialect package registers its dialect, calls its dialect ops, opens
+     * MessagePort streams and starts its jobs on open connections of the dialects it registered.
      */
     dialects: {
         register(pack: DialectMainPack): Disposable;
         callOp: CallDialectOp;
         openStream: OpenDialectStream;
         closeStream: CloseDialectStream;
+        startJob: StartDialectJob;
     };
     /** A connection-kind package registers its kind, first thing in `activate`. */
     kinds: {

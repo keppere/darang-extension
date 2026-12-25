@@ -5,6 +5,7 @@ export const defaultExportCapabilities: ExportCapabilities = {
   maxRowsPerInsert: null,
   ddlTargetDialects: ['ansi'],
   supportsDatabaseCreate: false,
+  supportsDatabaseDrop: false,
   foreignKeyLoadGuard: null,
   sessionPreamble: null,
   maxInsertBytes: null,

@@ -1,4 +1,9 @@
-import { unusedCallOp, unusedCloseStream, unusedOpenStream } from '@host/main/testing/dialectOps';
+import {
+  unusedCallOp,
+  unusedCloseStream,
+  unusedOpenStream,
+  unusedStartJob
+} from '@host/main/testing/dialectOps';
 import { expect, it, vi } from 'vitest';
 import { log as rootLog } from '@host/main/log';
 
@@ -53,7 +58,8 @@ it('registers the handlers, tunnel and assistant access, closes clusters when co
       register: () => ({ dispose: () => undefined }),
       callOp: unusedCallOp,
       openStream: unusedOpenStream,
-      closeStream: unusedCloseStream
+      closeStream: unusedCloseStream,
+      startJob: unusedStartJob
     },
     kinds: { register: () => ({ dispose: () => undefined }) },
     shared: { register: () => ({ dispose: () => undefined }) },

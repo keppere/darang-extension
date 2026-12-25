@@ -86,7 +86,7 @@ server through `extension-registry/rendererPackaged.ts`.
   A stream-shim `Duplex` design was rejected in plan review: it has a pg connect race, early-error
   crashes and lost teardown.
 - **A dead tunnel must never reach the user as a socket path.** When an SSH hop drops, `dbTunnel.ts` closes the local side and
-  deletes the socket, so the pool's next connect says `connect ENOENT /tmp/darang-tunnel-…/s`. `worker.ts` runs every failed
+  deletes the socket, so the pool's next connect says `connect ENOENT /tmp/darang-tunnel-…/s.sock`. `worker.ts` runs every failed
   request through `explainLostTunnel` (`dbTunnelErrors.ts`), which words it as "The SSH tunnel to "<host>" was closed…" with code
   `SSH_TUNNEL`; the original stays in the worker log. That wording is matched by `isConnectionLostError`
   (`shared/utils/connectionLost.ts`), which is what marks the connection lost in the renderer: change both together.

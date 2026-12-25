@@ -52,6 +52,7 @@
 
   /* ── TIER 2: Warning ──────────────────────────────────────── */
   --color-warning: var(--color-warning);
+  --color-warning-text: var(--color-warning-text);
   --color-warning-hover: var(--color-warning-hover);
   --color-warning-active: var(--color-warning-active);
   --color-warning-subtle: var(--color-warning-subtle);

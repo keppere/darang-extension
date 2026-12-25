@@ -9,6 +9,21 @@
 
 const MASK = '[redacted]';
 
+/** A name whose value is a secret. The words may sit anywhere in it (`DB_PASSWORD`, `authToken`). */
+const SECRET_WORDS =
+  'pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|auth';
+
+/**
+ * A value after a secret name. A quoted one may hold escaped quotes, may itself be escaped (JSON inside JSON text:
+ * `\\"hunter2\\"`), and may lack its closing quote because the text was cut in the middle of it.
+ */
+const SECRET_VALUE = [
+  String.raw`\\+"[^"]*(?:"|$)`,
+  String.raw`"(?:\\[\s\S]|[^"\\])*\\?(?:"|$)`,
+  String.raw`'(?:\\[\s\S]|[^'\\])*\\?(?:'|$)`,
+  String.raw`[^\s,;&'"]+`
+].join('|');
+
 const RULES: [RegExp, string | ((...m: string[]) => string)][] = [
   // -----BEGIN … PRIVATE KEY----- … -----END … PRIVATE KEY-----
   [
@@ -23,7 +38,7 @@ const RULES: [RegExp, string | ((...m: string[]) => string)][] = [
   // key=value / key: value for secret-looking keys (also --password foo, MYSQL_PWD=x). The key may be
   // quoted, as in JSON and Python dicts: {"password": "hunter2"}, {'auth':'x'}.
   [
-    /((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|auth)[\w-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&'"]+)/gi,
+    new RegExp(String.raw`((?:${SECRET_WORDS})[\w-]*\\*["']?\s*[=:]\s*)(${SECRET_VALUE})`, 'gi'),
     (_m, a) => `${a}${MASK}`
   ],
   [
@@ -71,4 +86,54 @@ export function redactSecrets(text: string): string {
     out = out.replace(pattern, replacement as never);
   }
   return out;
+}
+
+const SECRET_NAME = new RegExp(String.raw`(?:${SECRET_WORDS}|credential)[\w-]*$`, 'i');
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => {
+  if (typeof v !== 'object' || v === null) return false;
+  const proto: unknown = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+};
+
+function parsedJson(text: string): unknown {
+  if (!/^\s*[[{"]/.test(text)) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined; // not JSON (or cut short): the text rules still apply to it
+  }
+}
+
+/**
+ * `redactSecrets` for a value that is not text yet: a row, a nested document. The value of a secret-looking name is
+ * masked whole, at any depth, also inside a string that holds JSON. Do this before the value is encoded or cut
+ * short: afterwards its quotes are escaped, or half a secret no longer looks like one.
+ */
+export function redactSecretValues(value: unknown, isSecret = false): unknown {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map(item => redactSecretValues(item, isSecret));
+  if (isPlainObject(value)) {
+    // One name and one value as a pair: { name: 'DB_PASSWORD', value: 'x' }.
+    const label = value.name ?? value.key ?? value.field;
+    const labelled = typeof label === 'string' && SECRET_NAME.test(label);
+    return Object.fromEntries(
+      Object.entries(value).map(([name, inner]) => [
+        name,
+        redactSecretValues(
+          inner,
+          isSecret || SECRET_NAME.test(name) || (labelled && name === 'value')
+        )
+      ])
+    );
+  }
+  if (isSecret) return MASK;
+  if (typeof value !== 'string') return value;
+  const json = parsedJson(value);
+  if (typeof json === 'object' || typeof json === 'string') {
+    const before = JSON.stringify(json);
+    const after = JSON.stringify(redactSecretValues(json));
+    if (after !== before) return after;
+  }
+  return redactSecrets(value);
 }

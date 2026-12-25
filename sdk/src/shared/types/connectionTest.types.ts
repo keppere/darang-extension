@@ -6,6 +6,7 @@
 export type TestStepId =
   // database connections
   | 'tunnel'
+  | 'resolve'
   | 'connect'
   | 'tls'
   | 'login'

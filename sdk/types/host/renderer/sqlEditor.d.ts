@@ -1,8 +1,10 @@
 import * as React$1 from 'react';
 import * as monaco from 'monaco-editor';
+import { d as QueryModeProblem } from '../../chunks/queryModes-BNqAVJ1D.js';
 import { DialectId } from '@shared/types/connection.types';
 import { ParameterInput } from '@shared/types/query.types';
 import { QueryMode } from '@host/shared/dialects/queryExecution';
+import '../../chunks/schema.queries-CG57mtBQ.js';
 
 /** The editor's query mode. */
 type ParameterMode = QueryMode;
@@ -57,9 +59,11 @@ interface SqlEditorProps {
     onSaveViewState?: (viewState: unknown) => void;
     /** Highlight bind-parameter placeholders as chips (the query editor tab; off elsewhere). */
     parameterChips?: ParameterChipsConfig;
+    /** Finds the first mistake in the text, which is underlined. Must keep its identity between renders. */
+    findProblem?: (text: string) => QueryModeProblem | undefined;
     /** Placeholder text shown when the editor is empty */
     placeholder?: string;
 }
-declare function SqlEditor({ value, onChange, connectionId, database, theme, language, placeholder, autoClosingBrackets, autoClosingQuotes, quickSuggestions, closeSuggestOnSpace, e2eHandle, onRun, onRunAll, onRunBatch, onExplain, readOnly, editorRef: parentEditorRef, initialViewState, onSaveViewState, parameterChips }: SqlEditorProps): React$1.JSX.Element;
+declare function SqlEditor({ value, onChange, connectionId, database, theme, language, placeholder, autoClosingBrackets, autoClosingQuotes, quickSuggestions, closeSuggestOnSpace, e2eHandle, onRun, onRunAll, onRunBatch, onExplain, readOnly, editorRef: parentEditorRef, initialViewState, onSaveViewState, parameterChips, findProblem }: SqlEditorProps): React$1.JSX.Element;
 
 export { SqlEditor };

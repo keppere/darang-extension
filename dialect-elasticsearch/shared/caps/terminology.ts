@@ -25,6 +25,7 @@ export const elasticsearchTerminology: DialectTerminology = {
   viewRowDetailsLabel: 'View Document Details',
   readOnlyColumnLabel: 'Read-only field',
   deleteTableConsequence: 'All documents and mappings will be permanently deleted.',
+  destructiveExamples: 'deleting an index',
   tableReadOnlyInsertWarning: 'Index is read-only — _id not in search hits',
   generatedStatementSeparator: '\n\n',
   previewActionLabel: 'Preview Requests',

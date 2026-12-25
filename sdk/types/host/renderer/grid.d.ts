@@ -1,8 +1,8 @@
 import * as React$1 from 'react';
 import { FieldInfo, CellEdit, RowDelete, PendingInsert, EditabilityContext } from '@shared/types/query.types';
 import { DialectId } from '@shared/types/connection.types';
-import { S as SelectionStats } from '../../chunks/tabs.types-DR1UpUmg.js';
-import '../../chunks/core-I6fLUjnD.js';
+import { S as SelectionStats } from '../../chunks/tabs.types-B7_XyxD7.js';
+import '../../chunks/core-CeT0ajQV.js';
 import '@host/shared/dialects/queryExecution';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';
@@ -103,6 +103,11 @@ interface AbcGridProps {
     maxRows?: number;
     /** The display rows (indices into `rows`) that the selection covers changed. */
     onSelectedRowsChange?: (rowIndices: number[]) => void;
+    /**
+     * The caller has its own editor: a double click or Enter on a cell calls this and the grid opens none. Enter needs the
+     * field's `isEditable`, as with the grid's own editors.
+     */
+    onEditCell?: (rowIndex: number, colName: string) => void;
     /** Header cell click handler. */
     onHeaderClick?: (colName: string) => void;
     /** Stretch the columns to fill the grid's width when they are narrower than it (they scroll when wider). */
