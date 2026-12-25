@@ -101,7 +101,7 @@ export function createTokens({ engine, sendThroughEngine, store }: TokenDeps): T
         keepsBodyInMemory: true,
         moreSecrets
       },
-      turn
+      { ...turn, ask: question => turn.ask({ ...question, isSignIn: true }) }
     );
     if (outcome.kind === 'failed') {
       return { kind: 'failed', message: `Asking for a token failed. ${outcome.message}` };

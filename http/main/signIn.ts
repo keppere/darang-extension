@@ -125,6 +125,7 @@ export function createSignIns(deps: SignInDeps): SignIns {
       secrets,
       sendsFiles: false,
       isRedirect: false,
+      isSignIn: true,
       canRemember
     });
     if (isAllowed && shouldRemember && canRemember) await deps.rememberOrigin(opened, origin);

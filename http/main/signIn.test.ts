@@ -234,7 +234,12 @@ describe('signing in with the browser', () => {
     const signIn = () => signIns.start({ signInId: 'a', ...target() });
     const question = {
       kind: 'ask',
-      ask: { origin: provider.url, secrets: ['clientSecret', 'sign-in code'], canRemember: true }
+      ask: {
+        origin: provider.url,
+        secrets: ['clientSecret', 'sign-in code'],
+        isSignIn: true,
+        canRemember: true
+      }
     };
     expect(await signIn()).toMatchObject(question);
     expect(message(await signIns.answer({ sendId: 'a', isAllowed: false }))).toContain('Stopped');

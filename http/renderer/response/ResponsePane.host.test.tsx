@@ -241,7 +241,7 @@ describe('the response pane', () => {
     await show({ kind: 'failed', message, hops: [hop({ status: undefined })] });
     const alert = screen.getByRole('alert').textContent;
     expect(alert).toContain(message);
-    expect(alert).toContain('Check that the server is running');
+    expect(alert).toContain('Check that it is running');
     expect(screen.getByText('https://api.test/users')).toBeDefined();
   });
 

@@ -4,16 +4,14 @@ import { Button, Checkbox } from '@host/renderer/ui';
 
 export interface AskPanelProps {
   ask: HttpAsk;
-  /** It is the sign-in that goes there, before the request. */
-  isSignIn?: boolean;
   onAnswer: (answer: { isAllowed: boolean; shouldRemember?: boolean }) => void;
 }
 
 /** What waits for the user: whether secrets or files may go to an address the environment does not list. */
-export function AskPanel({ ask, isSignIn = false, onAnswer }: AskPanelProps) {
+export function AskPanel({ ask, onAnswer }: AskPanelProps) {
   const textId = useId();
   const [shouldRemember, setShouldRemember] = useState(false);
-  const { origin, secrets, sendsFiles, isRedirect, canRemember } = ask;
+  const { origin, secrets, sendsFiles, isRedirect, isSignIn, canRemember } = ask;
   const what = [
     ...(secrets.length > 0
       ? [`${secrets.length === 1 ? 'the secret' : 'the secrets'} ${secrets.join(', ')}`]

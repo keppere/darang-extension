@@ -35,6 +35,8 @@ export interface HttpAsk {
   sendsFiles: boolean;
   /** The server sent the request on to this origin, as opposed to the user's own URL. */
   isRedirect: boolean;
+  /** It is the sign-in that goes there for a token, before the request. */
+  isSignIn?: true;
   /** Not when the origin itself holds a secret, which is masked here. */
   canRemember: boolean;
 }

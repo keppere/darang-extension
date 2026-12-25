@@ -66,11 +66,17 @@ export const PROBLEM_PLACES: Record<RequestProblem['place'], string> = {
 
 /** What to try after a failure, when its message does not say so itself. */
 export function failureHint(message: string): string | undefined {
+  if (/asks for a client certificate/.test(message)) {
+    return 'Add one to the environment, under Network.';
+  }
+  if (/client certificate/i.test(message)) {
+    return 'Check the client certificate, its key and its passphrase in the environment, under Network.';
+  }
   if (/certificate/i.test(message)) {
     return 'If you trust this server, add its authority to the environment, or turn off certificate checks there.';
   }
   if (/accepts connections/.test(message)) {
-    return 'Check that the server is running, and the port in the URL.';
+    return 'Check that it is running, and its port.';
   }
   if (/did not answer|could not be reached|cannot be reached|within \d+ ms/.test(message)) {
     return 'Check the address and your network. A proxy or a saved host may be needed to get there.';

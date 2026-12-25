@@ -66,7 +66,7 @@ export function OAuthStatus({ target, isSecretUnsaved }: OAuthStatusProps) {
           {error}
         </p>
       )}
-      {ask && <AskPanel key={ask.origin} ask={ask} isSignIn onAnswer={signIn.answer} />}
+      {ask && <AskPanel key={ask.origin} ask={ask} onAnswer={signIn.answer} />}
     </div>
   );
 }

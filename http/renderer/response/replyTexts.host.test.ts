@@ -24,6 +24,13 @@ describe('what the response pane says', () => {
 
   it('says what to try after a failure', () => {
     expect(failureHint('The certificate of a.test has expired.')).toContain('environment');
+    for (const message of [
+      'a.test asks for a client certificate.',
+      'a.test refused the client certificate.'
+    ]) {
+      expect(failureHint(message)).toContain('under Network');
+      expect(failureHint(message)).not.toContain('turn off');
+    }
     expect(failureHint('Nothing accepts connections at a.test.')).toContain('port');
     expect(failureHint('No address was found for a.test. Check the name.')).toBeUndefined();
   });
