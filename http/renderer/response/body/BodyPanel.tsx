@@ -1,0 +1,208 @@
+import { useRef, useState, type KeyboardEvent } from 'react';
+import { Download } from 'lucide-react';
+import { Button, Input, SegmentedControl } from '@host/renderer/ui';
+import { formatBytesKB, isMac } from '@host/renderer/platform';
+import { hostDialogs } from '@host/renderer/uiState';
+import { bodyFormatOf, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
+import type { HttpBodyView, HttpReply } from '@ext/http/shared/send.types';
+import { errorMessage } from '@shared/utils/errors';
+import { httpApi } from '@ext/http/renderer/http.api';
+import { CopyButton } from '../CopyButton';
+import { BodyPreview } from '../preview/BodyPreview';
+import { previewKindOf } from '../preview/previewKind';
+import { suggestedFileName } from '../replyTexts';
+import { BodySearchBar } from './BodySearchBar';
+import { BodyText } from './BodyText';
+import { readWholeBody } from './readWholeBody';
+import { useBodySearch } from './useBodySearch';
+import { useBodyView } from './useBodyView';
+
+type Mode = 'pretty' | 'raw' | 'preview';
+
+function SaveButton({ reply }: { reply: HttpReply }) {
+  const save = async () => {
+    const { replyId, body, headers, hops } = reply;
+    const disposition = headers.find(({ name }) => /^content-disposition$/i.test(name))?.value;
+    const url = hops.at(-1)?.url ?? '';
+    try {
+      const { contentType } = body;
+      await httpApi.saveBody(replyId, suggestedFileName({ url, disposition, contentType }));
+    } catch (err) {
+      await hostDialogs.alert({ title: 'The body was not saved', message: errorMessage(err) });
+    }
+  };
+  return (
+    <Button
+      variant="icon"
+      size="sm"
+      title="Save the body to a file"
+      aria-label="Save the body to a file"
+      onClick={() => void save()}
+    >
+      <Download size={13} />
+    </Button>
+  );
+}
+
+function modesOf(reply: HttpReply, canFormat: boolean) {
+  const { body } = reply;
+  const isTooLong = body.size > MAX_FORMATTED_BYTES;
+  return [
+    ...(body.isText
+      ? [
+          {
+            value: 'pretty' as const,
+            label: 'Pretty',
+            disabled: !canFormat,
+            title: canFormat
+              ? 'Formatted'
+              : isTooLong
+                ? `Only bodies up to ${formatBytesKB(MAX_FORMATTED_BYTES)} are formatted`
+                : 'Only JSON, XML and HTML are formatted'
+          },
+          { value: 'raw' as const, label: 'Raw', title: 'As it came' }
+        ]
+      : []),
+    ...(previewKindOf(body) ? [{ value: 'preview' as const, label: 'Preview' }] : [])
+  ];
+}
+
+/** The body of a reply: formatted, as it came or as it looks, with a search, a filter, and ways to take it along. */
+export function BodyPanel({ reply }: { reply: HttpReply }) {
+  const { replyId, body } = reply;
+  const [chosen, setChosen] = useState<Mode>('pretty');
+  const [filter, setFilter] = useState('');
+  const [query, setQuery] = useState('');
+  const [position, setPosition] = useState({ key: '', at: 0 });
+  const searchField = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+
+  const format = bodyFormatOf(body.contentType, body.firstPart?.text ?? '');
+  const canFormat = format !== undefined && body.size <= MAX_FORMATTED_BYTES;
+  const modes = modesOf(reply, canFormat);
+  const mode =
+    modes.find(({ value, disabled }) => value === chosen && !disabled)?.value ??
+    modes.find(({ disabled }) => !disabled)?.value;
+  const isFilterable = mode === 'pretty' && format === 'json';
+  const path = isFilterable ? filter.trim() : '';
+
+  let view: HttpBodyView | undefined;
+  if (path !== '') view = { kind: 'filter', path };
+  else if (mode === 'pretty' && format) view = { kind: 'formatted', format };
+  const hasBody = body.savedTo === undefined && body.size > 0;
+  const opened = useBodyView(replyId, hasBody ? view : undefined);
+  const isText = mode === 'pretty' || mode === 'raw';
+  const isFallback = opened.kind === 'failed' && path === '';
+  const bodyId = opened.kind === 'ready' ? opened.bodyId : isFallback ? replyId : undefined;
+
+  const search = useBodySearch(isText && hasBody ? bodyId : undefined, query);
+  const searchKey = JSON.stringify([bodyId, query]);
+  const lastMatch = Math.max(0, search.matches.length - 1);
+  const at = position.key === searchKey ? Math.min(position.at, lastMatch) : 0;
+  const move = (step: 1 | -1) => {
+    const count = search.matches.length;
+    if (count > 0) setPosition({ key: searchKey, at: (at + step + count) % count });
+  };
+
+  if (body.savedTo !== undefined) {
+    return (
+      <p className="text-text-primary p-4 text-xs break-all" data-testid="http-body-saved">
+        Saved to {body.savedTo}
+      </p>
+    );
+  }
+  if (body.size === 0) {
+    return <p className="text-text-muted p-4 text-xs">This reply has no body.</p>;
+  }
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    const [isWanted, isOther] = isMac
+      ? [event.metaKey, event.ctrlKey]
+      : [event.ctrlKey, event.metaKey];
+    const isPlain = isWanted && !isOther && !event.shiftKey && !event.altKey;
+    if (event.key.toLowerCase() !== 'f' || !isPlain || !isText) return;
+    event.preventDefault();
+    event.stopPropagation();
+    searchField.current?.focus();
+    searchField.current?.select();
+  };
+
+  const kind = previewKindOf(body);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={handleKeyDown}>
+      <div className="border-border-subtle flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
+        {mode && (
+          <SegmentedControl
+            size="sm"
+            ariaLabel="How to show the body"
+            value={mode}
+            options={modes}
+            onChange={setChosen}
+          />
+        )}
+        {isFilterable && (
+          <div className="min-w-40 flex-1">
+            <Input
+              size="sm"
+              className="font-mono"
+              placeholder="Filter: $.items[*].name"
+              aria-label="Filter by JSONPath"
+              data-testid="http-body-filter"
+              spellCheck={false}
+              value={filter}
+              onChange={event => setFilter(event.target.value)}
+            />
+          </div>
+        )}
+        {path !== '' &&
+          opened.kind === 'ready' &&
+          !opened.isPending &&
+          opened.count !== undefined && (
+            <span role="status" className="text-text-muted text-xs whitespace-nowrap">
+              {opened.count === 1 ? '1 value' : `${opened.count.toLocaleString()} values`}
+            </span>
+          )}
+        <div className="ml-auto flex items-center gap-1">
+          {isText && (
+            <BodySearchBar
+              ref={searchField}
+              query={query}
+              onQuery={setQuery}
+              search={search}
+              at={at}
+              onMove={move}
+            />
+          )}
+          {isText && bodyId !== undefined && (
+            <CopyButton label="Copy the body" read={() => readWholeBody(bodyId)} />
+          )}
+          <SaveButton reply={reply} />
+        </div>
+      </div>
+      {opened.kind === 'failed' && isText && (
+        <p role="alert" className="text-text-secondary shrink-0 px-3 py-1.5 text-xs">
+          {opened.message}
+        </p>
+      )}
+      {isText && opened.kind === 'loading' && (
+        <p className="text-text-muted p-4 text-xs">Formatting the body…</p>
+      )}
+      {isText && bodyId !== undefined && (
+        <BodyText
+          key={bodyId}
+          bodyId={bodyId}
+          label="Body"
+          format={format}
+          matches={search.matches}
+          current={search.matches[at]}
+        />
+      )}
+      {mode === 'preview' && kind && <BodyPreview key={replyId} reply={reply} kind={kind} />}
+      {mode === undefined && (
+        <p className="text-text-secondary p-4 text-xs" data-testid="http-body-binary">
+          This body is not text ({body.contentType ?? 'the server did not say what it is'}). Save it
+          to open it in another app.
+        </p>
+      )}
+    </div>
+  );
+}

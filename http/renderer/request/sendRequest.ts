@@ -2,9 +2,11 @@ import { errorMessage } from '@shared/utils/errors';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import type { HttpSendRequest } from '@ext/http/shared/send.types';
 import { signInOf } from '@ext/http/shared/signIn';
-import { getOpenCollection } from '../collections/collections.store';
+import { getOpenCollection, isScratch } from '../collections/collections.store';
 import { getCollectionView } from '../collections/collectionViews.store';
+import { suggestedFileName } from '../response/replyTexts';
 import { hasHeldCredentials, saveHeldCredentials } from './heldCredentials.store';
+import { getReplyLimit } from './replyLimit.store';
 import { startSend, type RequestRef } from './sends.store';
 
 type Sending = Omit<HttpSendRequest, 'sendId'>;
@@ -18,7 +20,10 @@ function currentRequest({ collectionId, requestId }: RequestRef): Sending | unde
     environmentId: getCollectionView(collectionId).environmentId,
     requestId,
     request: { ...item.request, auth: signInOf(collection, requestId) },
-    collectionVariables: collection.variables
+    collectionVariables: collection.variables,
+    collectionId: isScratch(collectionId) ? undefined : collectionId,
+    name: item.name,
+    maxBodyBytes: getReplyLimit()
   };
 }
 
@@ -45,10 +50,22 @@ async function withSavedCredentials(ref: RequestRef, sending: Sending): Promise<
   return { ...sending, request: { ...sending.request, headers, auth } };
 }
 
+export interface SendOptions {
+  /** Asks for a file first, and writes the reply to it. */
+  isDownload?: boolean;
+}
+
 /** Sends a request as it is on screen now. Credentials that were typed into it are saved first. */
-export async function sendRequest(ref: RequestRef): Promise<void> {
-  const sending = currentRequest(ref);
-  if (!sending) return;
+export async function sendRequest(
+  ref: RequestRef,
+  { isDownload = false }: SendOptions = {}
+): Promise<void> {
+  const current = currentRequest(ref);
+  if (!current) return;
+  const sending: Sending = {
+    ...current,
+    download: isDownload ? { suggestedName: suggestedFileName(current.request) } : undefined
+  };
   const isComplete = !hasHeldCredentials(ref.collectionId, ref.requestId);
   await startSend(ref, sending, isComplete ? undefined : () => withSavedCredentials(ref, sending));
 }

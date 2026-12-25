@@ -17,6 +17,12 @@ their tabs.
   (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`
   (the body: decoded, kept as a file, read in masked parts). `network.ts` reads an environment's proxy and certificates once per send,
   `proxy.ts` connects through the proxy, `requestBody.ts` streams what is sent.
+- `main/engine/bodyPages.ts` cuts a text body into pages, and finds rows and searched text in them, a time-limited step per call;
+  `bodyStore.ts` also keeps the views opened on a reply: formatted (`shared/bodyFormat.ts`) or filtered (`shared/jsonPath.ts`) copies.
+- `main/requestHistory.ts` keeps the requests sent from this device (`http_history`), `shared/historyTemplate.ts` says what of them.
+- `renderer/response/` is the reply: `ResponsePane.tsx` (its states), `ReplyView.tsx` (its parts), `body/` (the text of any size, search,
+  filter), `preview/`, `replyTexts.ts` (what it says). `renderer/history/` lists and opens earlier requests, and `renderer/launcher/`
+  finds saved ones by name, method and URL.
 - `shared/index.ts` is the document kind and its sync policy, `shared/collectionEdits.ts` every edit of a collection (pure),
   `shared/collectionTree.ts` the rows of its tree and where a drop goes.
 - `renderer/collections/` is the collection in the window: `collections.store.ts` (the open ones, by document id), `collectionSync.ts`
@@ -27,6 +33,10 @@ their tabs.
   (requests in no collection). `renderer/signIn/` is the sign-in of a request, folder, collection or environment.
 - `shared/route.ts` has the route of an environment (an SSH host or a cluster), `main/tunnelDesk.ts` borrows its tunnels of the host,
   and `main/engine/tunnels.ts` is the worker's side of that.
+- `shared/transfer/` reads and writes files: `importFormats.ts` is the table of formats (a new one is a new row), `importDraft.ts` what the
+  window sees of an import and what is saved of it, `templates.ts` every place that may hold `{{name}}`. `main/engine/transferDesk.ts`
+  does it in the engine's process, so that a file of 20 MB holds up nothing; `main/transfers.ts` stores the secrets.
+  `renderer/transfer/` is the dialogs: `importPlan.ts` (what goes where, in which order), `import.store.ts`, `saveImported.ts`.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -69,6 +79,24 @@ their tabs.
   cannot be read is a problem shown in the tab, never an empty collection.
 - A collection holds no secret and nothing of one device: the chosen environment, the selection and closed folders are in
   `collectionViews.store.ts`.
+- **The window never holds a whole body.** It asks for an index of pages, then for the pages in view. Index, search and drawing cut a
+  body with the same `eachRow` and the same page ends, so a position means the same place in all three. A body can be 100 MB: a step of the
+  engine ends after about 100 ms or 1 000 matches, and cancelling is not asking for the next one.
+- A view of a body is made from its masked text. Only `http:save-body` and a download write the bytes as the server sent them, to a file
+  the user picked in the dialog that main opens; the window only suggests a name, and main cleans it (`shared/fileName.ts`).
+- **A preview loads, runs and follows nothing.** Three things see to it, each on its own: `previewDocument` strips the page, its policy
+  allows no address, and the frame has an empty `sandbox`. `e2e/http-response.spec.ts` in the host counts hits on a server.
+- The history has no reply, no cookie and no credential: main masks what was typed into a request as well as secrets. A new place for
+  a credential in a request needs its line in `historyTemplate`. A text body that is no JSON and names a credential is left out whole.
+  Writing it never fails a send.
+- **An earlier request is sent again only as its row shows it:** in that environment, and only when the history has all of it. Otherwise it
+  is opened and the user is told why (`openHistoryEntry.ts`).
+- **An import shows itself before it saves anything, and stores secrets first.** The window gets names, counts and sentences
+  (`ImportPreview`), never a value. References follow the names the secrets were given (`contentOf`), all at once. When the collection
+  cannot be saved after that, the dialog says where the secrets are and does not store them again.
+- A name an import refers to and does not define is the reader's: no secret moved out of it takes that name.
+- Main reads a file for an import only from its own dialog; the window sends text, never a path. A cURL command with values is filled in
+  and copied by main.
 - **A credential typed into a collection is not in it.** `heldCredentials.store.ts` keeps it in memory until it is a secret of the
   environment and the field a reference; Send does that first, and sends nothing without an environment. Change a sign-in or a header only
   through `changeSignIn`, `changeCredential` and `changeHeaders`. A credential that is in the document already is left there, with a warning,

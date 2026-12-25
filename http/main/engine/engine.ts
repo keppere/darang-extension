@@ -15,6 +15,7 @@ import type {
 import { RequestQueue } from './requestQueue';
 import type { Trust } from './secureContext';
 import { sendRequest } from './sendRequest';
+import { TransferDesk } from './transferDesk';
 import { createTunnelClient } from './tunnels';
 
 export interface EngineDeps {
@@ -28,6 +29,7 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const queue = new RequestQueue();
   const tunnels = createTunnelClient(post);
   const sends = new Conversations<HttpSendOutcome>();
+  const transfers = new TransferDesk();
   let bodies: BodyStore | undefined;
 
   /** In memory only: cookies are gone when the app closes. */
@@ -64,6 +66,12 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return sends.answer(call.params.sendId, { isAllowed: call.params.isAllowed });
       case 'read':
         return store().readText(call.params.replyId, call.params.start, call.params.length);
+      case 'open-view':
+        return store().openView(call.params.replyId, call.params.view);
+      case 'index':
+        return store().index(call.params.id, call.params.from);
+      case 'search':
+        return store().search(call.params.id, call.params.from, call.params.query);
       case 'read-bytes':
         return store().readBytes(call.params.replyId, call.params.maxBytes);
       case 'read-raw':
@@ -74,6 +82,18 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return jars.get(call.params.jarId)?.list(Date.now()) ?? [];
       case 'cookie-value':
         return jars.get(call.params.jarId)?.reveal(call.params.cookieId);
+      case 'import-read':
+        return transfers.read(call.params.importId, call.params.source);
+      case 'import-secrets':
+        return transfers.secrets(call.params.importId);
+      case 'import-take':
+        return transfers.take(call.params.importId, call.params.names);
+      case 'import-forget':
+        return transfers.forget(call.params.importId);
+      case 'export-check':
+        return transfers.check(call.params.content);
+      case 'export-write':
+        return transfers.write(call.params.content, call.params.name, call.params.path);
       default:
         return call satisfies never;
     }
@@ -82,7 +102,7 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
   return async function handle(command: EngineCommand): Promise<void> {
     switch (command.type) {
       case 'start':
-        bodies = new BodyStore(command.bodyFolder);
+        bodies = new BodyStore(command.bodyFolder, log);
         return;
       case 'cancel':
         sends.cancel(command.sendId);

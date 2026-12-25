@@ -1,12 +1,12 @@
 import { openTab } from '@host/renderer/tabs';
-import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import type { HttpRequestTemplate, HttpVariable } from '@ext/http/shared/collection.types';
 import {
   emptyCollection,
   parseCollection,
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
 import { addRequest, editRequest } from '@ext/http/shared/collectionEdits';
-import { inheritsSignIn } from '@ext/http/shared/signIn';
+import { holdsSomething } from '@ext/http/shared/requestContent';
 import { errorMessage } from '@shared/utils/errors';
 import { chooseEnvironment, dropCollectionView } from '../collections/collectionViews.store';
 import {
@@ -19,7 +19,7 @@ import {
 } from '../collections/collections.store';
 import { REQUEST_TAB } from '../collections/collectionTabs';
 import { dropHeldCredentials } from './heldCredentials.store';
-import { dropSends } from './sends.store';
+import { dropSends, type RequestRef } from './sends.store';
 
 const STORAGE_PREFIX = 'darang:http:request:';
 
@@ -54,16 +54,23 @@ export function loadScratch(collectionId: string): void {
 export function openScratch({
   name = 'New request',
   request,
-  environmentId
+  environmentId,
+  variables
 }: {
   name?: string;
   request?: Partial<HttpRequestTemplate>;
   environmentId?: string;
-} = {}): void {
+  /** Of the collection it was made in. */
+  variables?: HttpVariable[];
+} = {}): RequestRef {
   const collectionId = newScratchId();
   const requestId = crypto.randomUUID();
+  const blankCollection = emptyCollection();
   const collection = editRequest(
-    addRequest(emptyCollection(), { id: requestId, name }),
+    addRequest(
+      { ...blankCollection, variables: variables ?? blankCollection.variables },
+      { id: requestId, name }
+    ),
     requestId,
     blank => ({ ...blank, ...request })
   );
@@ -78,6 +85,7 @@ export function openScratch({
   show(collectionId, text);
   if (saveError !== undefined) patchCollection(collectionId, { saveError });
   openTab(REQUEST_TAB, { collectionId, requestId }, { title: name });
+  return { collectionId, requestId };
 }
 
 /** For a request that was saved into a collection, or whose tab was closed. */
@@ -95,13 +103,5 @@ export function isScratchWorthKeeping(collectionId: string): boolean {
     ? getOpenCollection(collectionId)?.collection.items[0]
     : undefined;
   if (item?.kind !== 'request') return false;
-  const { url, params, headers, body, auth } = item.request;
-  return (
-    url.trim() !== '' ||
-    params.length > 0 ||
-    headers.length > 0 ||
-    body !== undefined ||
-    (!inheritsSignIn(auth) && auth?.kind !== 'none') ||
-    Boolean(item.docs)
-  );
+  return holdsSomething(item.request) || Boolean(item.docs);
 }

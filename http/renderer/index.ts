@@ -7,7 +7,10 @@ import { registerCollections } from './collections/registerCollections';
 import { httpConnectionInput } from './connection/httpConnectionInput';
 import { environmentItems } from './environmentItems';
 import { environmentHomeResource } from './home/environmentHomeResource';
+import { httpSettingsPage } from './httpSettingsPage';
+import { httpLauncherKind } from './launcher/httpLauncherKind';
 import { environmentSidebarSection } from './sidebar/environmentSidebarSection';
+import { registerTransfers } from './transfer/registerTransfers';
 
 /** HTTP environments in the renderer: every surface the kind adds. */
 export const httpRendererPack: KindRendererPack = {
@@ -17,7 +20,8 @@ export const httpRendererPack: KindRendererPack = {
   items: environmentItems,
   homeResource: environmentHomeResource,
   sidebarSection: environmentSidebarSection,
-  settingsPages: [],
+  launcher: httpLauncherKind,
+  settingsPages: [httpSettingsPage],
   appWindows: {}
 };
 
@@ -25,5 +29,8 @@ export const httpRenderer = defineRendererExtension({
   kind: 'connection-kind',
   manifest,
   pack: httpRendererPack,
-  activate: registerCollections
+  activate(ctx) {
+    registerCollections(ctx);
+    registerTransfers(ctx);
+  }
 });

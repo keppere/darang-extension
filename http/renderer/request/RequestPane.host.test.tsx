@@ -18,6 +18,8 @@ const { httpApi } = vi.hoisted(() => ({
   }
 }));
 vi.mock('../http.api', () => ({ httpApi }));
+const { importCurlInto } = vi.hoisted(() => ({ importCurlInto: vi.fn() }));
+vi.mock('../transfer/importCurl', () => ({ importCurlInto }));
 vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm: vi.fn() } }));
 vi.mock('@host/renderer/textEditor', () => ({
   TextBox: ({ value, label, onChange }: Record<string, never>) => (
@@ -136,6 +138,19 @@ describe('the URL', () => {
     fireEvent.click(screen.getByTestId('http-request-send'));
     expect(screen.getByText(/The URL is not saved yet/)).toBeTruthy();
     expect(httpApi.send).not.toHaveBeenCalled();
+  });
+
+  it('leaves a cURL command that is pasted to the import, and other text to the field', () => {
+    show();
+    const paste = (text: string) =>
+      fireEvent.paste(screen.getByLabelText('URL'), { clipboardData: { getData: () => text } });
+    importCurlInto.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    expect(paste('curl https://b.test')).toBe(false);
+    expect(importCurlInto).toHaveBeenLastCalledWith(
+      { collectionId: 'c1', requestId: 'r1' },
+      'curl https://b.test'
+    );
+    expect(paste('https://b.test')).toBe(true);
   });
 
   it('refuses a key before the host, and saves the URL without it', () => {

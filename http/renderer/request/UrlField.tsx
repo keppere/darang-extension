@@ -3,6 +3,7 @@ import type { HttpField, HttpRequestTemplate } from '@ext/http/shared/collection
 import { isLoginBeingTyped, takeUrlLogin } from '@ext/http/shared/credentialFields';
 import { readShownUrl, shownUrl } from '@ext/http/shared/urlParams';
 import { Input } from '@host/renderer/ui';
+import { importCurlInto } from '../transfer/importCurl';
 import { changeCredential } from './heldCredentials.store';
 import type { RequestRef } from './sends.store';
 import { variablesTitle, type VariableHint } from './variableMarks';
@@ -36,7 +37,10 @@ export interface UrlFieldProps {
   problem?: string;
 }
 
-/** The URL with its parameters. A login in it becomes the request's sign-in: a URL is saved as plain text. */
+/**
+ * The URL with its parameters. A login in it becomes the request's sign-in: a URL is saved as plain text. A cURL command
+ * that is pasted here fills the whole request.
+ */
 export function UrlField({
   requestRef,
   request,
@@ -97,6 +101,9 @@ export function UrlField({
         if (unsaved) onUnsavedChange(explained(unsaved));
       }}
       onChange={event => takeOver(event.target.value)}
+      onPaste={event => {
+        if (importCurlInto(requestRef, event.clipboardData.getData('text'))) event.preventDefault();
+      }}
     />
   );
 }

@@ -23,7 +23,7 @@ import { ParamsSection } from './ParamsSection';
 import { problemsIn, sectionOf, type SectionId } from './problemPlaces';
 import { RequestBar } from './RequestBar';
 import { answerSend, cancelSend, lastResult, useRequestSend, type RequestRef } from './sends.store';
-import { sendRequest } from './sendRequest';
+import { sendRequest, type SendOptions } from './sendRequest';
 import { SettingsSection } from './SettingsSection';
 import { SplitView } from './SplitView';
 import { explained, type UnsavedUrl } from './UrlField';
@@ -88,13 +88,13 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
     editCollection(collectionId, current =>
       editRequest(current, requestId, before => ({ ...before, ...patch }))
     );
-  const send = async () => {
+  const send = async (options?: SendOptions) => {
     if (unsavedUrl) {
       setUnsavedUrl(explained(unsavedUrl));
       return;
     }
     const before = lastResult(requestRef);
-    await sendRequest(requestRef);
+    await sendRequest(requestRef, options);
     const result = lastResult(requestRef);
     if (result === before || result?.kind !== 'problems') return;
     const place = sectionOf(result.problems[0]);
@@ -247,7 +247,10 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
                 onAnswer={answer => void answerSend(requestRef, answer)}
               />
             )}
-            <ResponsePane collectionId={collectionId} requestId={requestId} />
+            <ResponsePane
+              requestRef={requestRef}
+              onDownload={() => void send({ isDownload: true })}
+            />
           </div>
         }
       />

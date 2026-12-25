@@ -4,6 +4,8 @@ import { CollectionGate } from '../collections/CollectionGate';
 import { isScratch } from '../collections/collections.store';
 import { showInCollection } from '../collections/collectionTabs';
 import { EnvironmentPicker } from '../collections/EnvironmentPicker';
+import { TransferButton } from '../transfer/TransferButton';
+import { curlItems } from '../transfer/transferMenu';
 import { RequestPane } from './RequestPane';
 import { SaveToCollection } from './SaveToCollection';
 
@@ -29,8 +31,14 @@ export function RequestTab({
                 <span className="truncate">{name}</span>
               </Button>
             )}
-            <div className="w-48 shrink-0">
-              <EnvironmentPicker collectionId={collectionId} />
+            <div className="flex shrink-0 items-center gap-2">
+              <TransferButton
+                label="Copy request"
+                items={() => curlItems(collectionId, requestId)}
+              />
+              <div className="w-48">
+                <EnvironmentPicker collectionId={collectionId} />
+              </div>
             </div>
           </div>
           <RequestPane collectionId={collectionId} requestId={requestId} />

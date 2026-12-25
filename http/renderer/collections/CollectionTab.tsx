@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ExternalLink, FolderPlus, Plus, Settings } from 'lucide-react';
+import { ExternalLink, FolderPlus, History, Plus, Settings } from 'lucide-react';
 import { Button, SearchBox } from '@host/renderer/ui';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { findRequest } from '@ext/http/shared/collectionEdits';
+import { openHistoryTab } from '../history/openHistoryTab';
 import { RequestPane } from '../request/RequestPane';
 import { addItem } from './collectionActions';
 import { CollectionGate } from './CollectionGate';
@@ -12,6 +13,9 @@ import { CollectionTree } from './CollectionTree';
 import { CollectionSettings } from './CollectionSettings';
 import { showSettings, useCollectionView } from './collectionViews.store';
 import { EnvironmentPicker } from './EnvironmentPicker';
+import { importDropHandlers } from '../transfer/fileDrop';
+import { TransferButton } from '../transfer/TransferButton';
+import { collectionTransferItems } from '../transfer/transferMenu';
 
 interface CollectionBodyProps {
   collectionId: string;
@@ -19,12 +23,16 @@ interface CollectionBodyProps {
   isActive: boolean;
 }
 
-function CollectionBody({ collectionId, entry: { collection }, isActive }: CollectionBodyProps) {
+function CollectionBody({
+  collectionId,
+  entry: { name, collection },
+  isActive
+}: CollectionBodyProps) {
   const [search, setSearch] = useState('');
   const { requestId, settingsOf } = useCollectionView(collectionId);
   const request = requestId === undefined ? undefined : findRequest(collection, requestId);
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1" {...importDropHandlers(collectionId)}>
       <div className="border-border bg-bg-surface flex h-full w-72 shrink-0 flex-col border-r">
         <div className="border-border-subtle flex items-center gap-1 border-b p-2">
           <SearchBox
@@ -51,6 +59,19 @@ function CollectionBody({ collectionId, entry: { collection }, isActive }: Colle
           >
             <FolderPlus size={14} />
           </Button>
+          <Button
+            variant="icon"
+            size="sm"
+            title="History"
+            aria-label="History"
+            onClick={() => openHistoryTab({ id: collectionId, name })}
+          >
+            <History size={14} />
+          </Button>
+          <TransferButton
+            label="Import or export"
+            items={() => collectionTransferItems(collectionId)}
+          />
           <Button
             variant="icon"
             size="sm"

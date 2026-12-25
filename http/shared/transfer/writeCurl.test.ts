@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import type { HttpBody, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { parseCurl } from './parseCurl';
 import { quotePosix, writeCurl } from './writeCurl';
 
@@ -129,7 +129,10 @@ describe('writeCurl round-trip', () => {
         request.headers.map(({ name, value }) => ({ name, value }))
       );
       expect(parsed.request.auth).toEqual(request.auth);
-      expect(parsed.request.settings).toEqual(request.settings);
+      expect(parsed.request.settings?.timeoutMs).toBe(request.settings?.timeoutMs);
+      expect(parsed.request.settings?.followRedirects ?? true).toBe(
+        request.settings?.followRedirects ?? true
+      );
 
       if (request.body?.kind === 'form' && parsed.request.body?.kind === 'form') {
         expect(parsed.request.body.fields.map(({ name, value }) => ({ name, value }))).toEqual(
@@ -434,5 +437,44 @@ describe('writeCurl round-trip', () => {
       expect(colonUser.command).not.toContain('-u ');
       expect(colonUser.notes).toContainEqual({ kind: 'basic-username-colon' });
     }
+  });
+});
+
+describe('writeCurl and what cURL does on its own', () => {
+  const bare = { url: 'https://api.example.com/x', params: [], headers: [] };
+  const commandFor = (request: HttpRequestTemplate): string => {
+    const exported = writeCurl(request);
+    if (!exported.ok) throw new Error(exported.message);
+    return exported.command;
+  };
+
+  it('follows redirects as Darang does, unless the request says not to', () => {
+    expect(commandFor({ ...bare, method: 'GET' })).toContain('-L');
+    expect(
+      commandFor({ ...bare, method: 'GET', settings: { followRedirects: false } })
+    ).not.toContain('-L');
+  });
+
+  it('leaves the method to cURL where it chooses the same one', () => {
+    const form: HttpBody = { kind: 'form', fields: [{ id: 'f', name: 'a', value: '1' }] };
+    expect(commandFor({ ...bare, method: 'POST', body: form })).not.toContain('-X');
+    expect(commandFor({ ...bare, method: 'GET', body: form })).toContain("-X 'GET'");
+    expect(commandFor({ ...bare, method: 'POST' })).toContain("-X 'POST'");
+  });
+
+  it('asks for the head without waiting for a body', () => {
+    const command = commandFor({ ...bare, method: 'HEAD' });
+    expect(command).toContain('--head');
+    expect(command).not.toContain('-X');
+  });
+
+  it('leaves the content type of a multipart body to cURL, which knows the boundary', () => {
+    const command = commandFor({
+      ...bare,
+      method: 'POST',
+      headers: [{ id: 'h', name: 'content-type', value: 'multipart/form-data; boundary=wrong' }],
+      body: { kind: 'multipart', parts: [{ kind: 'text', id: 'p', name: 'a', value: '1' }] }
+    });
+    expect(command).not.toContain('boundary');
   });
 });

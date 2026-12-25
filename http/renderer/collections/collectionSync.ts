@@ -104,6 +104,30 @@ function followMissing(collectionId: string): void {
   }
 }
 
+const reconcileListeners = new Set<() => void>();
+
+const isInTab = (collectionId: string): boolean =>
+  getHostTabs().some(tab => tabCollectionId(tab) === collectionId);
+
+/** Resolves once a tab loaded the collection. Rejects when it could not, or when no tab asks for it any more. */
+export function whenLoaded(collectionId: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const check = (): void => {
+      const { open, problems } = useCollectionsStore.getState();
+      if (collectionId in open) resolve();
+      else if (collectionId in problems) reject(new Error(problems[collectionId]));
+      else if (!isInTab(collectionId)) reject(new Error('Its collection is no longer open.'));
+      else return;
+      unsubscribe();
+      reconcileListeners.delete(check);
+    };
+    const unsubscribe = useCollectionsStore.subscribe(check);
+    // Closing the tab of a collection that never loaded changes nothing in the store.
+    reconcileListeners.add(check);
+    check();
+  });
+}
+
 /** Brings the open collections in line with the open tabs and the stored documents. */
 export function reconcileCollections(): void {
   if (isHostSyncOrAuthBusy()) return;
@@ -129,4 +153,5 @@ export function reconcileCollections(): void {
     follow(collectionId, document);
   }
   syncRequestTabTitles();
+  for (const listener of [...reconcileListeners]) listener();
 }

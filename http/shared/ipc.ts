@@ -1,4 +1,5 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
+import type { BodyIndexStep, BodySearchStep } from './bodyRows';
 import type { CookieSummary } from './cookieJar';
 import type {
   HttpEnvironmentChange,
@@ -6,9 +7,12 @@ import type {
   NewSecrets,
   ProjectLink
 } from './environmentSummary';
+import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
 import type {
   HttpAnswer,
   HttpBodyPart,
+  HttpBodyView,
+  HttpOpenedBodyView,
   HttpPreview,
   HttpSendOutcome,
   HttpSendRequest,
@@ -17,6 +21,14 @@ import type {
   HttpSignInStatus,
   HttpSignInTarget
 } from './send.types';
+import type { CopyCurlRequest, CopiedCurl } from './transfer/curlWithValues';
+import type {
+  ExportCheck,
+  ImportedContent,
+  ImportPreview,
+  StoredSecrets,
+  StoreSecretsRequest
+} from './transfer/import.types';
 
 // The HTTP client's IPC, merged into the core contract. Every channel here starts with `http:`, the prefix the manifest
 // declares.
@@ -57,6 +69,21 @@ declare module '@shared/types/ipc.types' {
     };
     /** Removes one cookie, or all of them without a `cookieId`. */
     'http:cookies-remove': { req: { environmentId: string; cookieId?: string }; res: void };
+    /**
+     * Opens a text body formatted or filtered. The view's id works like a `replyId` in `http:read-body`,
+     * `http:index-body` and `http:search-body`, until the reply is discarded or several newer views of it are opened.
+     */
+    'http:open-body-view': {
+      req: { replyId: string; view: HttpBodyView };
+      res: HttpOpenedBodyView;
+    };
+    /** The pages of a text body from byte `from`: some of them, and where to go on. */
+    'http:index-body': { req: { replyId: string; from: number }; res: BodyIndexStep };
+    /** The next matches from the page at `from`, and where to go on. */
+    'http:search-body': {
+      req: { replyId: string; from: number; query: string };
+      res: BodySearchStep;
+    };
     /** Part of a text body, secrets masked. */
     'http:read-body': {
       req: { replyId: string; start: number; length: number };
@@ -73,5 +100,32 @@ declare module '@shared/types/ipc.types' {
     'http:save-body': { req: { replyId: string; suggestedName: string }; res: boolean };
     /** Deletes bodies nobody shows any more. */
     'http:discard': { req: { replyIds: string[] }; res: void };
+    /** Earlier requests of this device, the last one first. */
+    'http:history-list': { req: HttpHistoryFilter; res: HttpHistoryRow[] };
+    'http:history-get': { req: { id: string }; res: HttpHistoryEntry | undefined };
+    /** Of one collection, or everything. */
+    'http:history-clear': { req: { collectionId?: string }; res: void };
+    /** Asks for a file to import, or takes a text, and says what is in it. Nothing when no file was picked. */
+    'http:import-read': { req: { text?: string }; res: ImportPreview | undefined };
+    /** Stores the secrets of an import that was read, in an environment that is there or a new one. */
+    'http:import-store': { req: StoreSecretsRequest; res: StoredSecrets };
+    /** The import, to be saved by the window. `names` is what `http:import-store` answered. */
+    'http:import-take': {
+      req: { importId: string; names: StoredSecrets['names'] };
+      res: ImportedContent;
+    };
+    'http:import-forget': { req: { importId: string }; res: void };
+    /** What an exported collection would lack, and which credentials it would give away. */
+    'http:export-check': { req: { content: string }; res: ExportCheck };
+    /** Asks where to save a collection, as collection JSON. Answers whether it was saved. */
+    'http:export-save': { req: { content: string; name: string }; res: boolean };
+    /** Copies a request as a cURL command with every variable and secret filled in. */
+    'http:copy-curl': { req: CopyCurlRequest; res: CopiedCurl };
+  }
+}
+
+declare module '@shared/types/ipc.events' {
+  interface IpcEvents {
+    'http:history-changed': undefined;
   }
 }

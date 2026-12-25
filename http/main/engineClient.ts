@@ -65,7 +65,7 @@ class EngineProcess {
     });
     child.once('exit', code => {
       this.desk.closeAll();
-      this.fail('The process that sends requests ended. Send the request again.');
+      this.fail('The process that sends requests ended. Try again.');
       onExit(code);
     });
   }

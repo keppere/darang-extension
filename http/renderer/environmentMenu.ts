@@ -2,6 +2,7 @@ import { errorMessage } from '@shared/utils/errors';
 import type { MenuItem } from '@host/renderer/ui';
 import { editSavedConnection, hostDialogs } from '@host/renderer/uiState';
 import { findEnvironment, useEnvironmentsStore } from './environments.store';
+import { openImport } from './transfer/import.store';
 
 const PROBLEM_TEXT = {
   locked: 'Your master secret key does not open it. Unlock it in Settings, then try again.',
@@ -46,6 +47,7 @@ export async function deleteEnvironment(id: string): Promise<void> {
 export function environmentManageItems(id: string): MenuItem[] {
   return [
     { label: 'Edit environment…', offline: true, onClick: () => void editEnvironment(id) },
+    { label: 'Import…', offline: true, onClick: () => openImport({ environmentId: id }) },
     { divider: true },
     {
       label: 'Delete environment…',

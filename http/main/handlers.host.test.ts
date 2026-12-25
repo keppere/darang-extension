@@ -1,20 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import type { HttpEnvironmentChange, HttpEnvironmentSummary } from '../shared/environmentSummary';
+import type { HttpHistoryEntry, HttpHistoryRow } from '../shared/history.types';
 
 interface IpcEnvelope {
   success: boolean;
   data?: unknown;
   error?: string;
 }
-const { dialogMock, openPageMock } = vi.hoisted(() => ({
+const { dialogMock, openPageMock, saveDialogMock } = vi.hoisted(() => ({
+  saveDialogMock: vi.fn(async (_options: object): Promise<object> => ({ canceled: true })),
   openPageMock: vi.fn(async (_url: string) => {}),
   dialogMock: vi.fn(async (): Promise<{ filePaths: string[] }> => ({ filePaths: [] }))
 }));
 const ipcHandlers = new Map<string, (event: unknown, req?: unknown) => Promise<IpcEnvelope>>();
 vi.mock('electron', () => ({
   app: { on: vi.fn(), getPath: () => '/tmp', getVersion: () => '9.9.9', isPackaged: false },
-  dialog: { showOpenDialog: dialogMock },
+  clipboard: { writeText: vi.fn() },
+  dialog: { showOpenDialog: dialogMock, showSaveDialog: saveDialogMock },
   shell: { openExternal: openPageMock },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   ipcMain: {
@@ -540,6 +543,161 @@ describe('files', () => {
   });
 });
 
+describe('the history', () => {
+  const template = (fields: object = {}) => ({
+    method: 'POST',
+    url: '{{baseUrl}}/users?token=typed-in',
+    params: [{ id: 'p', name: 'page', value: '{{page}}' }],
+    headers: [{ id: 'h', name: 'Authorization', value: 'Bearer {{apiToken}}' }],
+    ...fields
+  });
+  const hop = (fields: object = {}) => ({
+    method: 'POST',
+    url: 'https://api.example.com/v1/users?token=typed-in&page=2',
+    headers: [],
+    droppedHeaders: [],
+    timings: { total: 12.4 },
+    ...fields
+  });
+  const reply = (hops = [hop()]) => ({
+    kind: 'reply',
+    reply: { replyId: 'x', status: 201, hops, body: { size: 5 } }
+  });
+  let sends = 0;
+  async function send(outcome: object, fields: object = {}): Promise<void> {
+    engineMock.call.mockResolvedValueOnce(outcome);
+    await call('http:send', {
+      sendId: `h${sends++}`,
+      collectionId: 'c1',
+      requestId: 'r1',
+      name: 'Add user',
+      request: template(),
+      collectionVariables: [{ id: 'v', name: 'page', value: '2' }],
+      ...fields
+    });
+  }
+  const without = { request: template({ url: 'https://a.test/x', headers: [] }) };
+  const history = (filter: object = {}) =>
+    call('http:history-list', filter) as Promise<HttpHistoryRow[]>;
+
+  it('keeps the template and the last address, without credentials', async () => {
+    const { id: environmentId } = await save(change());
+    const last = hop({ method: 'GET', url: 'https://api.example.com/v1/done?token=typed-in' });
+    await send(reply([hop(), last]), { environmentId });
+    const [row, ...others] = await history();
+    expect(others).toEqual([]);
+    expect(row).toMatchObject({
+      environmentId,
+      collectionId: 'c1',
+      requestId: 'r1',
+      name: 'Add user',
+      method: 'POST',
+      url: 'https://api.example.com/v1/done?token=••••',
+      status: 201,
+      durationMs: 25,
+      size: 5
+    });
+    const entry = (await call('http:history-get', { id: row.id })) as HttpHistoryEntry;
+    expect(entry.template).toEqual(template({ url: '{{baseUrl}}/users?token=••••' }));
+    const stored = JSON.stringify(localDb().prepare('SELECT * FROM http_history').all());
+    expect(stored).not.toContain('typed-in');
+    expect(stored).not.toContain(SECRET);
+  });
+
+  it('keeps what got no reply, and not what was never sent', async () => {
+    await send({ kind: 'failed', message: 'Nothing accepts connections.', hops: [hop()] }, without);
+    await send({ kind: 'failed', message: 'Stopped.', hops: [] }, without);
+    await send({ kind: 'cancelled' }, without);
+    await send(reply(), { request: template({ url: '{{nowhere}}' }) });
+    engineMock.call.mockReset();
+    const rows = await history();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBeUndefined();
+  });
+
+  it('is searched, and cleared for one collection or whole', async () => {
+    await send(reply([hop({ url: 'https://a.test/100%_done' })]), { ...without, name: 'First' });
+    await send(reply([hop({ url: 'https://a.test/other' })]), { ...without, collectionId: 'c2' });
+    const names = async (filter: object) => (await history(filter)).map(({ url }) => url);
+    expect(await names({ search: '100%_' })).toEqual(['https://a.test/100%_done']);
+    expect(await names({ search: 'post FIRST' })).toEqual(['https://a.test/100%_done']);
+    expect(await names({ search: '_ther' })).toEqual([]);
+    expect(await names({ collectionId: 'c2' })).toEqual(['https://a.test/other']);
+    await call('http:history-clear', { collectionId: 'c2' });
+    expect(await names({})).toEqual(['https://a.test/100%_done']);
+    await call('http:history-clear', {});
+    expect(await names({})).toEqual([]);
+  });
+
+  it('keeps the last 1 000 of each account', async () => {
+    const insert = localDb().prepare(
+      `INSERT INTO http_history (id, userId, sentAt, name, template, isBodyLeftOut, method, url, durationMs)
+       VALUES (?, ?, ?, 'old', '{}', 0, 'GET', '', 1)`
+    );
+    for (let i = 0; i < 1000; i++) insert.run(`mine-${i}`, 'user-1', i);
+    insert.run('theirs', 'user-2', 0);
+    await send(reply(), without);
+    const rows = await history();
+    expect(rows).toHaveLength(1000);
+    expect(rows[0].name).toBe('Add user');
+    expect(rows.at(-1)?.id).toBe('mine-1');
+
+    ownerMock.getOwnerId.mockReturnValue('user-2');
+    try {
+      expect(await history()).toMatchObject([{ id: 'theirs' }]);
+      expect(await call('http:history-get', { id: 'mine-5' })).toBeUndefined();
+      await call('http:history-clear', {});
+    } finally {
+      ownerMock.getOwnerId.mockReturnValue('user-1');
+    }
+    expect(await history()).toHaveLength(1000);
+  });
+
+  it('goes with its environment, also when that is deleted while a request runs', async () => {
+    const { id: environmentId } = await save(change());
+    await send(reply(), { environmentId });
+    await send(reply(), without);
+    await call('http:env-delete', { id: environmentId });
+    expect(await history()).toHaveLength(1);
+
+    const other = await save(change());
+    const ended = Promise.withResolvers<object>();
+    engineMock.call.mockReturnValueOnce(ended.promise);
+    const sending = call('http:send', {
+      sendId: 'late',
+      environmentId: other.id,
+      request: template(),
+      collectionVariables: [{ id: 'v', name: 'page', value: '2' }]
+    });
+    await vi.waitFor(() => expect(engineMock.call).toHaveBeenCalledWith('send', expect.anything()));
+    await call('http:env-delete', { id: other.id });
+    ended.resolve(reply());
+    await sending;
+    expect(await history()).toHaveLength(1);
+  });
+
+  it('never fails a send', async () => {
+    localDb().exec('DROP TABLE http_history');
+    engineMock.call.mockResolvedValueOnce(reply());
+    expect(
+      await call('http:send', {
+        sendId: 'n',
+        collectionVariables: [{ id: 'v', name: 'page', value: '2' }],
+        ...without
+      })
+    ).toMatchObject({ kind: 'reply' });
+  });
+
+  it('leaves out a body that is too long', async () => {
+    const request = { ...without.request, body: { kind: 'text', text: 'x'.repeat(70_000) } };
+    await send(reply(), { request });
+    const [{ id }] = await history();
+    const entry = (await call('http:history-get', { id })) as HttpHistoryEntry;
+    expect(entry.isBodyLeftOut).toBe(true);
+    expect(entry.template.body).toBeUndefined();
+  });
+});
+
 describe('the proxy of an environment', () => {
   it('keeps its password in main', async () => {
     const network = {
@@ -573,5 +731,42 @@ describe('http environments and the master key', () => {
     await save(change());
     await resetSecretKey(NEW_KEY, 'user-1');
     expect(await list()).toEqual([]);
+  });
+});
+
+describe('importing and exporting', () => {
+  const read = (request: object) => call('http:import-read', request);
+
+  it('reads only a file the user picked, whatever path the window names', async () => {
+    dialogMock.mockResolvedValueOnce({ filePaths: ['/picked.json'] });
+    await read({ path: '/etc/passwd' });
+    const importId = expect.any(String) as string;
+    const source = { kind: 'file', path: '/picked.json' };
+    expect(engineMock.call).toHaveBeenLastCalledWith('import-read', { importId, source });
+  });
+
+  it('answers nothing when no file was picked', async () => {
+    engineMock.call.mockClear();
+    dialogMock.mockResolvedValueOnce({ filePaths: [] });
+    expect(await read({})).toBeUndefined();
+    expect(engineMock.call).not.toHaveBeenCalled();
+  });
+
+  it('exports to where the user says, under a name that is no path', async () => {
+    const request = { content: '{}', name: '../Shop' };
+    expect(await call('http:export-save', request)).toBe(false);
+    expect(saveDialogMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ defaultPath: '_Shop.json' })
+    );
+    await call('http:export-save', { ...request, name: '..' });
+    expect(saveDialogMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ defaultPath: 'collection.json' })
+    );
+    saveDialogMock.mockResolvedValueOnce({ canceled: false, filePath: '/out.json' });
+    expect(await call('http:export-save', request)).toBe(true);
+    expect(engineMock.call).toHaveBeenLastCalledWith('export-write', {
+      ...request,
+      path: '/out.json'
+    });
   });
 });

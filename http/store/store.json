@@ -4,6 +4,7 @@
   "features": [
     "Environments with a base URL, variables and secrets",
     "Secrets sealed under your master key",
+    "Import of collection JSON, OpenAPI 3, environment JSON and cURL commands, and export of collections and cURL, with their secrets kept apart",
     "Environments for addresses on this computer stay on this computer"
   ],
   "tags": ["http", "api", "rest"],

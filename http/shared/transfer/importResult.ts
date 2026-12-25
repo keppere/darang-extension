@@ -10,6 +10,12 @@ export interface ImportedEnvironment {
   variables: HttpVariable[];
 }
 
+export interface OpenApiEnvironment {
+  name: string;
+  baseUrl: string;
+  variables: HttpVariable[];
+}
+
 export interface ImportedScript {
   listen: string;
   text: string;
@@ -31,12 +37,22 @@ export type ImportNote =
   | { kind: 'credentials-in-body'; count: number }
   | { kind: 'secret-renamed'; from: string; to: string }
   | { kind: 'only-first-command' }
-  | { kind: 'data-dropped'; count: number };
+  | { kind: 'data-dropped'; count: number }
+  | { kind: 'remote-reference'; count: number }
+  | { kind: 'relative-server-url'; count: number }
+  | { kind: 'server-override'; count: number }
+  | { kind: 'cookie-parameter'; count: number }
+  | { kind: 'unsupported-security-scheme'; name: string; count?: number }
+  | { kind: 'servers-skipped'; count: number }
+  | { kind: 'bodies-left-empty'; count: number }
+  | { kind: 'parameters-skipped'; count: number }
+  | { kind: 'security-scheme-dropped'; name: string; count?: number };
 
 export type ExportNote =
   | { kind: 'oauth2-omitted' }
   | { kind: 'unsupported-auth-omitted' }
   | { kind: 'unsupported-body-omitted' }
+  | { kind: 'unsupported-parts-omitted'; count: number }
   | { kind: 'basic-username-colon' }
   | { kind: 'multipart-part-name-equals'; name: string }
   | { kind: 'content-type-dropped'; name: string }
@@ -45,7 +61,14 @@ export type ExportNote =
   | { kind: 'folders-flattened'; count: number };
 
 export type CollectionImportResult =
-  | { ok: true; collection: HttpCollection; secrets: SecretValue[]; notes: ImportNote[] }
+  | {
+      ok: true;
+      /** What the file calls the collection; empty when it does not say. */
+      name: string;
+      collection: HttpCollection;
+      secrets: SecretValue[];
+      notes: ImportNote[];
+    }
   | { ok: false; message: string };
 
 export type RequestImportResult =
@@ -56,7 +79,20 @@ export type EnvironmentImportResult =
   | { ok: true; environment: ImportedEnvironment; secrets: SecretValue[]; notes: ImportNote[] }
   | { ok: false; message: string };
 
-export type ImportResult = CollectionImportResult | RequestImportResult | EnvironmentImportResult;
+export type OpenApiImportResult =
+  | {
+      ok: true;
+      /** What the file calls itself, or ''. */
+      name: string;
+      collection: HttpCollection;
+      environments: OpenApiEnvironment[];
+      secrets: SecretValue[];
+      notes: ImportNote[];
+    }
+  | { ok: false; message: string };
+
+export type ImportResult =
+  CollectionImportResult | RequestImportResult | EnvironmentImportResult | OpenApiImportResult;
 
 export type CurlExportResult =
   { ok: true; command: string; notes: ExportNote[] } | { ok: false; message: string };
@@ -109,6 +145,28 @@ export function importNoteText(note: ImportNote): string {
       return 'Imported only the first command and ignored everything after the command separator.';
     case 'data-dropped':
       return `Dropped ${plural(note.count, 'extra data option', 'extra data options')} that could not be combined with a file or multipart body.`;
+    case 'remote-reference':
+      return `Skipped ${plural(note.count, 'remote or file reference', 'remote or file references')}; only local "#/" references are resolved.`;
+    case 'relative-server-url':
+      return `Skipped ${plural(note.count, 'relative server URL', 'relative server URLs')} because an environment base URL must include a scheme and host.`;
+    case 'server-override':
+      return `Used the full server URL on ${plural(note.count, 'request', 'requests')} whose server differs from the top-level servers.`;
+    case 'cookie-parameter':
+      return `Skipped ${plural(note.count, 'cookie parameter', 'cookie parameters')}; cookies are managed per environment.`;
+    case 'unsupported-security-scheme':
+      return note.count && note.count > 1
+        ? `Skipped ${note.count} uses of unsupported "${note.name}" sign-in scheme.`
+        : `Skipped unsupported "${note.name}" sign-in scheme.`;
+    case 'servers-skipped':
+      return `Skipped ${plural(note.count, 'server', 'servers')}: Darang takes 50 at most, each with an address of up to 8,192 characters.`;
+    case 'parameters-skipped':
+      return `Skipped ${plural(note.count, 'parameter', 'parameters')} of requests that have too many.`;
+    case 'bodies-left-empty':
+      return `Left ${plural(note.count, 'request body', 'request bodies')} empty after reaching the document body size limit.`;
+    case 'security-scheme-dropped':
+      return note.count && note.count > 1
+        ? `Dropped ${note.count} uses of combined sign-in scheme "${note.name}" that could not be represented alongside another scheme.`
+        : `Dropped combined sign-in scheme "${note.name}" that could not be represented alongside another scheme.`;
     default:
       return note satisfies never;
   }
@@ -123,6 +181,8 @@ export function exportNoteText(note: ExportNote): string {
       return 'Omitted unsupported sign-in settings from the exported command.';
     case 'unsupported-body-omitted':
       return 'Omitted an unsupported request body from the exported command.';
+    case 'unsupported-parts-omitted':
+      return `Omitted ${plural(note.count, 'unsupported part', 'unsupported parts')} of the request body from the exported command.`;
     case 'basic-username-colon':
       return 'Omitted Basic authentication because cURL cannot represent a username containing a colon.';
     case 'multipart-part-name-equals':

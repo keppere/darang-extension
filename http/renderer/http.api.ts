@@ -1,10 +1,14 @@
 import type { HttpEnvironmentChange, NewSecrets, ProjectLink } from '../shared/environmentSummary';
+import type { HttpHistoryFilter } from '../shared/history.types';
 import type {
   HttpAnswer,
+  HttpBodyView,
   HttpSendRequest,
   HttpSignInRequest,
   HttpSignInTarget
 } from '../shared/send.types';
+import type { CopyCurlRequest } from '../shared/transfer/curlWithValues';
+import type { StoredSecrets, StoreSecretsRequest } from '../shared/transfer/import.types';
 import { extensionInvoke } from '@host/renderer/ipc';
 
 export const httpApi = {
@@ -29,5 +33,37 @@ export const httpApi = {
   answer: (answer: HttpAnswer) => extensionInvoke('http:answer', answer),
   /** Of a send or a sign-in. */
   cancel: (sendId: string) => extensionInvoke('http:cancel', { sendId }),
-  discard: (replyIds: string[]) => extensionInvoke('http:discard', { replyIds })
+  openBodyView: (replyId: string, view: HttpBodyView) =>
+    extensionInvoke('http:open-body-view', { replyId, view }),
+  /** `bodyId` is a reply's id or that of a view opened on it, here and in the next two. */
+  indexBody: (bodyId: string, from: number) =>
+    extensionInvoke('http:index-body', { replyId: bodyId, from }),
+  searchBody: (bodyId: string, from: number, query: string) =>
+    extensionInvoke('http:search-body', { replyId: bodyId, from, query }),
+  readBody: (bodyId: string, start: number, length: number) =>
+    extensionInvoke('http:read-body', { replyId: bodyId, start, length }),
+  readImage: (replyId: string) => extensionInvoke('http:read-image', { replyId }),
+  saveBody: (replyId: string, suggestedName: string) =>
+    extensionInvoke('http:save-body', { replyId, suggestedName }),
+  listCookies: (environmentId: string) => extensionInvoke('http:cookies-list', { environmentId }),
+  revealCookie: (environmentId: string, cookieId: string) =>
+    extensionInvoke('http:cookie-reveal', { environmentId, cookieId }),
+  /** All of them without a `cookieId`. */
+  removeCookies: (environmentId: string, cookieId?: string) =>
+    extensionInvoke('http:cookies-remove', { environmentId, cookieId }),
+  listHistory: (filter: HttpHistoryFilter) => extensionInvoke('http:history-list', filter),
+  readHistory: (id: string) => extensionInvoke('http:history-get', { id }),
+  clearHistory: (collectionId?: string) => extensionInvoke('http:history-clear', { collectionId }),
+  discard: (replyIds: string[]) => extensionInvoke('http:discard', { replyIds }),
+  /** Without a text, main asks for a file. */
+  readImport: (text?: string) => extensionInvoke('http:import-read', { text }),
+  storeImportSecrets: (request: StoreSecretsRequest) =>
+    extensionInvoke('http:import-store', request),
+  takeImport: (importId: string, names: StoredSecrets['names']) =>
+    extensionInvoke('http:import-take', { importId, names }),
+  forgetImport: (importId: string) => extensionInvoke('http:import-forget', { importId }),
+  checkExport: (content: string) => extensionInvoke('http:export-check', { content }),
+  saveExport: (content: string, name: string) =>
+    extensionInvoke('http:export-save', { content, name }),
+  copyCurlWithValues: (request: CopyCurlRequest) => extensionInvoke('http:copy-curl', request)
 };
