@@ -58,6 +58,8 @@ interface TabKindDef<K extends ExtensionTabKind = ExtensionTabKind> extends Regi
     sectionKey?(payload: TabPayloads[K]): string;
     /** After a tab of this kind closed: put away what it held open (a live session). */
     onClosed?(payload: TabPayloads[K], tabId: string): void;
+    /** The user gave the tab another name: rename what it shows with it. A document's tab renames its document instead. */
+    onRenamed?(payload: TabPayloads[K], name: string, tabId: string): void;
     /** What the tab holds that closing it would throw away, asked about beside the result grid's unsaved rows. */
     readonly unsavedEdits?: UnsavedEdits;
     /** A tab on a remote host, not a database: the database console never shows under it. */
@@ -166,6 +168,11 @@ declare function notifyExtensionTabClosed(tab: {
     id: string;
     extension?: ExtensionTabState;
 }): void;
+/** Tell the extension tab's kind that the user renamed it. */
+declare function notifyExtensionTabRenamed(tab: {
+    id: string;
+    extension?: ExtensionTabState;
+}, name: string): void;
 
-export { extensionStatusBar, extensionTabRef, extensionTabSectionKey, getTabKind, hidesDatabaseConsole, holdsTabData, isExtensionTab, isPersistedExtensionTab, isPinnedExtensionTab, isSessionExtensionTab, isStickyExtensionTab, isTabOfKind, makeExtensionTabState, normalizeStoredTab, notifyExtensionTabClosed, ownsTabSave, readExtensionTab, registerTabKind, storedTabKind, tabKindRegistry, tabPayload, unsavedEditsOf };
+export { extensionStatusBar, extensionTabRef, extensionTabSectionKey, getTabKind, hidesDatabaseConsole, holdsTabData, isExtensionTab, isPersistedExtensionTab, isPinnedExtensionTab, isSessionExtensionTab, isStickyExtensionTab, isTabOfKind, makeExtensionTabState, normalizeStoredTab, notifyExtensionTabClosed, notifyExtensionTabRenamed, ownsTabSave, readExtensionTab, registerTabKind, storedTabKind, tabKindRegistry, tabPayload, unsavedEditsOf };
 export type { AnyTabKindDef, ExtensionTabEntry, ExtensionTabKind, ExtensionTabRef, ExtensionTabState, TabKindDef, TabPayloads, TabViewProps, UnrestorableTabRecord, UnsavedEdits };

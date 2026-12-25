@@ -79,6 +79,17 @@ function isSameJson(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
+/** Same name and same content, whatever the order of the keys. */
+export function areCollectionsEquivalent(
+  a: { name: string; content: string },
+  b: { name: string; content: string }
+): boolean {
+  if (a.name !== b.name) return false;
+  if (a.content === b.content) return true;
+  const [left, right] = [parseJson(a.content), parseJson(b.content)];
+  return left !== undefined && right !== undefined && isSameJson(left, right);
+}
+
 const restoreAuth = (auth: HttpAuth | undefined): unknown =>
   auth?.kind === 'unsupported' ? auth.original : auth;
 
