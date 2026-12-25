@@ -77,6 +77,5 @@ export const HTTP_ENVIRONMENT_KIND: ConnectionKind<EnvironmentDraft> & { id: 'ht
         )
       ),
   suggestName: draft =>
-    (URL.canParse(draft.baseUrl) && new URL(draft.baseUrl).host) || 'New environment',
-  afterSave: () => {}
+    (URL.canParse(draft.baseUrl) && new URL(draft.baseUrl).host) || 'New environment'
 };

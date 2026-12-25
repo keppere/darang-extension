@@ -99,8 +99,11 @@ interface ConnectionKind<D> {
     save: (draft: D, identity: Identity, ctx: DialogContext) => Promise<string>;
     /** What a blank name falls back to (and the field's placeholder). Without it, a generic one. */
     suggestName?: (draft: D) => string | undefined;
-    /** What the primary button does after saving; `draft` is what was saved. */
-    afterSave: (id: string, draft: D) => void;
+    /**
+     * What the primary button does after saving; `draft` is what was saved. Without it there is nothing to open, and the
+     * dialog has one Save button.
+     */
+    afterSave?: (id: string, draft: D) => void;
 }
 type AnyKind = ConnectionKind<any>;
 

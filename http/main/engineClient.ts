@@ -15,8 +15,9 @@ export interface EngineClient {
 
 export interface EngineClientDeps {
   fork(): UtilityProcess;
-  /** A folder for the bodies of one process. It is removed when that process ends. */
+  /** A folder for the bodies of one process. It is removed when that process is closed or ends. */
   newBodyFolder(): string;
+  /** At once: the app may be quitting, and what is left for later would not happen. */
   removeFolder(folder: string): void;
   log: Logger;
 }
@@ -33,6 +34,7 @@ class EngineProcess {
 
   constructor(
     private readonly child: UtilityProcess,
+    readonly bodyFolder: string,
     onExit: (code: number) => void
   ) {
     child.on('message', (answer: EngineAnswer) => {
@@ -81,7 +83,7 @@ export function createEngineClient({
   function running(): EngineProcess {
     if (engine) return engine;
     const bodyFolder = newBodyFolder();
-    const started: EngineProcess = new EngineProcess(fork(), code => {
+    const started: EngineProcess = new EngineProcess(fork(), bodyFolder, code => {
       removeFolder(bodyFolder);
       if (engine !== started) return;
       engine = undefined;
@@ -102,7 +104,9 @@ export function createEngineClient({
     close() {
       const closing = engine;
       engine = undefined;
-      closing?.kill();
+      if (!closing) return;
+      closing.kill();
+      removeFolder(closing.bodyFolder);
     }
   };
 }

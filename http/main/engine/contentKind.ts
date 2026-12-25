@@ -4,6 +4,7 @@ const BINARY_TYPE = /^(?:image|audio|video|font)\/|^application\/(?:pdf|zip|gzip
 
 export interface ContentKind {
   isText: boolean;
+  isImage: boolean;
   /** For `TextDecoder`. */
   charset: string;
 }
@@ -24,7 +25,8 @@ export function contentKindOf(contentType: string | undefined, start: Uint8Array
   let charset = label && isKnownCharset(label) ? label.toLowerCase() : 'utf-8';
   if (start[0] === 0xff && start[1] === 0xfe) charset = 'utf-16le';
   else if (start[0] === 0xfe && start[1] === 0xff) charset = 'utf-16be';
-  if (TEXT_TYPE.test(type)) return { isText: true, charset };
-  if (BINARY_TYPE.test(type)) return { isText: false, charset };
-  return { isText: charset.startsWith('utf-16') || !start.includes(0), charset };
+  if (TEXT_TYPE.test(type)) return { isText: true, isImage: false, charset };
+  if (BINARY_TYPE.test(type)) return { isText: false, isImage: type.startsWith('image/'), charset };
+  const isText = charset.startsWith('utf-16') || !start.includes(0);
+  return { isText, isImage: false, charset };
 }

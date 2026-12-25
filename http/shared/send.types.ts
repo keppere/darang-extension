@@ -34,6 +34,7 @@ export interface HttpTimings {
   tls?: number;
   waiting?: number;
   download?: number;
+  /** Without `queued`. */
   total: number;
 }
 
@@ -112,7 +113,7 @@ export interface HttpAnswer {
   sendId: string;
   isAllowed: boolean;
   /** Adds the origin to the environment's allowed ones. */
-  remember?: boolean;
+  shouldRemember?: boolean;
 }
 
 /** What a request would send, with secrets masked. */

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
+import { bestEffort } from '@shared/utils/async';
+import type { Logger } from '@shared/utils/logger';
 import {
   connectionOptions,
   environmentSecretValues,
@@ -12,6 +14,7 @@ import { fillProblemText } from '../shared/fillProblemText';
 import { prepareRequest, type Prepared, type PreparedRequest } from '../shared/prepareRequest';
 import type {
   HttpAnswer,
+  HttpAsk,
   HttpPreview,
   HttpSendOutcome,
   HttpSendRequest
@@ -32,6 +35,7 @@ export interface RequestRunnerDeps {
   openEnvironment(id: string): Promise<HttpEnvironment>;
   allowOrigin(environmentId: string, origin: string): Promise<void>;
   userAgent: string;
+  log: Pick<Logger, 'debug'>;
 }
 
 export interface RequestRunner {
@@ -43,16 +47,17 @@ export interface RequestRunner {
   test(environment: HttpEnvironment): Promise<ConnectionTestResult>;
 }
 
+interface RunningSend {
+  environmentId?: string;
+  isCancelled: boolean;
+  /** What it waits for, when it is paused. */
+  question?: HttpAsk;
+}
+
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   const { engine } = deps;
-  /** Sends that are being prepared, and whether each was cancelled meanwhile. */
-  const preparing = new Map<string, { isCancelled: boolean }>();
-  /** The question each paused send waits with. */
-  const questions = new Map<
-    string,
-    { environmentId?: string; origin: string; canRemember: boolean }
-  >();
+  const sends = new Map<string, RunningSend>();
 
   async function prepare({
     environmentId,
@@ -86,59 +91,74 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     };
   }
 
-  function noteQuestion(
+  /** Waits for the next outcome of a send. A paused one stays known, for its answer. */
+  async function nextOutcome(
     sendId: string,
-    environmentId: string | undefined,
-    outcome: HttpSendOutcome
-  ): HttpSendOutcome {
-    if (outcome.kind === 'ask') questions.set(sendId, { environmentId, ...outcome.ask });
-    else questions.delete(sendId);
-    return outcome;
+    send: RunningSend,
+    next: () => Promise<HttpSendOutcome>
+  ): Promise<HttpSendOutcome> {
+    let isPaused = false;
+    try {
+      const outcome = await next();
+      if (send.isCancelled) {
+        // It was cancelled while this was on its way, and nobody will ask for the body.
+        if (outcome.kind === 'reply') engine.discard([outcome.reply.replyId]);
+        return { kind: 'cancelled' };
+      }
+      if (outcome.kind === 'ask') {
+        isPaused = true;
+        send.question = outcome.ask;
+      }
+      return outcome;
+    } finally {
+      if (!isPaused) sends.delete(sendId);
+    }
   }
 
   return {
     async send(sending) {
       const { sendId, environmentId } = sending;
-      if (preparing.has(sendId)) throw new Error('This request is already being sent.');
-      const state = { isCancelled: false };
-      preparing.set(sendId, state);
-      let filled: Awaited<ReturnType<typeof prepare>>;
-      try {
-        filled = await prepare(sending);
-      } finally {
-        preparing.delete(sendId);
-      }
-      if (state.isCancelled) return { kind: 'cancelled' };
-      const { environment, prepared } = filled;
-      if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
-      const outcome = await engine.call('send', {
-        sendId,
-        request: engineRequest(
-          prepared.request,
-          sending.request.settings,
-          environment,
-          MAX_BODY_BYTES
-        )
+      if (sends.has(sendId)) throw new Error('This request is already being sent.');
+      const send: RunningSend = { environmentId, isCancelled: false };
+      sends.set(sendId, send);
+      return nextOutcome(sendId, send, async () => {
+        const { environment, prepared } = await prepare(sending);
+        if (send.isCancelled) return { kind: 'cancelled' };
+        if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
+        const { settings } = sending.request;
+        return engine.call('send', {
+          sendId,
+          request: engineRequest(prepared.request, settings, environment, MAX_BODY_BYTES)
+        });
       });
-      return noteQuestion(sendId, environmentId, outcome);
     },
 
-    async answer({ sendId, isAllowed, remember }) {
-      const question = questions.get(sendId);
-      if (!question) throw new Error('This request has ended.');
-      questions.delete(sendId);
-      const { environmentId, origin, canRemember } = question;
-      if (isAllowed && remember && canRemember && environmentId) {
-        await deps.allowOrigin(environmentId, origin);
+    async answer({ sendId, isAllowed, shouldRemember }) {
+      const send = sends.get(sendId);
+      const question = send?.question;
+      if (!send || !question) throw new Error('This request has ended.');
+      send.question = undefined;
+      const outcome = await nextOutcome(sendId, send, () =>
+        engine.call('answer', { sendId, isAllowed })
+      );
+      // Only now: the call fails when the question was no longer open.
+      const { environmentId } = send;
+      if (isAllowed && shouldRemember && question.canRemember && environmentId) {
+        await bestEffort(
+          deps.allowOrigin(environmentId, question.origin),
+          'remember an allowed origin',
+          deps.log
+        );
       }
-      const outcome = await engine.call('answer', { sendId, isAllowed });
-      return noteQuestion(sendId, environmentId, outcome);
+      return outcome;
     },
 
     cancel(sendId) {
-      const state = preparing.get(sendId);
-      if (state) state.isCancelled = true;
-      questions.delete(sendId);
+      const send = sends.get(sendId);
+      if (!send) return;
+      send.isCancelled = true;
+      // Nothing waits for a paused one.
+      if (send.question) sends.delete(sendId);
       engine.cancel(sendId);
     },
 

@@ -52,7 +52,7 @@ export type RedirectDecision =
     }
   | { kind: 'stop'; reason: RedirectStop }
   /** Nothing may be sent until the user agrees. Then decide again, with the approval in `trust`. */
-  | { kind: 'ask'; origin: string; secrets: string[]; sendsFiles: boolean };
+  | { kind: 'ask'; origin: string; url: MarkedText; secrets: string[]; sendsFiles: boolean };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -107,7 +107,7 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
   ]);
   const secrets = secretsToApprove(origin, [...sent], trust);
   const sendsFiles = isNewOrigin && body?.hasFiles === true && filesNeedApproval(origin, trust);
-  if (secrets.length > 0 || sendsFiles) return { kind: 'ask', origin, secrets, sendsFiles };
+  if (secrets.length > 0 || sendsFiles) return { kind: 'ask', origin, url, secrets, sendsFiles };
 
   return {
     kind: 'follow',

@@ -1,13 +1,17 @@
 # extensions/http/ — the HTTP client
 
-A connection kind, `http`: an environment (base URL, variables, secrets). The rules for collections and requests are in `shared/`; the
-engine that sends them and the collection document come next.
+A connection kind, `http`: an environment (base URL, variables, secrets), and an engine that sends requests. The rules for collections
+and requests are in `shared/`; the collection document and its editor come next.
 
 ## Layout
 
 - `shared/` holds the rules, with no I/O: the collection format and its repair, variables, URLs, headers, redirects, cookies, secret
   marking, `environmentRules.ts` (what may be saved) and `ipc.ts` (the `http:` channels).
 - `main/environmentStore.ts` reads and writes environments as sealed rows of the host's `connections` table.
+- `main/requestRunner.ts` fills a request in and hands it to the engine; `main/engineClient.ts` runs the engine's process.
+- `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands, one `ActiveSend` each), `sendRequest.ts`
+  (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`
+  (the body: decoded, kept as a file, read in masked parts).
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -20,4 +24,12 @@ engine that sends them and the collection document come next.
 - An environment whose filled-in base URL names this machine is local-only (`isLocalOnlyEnvironment`).
 - Text made from a secret is a `MarkedText`. Join, encode and mask it with `markedText.ts`; never take `.text` into something shown,
   logged or stored.
+- What the engine answers is masked already: header names and values, errors, certificate names, encodings. New text from a server goes
+  through `KnownSecrets.hide`. It also knows the forms a secret took in a redirect's host, which parsing lower-cases.
+- **Nothing is sent to an origin the environment does not allow until the user agreed.** The engine pauses, its outcome is `ask`, and
+  `http:answer` gives the next one. An answer nobody gives is a no. An origin that holds a secret is never remembered.
+- A send ends in exactly one outcome, also after a cancel, a time limit or the end of the process, and gives back its place in the
+  queue. Bodies are private files under `<userData>/http-replies/`, unmasked, and go with the process that made them.
+- Tests drive the engine against servers on this machine (`main/engine/testing/`); `e2e/http-environment.spec.ts` in the host does it
+  through the packaged extension.
 - No other API client's product name in code, UI text, tests or fixtures.

@@ -86,7 +86,8 @@ class Clock {
       dns: between(dns, undefined),
       connect: between(connect, dns),
       tls: between(tls, connect),
-      waiting: between(head, sent),
+      // A reply can come before the whole body was sent.
+      waiting: between(head, sent && head && sent <= head ? sent : (tls ?? connect ?? dns)),
       download: head === undefined ? undefined : between(end, head),
       total: (end ?? performance.now()) - this.startedAt
     };
@@ -126,7 +127,11 @@ export async function performHop<T>(
     : undefined;
   const signal = AbortSignal.any([options.signal, limit.signal]);
   let request: http.ClientRequest | undefined;
-  const stop = (): void => void request?.destroy(signal.reason as Error);
+  let response: http.IncomingMessage | undefined;
+  const stop = (): void => {
+    request?.destroy(signal.reason as Error);
+    response?.destroy(signal.reason as Error);
+  };
   signal.addEventListener('abort', stop, { once: true });
   try {
     signal.throwIfAborted();
@@ -143,17 +148,15 @@ export async function performHop<T>(
       // Said outright: an environment variable can turn the default off.
       ...(isSecure && { rejectUnauthorized: true, secureContext: options.secureContext() })
     });
-    const response = await replyTo(request, options.body, clock);
-    clock.mark('head');
-    // The loop that reads the body reports its errors; one that comes after it must not end the process.
-    response.on('error', () => {});
+    const reply = await replyTo(request, options.body, clock);
+    response = reply.response;
     const head: ReplyHead = {
       status: response.statusCode ?? 0,
       statusText: response.statusMessage ?? '',
       httpVersion: response.httpVersion,
       rawHeaders: response.rawHeaders,
       headers: response.headers,
-      tls: tlsInfoOf(response.socket)
+      tls: reply.tls
     };
     const value = await read(head, response as AsyncIterable<Buffer>, signal);
     clock.mark('end');
@@ -178,10 +181,18 @@ function replyTo(
   request: http.ClientRequest,
   body: string | undefined,
   clock: Clock
-): Promise<http.IncomingMessage> {
+): Promise<{ response: http.IncomingMessage; tls?: HttpTlsInfo }> {
   return new Promise((resolve, reject) => {
     request.on('error', reject);
-    request.once('response', resolve);
+    // For a request that ends without either; after them, it changes nothing.
+    request.once('close', () => reject(new Error('the connection closed')));
+    request.once('response', response => {
+      clock.mark('head');
+      // The loop that reads the body reports its errors; one outside of it must not end the process.
+      response.on('error', () => {});
+      // Now: a short reply can lose its socket before the promise goes on.
+      resolve({ response, tls: tlsInfoOf(response.socket) });
+    });
     request.once('socket', socket => {
       socket.once('lookup', () => clock.mark('dns'));
       socket.once('connect', () => clock.mark('connect'));

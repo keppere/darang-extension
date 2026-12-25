@@ -55,10 +55,11 @@ describe('createEngineClient', () => {
     expect(processes[1].posted[0]).toEqual({ type: 'start', bodyFolder: '/bodies/2' });
   });
 
-  it('keeps the new process when a closed one ends late', async () => {
-    const { engine, processes } = client();
+  it('removes the bodies at once when closed, and keeps the new process when the old one ends late', async () => {
+    const { engine, processes, removeFolder } = client();
     const running = engine.call('read', read);
     engine.close();
+    expect(removeFolder).toHaveBeenCalledWith('/bodies/1');
     await expect(running).rejects.toThrow('stopped');
     void engine.call('read', read);
     processes[0].emit('exit', 0);

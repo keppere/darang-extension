@@ -50,6 +50,7 @@ class ActiveSend {
 
   ask(ask: Extract<HttpSendOutcome, { kind: 'ask' }>['ask']): Promise<boolean> {
     const { signal } = this.controller;
+    if (signal.aborted) return Promise.reject(signal.reason as Error);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => settle(false), ANSWER_TIMEOUT_MS);
       const onAbort = (): void => {

@@ -156,6 +156,7 @@ describe('a new origin', () => {
     expect(decide(input)).toEqual({
       kind: 'ask',
       origin: 'https://evil.test',
+      url: plainText(EVIL),
       secrets: ['token'],
       sendsFiles: true
     });

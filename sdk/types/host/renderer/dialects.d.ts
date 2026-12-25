@@ -1,7 +1,7 @@
 import { JSX, ComponentType } from 'react';
 import { FieldInfo } from '@shared/types/query.types';
 import { MenuItem } from './ui.js';
-import { S as SectionDef } from '../../chunks/types-CQln_gRI.js';
+import { S as SectionDef } from '../../chunks/types-BurBEWIN.js';
 import { DbDraft } from './connectionDialog.js';
 import { CompletionDialectStrategy } from './sqlCompletion.js';
 import { DialectKeywordCatalog } from './sqlKeywords.js';

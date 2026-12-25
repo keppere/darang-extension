@@ -297,7 +297,7 @@ describe('sending with an environment', () => {
         userAgent: 'Darang/9.9.9'
       }
     });
-    await call('http:answer', { sendId: 'a', isAllowed: true, remember: true });
+    await call('http:answer', { sendId: 'a', isAllowed: true, shouldRemember: true });
     expect((await list())[0].allowedOrigins).toEqual([
       'https://auth.example.com',
       'https://other.example'

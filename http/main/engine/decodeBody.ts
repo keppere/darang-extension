@@ -13,8 +13,8 @@ type Chunks = AsyncIterable<Buffer>;
 
 /** `source` through one decoder. Stopping early, or an error, closes both. */
 async function* through(source: Chunks, decoder: Transform): Chunks {
-  // A failure ends the loop below, so the callback has nothing left to do.
-  yield* pipeline(source, decoder, () => {}) as unknown as Chunks;
+  // A failure ends the loop, so the callback has nothing left to do.
+  for await (const chunk of pipeline(source, decoder, () => {})) yield chunk;
 }
 
 /** `deflate` means zlib, but some servers send raw deflate: the first two bytes tell. */
@@ -28,7 +28,8 @@ async function* inflateEither(source: Chunks): Chunks {
       start = Buffer.concat([start, next.value]);
     }
     if (start.length === 0) return;
-    const isZlib = start.length >= 2 && (start[0] & 0x0f) === 8 && start.readUInt16BE(0) % 31 === 0;
+    // Method 8 with a window of at most 32 KB, and a checksum over both bytes.
+    const isZlib = start.length >= 2 && (start[0] & 0x8f) === 8 && start.readUInt16BE(0) % 31 === 0;
     const all = async function* (): Chunks {
       yield start;
       yield* { [Symbol.asyncIterator]: () => iterator };

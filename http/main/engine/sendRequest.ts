@@ -1,7 +1,8 @@
 import type { SecureContext } from 'node:tls';
 import { errorMessage } from '@shared/utils/errors';
 import { maskHeader, type OutgoingHeader } from '@ext/http/shared/headers';
-import { maskMarked, plainText, secretNamesIn } from '@ext/http/shared/markedText';
+import { maskMarked, secretNamesIn, type MarkedText } from '@ext/http/shared/markedText';
+import type { SecretValue } from '@ext/http/shared/environment';
 import {
   originOf,
   secretsToApprove,
@@ -17,23 +18,17 @@ import {
 import { createSecretFinder, maskSecrets, type SecretFinder } from '@ext/http/shared/secretFinder';
 import type {
   HttpAsk,
-  HttpBodyProblem,
   HttpHop,
-  HttpReply,
+  HttpTlsInfo,
   HttpSendOutcome,
   ShownHeader
 } from '@ext/http/shared/send.types';
-import type { BodyStore, StoredBody } from './bodyStore';
-import { contentKindOf } from './contentKind';
-import { ACCEPTED_ENCODINGS, decodeBody } from './decodeBody';
-import { HopError, performHop, TimeoutError, type HopResult, type ReplyHead } from './hop';
-import { longestSecretBytes } from './maskedPart';
+import type { BodyStore } from './bodyStore';
+import { ACCEPTED_ENCODINGS } from './decodeBody';
+import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
 import type { EngineRequest } from './protocol';
+import { keepBody, type KeptBody } from './replyBody';
 import type { RequestQueue } from './requestQueue';
-
-const FIRST_PART_BYTES = 1024 * 1024;
-/** Enough of a body to tell text from anything else. */
-const SNIFFED_BYTES = 4096;
 
 export interface SendDeps {
   bodies: BodyStore;
@@ -47,32 +42,35 @@ export interface SendControl {
   ask(question: HttpAsk): Promise<boolean>;
 }
 
-interface KeptBody {
-  replyId: string;
-  body: Omit<HttpReply['body'], 'firstPart'>;
-}
-
 type HopEnd =
   | { decision: Extract<RedirectDecision, { kind: 'follow' | 'ask' }> }
   | { decision: undefined; stopped?: RedirectStop; kept: KeptBody };
 
+const hostOf = (url: string): string => new URL(url).host;
+
 /** The headers of one hop: the request's own, then what the engine adds. */
-function sentHeaders(hop: HopRequest, body: string | undefined, userAgent: string) {
+function sentHeaders(
+  hop: HopRequest,
+  body: string | undefined,
+  userAgent: string,
+  findSecrets: SecretFinder
+): OutgoingHeader[] {
   const has = new Set(hop.headers.map(({ name }) => name.toLowerCase()));
   const added: [string, string][] = [
-    ['Host', new URL(hop.url.text).host],
+    ['Host', hostOf(hop.url.text)],
     ['User-Agent', userAgent],
     ['Accept', '*/*'],
     ['Accept-Encoding', ACCEPTED_ENCODINGS]
   ];
   if (body !== undefined) added.push(['Content-Length', String(Buffer.byteLength(body))]);
   // Without a body, a server that waits for one is told there is none.
-  else if (['POST', 'PUT', 'PATCH'].includes(hop.method)) added.push(['Content-Length', '0']);
+  else if (['POST', 'PUT', 'PATCH'].includes(hop.method.toUpperCase()))
+    added.push(['Content-Length', '0']);
   return [
     ...hop.headers,
     ...added
       .filter(([name]) => !has.has(name.toLowerCase()))
-      .map(([name, value]): OutgoingHeader => ({ name, value: plainText(value) }))
+      .map(([name, value]): OutgoingHeader => ({ name, value: findSecrets(value) }))
   ];
 }
 
@@ -80,37 +78,87 @@ function shownHeaders(rawHeaders: readonly string[], findSecrets: SecretFinder):
   const headers: ShownHeader[] = [];
   for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
     headers.push({
-      name: rawHeaders[index],
+      name: maskSecrets(rawHeaders[index], findSecrets),
       value: maskSecrets(rawHeaders[index + 1], findSecrets)
     });
   }
   return headers;
 }
 
-const hasNoBody = (method: string, status: number): boolean =>
-  method.toUpperCase() === 'HEAD' || status === 204 || status === 304;
+/** A server can choose the name in its certificate too. */
+const shownTls = (tls: HttpTlsInfo, findSecrets: SecretFinder): HttpTlsInfo => ({
+  ...tls,
+  subject: maskSecrets(tls.subject, findSecrets),
+  issuer: maskSecrets(tls.issuer, findSecrets)
+});
+
+/**
+ * The secrets of one send in all the forms it meets. A redirect can put one in a host, which parsing lower-cases: from
+ * then on that form counts as the secret too, in every header, error and body.
+ */
+class KnownSecrets {
+  readonly values: SecretValue[];
+  find: SecretFinder;
+
+  constructor(secrets: readonly SecretValue[]) {
+    this.values = [...secrets];
+    this.find = createSecretFinder(this.values);
+  }
+
+  readonly hide = (text: string): string => maskSecrets(text, this.find);
+
+  learnHost({ text, secrets }: MarkedText): void {
+    const host = hostOf(text);
+    const hostStart = text.indexOf(host);
+    const hostEnd = hostStart + host.length;
+    const forms = secrets
+      .filter(({ start, end }) => start < hostEnd && end > hostStart)
+      .map(({ start, end, names }) => ({
+        name: names[0],
+        value: text.slice(Math.max(start, hostStart), Math.min(end, hostEnd))
+      }))
+      .filter(({ value }) => !this.values.some(known => known.value === value));
+    if (forms.length === 0) return;
+    this.values.push(...forms);
+    this.find = createSecretFinder(this.values);
+  }
+}
 
 /** Sends a request, follows its redirects, and keeps the body of the reply. */
 export async function sendRequest(
-  { request, connection, allowedOrigins, secrets, maxBodyBytes, userAgent }: EngineRequest,
-  { bodies, queue, secureContext }: SendDeps,
-  { signal, ask }: SendControl
+  sending: EngineRequest,
+  deps: SendDeps,
+  control: SendControl
 ): Promise<HttpSendOutcome> {
-  const findSecrets = createSecretFinder(secrets);
+  const secrets = new KnownSecrets(sending.secrets);
+  const hops: HttpHop[] = [];
+  try {
+    return await exchange(sending, deps, control, secrets, hops);
+  } catch (err) {
+    control.signal.throwIfAborted();
+    return { kind: 'failed', message: secrets.hide(errorMessage(err)), hops };
+  }
+}
+
+async function exchange(
+  { request, connection, allowedOrigins, maxBodyBytes, userAgent }: EngineRequest,
+  { bodies, queue, secureContext }: SendDeps,
+  { signal, ask }: SendControl,
+  secrets: KnownSecrets,
+  hops: HttpHop[]
+): Promise<HttpSendOutcome> {
   const approvals: OriginApproval[] = [];
   const trust: OriginTrust = { allowedOrigins: new Set(allowedOrigins), approvals };
-  const hops: HttpHop[] = [];
   const failed = (message: string): HttpSendOutcome => ({
     kind: 'failed',
-    message: maskSecrets(message, findSecrets),
+    message: secrets.hide(message),
     hops
   });
 
   /** Asks, and notes a yes. Resolves to whether to go on. */
   async function approve(question: Omit<HttpAsk, 'canRemember'>): Promise<boolean> {
     const { origin, secrets: names, sendsFiles } = question;
-    // A redirect can put a secret in the host.
-    const shown = maskSecrets(origin, findSecrets);
+    const shown = secrets.hide(origin);
     if (!(await ask({ ...question, origin: shown, canRemember: shown === origin }))) return false;
     approvals.push({ origin, secrets: names, includesFiles: sendsFiles });
     return true;
@@ -118,64 +166,6 @@ export async function sendRequest(
 
   const declined = ({ origin }: Pick<HttpAsk, 'origin'>): HttpSendOutcome =>
     failed(`Stopped: nothing was sent to ${origin}.`);
-
-  async function keepBody(
-    head: ReplyHead,
-    source: AsyncIterable<Buffer>,
-    method: string,
-    hopSignal: AbortSignal
-  ): Promise<KeptBody> {
-    const { replyId, writer } = await bodies.create();
-    let size = 0;
-    let start = Buffer.alloc(0);
-    let problem: HttpBodyProblem | undefined;
-    try {
-      const { chunks, unknownEncoding } = hasNoBody(method, head.status)
-        ? { chunks: source }
-        : decodeBody(source, head.headers['content-encoding']);
-      if (unknownEncoding) problem = { kind: 'unknown-encoding', encoding: unknownEncoding };
-      try {
-        for await (const chunk of chunks) {
-          const kept = chunk.subarray(0, maxBodyBytes - size);
-          if (start.length < SNIFFED_BYTES) start = Buffer.concat([start, kept]);
-          await writer.write(kept);
-          size += kept.length;
-          if (kept.length < chunk.length) {
-            problem = { kind: 'too-large', limit: maxBodyBytes };
-            break;
-          }
-        }
-      } catch (err) {
-        signal.throwIfAborted();
-        const cause: unknown = hopSignal.aborted ? hopSignal.reason : err;
-        problem = {
-          kind: 'incomplete',
-          message:
-            cause instanceof TimeoutError
-              ? cause.message
-              : maskSecrets(
-                  `The body could not be read to its end: ${errorMessage(cause)}`,
-                  findSecrets
-                )
-        };
-      }
-      signal.throwIfAborted();
-      await writer.close();
-    } catch (err) {
-      await bodies.abandon(replyId, writer);
-      throw err;
-    }
-    const contentType = head.headers['content-type'];
-    const kind = contentKindOf(contentType, start.subarray(0, SNIFFED_BYTES));
-    const stored: StoredBody = {
-      ...kind,
-      size,
-      findSecrets,
-      longestSecret: longestSecretBytes(secrets)
-    };
-    await bodies.keep(replyId, stored);
-    return { replyId, body: { size, isText: kind.isText, contentType, problem } };
-  }
 
   let hop: HopRequest = {
     method: request.method,
@@ -203,7 +193,7 @@ export async function sendRequest(
   for (;;) {
     const current = hop;
     const body = current.body && request.body?.text;
-    const headers = sentHeaders(current, body, userAgent);
+    const headers = sentHeaders(current, body, userAgent, secrets.find);
     const shown: HttpHop = {
       method: current.method,
       url: maskMarked(current.url),
@@ -221,13 +211,15 @@ export async function sendRequest(
             redirectCount: hops.length - 1,
             trust,
             allowsInsecureRedirect: connection.network.allowsInsecureRedirect,
-            findSecrets
+            findSecrets: secrets.find
           })
         : { kind: 'final' };
 
     const queuedAt = performance.now();
     const leave = await queue.enter(originOf(current.url.text) ?? '', signal);
-    const queued = performance.now() - queuedAt;
+    const waited = performance.now() - queuedAt;
+    // Less is the time it takes to be let through at once.
+    const queued = waited < 1 ? undefined : waited;
     let result: HopResult<HopEnd>;
     try {
       result = await performHop<HopEnd>(
@@ -246,7 +238,15 @@ export async function sendRequest(
           return {
             decision: undefined,
             stopped: decision.kind === 'stop' ? decision.reason : undefined,
-            kept: await keepBody(head, source, current.method, hopSignal)
+            kept: await keepBody(head, source, {
+              bodies,
+              method: current.method,
+              maxBodyBytes,
+              secrets: secrets.values,
+              findSecrets: secrets.find,
+              signal,
+              hopSignal
+            })
           };
         }
       );
@@ -263,23 +263,17 @@ export async function sendRequest(
     shown.status = head.status;
     shown.timings = { ...timings, queued };
     if (value.decision === undefined) {
-      const { replyId, body: replyBody } = value.kept;
-      const firstPart =
-        replyBody.isText && replyBody.size > 0
-          ? await bodies.readText(replyId, 0, FIRST_PART_BYTES)
-          : undefined;
       return {
         kind: 'reply',
         reply: {
-          replyId,
+          ...value.kept,
           status: head.status,
-          statusText: maskSecrets(head.statusText, findSecrets),
+          statusText: secrets.hide(head.statusText),
           httpVersion: head.httpVersion,
-          headers: shownHeaders(head.rawHeaders, findSecrets),
-          tls: head.tls,
+          headers: shownHeaders(head.rawHeaders, secrets.find),
+          tls: head.tls && shownTls(head.tls, secrets.find),
           hops,
           timings: shown.timings,
-          body: { ...replyBody, firstPart },
           stoppedRedirect: value.stopped
         }
       };
@@ -288,6 +282,7 @@ export async function sendRequest(
     let decision: RedirectDecision = value.decision;
     while (decision.kind === 'ask') {
       const { origin, secrets: asked, sendsFiles } = decision;
+      secrets.learnHost(decision.url);
       const question = { origin, secrets: asked, sendsFiles, isRedirect: true };
       if (!(await approve(question))) return declined(question);
       decision = decide(head);
@@ -295,5 +290,6 @@ export async function sendRequest(
     if (decision.kind !== 'follow') return failed('The redirect could not be followed.');
     droppedHeaders = decision.droppedHeaders;
     hop = decision.request;
+    secrets.learnHost(hop.url);
   }
 }

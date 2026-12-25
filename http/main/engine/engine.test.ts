@@ -1,5 +1,5 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
-import type http from 'node:http';
+import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { join } from 'node:path';
@@ -331,6 +331,29 @@ describe('redirects', () => {
     });
   });
 
+  it('hides one that the address changed, through every step after it', async () => {
+    const target = http.createServer((request, response) => {
+      if (request.url === '/') response.writeHead(302, { Location: '/next' });
+      response.end(`you asked ${request.headers.host}`);
+    });
+    const port = await listen(target, {});
+    const start = await serve(redirect(307, () => `http://HunTer2.localhost:${port}/`));
+    const paused = await engine.send(
+      { method: 'POST', url: start, body: { kind: 'text', text: '{{key}}' } },
+      { baseUrl: start, secrets: [{ id: 's', name: 'key', value: 'HunTer2' }] },
+      { sendId: 'changed' }
+    );
+    expect(paused).toMatchObject({
+      kind: 'ask',
+      ask: { origin: 'http://••••', canRemember: false }
+    });
+    // Not every system knows names below `localhost`: then it fails, and the message must hide it too.
+    const outcome = await engine.call('answer', { sendId: 'changed', isAllowed: true });
+    expect(['reply', 'failed']).toContain(outcome.kind);
+    expect(JSON.stringify([paused, outcome])).toContain('••••');
+    expect(JSON.stringify([paused, outcome]).toLowerCase()).not.toContain('hunter2');
+  });
+
   it('shows the redirect itself when it is not followed', async () => {
     const start: string = await serve(redirect(302, () => 'file:///etc/passwd'));
     expect(replyOf(await engine.send({ url: start }))).toMatchObject({
@@ -414,6 +437,25 @@ describe('secrets', () => {
   });
 });
 
+describe('a server that repeats a secret where names go', () => {
+  it('does not get it shown', async () => {
+    const url = await serve((_request, response) => {
+      response.writeHead(200, {
+        'X-hunter2': '1',
+        'Content-Encoding': 'hunter2',
+        'Content-Type': 'text/hunter2'
+      });
+      response.end('body');
+    });
+    const outcome = await engine.send(
+      { url },
+      { baseUrl: url, secrets: [{ id: 's', name: 'key', value: 'hunter2' }] }
+    );
+    expect(replyOf(outcome).headers).toContainEqual({ name: 'X-••••', value: '1' });
+    expect(JSON.stringify(outcome)).not.toContain('hunter2');
+  });
+});
+
 describe('bodies', () => {
   it('are private files, and go when they are discarded', async () => {
     const url = await serve((_request, response) => response.end('hello'));
@@ -435,10 +477,11 @@ describe('bodies', () => {
     );
   });
 
-  it('gives an image as bytes and never text that way', async () => {
+  it('gives an image as bytes, and nothing else', async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2]);
     const url = await serve((request, response) => {
-      response.setHeader('Content-Type', request.url === '/png' ? 'image/png' : 'text/plain');
+      const types: Record<string, string> = { '/png': 'image/png', '/text': 'text/plain' };
+      response.setHeader('Content-Type', types[request.url ?? ''] ?? 'application/octet-stream');
       response.end(png);
     });
     const image = replyOf(await engine.send({ url: `${url}/png` }));
@@ -446,10 +489,12 @@ describe('bodies', () => {
     const read = { replyId: image.replyId, maxBytes: 100 };
     expect(Buffer.from(await engine.call('read-bytes', read))).toEqual(png);
     await expect(engine.call('read-bytes', { ...read, maxBytes: 3 })).rejects.toThrow('too large');
-    const text = replyOf(await engine.send({ url }));
-    await expect(
-      engine.call('read-bytes', { replyId: text.replyId, maxBytes: 100 })
-    ).rejects.toThrow('is text');
+    for (const path of ['/text', '/octets']) {
+      const { replyId } = replyOf(await engine.send({ url: `${url}${path}` }));
+      await expect(engine.call('read-bytes', { replyId, maxBytes: 100 })).rejects.toThrow(
+        'not an image'
+      );
+    }
   });
 });
 

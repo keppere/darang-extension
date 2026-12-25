@@ -26,6 +26,8 @@ const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 /** Tab, and what fits in one byte. Not CR, LF or NUL, which would end the header or the request. */
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
 
+export const isHeaderValue = (text: string): boolean => HEADER_VALUE.test(text);
+
 /** Headers whose value is a credential, whether or not it came from a secret. */
 const CREDENTIAL_HEADERS = new Set([
   'authorization',
@@ -111,7 +113,7 @@ export function checkHeader(header: OutgoingHeader): Filled<OutgoingHeader> {
   else if (ENGINE_HEADERS.has(header.name.toLowerCase())) {
     problems.push({ kind: 'reserved-header', name: header.name });
   }
-  if (!HEADER_VALUE.test(header.value.text)) problems.push({ kind: 'invalid-header-value' });
+  if (!isHeaderValue(header.value.text)) problems.push({ kind: 'invalid-header-value' });
   return problems.length > 0 ? { ok: false, problems } : { ok: true, value: header };
 }
 

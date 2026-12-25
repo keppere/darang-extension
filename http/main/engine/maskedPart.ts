@@ -6,6 +6,17 @@ import type { StoredBody } from './bodyStore';
 /** A character takes up to four bytes: a start that is a multiple of four is never inside a UTF-16 unit. */
 const ALIGNMENT = 4;
 
+/** In these, a byte alone does not tell whether a character starts there, so they are read from the beginning. */
+const NEEDS_START = new Set([
+  'big5',
+  'euc-jp',
+  'euc-kr',
+  'gb18030',
+  'gbk',
+  'iso-2022-jp',
+  'shift_jis'
+]);
+
 async function readRange(file: FileHandle, start: number, end: number): Promise<Buffer> {
   const buffer = Buffer.alloc(Math.max(0, end - start));
   let length = 0;
@@ -31,11 +42,13 @@ export async function readMaskedPart(
   const from = Math.min(Math.max(0, Math.floor(start)), size);
   const end = Math.min(from + Math.max(0, Math.floor(length)), size);
   const margin = longestSecret + ALIGNMENT;
-  const before = Math.max(0, Math.floor((from - margin) / ALIGNMENT) * ALIGNMENT);
+  const decoder = new TextDecoder(charset);
+  const before = NEEDS_START.has(decoder.encoding)
+    ? 0
+    : Math.max(0, Math.floor((from - margin) / ALIGNMENT) * ALIGNMENT);
   const file = await open(path, 'r');
   try {
     const bytes = await readRange(file, before, Math.min(end + margin, size));
-    const decoder = new TextDecoder(charset);
     const lead = decoder.decode(bytes.subarray(0, from - before), { stream: true });
     const part = decoder.decode(bytes.subarray(from - before, end - before), {
       stream: end < size

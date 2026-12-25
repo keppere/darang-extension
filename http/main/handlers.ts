@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
+import { log as rootLog } from '@host/main/log';
 import { clamp } from '@shared/utils/math';
 // The `http:` channels this file registers, merged into IpcChannels.
 import type {} from '../shared/ipc';
@@ -15,6 +16,8 @@ import {
 } from './environmentStore';
 import { createRequestRunner } from './requestRunner';
 
+const log = rootLog.child('http');
+
 const MAX_PART_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
@@ -28,6 +31,7 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
     engine,
     openEnvironment: openForSending,
     allowOrigin,
+    log,
     userAgent: `Darang/${app.getVersion()}`
   });
   handle('http:env-test', async change => runner.test(await openChanged(change)));
@@ -37,7 +41,11 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
   handle('http:preview', request => runner.preview(request));
 
   handle('http:read-body', ({ replyId, start, length }) =>
-    engine.call('read', { replyId, start, length: clamp(length, 1, MAX_PART_BYTES) })
+    engine.call('read', {
+      replyId,
+      start: start || 0,
+      length: clamp(length || 0, 1, MAX_PART_BYTES)
+    })
   );
   handle('http:read-image', ({ replyId }) =>
     engine.call('read-bytes', { replyId, maxBytes: MAX_IMAGE_BYTES })

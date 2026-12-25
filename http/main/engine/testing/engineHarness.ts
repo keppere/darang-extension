@@ -80,10 +80,13 @@ export async function startEngine() {
 
 const servers = new Set<Server>();
 
-/** Listens on a free port of this machine until `closeServers`. */
-export async function listen(server: Server): Promise<number> {
+/** Listens on a free port of this machine until `closeServers`. Without a host, on IPv6 too. */
+export async function listen(
+  server: Server,
+  options: { host?: string } = { host: '127.0.0.1' }
+): Promise<number> {
   servers.add(server);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>(resolve => server.listen({ port: 0, ...options }, resolve));
   return (server.address() as AddressInfo).port;
 }
 

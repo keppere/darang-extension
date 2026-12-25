@@ -25,6 +25,7 @@ async function readAll(bytes: Buffer, charset: string, length: number): Promise<
     size: bytes.length,
     charset,
     isText: true,
+    isImage: false,
     findSecrets,
     longestSecret: longestSecretBytes(secrets)
   };
@@ -51,6 +52,19 @@ describe('readMaskedPart', () => {
     expect(await readAll(Buffer.from(text, 'utf16le'), 'utf-16le', length)).toBe(
       maskSecrets(text, findSecrets)
     );
+  });
+
+  it.each([
+    // The second byte of each character is a first byte too.
+    ['shift_jis', Buffer.concat([Buffer.from('a'), Buffer.alloc(600, 0x83)])],
+    ['iso-2022-jp', Buffer.from(`\x1b$B${'%"'.repeat(300)}\x1b(B`, 'latin1')]
+  ])('reads %s, where a character can only be told from the start', async (charset, before) => {
+    const bytes = Buffer.concat([before, Buffer.from(' 4242 end')]);
+    const whole = maskSecrets(new TextDecoder(charset).decode(bytes), findSecrets);
+    expect(whole).toContain(' •••• end');
+    for (const length of [50, 601, 604]) {
+      expect(await readAll(bytes, charset, length)).toBe(whole);
+    }
   });
 
   it('reads bytes that are not valid text without losing its place', async () => {

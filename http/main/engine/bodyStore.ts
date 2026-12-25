@@ -25,15 +25,14 @@ export interface BodyWriter {
 /** Bodies of replies, as files in a private folder. The oldest go when there are too many. */
 export class BodyStore {
   private readonly bodies = new Map<string, StoredBody>();
-  private ready: Promise<unknown> | undefined;
 
   constructor(private readonly folder: string) {}
 
   private readonly pathOf = (replyId: string): string => join(this.folder, `${replyId}.body`);
 
   async create(): Promise<{ replyId: string; writer: BodyWriter }> {
-    this.ready ??= mkdir(this.folder, { recursive: true, mode: 0o700 });
-    await this.ready;
+    // Each time: it can have failed before, and does nothing when the folder is there.
+    await mkdir(this.folder, { recursive: true, mode: 0o700 });
     const replyId = randomUUID();
     const path = this.pathOf(replyId);
     const file: FileHandle = await open(path, 'wx', 0o600);
@@ -71,10 +70,10 @@ export class BodyStore {
     return readMaskedPart(this.pathOf(replyId), body, start, length);
   }
 
-  /** A whole body that is not text, for an image. Text is only given masked, by `readText`. */
+  /** A whole image. Nothing else is given as it is: `readText` masks text, and the user can save the rest. */
   async readBytes(replyId: string, maxBytes: number): Promise<Uint8Array> {
     const body = this.find(replyId);
-    if (body.isText) throw new Error('This reply is text.');
+    if (!body.isImage) throw new Error('This reply is not an image.');
     if (body.size > maxBytes) throw new Error('This reply is too large to show.');
     const file = await open(this.pathOf(replyId), 'r');
     try {
@@ -98,7 +97,10 @@ export class BodyStore {
 
   /** Removes a body that was never kept. */
   async abandon(replyId: string, writer: BodyWriter): Promise<void> {
-    await writer.close();
-    await rm(this.pathOf(replyId), { force: true });
+    try {
+      await writer.close();
+    } finally {
+      await rm(this.pathOf(replyId), { force: true });
+    }
   }
 }

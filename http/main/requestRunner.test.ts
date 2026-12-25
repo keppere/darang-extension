@@ -30,7 +30,13 @@ function runner(openEnvironment = async () => environment()) {
   return {
     engine,
     allowOrigin,
-    ...createRequestRunner({ engine, openEnvironment, allowOrigin, userAgent: 'Darang/1' })
+    ...createRequestRunner({
+      engine,
+      openEnvironment,
+      allowOrigin,
+      log: { debug() {} },
+      userAgent: 'Darang/1'
+    })
   };
 }
 
@@ -76,10 +82,71 @@ describe('createRequestRunner', () => {
       const ask = { origin: 'https://other.example', secrets: ['key'], canRemember };
       engine.call.mockResolvedValueOnce({ kind: 'ask', ask } as never);
       await send(sending('https://other.example'));
-      await answer({ sendId: 'a', isAllowed, remember: true });
+      await answer({ sendId: 'a', isAllowed, shouldRemember: true });
     }
     expect(allowOrigin).not.toHaveBeenCalled();
     await expect(answer({ sendId: 'a', isAllowed: true })).rejects.toThrow('ended');
+  });
+
+  it('drops what arrives after a cancel, and the question with it', async () => {
+    const { send, answer, cancel, engine } = runner();
+    const ask = { origin: 'https://other.example', secrets: ['key'], canRemember: true };
+    for (const outcome of [
+      { kind: 'ask', ask },
+      { kind: 'reply', reply: { replyId: 'late' } }
+    ]) {
+      const arrives = Promise.withResolvers<never>();
+      engine.call.mockReturnValueOnce(arrives.promise);
+      const sent = send(sending('https://other.example'));
+      await vi.waitFor(() => expect(engine.call).toHaveBeenCalled());
+      cancel('a');
+      arrives.resolve(outcome as never);
+      expect(await sent).toEqual({ kind: 'cancelled' });
+      engine.call.mockClear();
+    }
+    expect(engine.discard).toHaveBeenCalledWith(['late']);
+    await expect(answer({ sendId: 'a', isAllowed: true })).rejects.toThrow('ended');
+  });
+
+  it('remembers an origin only once the answer was taken, and keeps the reply if it cannot', async () => {
+    const { send, answer, engine, allowOrigin } = runner();
+    const ask = { origin: 'https://other.example', secrets: ['key'], canRemember: true };
+    const yes = { sendId: 'a', isAllowed: true, shouldRemember: true };
+    engine.call.mockResolvedValueOnce({ kind: 'ask', ask } as never);
+    await send(sending('https://other.example'));
+    engine.call.mockRejectedValueOnce(new Error('This request has ended.'));
+    await expect(answer(yes)).rejects.toThrow('ended');
+    expect(allowOrigin).not.toHaveBeenCalled();
+
+    engine.call.mockResolvedValueOnce({ kind: 'ask', ask } as never);
+    await send(sending('https://other.example'));
+    engine.call.mockResolvedValueOnce({ kind: 'reply', reply: { replyId: 'r' } } as never);
+    allowOrigin.mockRejectedValueOnce(new Error('locked'));
+    expect(await answer(yes)).toMatchObject({ kind: 'reply' });
+    expect(allowOrigin).toHaveBeenCalledWith('e1', 'https://other.example');
+  });
+
+  it('refuses a content type that would add a header', async () => {
+    const { preview } = runner();
+    const contentTyped = (contentType: string) =>
+      preview(
+        sending('', {
+          request: {
+            method: 'POST',
+            url: 'https://a.example',
+            params: [],
+            headers: [],
+            body: { kind: 'text', text: 'x', contentType }
+          }
+        })
+      );
+    expect(await contentTyped('text/plain\r\nX-Bad: 1')).toEqual({
+      ok: false,
+      problems: [{ kind: 'invalid-header-value', place: 'body' }]
+    });
+    expect(await contentTyped('  ')).toMatchObject({
+      headers: [{ name: 'Content-Type', value: 'text/plain; charset=utf-8' }]
+    });
   });
 
   it('tests an environment with one request, and takes any answer as a yes', async () => {

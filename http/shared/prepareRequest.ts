@@ -1,7 +1,7 @@
 import type { HttpBody, HttpRequestTemplate } from './collection.types';
 import { fillForm } from './fillForm';
 import { fillUrl } from './fillUrl';
-import { fillHeaders, type OutgoingHeader } from './headers';
+import { fillHeaders, isHeaderValue, type OutgoingHeader } from './headers';
 import { plainText, type MarkedText } from './markedText';
 import type { RequestProblem } from './send.types';
 import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
@@ -31,8 +31,13 @@ function fillBody(body: HttpBody, scope: VariableScope): Filled<FilledBody> {
   switch (body.kind) {
     case 'json':
       return withType(fillText(body.text, scope), 'application/json');
-    case 'text':
-      return withType(fillText(body.text, scope), body.contentType || 'text/plain; charset=utf-8');
+    case 'text': {
+      const contentType = body.contentType?.trim() || 'text/plain; charset=utf-8';
+      if (!isHeaderValue(contentType)) {
+        return { ok: false, problems: [{ kind: 'invalid-header-value' }] };
+      }
+      return withType(fillText(body.text, scope), contentType);
+    }
     case 'form':
       return withType(fillForm(body.fields, scope), 'application/x-www-form-urlencoded');
     case 'multipart':
