@@ -49,6 +49,7 @@ export interface Exchange {
   settings?: HttpRequestSettings;
   opened?: OpenEnvironment;
   usesCookies: boolean;
+  staysAtTrustedOrigins?: boolean;
   maxBodyBytes: number;
   keepsBodyInMemory?: boolean;
   /** A file the user picked in the system's dialog, for the body of a successful reply. */

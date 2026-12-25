@@ -1,19 +1,14 @@
 import { useState } from 'react';
 import { SegmentedControl } from '@host/renderer/ui';
 import { formatBytesKB } from '@host/renderer/platform';
+import { redirectStopText } from '@ext/http/shared/redirectStopText';
 import { totalTimeOf, type HttpReply } from '@ext/http/shared/send.types';
 import { BodyPanel } from './body/BodyPanel';
 import { CookiesPanel } from './CookiesPanel';
 import { DetailsPanel } from './DetailsPanel';
 import { HeadersPanel } from './HeadersPanel';
 import { Notice } from './Notice';
-import {
-  bodyProblemText,
-  certificateProblemText,
-  formatDuration,
-  redirectStopText,
-  statusColor
-} from './replyTexts';
+import { bodyProblemText, certificateProblemText, formatDuration, statusColor } from './replyTexts';
 
 type Panel = 'body' | 'headers' | 'cookies' | 'details';
 

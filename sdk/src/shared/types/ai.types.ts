@@ -735,6 +735,8 @@ export type AIActionResult = Record<string, string | number | boolean | string[]
 export type AIAppReadRequest =
   | { kind: 'tabs' }
   | { kind: 'tab'; tabId?: string }
+  /** The workspace's saved documents of one kind by name, or one of them with its content. */
+  | { kind: 'documents'; documentKind: string; documentId?: string }
   /** What is on screen: tabs, open dialogs and their fields, panels, what the assistant can point at. */
   | { kind: 'ui-snapshot'; scope?: 'active' | 'tabs' | 'dialogs' | 'all' };
 
@@ -743,6 +745,8 @@ export interface AIAppReadReply {
   tabs?: (AIAppContext['openTabs'][number] & { active: boolean })[];
   tab?: NonNullable<AIAppContext['activeTab']>;
   connections?: AIAppContext['connections'];
+  /** Answer to a `documents` request. `content` only when one was asked for. */
+  documents?: { id: string; name: string; content?: string }[];
   /** Answer to a `ui-snapshot` request. */
   snapshot?: AIUiSnapshot;
   error?: string;

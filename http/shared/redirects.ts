@@ -29,6 +29,8 @@ export interface RedirectInput {
   redirectCount: number;
   trust: OriginTrust;
   allowsInsecureRedirect: boolean;
+  /** Only to the origins the environment trusts: nobody is there who could be shown another one. */
+  staysAtTrustedOrigins?: boolean;
   /** The server wrote the address, so a secret it repeats has no mark yet. */
   findSecrets: SecretFinder;
 }
@@ -38,7 +40,8 @@ export type RedirectStop =
   | 'invalid-location'
   | 'unsupported-scheme'
   | 'credentials-in-url'
-  | 'https-to-http';
+  | 'https-to-http'
+  | 'other-origin';
 
 export type RedirectDecision =
   /** Not a redirect: this is the reply. */
@@ -95,6 +98,9 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
     return { kind: 'stop', reason: 'https-to-http' };
 
   const isNewOrigin = origin !== originOf(request.url.text);
+  if (input.staysAtTrustedOrigins && isNewOrigin && !trust.allowedOrigins.has(origin)) {
+    return { kind: 'stop', reason: 'other-origin' };
+  }
   const method = request.method.toUpperCase();
   const isPostRewrite = (status === 301 || status === 302) && method === 'POST';
   const dropsBody = status === 303 || isPostRewrite;

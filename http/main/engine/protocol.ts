@@ -22,6 +22,8 @@ export interface EngineRequest {
   request: PreparedRequest;
   connection: ConnectionOptions;
   allowedOrigins: readonly string[];
+  /** Redirects to other ones are not followed. */
+  staysAtTrustedOrigins?: boolean;
   /** The environment whose cookies it uses and changes. Without one, it has none. */
   cookieJarId?: string;
   /** To find them in what a server writes. */

@@ -1,4 +1,5 @@
 import type { KindCore } from '@host/shared/kinds/core';
+import { httpAiActions, httpAiPromptLine } from './ai';
 import { HTTP_CONNECTION_KIND } from './environmentSummary';
 
 /** HTTP environments as every process knows them: after SSH hosts and clusters, with no navigator root. */
@@ -12,6 +13,6 @@ export const httpKindCore: KindCore = {
     tabKindPrefix: 'http'
   },
   navigatorRoot: false,
-  ai: { actions: {}, promptLine: '', settableSettings: [] },
+  ai: { actions: httpAiActions, promptLine: httpAiPromptLine, settableSettings: [] },
   shellClassifiers: {}
 };

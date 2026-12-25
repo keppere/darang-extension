@@ -303,3 +303,57 @@ describe('createRequestRunner', () => {
     expect(await problemsFor('r1')).toEqual(['unknown-variable']);
   });
 });
+
+describe('a send with nobody to answer questions', () => {
+  const { signal } = new AbortController();
+  const ask = (origin: string, isRedirect: boolean) =>
+    ({ kind: 'ask', ask: { origin, isRedirect, secrets: ['key'], canRemember: true } }) as never;
+
+  it('shows what leaves, and sends nothing without a yes', async () => {
+    const { sendUnattended, engine } = runner();
+    const approve = vi.fn(async () => false);
+    const headers = [{ id: 'h', name: 'X-Key', value: '{{key}}' }];
+    const request = { method: 'GET', url: '{{baseUrl}}/a', params: [], headers };
+    expect(await sendUnattended(sending('', { request }), { signal, approve })).toEqual({
+      kind: 'cancelled'
+    });
+    expect(approve).toHaveBeenCalledWith({
+      method: 'GET',
+      url: 'https://api.example.com/a',
+      origin: 'https://api.example.com',
+      headers: [{ name: 'X-Key', value: '••••' }],
+      body: undefined,
+      secrets: ['key'],
+      goesToKnownOrigin: true
+    });
+    expect(engine.call).not.toHaveBeenCalled();
+  });
+
+  it('answers questions only as the user did: for that server, and for no redirect', async () => {
+    const { sendUnattended, engine, allowOrigin } = runner();
+    const answers = async (origin: string, isRedirect: boolean) => {
+      engine.call.mockReset();
+      engine.call.mockResolvedValueOnce(ask(origin, isRedirect));
+      engine.call.mockResolvedValueOnce({ kind: 'cancelled' } as never);
+      const url = 'https://other.test/?k={{key}}';
+      await sendUnattended(sending(url), { signal, approve: async () => true });
+      return (engine.call.mock.calls as unknown as [string, unknown][])[1][1];
+    };
+    expect(await answers('https://other.test', false)).toMatchObject({ isAllowed: true });
+    expect(await answers('https://other.test', true)).toMatchObject({ isAllowed: false });
+    expect(await answers('https://token.test', false)).toMatchObject({ isAllowed: false });
+    expect(allowOrigin).not.toHaveBeenCalled();
+  });
+
+  it('stays at the servers the environment names', async () => {
+    const { sendUnattended, send, engine } = runner();
+    await sendUnattended(sending('{{baseUrl}}'), { signal, approve: async () => true });
+    await send(sending('{{baseUrl}}'));
+    const [first, second] = engine.call.mock.calls as unknown as [
+      string,
+      { request: { staysAtTrustedOrigins: boolean } }
+    ][];
+    expect(first[1].request.staysAtTrustedOrigins).toBe(true);
+    expect(second[1].request.staysAtTrustedOrigins).toBe(false);
+  });
+});
