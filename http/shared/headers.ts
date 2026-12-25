@@ -1,0 +1,152 @@
+import type { HttpField } from './collection.types';
+import {
+  base64Marked,
+  joinMarked,
+  maskMarked,
+  plainText,
+  SECRET_MASK,
+  type MarkedText
+} from './markedText';
+import {
+  fillText,
+  hasLiteralText,
+  parseTemplate,
+  type FillProblem,
+  type Filled,
+  type VariableScope
+} from './variables';
+
+export interface OutgoingHeader {
+  name: string;
+  value: MarkedText;
+}
+
+const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+/** Tab, and what fits in one byte. Not CR, LF or NUL, which would end the header or the request. */
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+
+/** Headers whose value is a credential, whether or not it came from a secret. */
+const CREDENTIAL_HEADERS = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'x-api-key',
+  'api-key',
+  'apikey',
+  'x-auth-token',
+  'x-access-token',
+  'x-amz-security-token',
+  'x-csrf-token',
+  'x-xsrf-token',
+  'x-goog-api-key',
+  'x-functions-key',
+  'ocp-apim-subscription-key',
+  'private-token'
+]);
+
+/**
+ * Headers the engine sets from the URL, the body and the environment. Set by a request, they could reach another site
+ * behind the same address (`Host`), hide a second request in the first, or speak for the proxy.
+ */
+const ENGINE_HEADERS = new Set([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'upgrade',
+  'te',
+  'trailer',
+  'expect',
+  'proxy-authorization',
+  'proxy-connection'
+]);
+
+export const isCredentialHeader = (name: string): boolean =>
+  CREDENTIAL_HEADERS.has(name.trim().toLowerCase());
+
+/** Fills in the enabled headers. Rows with neither a name nor a value are skipped. */
+export function fillHeaders(
+  headers: readonly HttpField[],
+  scope: VariableScope
+): Filled<OutgoingHeader[]> {
+  const problems: FillProblem[] = [];
+  const outgoing: OutgoingHeader[] = [];
+  for (const header of headers) {
+    if (header.enabled === false || (header.name.trim() === '' && header.value === '')) continue;
+    const filled = fillHeader(header, scope);
+    if (filled.ok) outgoing.push(filled.value);
+    else problems.push(...filled.problems.map(problem => ({ ...problem, fieldId: header.id })));
+  }
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, value: outgoing };
+}
+
+/** Fills in one header, also one built by a sign-in method. */
+export function fillHeader(
+  header: Pick<HttpField, 'name' | 'value'>,
+  scope: VariableScope
+): Filled<OutgoingHeader> {
+  const name = fillText(header.name.trim(), scope);
+  const value = fillText(header.value, scope);
+  if (!name.ok || !value.ok) {
+    return {
+      ok: false,
+      problems: [...(name.ok ? [] : name.problems), ...(value.ok ? [] : value.problems)]
+    };
+  }
+  // Names are shown, logged and kept in history as they are.
+  const [secret] = name.value.secrets;
+  if (secret) return { ok: false, problems: [{ kind: 'secret-in-name', names: secret.names }] };
+  return checkHeader({ name: name.value.text, value: value.value });
+}
+
+/** Refuses a header that would break the request or belongs to the engine. */
+export function checkHeader(header: OutgoingHeader): Filled<OutgoingHeader> {
+  const problems: FillProblem[] = [];
+  if (!TOKEN.test(header.name)) problems.push({ kind: 'invalid-header-name' });
+  else if (ENGINE_HEADERS.has(header.name.toLowerCase())) {
+    problems.push({ kind: 'reserved-header', name: header.name });
+  }
+  if (!HEADER_VALUE.test(header.value.text)) problems.push({ kind: 'invalid-header-value' });
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, value: header };
+}
+
+/** For a preview or history: a credential header hides its whole value, also when the user typed it in. */
+export function maskHeader(header: OutgoingHeader): { name: string; value: string } {
+  return {
+    name: header.name,
+    value:
+      isCredentialHeader(header.name) && header.value.text !== ''
+        ? SECRET_MASK
+        : maskMarked(header.value)
+  };
+}
+
+/** Whether a header template holds a credential itself, which would be saved and synced as plain text. */
+export function holdsLiteralCredential(header: Pick<HttpField, 'name' | 'value'>): boolean {
+  if (!isCredentialHeader(header.name)) return false;
+  if (header.name.trim().toLowerCase() === 'cookie') {
+    return header.value.split(';').some(pair => {
+      const equals = pair.indexOf('=');
+      return hasLiteralText(equals === -1 ? pair : pair.slice(equals + 1));
+    });
+  }
+  // `Bearer {{token}}`: the scheme is not the credential.
+  const [first, ...rest] = parseTemplate(header.value.trim());
+  if (first?.kind !== 'text') return hasLiteralText(header.value);
+  if (rest.length === 0) return true;
+  const isScheme = /^[A-Za-z][\w-]*\s+$/.test(first.text);
+  return !isScheme || rest.some(part => part.kind === 'text' && part.text.trim() !== '');
+}
+
+/** `Bearer <token>`. */
+export function bearerCredentials(token: MarkedText): MarkedText {
+  return joinMarked([plainText('Bearer '), token]);
+}
+
+/** `Basic <user:password>`, with the part of the Base64 that holds a secret marked. */
+export function basicCredentials(username: MarkedText, password: MarkedText): MarkedText {
+  const pair = joinMarked([username, plainText(':'), password]);
+  return joinMarked([plainText('Basic '), base64Marked(pair)]);
+}

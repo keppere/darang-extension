@@ -1,0 +1,239 @@
+import type { HttpVariable } from './collection.types';
+import type { HttpEnvironment } from './environment';
+import { joinMarked, plainText, secretText, type MarkedText } from './markedText';
+
+/** How many variables deep a value may go: a template's own variable is the first. */
+export const MAX_VARIABLE_DEPTH = 5;
+/** Limits on one template, since a few nested variables can multiply into gigabytes. */
+export const MAX_FILLED_LENGTH = 20_000_000;
+export const MAX_VARIABLE_USES = 100_000;
+
+export type FillProblem = (
+  | { kind: 'unknown-variable'; name: string }
+  | { kind: 'variable-loop'; names: string[] }
+  | { kind: 'variable-too-deep'; names: string[] }
+  | { kind: 'too-large' }
+  | { kind: 'invalid-header-name' }
+  | { kind: 'reserved-header'; name: string }
+  | { kind: 'invalid-header-value' }
+  | { kind: 'invalid-url' }
+  | { kind: 'unsupported-scheme' }
+  | { kind: 'credentials-in-url' }
+  | { kind: 'invalid-host-value'; names: string[] }
+  | { kind: 'secret-in-host'; names: readonly string[] }
+  | { kind: 'secret-in-name'; names: readonly string[] }
+  | { kind: 'dot-segment' }
+) & {
+  /** The header, parameter or form field it is in. */
+  fieldId?: string;
+};
+
+/** A template that was filled in, or everything that stops it from being sent. */
+export type Filled<T> = { ok: true; value: T } | { ok: false; problems: FillProblem[] };
+
+export interface BuiltInSource {
+  uuid(): string;
+  now(): Date;
+  /** A whole number from 0 to 1000. */
+  randomInt(): number;
+}
+
+const SYSTEM_BUILT_INS: BuiltInSource = {
+  uuid: () => crypto.randomUUID(),
+  now: () => new Date(),
+  randomInt: () => Math.floor(Math.random() * 1001)
+};
+
+export interface VariableSources {
+  /** The run's own values: a row's columns, values captured from replies. */
+  run?: ReadonlyMap<string, string>;
+  environment?: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets'>;
+  collection?: { variables: readonly HttpVariable[] };
+  builtIns?: BuiltInSource;
+}
+
+export interface ScopedVariable {
+  value: string;
+  /** `text` is used as it is; only a `template` may use other variables. */
+  kind: 'secret' | 'text' | 'template';
+}
+
+export type VariableScope = (name: string) => ScopedVariable | undefined;
+
+function builtInValue(name: string, builtIns: BuiltInSource): string | undefined {
+  switch (name) {
+    case '$uuid':
+      return builtIns.uuid();
+    case '$timestamp':
+      return String(Math.floor(builtIns.now().getTime() / 1000));
+    case '$isoTimestamp':
+      return builtIns.now().toISOString();
+    case '$randomInt':
+      return String(builtIns.randomInt());
+    default:
+      return undefined;
+  }
+}
+
+/** The first enabled variable of each name. */
+function byName(variables: readonly HttpVariable[]): Map<string, string> {
+  const values = new Map<string, string>();
+  for (const { name, value, enabled } of variables) {
+    const key = name.trim();
+    if (enabled !== false && !values.has(key)) values.set(key, value);
+  }
+  return values;
+}
+
+/**
+ * Where a name gets its value: the run's own values, the environment, then the collection. Two exceptions keep secrets
+ * safe. A secret's name always means the secret, whatever a row or a reply calls its values. And a run's value or a
+ * secret is never searched for variables: a reply that says `{{apiToken}}` must not receive the token, and a password
+ * that holds braces must not turn up in an error.
+ *
+ * A name that starts with `$` is a built-in value and nothing else. `baseUrl` is the environment's own.
+ */
+export function createVariableScope(sources: VariableSources): VariableScope {
+  const { run, environment, collection, builtIns = SYSTEM_BUILT_INS } = sources;
+  const secrets = byName(environment?.secrets ?? []);
+  const environmentVariables = byName(environment?.variables ?? []);
+  const collectionVariables = byName(collection?.variables ?? []);
+  // `{{baseUrl}}/users` should not become `//users`.
+  const baseUrl = environment?.baseUrl.trim().replace(/\/$/, '');
+  if (baseUrl) environmentVariables.set('baseUrl', baseUrl);
+
+  return name => {
+    if (name.startsWith('$')) {
+      const value = builtInValue(name, builtIns);
+      return value === undefined ? undefined : { value, kind: 'text' };
+    }
+    const secret = secrets.get(name);
+    if (secret !== undefined) return { value: secret, kind: 'secret' };
+    const own = run?.get(name);
+    if (own !== undefined) return { value: own, kind: 'text' };
+    const value = environmentVariables.get(name) ?? collectionVariables.get(name);
+    return value === undefined ? undefined : { value, kind: 'template' };
+  };
+}
+
+export type TemplatePart = { kind: 'text'; text: string } | { kind: 'variable'; name: string };
+
+/** The length limit keeps a long run of braces from being searched again at every one of them. */
+const REFERENCE = /\{\{([^{}\r\n]{1,200})\}\}/g;
+
+/** Cuts a template at its `{{name}}` references. Braces that hold no name are text. */
+export function parseTemplate(template: string): TemplatePart[] {
+  const parts: TemplatePart[] = [];
+  let position = 0;
+  for (const match of template.matchAll(REFERENCE)) {
+    const name = match[1].trim();
+    if (name === '') continue;
+    if (match.index > position) {
+      parts.push({ kind: 'text', text: template.slice(position, match.index) });
+    }
+    parts.push({ kind: 'variable', name });
+    position = match.index + match[0].length;
+  }
+  if (position < template.length) parts.push({ kind: 'text', text: template.slice(position) });
+  return parts;
+}
+
+/** Whether a template says something itself, rather than only through variables. */
+export function hasLiteralText(template: string): boolean {
+  return parseTemplate(template).some(part => part.kind === 'text' && part.text.trim() !== '');
+}
+
+/** A piece of the template: its own text, or what one of its variables stands for. */
+export interface FilledPart {
+  /** `undefined` for the template's own text. */
+  variable?: string;
+  content: MarkedText;
+}
+
+class Expansion {
+  readonly problems: FillProblem[] = [];
+  private readonly reported = new Set<string>();
+  private length = 0;
+  private uses = 0;
+
+  constructor(private readonly scope: VariableScope) {}
+
+  parts(template: string, path: readonly string[]): FilledPart[] {
+    const parts: FilledPart[] = [];
+    for (const part of parseTemplate(template)) {
+      if (this.isTooLarge()) break;
+      parts.push(
+        part.kind === 'text'
+          ? { content: this.leaf(plainText(part.text)) }
+          : { variable: part.name, content: this.variable(part.name, path) }
+      );
+    }
+    return parts;
+  }
+
+  private variable(name: string, path: readonly string[]): MarkedText {
+    this.uses++;
+    const names = [...path, name];
+    if (path.includes(name)) {
+      this.report({ kind: 'variable-loop', names: names.slice(path.indexOf(name)) });
+      return plainText('');
+    }
+    if (names.length > MAX_VARIABLE_DEPTH) {
+      this.report({ kind: 'variable-too-deep', names });
+      return plainText('');
+    }
+    const found = this.scope(name);
+    if (!found) {
+      this.report({ kind: 'unknown-variable', name });
+      return plainText('');
+    }
+    switch (found.kind) {
+      case 'secret':
+        return this.leaf(secretText(found.value, name));
+      case 'text':
+        return this.leaf(plainText(found.value));
+      case 'template':
+        return joinMarked(this.parts(found.value, names).map(part => part.content));
+      default:
+        return found.kind satisfies never;
+    }
+  }
+
+  private leaf(text: MarkedText): MarkedText {
+    this.length += text.text.length;
+    return text;
+  }
+
+  private isTooLarge(): boolean {
+    if (this.length <= MAX_FILLED_LENGTH && this.uses <= MAX_VARIABLE_USES) return false;
+    this.report({ kind: 'too-large' });
+    return true;
+  }
+
+  private report(problem: FillProblem): void {
+    const key = JSON.stringify(problem);
+    if (this.reported.has(key)) return;
+    this.reported.add(key);
+    this.problems.push(problem);
+  }
+}
+
+/** Fills in a template and keeps its pieces apart, for a place that treats a variable's value differently. */
+export function fillParts(template: string, scope: VariableScope): Filled<FilledPart[]> {
+  const expansion = new Expansion(scope);
+  const value = expansion.parts(template, []);
+  // A last value can pass the limit with nothing after it to notice.
+  const length = value.reduce((sum, part) => sum + part.content.text.length, 0);
+  if (expansion.problems.length === 0 && length > MAX_FILLED_LENGTH) {
+    return { ok: false, problems: [{ kind: 'too-large' }] };
+  }
+  return expansion.problems.length === 0
+    ? { ok: true, value }
+    : { ok: false, problems: expansion.problems };
+}
+
+/** Fills in a template whose values go in as they are: a JSON or text body, a user name, a token. */
+export function fillText(template: string, scope: VariableScope): Filled<MarkedText> {
+  const parts = fillParts(template, scope);
+  return parts.ok ? { ok: true, value: joinMarked(parts.value.map(part => part.content)) } : parts;
+}

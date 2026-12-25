@@ -1,0 +1,217 @@
+import type { HttpField } from './collection.types';
+import {
+  encodeMarked,
+  fromSegment,
+  joinMarked,
+  plainText,
+  secretNamesIn,
+  segmentsOf,
+  withSpans,
+  type MarkedText
+} from './markedText';
+import { encodeUrlValue, percentEncode } from './percentEncoding';
+import {
+  fillParts,
+  fillText,
+  type FilledPart,
+  type FillProblem,
+  type Filled,
+  type VariableScope
+} from './variables';
+
+export interface FilledUrl {
+  /** Exactly what `new URL(url.text).href` gives, so the marks fit what is sent. It has no fragment. */
+  url: MarkedText;
+  origin: string;
+}
+
+const MAX_HEAD_LENGTH = 2048;
+/** The scheme and authority, up to where the path starts. */
+const HEAD = /^[^/?#\\]*:\/\/[^/?#\\]*/;
+/** What a value may put inside the host: nothing that ends it, or moves what comes before it. */
+const HOST_VALUE = /^[\p{L}\p{N}.\-:[\]]*$/u;
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+const NOT_PATH_SAFE = /[^A-Za-z0-9\-._~!$&'()*+,;=:@%/|[\]]+/g;
+const NOT_QUERY_SAFE = /[^A-Za-z0-9\-._~!$&()*+,;=:@%/?|[\]]+/g;
+
+interface PathPiece {
+  text: MarkedText;
+  isValue: boolean;
+}
+
+/**
+ * Builds a URL piece by piece. A variable that opens it may hold a whole base URL; after that, the text the user wrote
+ * shapes the URL and values are encoded into it. A secret is a value wherever it is, also inside a base URL.
+ */
+class UrlBuilder {
+  readonly problems: FillProblem[] = [];
+  private place: 'head' | 'path' | 'query' | 'fragment' = 'head';
+  private head = '';
+  private readonly path: PathPiece[] = [];
+  private readonly query: MarkedText[] = [];
+
+  add({ variable, content }: FilledPart): void {
+    const mayHoldUrl = this.place === 'head' && this.head === '';
+    for (const segment of segmentsOf(content)) {
+      const isValue = segment.names.length > 0 || (variable !== undefined && !mayHoldUrl);
+      if (!isValue) this.addSyntax(segment.text);
+      else if (this.place === 'head') this.addToHost(segment.text, segment.names, variable);
+      else this.addValue(fromSegment(segment));
+    }
+  }
+
+  addParameter(name: MarkedText, value: MarkedText): void {
+    const last = this.query.at(-1)?.text.at(-1);
+    const separator = this.query.length === 0 ? '?' : last === '?' || last === '&' ? '' : '&';
+    this.query.push(
+      plainText(separator),
+      encodeMarked(name, encodeUrlValue),
+      plainText('='),
+      encodeMarked(value, encodeUrlValue)
+    );
+  }
+
+  build(): Filled<FilledUrl> {
+    if (this.place === 'head' && !HEAD.test(this.head)) return failed({ kind: 'invalid-url' });
+    if (this.problems.length > 0) return { ok: false, problems: this.problems };
+    const base = parseHead(this.head);
+    if (!base.ok) return base;
+    if (this.hasDotSegmentFromValue()) return failed({ kind: 'dot-segment' });
+
+    const path = joinMarked(this.path.map(piece => piece.text));
+    const url = joinMarked([
+      plainText(base.value),
+      path.text === '' ? plainText('/') : path,
+      ...this.query
+    ]);
+    return { ok: true, value: { url: asParsed(url, base.value), origin: base.value } };
+  }
+
+  private addSyntax(text: string): void {
+    // As every URL parser does.
+    let rest = text.replace(/[\t\r\n]/g, '');
+    if (this.place === 'head') {
+      const candidate = this.head + rest;
+      const head = HEAD.exec(candidate)?.[0];
+      if (head === undefined || head.length === candidate.length) {
+        this.extendHead(candidate);
+        return;
+      }
+      this.extendHead(head);
+      this.place = 'path';
+      rest = candidate.slice(head.length);
+    }
+    if (this.place === 'path') {
+      const end = rest.search(/[?#]/);
+      const path = end === -1 ? rest : rest.slice(0, end);
+      this.path.push({
+        text: plainText(percentEncode(path.replaceAll('\\', '/'), NOT_PATH_SAFE)),
+        isValue: false
+      });
+      if (end === -1) return;
+      this.place = 'query';
+      rest = rest.slice(end);
+    }
+    if (this.place === 'query') {
+      const end = rest.indexOf('#');
+      const query = end === -1 ? rest : rest.slice(0, end);
+      if (query !== '') this.query.push(plainText(percentEncode(query, NOT_QUERY_SAFE)));
+      if (end !== -1) this.place = 'fragment';
+    }
+  }
+
+  private addToHost(text: string, names: readonly string[], variable: string | undefined): void {
+    if (names.length > 0) this.problems.push({ kind: 'secret-in-host', names });
+    else if (!HOST_VALUE.test(text)) {
+      this.problems.push({ kind: 'invalid-host-value', names: variable ? [variable] : [] });
+    } else this.extendHead(this.head + text);
+  }
+
+  private extendHead(head: string): void {
+    if (head.length > MAX_HEAD_LENGTH) {
+      if (!this.problems.some(problem => problem.kind === 'invalid-url')) {
+        this.problems.push({ kind: 'invalid-url' });
+      }
+      return;
+    }
+    this.head = head;
+  }
+
+  private addValue(value: MarkedText): void {
+    const text = encodeMarked(value, encodeUrlValue);
+    if (this.place === 'path') this.path.push({ text, isValue: true });
+    else if (this.place === 'query') this.query.push(text);
+  }
+
+  /** `..` survives encoding, and would let a value climb out of the folder the URL names. */
+  private hasDotSegmentFromValue(): boolean {
+    let segment = '';
+    let holdsValue = false;
+    const isBad = (): boolean => holdsValue && DOT_SEGMENT.test(segment);
+    for (const { text, isValue } of this.path) {
+      if (isValue) {
+        segment += text.text;
+        holdsValue ||= text.text !== '';
+        continue;
+      }
+      const [first, ...others] = text.text.split('/');
+      segment += first;
+      for (const next of others) {
+        if (isBad()) return true;
+        segment = next;
+        holdsValue = false;
+      }
+    }
+    return isBad();
+  }
+}
+
+const failed = (problem: FillProblem): { ok: false; problems: FillProblem[] } => ({
+  ok: false,
+  problems: [problem]
+});
+
+/** The origin a scheme and authority stand for. */
+function parseHead(head: string): Filled<string> {
+  if (!/^https?:/i.test(head)) return failed({ kind: 'unsupported-scheme' });
+  if (head.includes('@')) return failed({ kind: 'credentials-in-url' });
+  return URL.canParse(head)
+    ? { ok: true, value: new URL(head).origin }
+    : failed({ kind: 'invalid-url' });
+}
+
+/** The URL as a parser rewrites it. Where that moves the text (`/a/../b`), everything after the origin is marked. */
+function asParsed(url: MarkedText, origin: string): MarkedText {
+  const { href } = new URL(url.text);
+  if (href === url.text) return url;
+  const names = secretNamesIn(url);
+  return names.length === 0
+    ? plainText(href)
+    : withSpans(href, [{ start: origin.length, end: href.length, names }]);
+}
+
+/** Fills in a request's URL and its enabled parameters. */
+export function fillUrl(
+  template: string,
+  params: readonly HttpField[],
+  scope: VariableScope
+): Filled<FilledUrl> {
+  const problems: FillProblem[] = [];
+  const builder = new UrlBuilder();
+  const parts = fillParts(template.trim(), scope);
+  if (parts.ok) for (const part of parts.value) builder.add(part);
+  else problems.push(...parts.problems);
+
+  for (const param of params) {
+    if (param.enabled === false || (param.name === '' && param.value === '')) continue;
+    const name = fillText(param.name, scope);
+    const value = fillText(param.value, scope);
+    if (name.ok && value.ok) builder.addParameter(name.value, value.value);
+    for (const filled of [name, value]) {
+      if (filled.ok) continue;
+      problems.push(...filled.problems.map(problem => ({ ...problem, fieldId: param.id })));
+    }
+  }
+  return problems.length > 0 ? { ok: false, problems } : builder.build();
+}
