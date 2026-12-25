@@ -16,6 +16,7 @@ export const SIGN_IN_LABELS: Record<HttpAuth['kind'], string> = {
   jwt: 'JWT, signed here',
   aws: 'AWS Signature',
   oauth1: 'OAuth 1.0',
+  ntlm: 'NTLM (Windows)',
   unsupported: 'Unknown to this version'
 };
 
@@ -30,7 +31,8 @@ export const SIGN_IN_KINDS: readonly EditableSignIn[] = [
   'digest',
   'jwt',
   'aws',
-  'oauth1'
+  'oauth1',
+  'ntlm'
 ];
 
 function emptySignIn(kind: EditableSignIn): HttpAuth {
@@ -41,6 +43,8 @@ function emptySignIn(kind: EditableSignIn): HttpAuth {
     case 'basic':
     case 'digest':
       return { kind, username: '', password: '' };
+    case 'ntlm':
+      return { kind, username: '', password: '', domain: '' };
     case 'bearer':
       return { kind, token: '' };
     case 'api-key':

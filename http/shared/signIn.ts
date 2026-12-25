@@ -110,7 +110,8 @@ export function fillSignIn(
     case 'digest':
     case 'jwt':
     case 'aws':
-    case 'oauth1': {
+    case 'oauth1':
+    case 'ntlm': {
       const signing = fillSigning(auth, scope);
       return signing.ok
         ? { ok: true, value: { headers: [], params: [], signing: signing.value } }

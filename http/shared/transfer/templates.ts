@@ -35,6 +35,13 @@ function mapAuth(auth: HttpAuth, change: Change): HttpAuth {
     case 'basic':
     case 'digest':
       return { ...auth, username: change(auth.username), password: change(auth.password) };
+    case 'ntlm':
+      return {
+        ...auth,
+        username: change(auth.username),
+        password: change(auth.password),
+        domain: change(auth.domain)
+      };
     case 'bearer':
       return { ...auth, token: change(auth.token) };
     case 'api-key':

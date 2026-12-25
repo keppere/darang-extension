@@ -11,7 +11,8 @@ export const SIGNING_TYPES = {
   digest: 'digest',
   jwt: 'jwt',
   aws: 'awsv4',
-  oauth1: 'oauth1'
+  oauth1: 'oauth1',
+  ntlm: 'ntlm'
 } as const;
 
 const DEFAULT_REGION = 'us-east-1';
@@ -71,6 +72,13 @@ export function readSigningAuth(
         ...(text('realm') ? { realm: text('realm') } : {})
       };
     }
+    case SIGNING_TYPES.ntlm:
+      return {
+        kind: 'ntlm',
+        username: text('username'),
+        password: text('password'),
+        domain: text('domain')
+      };
     default:
       return undefined;
   }
@@ -122,6 +130,8 @@ function settingsOf(auth: SigningAuth): Record<string, string | boolean> {
         realm: auth.realm ?? '',
         addParamsToHeader: auth.placement === 'header'
       };
+    case 'ntlm':
+      return { username: auth.username, password: auth.password, domain: auth.domain };
     default:
       return auth satisfies never;
   }

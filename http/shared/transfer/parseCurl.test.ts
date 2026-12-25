@@ -304,7 +304,7 @@ describe('parseCurl', () => {
     }
   });
 
-  it('makes -T PUT unless -X overrides it, and notes --ntlm/--negotiate without making -u Basic', () => {
+  it('makes -T PUT unless -X overrides it, and notes --ntlm-wb/--negotiate without making -u Basic', () => {
     const putUpload = parseCurl('curl -T /tmp/a.bin https://a.test/up');
     expect(putUpload.ok).toBe(true);
     if (putUpload.ok) expect(putUpload.request.method).toBe('PUT');
@@ -313,12 +313,15 @@ describe('parseCurl', () => {
     expect(postUpload.ok).toBe(true);
     if (postUpload.ok) expect(postUpload.request.method).toBe('POST');
 
-    for (const flag of ['--ntlm', '--negotiate']) {
+    for (const [flag, name] of [
+      ['--ntlm-wb', 'ntlm'],
+      ['--negotiate', 'negotiate']
+    ]) {
       const res = parseCurl(`curl -u alice:secret ${flag} https://a.test/auth`);
       expect(res.ok).toBe(true);
       if (!res.ok) continue;
       expect(res.request.auth).toBeUndefined();
-      expect(res.notes).toContainEqual({ kind: 'unsupported-auth', name: flag.slice(2) });
+      expect(res.notes).toContainEqual({ kind: 'unsupported-auth', name });
     }
   });
 

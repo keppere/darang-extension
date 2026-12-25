@@ -16,6 +16,7 @@ function inAuth(auth: HttpAuth | undefined): LiteralSecret['field'] | undefined 
   switch (auth.kind) {
     case 'basic':
     case 'digest':
+    case 'ntlm':
       return hasLiteralText(auth.password) ? 'password' : undefined;
     case 'bearer':
       return hasLiteralText(auth.token) ? 'token' : undefined;

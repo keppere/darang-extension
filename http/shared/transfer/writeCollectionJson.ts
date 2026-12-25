@@ -101,6 +101,7 @@ function exportAuth(auth: HttpAuth | undefined): Record<string, unknown> | undef
     case 'jwt':
     case 'aws':
     case 'oauth1':
+    case 'ntlm':
       return writeSigningAuth(auth);
     case 'unsupported':
       return auth.original;

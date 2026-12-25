@@ -60,12 +60,36 @@ describe('sign-ins that sign, in collection JSON', () => {
     expect(read('jwt', { addTokenTo: 'body' })).toBeUndefined();
     expect(read('oauth1', { signatureMethod: 'HMAC-MD5' })).toBeUndefined();
     expect(read('oauth1', { includeBodyHash: 'true' })).toBeUndefined();
-    expect(read('ntlm', { username: 'ada' })).toBeUndefined();
   });
 });
 
 it('takes no lifetime that never ends', () => {
   expect(read('jwt', { lifetimeSeconds: '1e400' })).not.toHaveProperty('lifetimeSeconds');
+});
+
+it('writes and reads NTLM as cURL does, with the domain before the name', () => {
+  const auth = { kind: 'ntlm', username: 'ada', password: '{{p}}', domain: 'EXAMPLE' } as const;
+  expect(read('ntlm', { username: 'ada', password: '{{p}}', domain: 'EXAMPLE' })).toEqual(auth);
+  const written = writeCurl({
+    method: 'GET',
+    url: 'https://a.test',
+    params: [],
+    headers: [],
+    auth
+  });
+  if (!written.ok) throw new Error('not written');
+  expect(written.command).toContain('--ntlm');
+  expect(written.command).toContain(`-u 'EXAMPLE\\ada:{{p}}'`);
+  const withColon = writeCurl({
+    method: 'GET',
+    url: 'https://a.test',
+    params: [],
+    headers: [],
+    auth: { ...auth, domain: 'EX:1' }
+  });
+  expect(withColon.ok && withColon.command).not.toContain('--ntlm');
+  const again = parseCurl(`curl --ntlm -u 'EXAMPLE\\ada:pass-word-1' https://a.test`);
+  expect(again.ok && again.request.auth).toMatchObject({ username: 'ada', domain: 'EXAMPLE' });
 });
 
 describe('sign-ins that sign, in a cURL command', () => {

@@ -6,6 +6,7 @@ import type { OutgoingHeader } from '@ext/http/shared/headers';
 import type { MarkedText } from '@ext/http/shared/markedText';
 import type { HttpTimings, HttpTlsInfo } from '@ext/http/shared/send.types';
 import { connectionErrorText, ExplainedError, routedErrorText } from './connectionErrors';
+import type { KeptConnection } from './keptConnection';
 import type { SendNetwork } from './network';
 import {
   connectThrough,
@@ -31,6 +32,8 @@ export interface HopOptions {
   timeoutMs?: number;
   network: SendNetwork;
   usesClientCertificate: boolean;
+  /** Instead of a connection of its own. Whoever made it closes it. */
+  kept?: KeptConnection;
   signal: AbortSignal;
   /** Told the name of the saved host or cluster once the way through it is open. */
   onRoute?(name: string): void;
@@ -136,13 +139,14 @@ export interface HopControl {
 
 /**
  * Sends one request on a connection of its own, and hands the reply to `read`. When `read` ends, the connection does too,
- * whether or not the body was read. An abort or the time limit ends it at once: `signal` then has the reason.
+ * whether or not the body was read. A kept one goes on if it was read to its end. An abort or the time limit ends it at
+ * once: `signal` then has the reason.
  */
 export async function performHop<T>(
   options: HopOptions,
   read: (head: ReplyHead, body: AsyncIterable<Buffer>, control: HopControl) => Promise<T>
 ): Promise<HopResult<T>> {
-  const { url, timeoutMs, network } = options;
+  const { url, timeoutMs, network, kept } = options;
   const clock = new Clock();
   const limit = new AbortController();
   const timer = timeoutMs
@@ -164,8 +168,10 @@ export async function performHop<T>(
     signal.throwIfAborted();
     const target = new URL(url.text);
     let request: http.ClientRequest;
-    if (network.openTunnel) {
-      tunnel = await network.openTunnel(target, signal);
+    const { openTunnel } = network;
+    if (openTunnel) {
+      const openOne = (): Promise<Tunnel> => openTunnel(target, signal);
+      tunnel = await (kept ? kept.tunnelOf(openOne) : openOne());
       options.onRoute?.(tunnel.name);
       request = startRoutedRequest(options, target, tunnel);
     } else {
@@ -205,8 +211,8 @@ export async function performHop<T>(
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);
-    opened.forEach(closable => closable.destroy());
-    tunnel?.hangUp();
+    for (const closable of opened) if (!kept?.holds(closable)) closable.destroy();
+    if (!kept) tunnel?.hangUp();
   }
 }
 
@@ -235,11 +241,11 @@ function startRoutedRequest(
   target: URL,
   { socketPath }: Tunnel
 ): http.ClientRequest {
-  const { network, usesClientCertificate } = options;
+  const { network, usesClientCertificate, kept } = options;
   return requesterFor(target).request({
     ...commonOptions(options, target),
     socketPath,
-    agent: false,
+    agent: kept?.agentFor(target) ?? false,
     ...(target.protocol === 'https:' && {
       ...identityOptions(dialledHost(target)),
       rejectUnauthorized: network.verifiesCertificates,
@@ -255,20 +261,28 @@ async function startRequest(
   clock: Clock,
   open: (closable: Closable) => void
 ): Promise<http.ClientRequest> {
-  const { network, usesClientCertificate } = options;
+  const { network, usesClientCertificate, kept } = options;
   const isSecure = target.protocol === 'https:';
   const proxy = network.proxyFor(target);
   const common = commonOptions(options, target);
   if (proxy && isSecure) {
-    const { socket, connectedAt } = await connectThrough(
-      proxy,
-      target,
-      network,
-      usesClientCertificate,
-      open
-    );
-    clock.mark('connect', connectedAt);
-    clock.mark('tls');
+    const openOne = async (): Promise<TLSSocket> => {
+      const { socket, connectedAt } = await connectThrough(
+        proxy,
+        target,
+        network,
+        usesClientCertificate,
+        closable => {
+          kept?.hold(closable);
+          open(closable);
+        }
+      );
+      clock.mark('connect', connectedAt);
+      clock.mark('tls');
+      return socket;
+    };
+    if (kept) return http.request({ ...common, agent: await kept.openedAgent(openOne) });
+    const socket = await openOne();
     return http.request({
       ...common,
       headers: { ...common.headers, Connection: 'close' },
@@ -281,6 +295,7 @@ async function startRequest(
     const request = requesterFor(proxy.url).request({
       ...common,
       ...toProxy,
+      agent: kept?.agentFor(proxy.url) ?? false,
       path: `${target.origin}${common.path}`,
       headers: { ...common.headers, ...toProxy.headers }
     });
@@ -294,7 +309,7 @@ async function startRequest(
     ...common,
     hostname: dialledHost(target),
     port: target.port || undefined,
-    agent: false,
+    agent: kept?.agentFor(target) ?? false,
     // Said outright: an environment variable can turn the default off.
     ...(isSecure && {
       rejectUnauthorized: network.verifiesCertificates,

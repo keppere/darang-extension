@@ -114,6 +114,14 @@ export function readAuth(value: unknown): HttpAuth | undefined {
         username: readText(value.username),
         password: readText(value.password)
       };
+    case 'ntlm':
+      return {
+        ...value,
+        kind: 'ntlm',
+        username: readText(value.username),
+        password: readText(value.password),
+        domain: readText(value.domain)
+      };
     case 'jwt': {
       const algorithm = JWT_ALGORITHMS.find(known => known === value.algorithm);
       if (!algorithm) break;

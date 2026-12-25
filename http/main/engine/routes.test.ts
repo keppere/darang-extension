@@ -12,6 +12,7 @@ import {
   OTHER_CERTIFICATE
 } from './testing/certificates';
 import { closeServers, listen, startEngine } from './testing/engineHarness';
+import { NTLM, NTLM_SECRETS, ntlmListener } from './testing/ntlmServer';
 
 type Engine = Awaited<ReturnType<typeof startEngine>>;
 
@@ -112,6 +113,19 @@ afterEach(async () => {
 });
 
 describe('a route through a saved host', () => {
+  it('keeps one tunnel for the messages of NTLM, and gives it back', async () => {
+    const { listener, seen } = ntlmListener();
+    const { send } = await through(http.createServer(listener));
+    const outcome = await send(
+      { url: 'http://intranet.test/', auth: NTLM },
+      { ...viaHost, baseUrl: 'http://intranet.test', secrets: NTLM_SECRETS }
+    );
+    expect(outcome).toMatchObject({ kind: 'reply', reply: { status: 200 } });
+    expect(seen.map(({ step }) => step)).toEqual(['negotiate', 'authenticate']);
+    expect(relay.targets).toHaveLength(1);
+    await vi.waitFor(() => expect(relay.held).toBe(0));
+  });
+
   it('carries each hop, redirects to other servers too, and nothing goes out directly', async () => {
     const [first, second] = [await trap(), await trap()];
     const hosts: (string | undefined)[] = [];

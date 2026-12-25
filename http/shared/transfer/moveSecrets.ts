@@ -84,6 +84,8 @@ export function moveAuthSecrets(
       };
     case 'digest':
       return { ...auth, password: moved(auth.password, 'digestPassword', allocator) };
+    case 'ntlm':
+      return { ...auth, password: moved(auth.password, 'ntlmPassword', allocator) };
     case 'jwt':
       return { ...auth, key: moved(auth.key, 'jwtKey', allocator) };
     case 'aws':
