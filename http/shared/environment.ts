@@ -12,7 +12,10 @@ export interface HttpEnvironment {
   secrets: HttpSecret[];
   /** Where secrets may go, besides the origin of `baseUrl`. */
   allowedOrigins: string[];
+  /** What requests use that name no sign-in, and are in no folder or collection that does. */
   auth?: HttpAuth;
+  /** Whether to ask before a request that can change data, when the environment is a production one. */
+  asksBeforeChanges: boolean;
   network: HttpNetworkSettings;
 }
 
@@ -142,6 +145,7 @@ export function parseEnvironment(value: unknown): ParsedEnvironment {
       secrets: readSecrets(value.secrets),
       allowedOrigins: textList(value.allowedOrigins),
       auth: readAuth(value.auth),
+      asksBeforeChanges: value.asksBeforeChanges !== false,
       network: {
         ...network,
         route,

@@ -4,6 +4,7 @@ import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { findRequest } from '@ext/http/shared/collectionEdits';
+import { holdsSomething } from '@ext/http/shared/requestContent';
 import { looksLikeCurl } from '@ext/http/shared/transfer/looksLikeCurl';
 import { getOpenCollection } from '../collections/collections.store';
 import { httpApi } from '../http.api';
@@ -12,19 +13,6 @@ import { openImport } from './import.store';
 import { fillRequest } from './saveImported';
 
 const log = rootLog.child('http-import');
-
-/** Whether replacing it would lose something. */
-export const holdsSomething = ({
-  url,
-  params,
-  headers,
-  body,
-  auth
-}: HttpRequestTemplate): boolean =>
-  url.trim() !== '' ||
-  params.length + headers.length > 0 ||
-  body !== undefined ||
-  (auth !== undefined && auth.kind !== 'inherit');
 
 const requestOf = ({ collectionId, requestId }: RequestRef): HttpRequestTemplate | undefined => {
   const entry = getOpenCollection(collectionId);

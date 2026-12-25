@@ -45,7 +45,7 @@ export interface MoveSecretsOptions {
 const URL_USERINFO = /^([^/?#\\]*:\/\/)([^/?#\\]+)@([\s\S]*)$/;
 const AUTH_SCHEME = /^([A-Za-z][\w-]*)(\s+)([\s\S]+)$/;
 
-function moveAuthSecrets(
+export function moveAuthSecrets(
   auth: HttpAuth | undefined,
   allocator: SecretAllocator
 ): HttpAuth | undefined {
@@ -108,7 +108,7 @@ function moveCookieHeaderValue(value: string, allocator: SecretAllocator): strin
     .join(';');
 }
 
-function moveHeaderSecret(header: HttpField, allocator: SecretAllocator): HttpField {
+export function moveHeaderSecret(header: HttpField, allocator: SecretAllocator): HttpField {
   if (!holdsLiteralCredential(header)) return header;
   const lower = header.name.trim().toLowerCase();
   if (lower === 'cookie') {

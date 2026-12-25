@@ -6,15 +6,19 @@ import {
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
 import { addRequest, editRequest } from '@ext/http/shared/collectionEdits';
+import { holdsSomething } from '@ext/http/shared/requestContent';
+import { errorMessage } from '@shared/utils/errors';
 import { chooseEnvironment, dropCollectionView } from '../collections/collectionViews.store';
 import {
   forgetCollection,
   getOpenCollection,
   isScratch,
   newScratchId,
+  patchCollection,
   showCollection
 } from '../collections/collections.store';
 import { REQUEST_TAB } from '../collections/collectionTabs';
+import { dropHeldCredentials } from './heldCredentials.store';
 import { dropSends } from './sends.store';
 
 const STORAGE_PREFIX = 'darang:http:request:';
@@ -64,9 +68,15 @@ export function openScratch({
     blank => ({ ...blank, ...request })
   );
   const text = serializeCollection(collection);
-  storeScratch(collectionId, text);
+  let saveError: string | undefined;
+  try {
+    storeScratch(collectionId, text);
+  } catch (err) {
+    saveError = errorMessage(err);
+  }
   if (environmentId !== undefined) chooseEnvironment(collectionId, environmentId);
   show(collectionId, text);
+  if (saveError !== undefined) patchCollection(collectionId, { saveError });
   openTab(REQUEST_TAB, { collectionId, requestId }, { title: name });
 }
 
@@ -75,6 +85,7 @@ export function removeScratch(collectionId: string): void {
   forgetCollection(collectionId);
   dropCollectionView(collectionId);
   dropSends(collectionId);
+  dropHeldCredentials(collectionId);
   localStorage.removeItem(STORAGE_PREFIX + collectionId);
 }
 
@@ -84,6 +95,5 @@ export function isScratchWorthKeeping(collectionId: string): boolean {
     ? getOpenCollection(collectionId)?.collection.items[0]
     : undefined;
   if (item?.kind !== 'request') return false;
-  const { url, params, headers, body } = item.request;
-  return url.trim() !== '' || params.length > 0 || headers.length > 0 || body !== undefined;
+  return holdsSomething(item.request) || Boolean(item.docs);
 }

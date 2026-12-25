@@ -1,3 +1,4 @@
+import { holdsSomething } from '@ext/http/shared/requestContent';
 import { useMemo } from 'react';
 import { useScopedCloudDocuments } from '@host/renderer/cloudDocuments';
 import { Button, Input, Select } from '@host/renderer/ui';
@@ -6,7 +7,6 @@ import type { ImportPreview, StoredSecrets } from '@ext/http/shared/transfer/imp
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import { useCollectionsStore } from '../collections/collections.store';
-import { holdsSomething } from './importCurl';
 import { changeImportForm, chooseAnother } from './import.store';
 import {
   formProblem,

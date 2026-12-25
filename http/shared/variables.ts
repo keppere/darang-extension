@@ -136,14 +136,14 @@ export function createVariableScope(sources: VariableSources): VariableScope {
 
 export type TemplatePart = { kind: 'text'; text: string } | { kind: 'variable'; name: string };
 
-/** The length limit keeps a long run of braces from being searched again at every one of them. */
-const REFERENCE = /\{\{([^{}\r\n]{1,200})\}\}/g;
+/** `{{name}}`. The length limit keeps a long run of braces from being searched again at every one of them. */
+export const VARIABLE_REFERENCE = /\{\{([^{}\r\n]{1,200})\}\}/g;
 
 /** Cuts a template at its `{{name}}` references. Braces that hold no name are text. */
 export function parseTemplate(template: string): TemplatePart[] {
   const parts: TemplatePart[] = [];
   let position = 0;
-  for (const match of template.matchAll(REFERENCE)) {
+  for (const match of template.matchAll(VARIABLE_REFERENCE)) {
     const name = match[1].trim();
     if (name === '') continue;
     if (match.index > position) {
@@ -159,7 +159,7 @@ export function parseTemplate(template: string): TemplatePart[] {
 /** Gives references another name, all at once: two names can swap. References `names` does not hold stay as they are. */
 export function renameReferences(template: string, names: ReadonlyMap<string, string>): string {
   if (!template.includes('{{')) return template;
-  return template.replace(REFERENCE, (reference, name: string) => {
+  return template.replace(VARIABLE_REFERENCE, (reference, name: string) => {
     const next = names.get(name.trim());
     return next === undefined ? reference : `{{${next}}}`;
   });

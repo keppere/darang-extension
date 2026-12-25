@@ -1,4 +1,5 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
+import type { HttpRequestTemplate } from '../shared/collection.types';
 import type { HttpEnvironment, SecretValue } from '../shared/environment';
 import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
 import { fillProblemText } from '../shared/fillProblemText';
@@ -83,20 +84,28 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     };
   }
 
-  async function run(sending: HttpSendRequest, turn: Turn): Promise<FinalOutcome> {
-    const { requestId } = sending;
-    const { opened, scope, request } = await open(sending);
-    turn.signal.throwIfAborted();
+  /** The files of a body, and the certificates of an environment, that nobody picked here. */
+  function fileProblems(
+    requestId: string | undefined,
+    body: HttpRequestTemplate['body'],
+    opened: OpenEnvironment | undefined
+  ): RequestProblem[] {
     const granted = requestId ? deps.grantedFiles.ofRequest(requestId) : [];
-    const problems = ungrantedFiles(request.body, granted).map((path): RequestProblem => ({
+    const ofBody = ungrantedFiles(body, granted).map((path): RequestProblem => ({
       kind: 'file-not-picked',
       path,
       place: 'body'
     }));
-    if (opened) {
-      const picked = deps.grantedFiles.ofEnvironment(opened.id);
-      problems.push(...certificateProblems(opened.environment.network, picked));
-    }
+    if (!opened) return ofBody;
+    const picked = deps.grantedFiles.ofEnvironment(opened.id);
+    return [...ofBody, ...certificateProblems(opened.environment.network, picked)];
+  }
+
+  async function run(sending: HttpSendRequest, turn: Turn): Promise<FinalOutcome> {
+    const { requestId } = sending;
+    const { opened, scope, request } = await open(sending);
+    turn.signal.throwIfAborted();
+    const problems = fileProblems(requestId, request.body, opened);
     const signIn = tokenSignInOf(request);
     // Everything else must be right before a token is asked for.
     const checked = prepareRequest(request, scope, signIn && PLACEHOLDER_TOKEN);
@@ -176,7 +185,9 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       const { opened, scope, request } = await open(previewed);
       const token = tokenSignInOf(request) && PLACEHOLDER_TOKEN;
       const prepared = prepareRequest(request, scope, token);
-      if (!prepared.ok) return { ok: false, problems: prepared.problems };
+      const problems = fileProblems(previewed.requestId, request.body, opened);
+      if (!prepared.ok) return { ok: false, problems: [...prepared.problems, ...problems] };
+      if (problems.length > 0) return { ok: false, problems };
       const { method, url, origin, headers, body } = prepared.request;
       const names = secretNamesIn(
         url,

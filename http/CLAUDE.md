@@ -1,7 +1,8 @@
 # extensions/http/ — the HTTP client
 
 A connection kind, `http`: an environment (base URL, variables, secrets), and an engine that sends requests. And a document kind,
-`http-collection`: folders and requests, synced as text like any document. The request editor and sending from it come next.
+`http-collection`: folders and requests, synced as text like any document, edited and sent from
+their tabs.
 
 ## Layout
 
@@ -20,7 +21,10 @@ A connection kind, `http`: an environment (base URL, variables, secrets), and an
   `shared/collectionTree.ts` the rows of its tree and where a drop goes.
 - `renderer/collections/` is the collection in the window: `collections.store.ts` (the open ones, by document id), `collectionSync.ts`
   (loads and follows the stored documents), `collectionAutosave.ts`, `collectionTabs.ts`, `collectionViews.store.ts` (this device's
-  choices) and the tree. `renderer/request/RequestPane.tsx` is one request, in the collection's tab or its own.
+  choices) and the tree.
+- `renderer/request/` is one request: `RequestPane.tsx` (in the collection's tab or its own), a file per section, `sends.store.ts` (what
+  runs and what it brought), `heldCredentials.store.ts`, `usePreview.ts` (what is wrong, asked of main while the user types) and `scratch.ts`
+  (requests in no collection). `renderer/signIn/` is the sign-in of a request, folder, collection or environment.
 - `shared/route.ts` has the route of an environment (an SSH host or a cluster), `main/tunnelDesk.ts` borrows its tunnels of the host,
   and `main/engine/tunnels.ts` is the worker's side of that.
 - `shared/transfer/` reads and writes files: `importFormats.ts` is the table of formats (a new one is a new row), `importDraft.ts` what the
@@ -75,4 +79,9 @@ A connection kind, `http`: an environment (base URL, variables, secrets), and an
 - A name an import refers to and does not define is the reader's: no secret moved out of it takes that name.
 - Main reads a file for an import only from its own dialog; the window sends text, never a path. A cURL command with values is filled in
   and copied by main.
+- **A credential typed into a collection is not in it.** `heldCredentials.store.ts` keeps it in memory until it is a secret of the
+  environment and the field a reference; Send does that first, and sends nothing without an environment. Change a sign-in or a header only
+  through `changeSignIn`, `changeCredential` and `changeHeaders`. A credential that is in the document already is left there, with a warning,
+  until the user makes it a secret.
+- The URL field shows the URL and `params` as one (`shared/urlParams.ts`). A pair that would not be sent as it is written stays in the URL.
 - No other API client's product name in code, UI text, tests or fixtures.

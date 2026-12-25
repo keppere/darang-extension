@@ -72,6 +72,7 @@ export function createTransfers({
       baseUrl: saved.baseUrl,
       variables: saved.variables,
       allowedOrigins: [],
+      asksBeforeChanges: true,
       secrets: saved.secrets.map(secret => ({ id: randomUUID(), ...secret })),
       removedSecretIds: [],
       network: networkFormOf(DEFAULT_NETWORK)
