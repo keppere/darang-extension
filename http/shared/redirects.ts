@@ -18,6 +18,8 @@ export interface HopRequest {
   headers: readonly OutgoingHeader[];
   body?: BodySummary;
   usesClientCertificate: boolean;
+  /** Names of values that may be in what it carries on, where no mark says so. */
+  mayHold?: readonly string[];
   /** A signature proves the key it was made with, so it goes no further than the origin that was approved for it. */
   signature?: 'header' | 'query';
 }
@@ -116,7 +118,8 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
 
   const sent = new Set([
     ...secretNamesIn(url, ...headers.map(header => header.value)),
-    ...(body?.secrets ?? [])
+    ...(body?.secrets ?? []),
+    ...(isNewOrigin ? (request.mayHold ?? []) : [])
   ]);
   const secrets = secretsToApprove(origin, [...sent], trust);
   const sendsFiles = isNewOrigin && body?.hasFiles === true && filesNeedApproval(origin, trust);
@@ -129,6 +132,7 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
       url,
       headers,
       body,
+      mayHold: request.mayHold,
       usesClientCertificate: request.usesClientCertificate && !isNewOrigin,
       signature: isNewOrigin ? undefined : request.signature
     },

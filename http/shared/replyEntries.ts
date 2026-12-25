@@ -7,6 +7,8 @@ import type {
   HttpCapture,
   HttpCheck,
   HttpExample,
+  HttpScript,
+  HttpScripts,
   StatusOperator
 } from './collection.types';
 import { assignIds, readFields, readOptionalText, readRecords, readText } from './fieldReader';
@@ -126,6 +128,14 @@ export function readCaptures(value: unknown): HttpCapture[] {
         return unsupported(id, record);
     }
   });
+}
+
+const readScript = (value: unknown): HttpScript | undefined =>
+  isRecord(value) ? { ...value, text: readText(value.text) } : undefined;
+
+export function readScripts(value: unknown): HttpScripts {
+  const scripts = isRecord(value) ? value : {};
+  return { ...scripts, before: readScript(scripts.before), after: readScript(scripts.after) };
 }
 
 const readStatus = (value: unknown): number =>

@@ -27,7 +27,9 @@ export const httpMain = defineMainExtension({
       import('./folder/folderHandlers')
     ]);
     const engine = createMainEngine(ctx);
-    const { cancelAll, runner } = registerHttpHandlers(ctx.ipc, engine);
+    const { cancelAll, runner } = registerHttpHandlers(ctx.ipc, engine, () =>
+      ctx.workers.fork('http-scripts-worker')
+    );
     registerFolderHandlers(ctx.ipc, engine);
     ctx.ai.registerAccess('http', id =>
       openHttpAccess({ listEnvironments, runner, discard: engine.discard }, id)

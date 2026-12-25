@@ -38,6 +38,16 @@ export const HTTP_LOCAL_TABLES: readonly LocalTableDef[] = [
     purgeWithConnection: { column: 'environmentId', userScoped: true }
   },
   {
+    // The scripts that may run on this device, by the SHA-256 of their text, never synced: a script that arrives in a
+    // collection, or is changed there, is somebody else's until the user allows it here.
+    name: 'http_allowed_scripts',
+    ddl: `
+      CREATE TABLE IF NOT EXISTS http_allowed_scripts (
+        hash      TEXT PRIMARY KEY,
+        allowedAt TEXT NOT NULL
+      );`
+  },
+  {
     // The folder of this device a collection is kept in as files, never synced. The base is the document as both sides
     // had it at the last write or read, as plain text like the document itself.
     name: 'http_folder_links',

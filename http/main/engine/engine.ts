@@ -82,6 +82,10 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return store().readBytes(call.params.replyId, call.params.maxBytes);
       case 'read-raw':
         return store().readRaw(call.params.replyId);
+      case 'read-text':
+        return store().readWholeText(call.params.replyId);
+      case 'hide-in-body':
+        return store().hide(call.params.replyId, call.params.secrets);
       case 'copy':
         return store().copyTo(call.params.replyId, call.params.destination);
       case 'cookies':

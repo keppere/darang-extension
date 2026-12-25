@@ -21,10 +21,10 @@ export const methodProblem = (method: string): string | undefined =>
     : `A method is one word of at most ${SCRIPT_LIMITS.method} characters.`;
 
 export function urlProblem(url: string): string | undefined {
-  if (url.trim() === '') return 'The URL is empty.';
   if (url.length > SCRIPT_LIMITS.url) {
     return `A URL has at most ${count(SCRIPT_LIMITS.url)} characters.`;
   }
+  if (url.trim() === '') return 'The URL is empty.';
   return CONTROL_CHARACTER.test(url) || LONE_SURROGATE.test(url)
     ? 'The URL holds a character that cannot be sent.'
     : undefined;

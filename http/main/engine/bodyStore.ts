@@ -16,14 +16,18 @@ import { formatBody, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
 import type { BodyIndexStep, BodySearchStep } from '@ext/http/shared/bodyRows';
 import { filterJson, JsonPathError } from '@ext/http/shared/jsonPath';
 import { tableOf, type HttpReplyTable } from '@ext/http/shared/replyTable';
-import { plainText } from '@ext/http/shared/markedText';
+import type { SecretValue } from '@ext/http/shared/environment';
+import { plainText, withSpans } from '@ext/http/shared/markedText';
+import { createSecretFinder } from '@ext/http/shared/secretFinder';
 import { bestEffort } from '@shared/utils/async';
 import type { Logger } from '@shared/utils/logger';
 import type { HttpBodyPart, HttpBodyView, HttpOpenedBodyView } from '@ext/http/shared/send.types';
 import { indexPages, searchPages } from './bodyPages';
-import { readMaskedPart, type TextFile } from './maskedPart';
+import { longestSecretBytes, readMaskedPart, type TextFile } from './maskedPart';
 import type { ContentKind } from './contentKind';
 
+/** What a reply brings along of its text. */
+export const FIRST_PART_BYTES = 1024 * 1024;
 const MAX_REPLIES = 100;
 const MAX_TOTAL_BYTES = 2 * 1024 ** 3;
 
@@ -293,6 +297,26 @@ export class BodyStore {
   async readWritten(replyId: string): Promise<Uint8Array> {
     const chunks = this.inMemory.get(replyId);
     return chunks ? Buffer.concat(chunks) : readFile(this.pathOf(replyId));
+  }
+
+  /** The text with its secrets. */
+  async readWholeText(replyId: string): Promise<string> {
+    const { charset } = this.textOf(replyId);
+    return new TextDecoder(charset).decode(await this.readRaw(replyId));
+  }
+
+  /** Hides more in a text that nobody was shown yet: what was read before is not taken back. */
+  async hide(replyId: string, secrets: readonly SecretValue[]): Promise<HttpBodyPart> {
+    const body = this.find(replyId);
+    const { findSecrets, longestSecret } = body.text;
+    const findMore = createSecretFinder(secrets);
+    body.text = {
+      ...body.text,
+      findSecrets: text =>
+        withSpans(text, [...findSecrets(text).secrets, ...findMore(text).secrets]),
+      longestSecret: Math.max(longestSecret, longestSecretBytes(secrets))
+    };
+    return this.readText(replyId, 0, FIRST_PART_BYTES);
   }
 
   async copyTo(replyId: string, destination: string): Promise<void> {

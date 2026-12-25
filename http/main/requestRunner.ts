@@ -8,7 +8,6 @@ import {
   type SecretValue
 } from '../shared/environment';
 import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
-import { fillProblemText } from '../shared/fillProblemText';
 import { maskHeader } from '../shared/headers';
 import {
   maskMarked,
@@ -24,6 +23,7 @@ import { DEFAULT_REPLY_BYTES, MAX_REPLY_BYTES, MIN_REPLY_BYTES } from '../shared
 import type {
   HttpAnswer,
   HttpPreview,
+  HttpScriptReport,
   HttpSendOutcome,
   HttpSendRequest,
   RequestProblem,
@@ -37,28 +37,30 @@ import { withDatabaseChecks, type RunReadOnlyQuery } from './checks/databaseChec
 import { Conversations, type Turn } from './conversations';
 import type { EngineClient } from './engineClient';
 import type { FinalOutcome, OpenEnvironment, SendThroughEngine } from './exchange';
+import type { ScriptHeader } from '../shared/scripts/script.types';
+import { isBlankScript, scriptTextsOf } from '../shared/scripts/scriptTexts';
 import type { RequestHistory } from './requestHistory';
+import type { ScriptClient } from './scripts/scriptClient';
+import { SendScripts } from './scripts/scriptedSend';
 import { ACCESS_TOKEN, effectiveAuth, type SignIns } from './signIn';
-
-const TEST_TIMEOUT_MS = 15_000;
-/** A test looks at the status only. */
-const MAX_TEST_BYTES = 64 * 1024;
+import { testEnvironment } from './testEnvironment';
+import { withReply } from './withReply';
 
 /** Stands for a token while a request is checked or shown. */
 const PLACEHOLDER_TOKEN = secretText('token', ACCESS_TOKEN);
 
-const NOBODY_TO_ASK: Turn = {
-  signal: new AbortController().signal,
-  ask: async () => ({ isAllowed: false })
-};
-
 export interface RequestRunnerDeps {
-  engine: Pick<EngineClient, 'discard'>;
+  engine: Pick<EngineClient, 'call' | 'discard'>;
   sendThroughEngine: SendThroughEngine;
   signIns: Pick<SignIns, 'accessToken'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
   history: RequestHistory;
-  captured: Pick<CapturedValues, 'valuesOf' | 'secretsOf'>;
+  captured: Pick<CapturedValues, 'valuesOf' | 'secretsOf' | 'keep' | 'remove'>;
+  /** The scripts of one collection run in a process of their own. */
+  scripts: {
+    clientOf(ownerId: string): Pick<ScriptClient, 'run'>;
+    isAllowed(text: string): boolean;
+  };
   /** Asks a saved connection, for the checks that look into a database. */
   runQuery: RunReadOnlyQuery;
   /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
@@ -92,6 +94,8 @@ export interface UnattendedSend {
 
 /** One request of a run. */
 export interface SendInRun {
+  /** From 1. */
+  iteration?: number;
   turn: Turn;
   /** As it was when the run began: what the user agreed to is what is sent. */
   opened: OpenEnvironment | undefined;
@@ -145,7 +149,8 @@ const capturedAmong = (
 
 function shownRequest(
   { method, url, origin, headers, body, signing }: PreparedRequest,
-  opened: OpenEnvironment | undefined
+  opened: OpenEnvironment | undefined,
+  mayHold: readonly string[] = []
 ): ShownRequest {
   const names = secretNamesIn(url, ...headers.map(({ value }) => value), ...textsOf(body ?? []));
   return {
@@ -159,9 +164,17 @@ function shownRequest(
         : [])
     ],
     body: body && shownBody(body),
-    secrets: [...new Set([...names, ...(signing?.secrets ?? [])])],
+    secrets: [...new Set([...names, ...(signing?.secrets ?? []), ...mayHold])],
     goesToKnownOrigin: opened !== undefined && allowedOriginsOf(opened.environment).has(origin)
   };
+}
+
+/** With what the scripts wrote, where any ran. */
+function withReports(outcome: FinalOutcome, reports: readonly HttpScriptReport[]): FinalOutcome {
+  if (reports.length === 0) return outcome;
+  const scripts = [...reports];
+  if (outcome.kind === 'failed') return { ...outcome, scripts };
+  return outcome.kind === 'reply' ? { ...outcome, reply: { ...outcome.reply, scripts } } : outcome;
 }
 
 /** Of a request that was sent with a token. */
@@ -170,17 +183,20 @@ const withRefusedSignIn = (outcome: FinalOutcome): FinalOutcome =>
     ? { ...outcome, reply: { ...outcome.reply, isSignInRefused: true } }
     : outcome;
 
-type KeptValues = RequestRunnerDeps['captured'];
+type KeptValues = Pick<CapturedValues, 'valuesOf' | 'secretsOf'>;
 
 function scopeOf(
   kept: KeptValues,
   opened: OpenEnvironment | undefined,
   variables: HttpSendRequest['collectionVariables'],
-  inRun?: SendInRun
+  inRun?: SendInRun,
+  /** Set by scripts of this send, and kept nowhere else. */
+  own: ReadonlyMap<string, string> = new Map()
 ): VariableScope {
   return createVariableScope({
-    run: inRun?.row,
-    captured: opened && kept.valuesOf(opened.id),
+    // Without an environment, nothing a script could read is a secret, and neither is what it sets.
+    run: opened ? inRun?.row : new Map([...own, ...(inRun?.row ?? [])]),
+    captured: opened && new Map([...kept.valuesOf(opened.id), ...own]),
     environment: opened?.environment,
     collection: { variables }
   });
@@ -245,16 +261,46 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     turn: Turn,
     { chooseFile, approve, isRecorded = true, inRun }: RunOptions = {}
   ): Promise<FinalOutcome> {
-    const { requestId } = sending;
-    const { opened, scope, request } = await open(sending, inRun);
+    const { requestId, collectionVariables, scripts = {} } = sending;
+    if (!scriptTextsOf(scripts).every(deps.scripts.isAllowed)) {
+      return { kind: 'scripts-not-allowed' };
+    }
+    const { opened, request: template } = await open(sending, inRun);
     turn.signal.throwIfAborted();
+    const moreSecrets: SecretValue[] = [];
+    const sendScripts = new SendScripts(
+      {
+        scripts,
+        opened,
+        collectionVariables,
+        name: sending.name,
+        iteration: inRun?.iteration,
+        row: inRun?.row,
+        moreSecrets,
+        keepsVariables: approve === undefined,
+        scopeWith: own => scopeOf(deps.captured, opened, collectionVariables, inRun, own),
+        signal: turn.signal
+      },
+      {
+        client: deps.scripts.clientOf(sending.collectionId ?? requestId ?? ''),
+        captured: deps.captured,
+        engine: deps.engine
+      }
+    );
+    const before = await sendScripts.before(template);
+    turn.signal.throwIfAborted();
+    if (!before.ok) {
+      return { kind: 'failed', message: before.failure, hops: [], scripts: sendScripts.reports };
+    }
+    const { request, scope } = before;
     const problems = fileProblems(requestId, request.body, opened);
     const signIn = tokenSignInOf(request);
     // Everything else must be right before a token is asked for.
     const checked = prepareRequest(request, scope, signIn && PLACEHOLDER_TOKEN);
     if (!checked.ok) return { kind: 'problems', problems: [...checked.problems, ...problems] };
     if (problems.length > 0) return { kind: 'problems', problems };
-    const shown = approve && shownRequest(checked.request, opened);
+    const toApprove = sendScripts.marked(checked.request);
+    const shown = approve && shownRequest(toApprove.request, opened, toApprove.mayHold);
     if (shown && !(await approve(shown))) return { kind: 'cancelled' };
     turn.signal.throwIfAborted();
 
@@ -264,7 +310,6 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
 
     const recordEnd = isRecorded && !inRun ? deps.history.start(sending) : undefined;
     let accessToken: MarkedText | undefined;
-    const moreSecrets: SecretValue[] = [];
     if (signIn) {
       const outcome = await deps.signIns.accessToken({ auth: signIn, opened, scope }, turn);
       if (outcome.kind === 'failed') return { kind: 'failed', message: outcome.message, hops: [] };
@@ -275,9 +320,12 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     }
     const prepared = signIn ? prepareRequest(request, scope, accessToken) : checked;
     if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
+    const marked = sendScripts.marked(prepared.request);
+    let headers: readonly ScriptHeader[] = [];
     const outcome = await deps.sendThroughEngine(
       {
-        request: prepared.request,
+        ...marked,
+        takeHeaders: isBlankScript(scripts.after?.text) ? undefined : taken => (headers = taken),
         settings: request.settings,
         opened,
         // Only where the user knows that they go: the card for another server does not name them.
@@ -289,25 +337,30 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
           MAX_REPLY_BYTES
         ),
         downloadTo,
-        moreSecrets,
+        moreSecrets: [...moreSecrets, ...sendScripts.unsavedSecrets()],
         checks: sending.checks && prepareChecks(sending.checks, scope),
         captures:
           sending.captures &&
           prepareCaptures(sending.captures, {
             environment: opened?.environment,
-            collectionVariables: sending.collectionVariables
+            collectionVariables
           }),
         name: sending.name
       },
       turn
     );
     await recordEnd?.(outcome);
+    const scripted = await withReply(
+      withReports(outcome, sendScripts.reports),
+      reply => sendScripts.after(before, reply, headers),
+      { signal: turn.signal, discard: deps.engine.discard }
+    );
     const checkedOutcome = await withDatabaseChecks(
-      outcome,
+      withReports(scripted, sendScripts.reports),
       // Only for a user who looks: nobody agreed to a query of an unattended request.
       (approve === undefined && sending.checks) || [],
       () => ({
-        scope: scopeOf(deps.captured, opened, sending.collectionVariables, inRun),
+        scope: sendScripts.scope(),
         ...secretsOf(deps.captured, opened, moreSecrets),
         signal: turn.signal
       }),
@@ -353,35 +406,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     cancel: sendId => sends.cancel(sendId),
     cancelAll: () => sends.cancelAll(),
 
-    async test(environment, grantedFiles) {
-      const template = { method: 'GET', url: '{{baseUrl}}', params: [], headers: [] };
-      if (environment.baseUrl === '') return { success: false, error: 'Enter a base URL to test.' };
-      const prepared = prepareRequest(template, createVariableScope({ environment }));
-      const [problem] = prepared.ok
-        ? certificateProblems(environment.network, grantedFiles)
-        : prepared.problems;
-      if (problem) return { success: false, error: fillProblemText(problem) };
-      if (!prepared.ok) return { success: false, error: 'This environment cannot be tested.' };
-      const outcome = await deps.sendThroughEngine(
-        {
-          request: prepared.request,
-          settings: { timeoutMs: TEST_TIMEOUT_MS, followRedirects: false },
-          opened: { id: '', environment },
-          usesCookies: false,
-          maxBodyBytes: MAX_TEST_BYTES
-        },
-        NOBODY_TO_ASK
-      );
-      if (outcome.kind === 'failed') return { success: false, error: outcome.message };
-      if (outcome.kind !== 'reply') return { success: false, error: 'The test did not finish.' };
-      const { replyId, status, statusText, timings } = outcome.reply;
-      deps.engine.discard([replyId]);
-      return {
-        success: true,
-        latencyMs: Math.round(timings.total),
-        note: `The server answered ${`${status} ${statusText}`.trim()}.`
-      };
-    },
+    test: (environment, grantedFiles) => testEnvironment(environment, grantedFiles, deps),
 
     async preview(previewed) {
       const { opened, captured, scope, request } = await open(previewed);

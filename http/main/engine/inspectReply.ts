@@ -3,6 +3,7 @@ import { captureValues } from '@ext/http/shared/checks/captureValues';
 import { evaluateChecks } from '@ext/http/shared/checks/evaluateChecks';
 import { readReplyJson, type ReplyJson } from '@ext/http/shared/checks/replyJson';
 import type { SecretValue } from '@ext/http/shared/environment';
+import type { ScriptHeader } from '@ext/http/shared/scripts/script.types';
 import type { HttpReply } from '@ext/http/shared/send.types';
 import type { ReplyHead } from './hop';
 import type { KnownSecrets } from './knownSecrets';
@@ -27,6 +28,9 @@ const headerPairs = ({ rawHeaders }: ReplyHead): [string, string][] => {
   }
   return pairs;
 };
+
+export const headersAsTheyCame = (head: ReplyHead): ScriptHeader[] =>
+  headerPairs(head).map(([name, value]) => ({ name, value }));
 
 /** Only a whole body: in a part of one, a value that is not there may still have been sent. */
 async function readJson({ size, charset, problem, read }: WrittenBody): Promise<ReplyJson> {

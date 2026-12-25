@@ -6,6 +6,7 @@ import type { FolderPick, FolderPlan } from '@ext/http/shared/folder/folder.type
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
 import type { HttpReplyTable } from '@ext/http/shared/replyTable';
 import type { ParsedRows } from '@ext/http/shared/run/dataFile';
+import type { ScriptHeader } from '@ext/http/shared/scripts/script.types';
 import type { HttpRoute } from '@ext/http/shared/route';
 import type {
   HttpBodyPart,
@@ -22,10 +23,14 @@ import type { OfferedEnvironment } from '@ext/http/shared/transfer/importFormats
 import type { ImportedEnvironment } from '@ext/http/shared/transfer/importResult';
 import type { CollectionText, PlanFolderParams } from '../folder/folderDesk';
 
-/** What a send ends in. The captured values are for main alone, which takes them out before it answers the window. */
+/** What a send ends in. The values and headers as they came are for main alone, which takes them out for the window. */
 export type EngineOutcome =
-  | Exclude<HttpSendOutcome, { kind: 'reply' }>
-  | (Extract<HttpSendOutcome, { kind: 'reply' }> & { capturedValues?: readonly SecretValue[] });
+  | Exclude<HttpSendOutcome, { kind: 'reply' | 'scripts-not-allowed' }>
+  | (Extract<HttpSendOutcome, { kind: 'reply' }> & {
+      capturedValues?: readonly SecretValue[];
+      /** As they came, for a script. */
+      rawHeaders?: ScriptHeader[];
+    });
 
 /** Everything one send needs. It holds secrets: it goes from main to the worker and nowhere else. */
 export interface EngineRequest {
@@ -46,6 +51,13 @@ export interface EngineRequest {
   /** What to look at in the reply, and what to take from it. */
   checks?: readonly PreparedCheck[];
   captures?: readonly PreparedCapture[];
+  /**
+   * Names of values that a script could read and may have put in, in a form nobody recognizes. They count as sent
+   * wherever this request goes.
+   */
+  mayHold?: readonly string[];
+  /** Whether main gets the headers of the reply as they came. */
+  givesHeaders?: boolean;
   /** The `User-Agent` of a request that sets none. */
   userAgent: string;
 }
@@ -76,6 +88,13 @@ export interface EngineCalls {
   'read-bytes': { params: { replyId: string; maxBytes: number }; result: Uint8Array };
   /** A whole reply with its secrets, for main alone. The caller limited its size when it sent the request. */
   'read-raw': { params: { replyId: string }; result: Uint8Array };
+  /** The whole text of a reply with its secrets, for main alone. */
+  'read-text': { params: { replyId: string }; result: string };
+  /** From here on these are secrets in the body of that reply too. Answers with its start. */
+  'hide-in-body': {
+    params: { replyId: string; secrets: readonly SecretValue[] };
+    result: HttpBodyPart;
+  };
   copy: { params: { replyId: string; destination: string }; result: void };
   cookies: { params: { jarId: string }; result: CookieSummary[] };
   /** `undefined` when the cookie is gone. */

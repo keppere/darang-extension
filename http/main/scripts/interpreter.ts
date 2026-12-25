@@ -138,6 +138,9 @@ function runToEnd(
   return {};
 }
 
+const isFull = (memory: WebAssembly.Memory): boolean =>
+  memory.buffer.byteLength > SCRIPT_LIMITS.memoryBytes * 0.9;
+
 /** The first line of the user's own code in a stack. The script can write that text, so it is only ever a number. */
 function lineIn(stack: string, code: string): number | undefined {
   const line = Number(/\(?script\.js:(\d{1,7}):\d+\)?$/m.exec(stack)?.[1]);
@@ -198,9 +201,7 @@ export async function createScriptRunner(
         scope.manage(context.callFunction(explain, context.undefined, thrown));
         const { text = UNKNOWN_FAILURE, stack = '' } = host.explained() ?? {};
         // With no memory left for an error, the interpreter throws `null`, or cannot explain what it threw.
-        const isOutOfMemory =
-          memory.buffer.byteLength > SCRIPT_LIMITS.memoryBytes * 0.9 &&
-          (text === 'null' || text === UNKNOWN_FAILURE);
+        const isOutOfMemory = isFull(memory) && (text === 'null' || text === UNKNOWN_FAILURE);
         const line = lineIn(stack, code);
         outcome = {
           status: 'failed',
@@ -215,9 +216,15 @@ export async function createScriptRunner(
     } catch (err) {
       // What is left of this instance cannot be used, not even to put it away. A RangeError is the stack of the engine
       // around the interpreter, which a script or its data can use up.
-      if (!(err instanceof RangeError)) log.error('the interpreter of scripts broke', err);
-      const message = err instanceof RangeError ? TOO_DEEP : BROKEN;
-      return { status: 'failed', message, ...host.record() };
+      if (err instanceof RangeError) {
+        return { status: 'failed', message: TOO_DEEP, ...host.record() };
+      }
+      // The interpreter does not look after every allocation, and one that fails then breaks it.
+      if (err instanceof WebAssembly.RuntimeError && isFull(memory)) {
+        return { status: 'failed', message: OUT_OF_MEMORY, ...host.record() };
+      }
+      log.error('the interpreter of scripts broke', err);
+      return { status: 'failed', message: BROKEN, ...host.record() };
     }
 
     // What still waits to run holds on to the context, which then cannot be put away.

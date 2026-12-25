@@ -18,7 +18,7 @@ import { verdictOf } from '@ext/http/shared/run/verdict';
 import type { HttpAsk, HttpReply } from '@ext/http/shared/send.types';
 import type { Answer } from '../conversations';
 import type { FinalOutcome, OpenEnvironment } from '../exchange';
-import type { RequestRunner } from '../requestRunner';
+import type { RequestRunner, SendInRun } from '../requestRunner';
 import { RunApprovals } from './runApprovals';
 
 /** Characters of all failures and notes. A long run would otherwise fill the memory. */
@@ -120,7 +120,7 @@ export class CollectionRun {
       const row = rows && new Map(rows.columns.map((column, at) => [column, values?.[at]]));
       for (const [index, request] of start.requests.entries()) {
         if (pauseMs > 0 && this.entries.length > 0) await sleep(pauseMs, signal);
-        const outcome = await this.send(request, row);
+        const outcome = await this.send(request, { row, iteration });
         this.add(outcome, request, { iteration, request: index });
         if (stopsAtFailure && this.totals.failed > 0) {
           return this.entries.length < this.totals.planned ? 'stopped' : 'finished';
@@ -131,8 +131,8 @@ export class CollectionRun {
   }
 
   private async send(
-    { id, name, request, checks, captures }: HttpRunRequest,
-    row: ReadonlyMap<string, string | undefined> | undefined
+    { id, name, request, checks, captures, scripts }: HttpRunRequest,
+    { row, iteration }: { row: SendInRun['row']; iteration: number }
   ): Promise<FinalOutcome> {
     const { signal } = this.controller;
     signal.throwIfAborted();
@@ -145,6 +145,7 @@ export class CollectionRun {
         request,
         checks,
         captures,
+        scripts,
         collectionId,
         collectionVariables,
         maxBodyBytes
@@ -153,7 +154,8 @@ export class CollectionRun {
         turn: { signal, ask: ask => this.ask(ask) },
         // A copy: remembering an address changes it.
         opened: opened && { ...opened },
-        row
+        row,
+        iteration: iteration + 1
       }
     );
     try {

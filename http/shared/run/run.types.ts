@@ -1,5 +1,6 @@
 import type {
   HttpCapture,
+  HttpScripts,
   HttpCheck,
   HttpRequestTemplate,
   HttpVariable
@@ -44,6 +45,7 @@ export interface HttpRunRequest {
   request: HttpRequestTemplate;
   checks?: HttpCheck[];
   captures?: HttpCapture[];
+  scripts?: HttpScripts;
 }
 
 export interface HttpRunOptions {

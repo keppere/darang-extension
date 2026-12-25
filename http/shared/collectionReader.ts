@@ -9,7 +9,7 @@ import type {
   HttpRequestTemplate
 } from './collection.types';
 import { assignIds, readFields, readOptionalText, readRecords, readText } from './fieldReader';
-import { readCaptures, readChecks, readExamples } from './replyEntries';
+import { readCaptures, readChecks, readExamples, readScripts } from './replyEntries';
 import { JWT_ALGORITHMS, OAUTH1_SIGNATURE_METHODS } from './signing';
 
 const UNTITLED = 'Untitled';
@@ -232,6 +232,7 @@ export function readItems(value: unknown): HttpItem[] {
           // Left out where they are absent: a document from before they existed is not a damaged one.
           checks: record.checks === undefined ? undefined : readChecks(record.checks),
           captures: record.captures === undefined ? undefined : readCaptures(record.captures),
+          scripts: record.scripts === undefined ? undefined : readScripts(record.scripts),
           examples: record.examples === undefined ? undefined : readExamples(record.examples)
         };
       default:

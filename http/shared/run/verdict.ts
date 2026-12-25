@@ -1,3 +1,4 @@
+import { NOT_ALLOWED_TEXT } from '@ext/http/shared/scripts/scriptTexts';
 import type { HttpRequestTemplate } from '../collection.types';
 import { fillProblemText } from '../fillProblemText';
 import { historyTemplate, historyUrl } from '../historyTemplate';
@@ -46,6 +47,8 @@ export function verdictOf(
         timeMs: outcome.hops.length > 0 ? totalTimeOf(outcome.hops) : undefined,
         failure: noReply(outcome.message, outcome.hops)
       };
+    case 'scripts-not-allowed':
+      return { failure: noReply(`Nothing was sent. ${NOT_ALLOWED_TEXT}`) };
     case 'cancelled':
       return { failure: noReply('The request was stopped.') };
     case 'reply':
@@ -54,13 +57,14 @@ export function verdictOf(
       return outcome satisfies never;
   }
 
-  const { status, hops, body, checks, captured = [] } = outcome.reply;
+  const { status, hops, body, checks, captured = [], scripts = [] } = outcome.reply;
   const failedChecks = (checks ?? []).filter(({ isPassed }) => !isPassed);
-  const notes = captured.flatMap(({ variable, problem }) =>
-    problem === undefined
-      ? []
-      : [cut(`${variable || 'A value'} was not saved: ${problem}`, MAX_MESSAGE)]
-  );
+  const notes = [
+    ...captured.flatMap(({ variable, problem }) =>
+      problem === undefined ? [] : [`${variable || 'A value'} was not saved: ${problem}`]
+    ),
+    ...scripts.flatMap(({ notes }) => notes)
+  ].map(note => cut(note, MAX_MESSAGE));
   const failure = (): HttpRunFailure | undefined => {
     const failed = failedChecks.length > 0 ? failedChecks : undefined;
     if (body.problem?.kind === 'incomplete') {

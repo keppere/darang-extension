@@ -30,7 +30,7 @@ import { ACCEPTED_ENCODINGS } from './decodeBody';
 import { HopSigner, type SignedHop } from './hopSigner';
 import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
 import { openNetwork } from './network';
-import { inspectReply } from './inspectReply';
+import { headersAsTheyCame, inspectReply } from './inspectReply';
 import { KnownSecrets } from './knownSecrets';
 import type { EngineOutcome, EngineRequest } from './protocol';
 import { keepBody, type KeptBody } from './replyBody';
@@ -206,6 +206,7 @@ async function exchange(
       secrets: secretNamesIn(...textsOf(request.body)),
       hasFiles: request.body.some(({ kind }) => kind === 'file')
     },
+    mayHold: sending.mayHold,
     // It tells who the user is, so it goes only where the environment's secrets may.
     usesClientCertificate:
       connection.network.clientCertificate !== undefined && allowedOrigins.includes(request.origin),
@@ -214,7 +215,8 @@ async function exchange(
   const names = [
     ...secretNamesIn(hop.url, ...hop.headers.map(({ value }) => value)),
     ...(hop.body?.secrets ?? []),
-    ...(request.signing?.secrets ?? [])
+    ...(request.signing?.secrets ?? []),
+    ...(sending.mayHold ?? [])
   ];
   const unapproved = secretsToApprove(request.origin, [...new Set(names)], trust);
   if (unapproved.length > 0) {
@@ -339,6 +341,7 @@ async function exchange(
       return {
         kind: 'reply',
         capturedValues,
+        rawHeaders: sending.givesHeaders ? headersAsTheyCame(head) : undefined,
         reply: {
           ...inspected,
           ...value.kept,

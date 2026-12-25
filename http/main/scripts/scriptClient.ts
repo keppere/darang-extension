@@ -31,6 +31,7 @@ const IDLE_MS = 60_000;
 
 interface Job {
   input: ScriptInput;
+  signal?: AbortSignal;
   resolve(outcome: ScriptOutcome): void;
   reject(reason: unknown): void;
 }
@@ -102,7 +103,12 @@ export function createScriptClient({ fork, log }: ScriptClientDeps): ScriptClien
         `The script was stopped: it ran for more than ${SCRIPT_LIMITS.timeMs / 1000} seconds.`
       );
     });
-    child.postMessage(input);
+    try {
+      child.postMessage(input);
+    } catch (err) {
+      log.error('a script could not be handed over', err);
+      killAndFail('The script could not be run. Try again.');
+    }
   }
 
   function onMessage(from: ScriptProcess, message: unknown): void {
@@ -138,13 +144,19 @@ export function createScriptClient({ fork, log }: ScriptClientDeps): ScriptClien
       log.warn('the script process ended', { code });
       if (current) finish(failure('The process that runs scripts ended. Try again.'));
     });
+    // Ending one that has not begun does nothing, and nobody holds it afterwards.
+    started.child.once('spawn', () => {
+      if (running !== started) started.child.kill();
+    });
     after(START_MS, () => killAndFail('The process that runs scripts did not start.'));
     return started;
   }
 
   function next(): void {
     if (current) return;
-    current = waiting.shift();
+    // One signal can stop many: those that did not hear of it yet are not begun.
+    const index = waiting.findIndex(({ signal }) => !signal?.aborted);
+    [current] = index === -1 ? [] : waiting.splice(index, 1);
     if (!current) {
       if (running) after(IDLE_MS, kill);
       return;
@@ -177,12 +189,14 @@ export function createScriptClient({ fork, log }: ScriptClientDeps): ScriptClien
             kill();
             next();
           } else {
-            waiting.splice(waiting.indexOf(job), 1);
+            const index = waiting.indexOf(job);
+            if (index !== -1) waiting.splice(index, 1);
           }
         };
         const settled = () => signal?.removeEventListener('abort', onAbort);
         const job: Job = {
           input: fittingInput(input),
+          signal,
           resolve(outcome) {
             settled();
             resolve(outcome);

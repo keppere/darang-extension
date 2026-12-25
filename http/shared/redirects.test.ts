@@ -91,6 +91,12 @@ describe('a new origin', () => {
     { name: 'Accept', value: plainText('*/*') }
   ];
 
+  it('asks for what may be hidden in it, for a new server only', () => {
+    const request = { headers: [{ name: 'X-Sign', value: plainText('abc') }], mayHold: ['token'] };
+    expect(decide({ location: EVIL, request })).toMatchObject({ kind: 'ask', secrets: ['token'] });
+    expect(follow({ request }).request.mayHold).toEqual(['token']);
+  });
+
   it('loses credentials, the client certificate and every header that holds a secret', () => {
     const decision = follow({ location: EVIL, request: { headers } });
     expect(decision.request.headers.map(header => header.name)).toEqual(['Accept']);

@@ -55,6 +55,30 @@ describe('memory and depth', () => {
     expect(outcome.status === 'failed' && outcome.message).toContain('nested too deeply');
   });
 
+  it('says that a reply is too much for it, not that it is no JSON', async () => {
+    const text = `[${'0,'.repeat(2_400_000)}0]`;
+    const outcome = await afterReply(
+      'const all = []; for (;;) all.push(response.json())',
+      reply(text)
+    );
+    expect(outcome.status === 'failed' && outcome.message).toMatch(/memory/);
+    expect(outcome.status === 'failed' && outcome.message).not.toContain('JSON');
+  });
+
+  it('logs an object that has no text', async () => {
+    const code = 'const o = Object.create(null); o.self = o; console.log(o)';
+    expect(await logged(code)).toEqual(['[object]']);
+  });
+
+  it('says what is wrong with an encoding that is no text', async () => {
+    for (const encoding of ['null', '{}', 'new ArrayBuffer(9)']) {
+      expect(await before(`hash('SHA-256', 'a', ${encoding})`)).toMatchObject({
+        status: 'failed',
+        message: expect.stringContaining('The encoding')
+      });
+    }
+  });
+
   it('lets a script catch its own endless recursion', async () => {
     expect(
       await logged("const f = () => f(); try { f() } catch (error) { console.log('caught') }")

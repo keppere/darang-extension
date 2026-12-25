@@ -60,6 +60,8 @@ their tabs.
   is started when needed), `http-scripts.worker.ts` (that process), `interpreter.ts` (one run), `guestApi.ts` (the API inside the
   interpreter), `hostCalls.ts` (what it can call outside), `readOutcome.ts` (main's check of what comes back). `shared/scripts/` has the
   protocol, every limit (`scriptLimits.ts`), what a script may set (`scriptRules.ts`) and the API with its declarations (`scriptApi.ts`).
+- `main/scripts/scriptedSend.ts` runs the scripts of one send, for `requestRunner.ts`: what they see and change (`shared/scripts/scriptRequest.ts`),
+  what they set, and their logs. `scriptClients.ts` has one process for each collection, `allowedScripts.ts` which texts may run here.
 - `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
@@ -172,6 +174,11 @@ their tabs.
   that script may see. No secret goes in: name it in `secretNames`, and mask or leave out what was filled in from one.
 - Its memory limit is the maximum of its `WebAssembly.Memory`; the interpreter's own limit does not hold there. Every run gets a new instance.
   The interpreter looks at the clock between steps, not within a long one, so main ends the process a moment after the limit.
+- A script runs only when its very text was allowed on this device (`http_allowed_scripts`): main checks it for every send, whoever asks. The
+  window allows what the user typed here or agreed to after reading it, and nothing else.
+- A script changes the template, not the filled-in request: a secret is `{{name}}` to it and is filled in afterwards. Captured values are plain
+  text to it, so `SendScripts.marked` finds them again in what is sent, and `mayHold` names all it could read: the user is asked about them before
+  the request goes to another server.
 - The host never reads an object of a script. `guestApi.ts` passes texts, as JSON, and bytes; `hostCalls.ts` trusts neither, since a script can
   break the API around it. No text of a script or a request becomes a part of source code.
 - What the process answers is checked again in main, and one thing out of place ends it. A new field of an outcome needs its line in

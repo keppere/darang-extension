@@ -20,6 +20,7 @@ export const GUEST_API = String.raw`(function (host, inputJson) {
   const { stringify, parse } = JSON;
   const { freeze, defineProperty, fromEntries } = Object;
   const globals = globalThis;
+  const { SyntaxError: BadSyntax } = globals;
   const input = parse(inputJson);
 
   function call(name, a, b, c, d) {
@@ -75,7 +76,11 @@ export const GUEST_API = String.raw`(function (host, inputJson) {
     } catch {
       // A loop or a BigInt in it, or its own toJSON failed.
     }
-    return String(value);
+    try {
+      return String(value);
+    } catch {
+      return '[object]';
+    }
   }
 
   const headersOf = of => ({
@@ -126,7 +131,9 @@ export const GUEST_API = String.raw`(function (host, inputJson) {
         try {
           return parse(json);
         } catch (error) {
-          throw new SyntaxError('The reply cannot be read as JSON: ' + error.message);
+          // The interpreter's own limits are no fault of the text.
+          if (!(error instanceof BadSyntax) || error.message === 'stack overflow') throw error;
+          throw new BadSyntax('The reply cannot be read as JSON: ' + error.message);
         }
       }
     }));
@@ -186,7 +193,7 @@ export const GUEST_API = String.raw`(function (host, inputJson) {
   }));
 
   define('hash', function hash(algorithm, data, encoding = 'hex') {
-    return call('hash', textOf(algorithm, 'The algorithm'), bytesOf(data, 'What is hashed'), encoding);
+    return call('hash', textOf(algorithm, 'The algorithm'), bytesOf(data, 'What is hashed'), textOf(encoding, 'The encoding'));
   });
   define('hmac', function hmac(algorithm, key, data, encoding = 'hex') {
     return call(
@@ -194,7 +201,7 @@ export const GUEST_API = String.raw`(function (host, inputJson) {
       textOf(algorithm, 'The algorithm'),
       bytesOf(key, 'The key'),
       bytesOf(data, 'What is signed'),
-      encoding
+      textOf(encoding, 'The encoding')
     );
   });
   define('btoa', text => call('btoa', textOf(text, 'The text')));

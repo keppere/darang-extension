@@ -155,6 +155,10 @@ declare module '@shared/types/ipc.types' {
     'http:copy-curl': { req: CopyCurlRequest; res: CopiedCurl };
     /** Asks for a CSV or JSON file with a row for each iteration of a run, and keeps the rows. */
     'http:run-pick-data': { req: void; res: HttpRunData | undefined };
+    /** Which of these scripts may run on this device, in the same order. */
+    'http:scripts-check': { req: { texts: string[] }; res: boolean[] };
+    /** Lets these scripts run on this device: the user wrote them here, or read them and agreed. */
+    'http:scripts-allow': { req: { texts: string[] }; res: void };
     /** Runs a query that only reads, and keeps its rows for a run. */
     'http:run-query-data': { req: DatabaseQuery; res: HttpRunData };
     'http:run-forget-data': { req: { dataId: string }; res: void };

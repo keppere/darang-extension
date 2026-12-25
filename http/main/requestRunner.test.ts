@@ -65,6 +65,10 @@ function runner(openEnvironment = async () => environment()) {
       history: { start: () => recordEnd },
       captured,
       runQuery,
+      scripts: {
+        clientOf: () => ({ run: async () => expect.fail('no script was expected') }),
+        isAllowed: () => false
+      },
       grantedFiles
     })
   };

@@ -34,9 +34,10 @@ export interface HttpRequestItem {
   name: string;
   request: HttpRequestTemplate;
   docs?: HttpDocs;
-  /** These three are no part of the request: the history and a cURL command have nothing of them. */
+  /** None of these is a part of the request: the history and a cURL command have nothing of them. */
   checks?: HttpCheck[];
   captures?: HttpCapture[];
+  scripts?: HttpScripts;
   examples?: HttpExample[];
 }
 
@@ -157,6 +158,19 @@ export type DatabaseCheck = Extract<KnownCheck, { kind: 'database' }>;
 export type ReplyCheck = Exclude<KnownCheck, { kind: 'database' }>;
 
 export type HttpCheck = KnownCheck | (Unsupported & { id: string });
+
+/**
+ * Code of a request, which runs in a sandbox: `before` it is sent, `after` its reply came. It runs only where somebody
+ * allowed this very text, which is kept on the device and never in here.
+ */
+export interface HttpScripts {
+  before?: HttpScript;
+  after?: HttpScript;
+}
+
+export interface HttpScript {
+  text: string;
+}
 
 /** A value of a reply that later requests use as `{{variable}}`. The value itself is never in a collection. */
 export type KnownCapture = EntryBase & { variable: string } & (

@@ -4,9 +4,11 @@ import type {
   HttpCapture,
   HttpCheck,
   HttpRequestTemplate,
+  HttpScripts,
   HttpVariable
 } from './collection.types';
 import type { RedirectStop } from './redirects';
+import type { ScriptLog, ScriptPhase } from './scripts/script.types';
 import type { FillProblem } from './variables';
 
 /** One send, as the window asks for it: templates and ids. Main fills it in. */
@@ -23,6 +25,7 @@ export interface HttpSendRequest {
   /** What to look at in the reply, and what to take from it for later requests. */
   checks?: HttpCheck[];
   captures?: HttpCapture[];
+  scripts?: HttpScripts;
   /** Where it is saved and what it is called, for the history. */
   collectionId?: string;
   name?: string;
@@ -155,6 +158,15 @@ export interface HttpCapturedValue {
   from?: string;
 }
 
+/** What a script wrote and why it failed, with secrets masked. Its checks are among those of the reply. */
+export interface HttpScriptReport {
+  phase: ScriptPhase;
+  logs: ScriptLog[];
+  /** What Darang did not do as the script said, such as a variable it did not save. */
+  notes: string[];
+  failure?: { message: string; line?: number };
+}
+
 export interface HttpReply {
   /** Names the body for `http:read-body`, `http:save-body` and `http:discard`. */
   replyId: string;
@@ -184,6 +196,8 @@ export interface HttpReply {
   /** Absent for a request that has none. */
   checks?: HttpCheckResult[];
   captured?: HttpCaptureResult[];
+  /** Of the scripts that ran, in order. */
+  scripts?: HttpScriptReport[];
 }
 
 export type HttpSendOutcome =
@@ -192,7 +206,9 @@ export type HttpSendOutcome =
   | { kind: 'ask'; ask: HttpAsk }
   /** Nothing was sent. */
   | { kind: 'problems'; problems: RequestProblem[] }
-  | { kind: 'failed'; message: string; hops: HttpHop[] }
+  | { kind: 'failed'; message: string; hops: HttpHop[]; scripts?: HttpScriptReport[] }
+  /** Nothing was sent: the request has a script that nobody allowed on this device (`http:scripts-allow`). */
+  | { kind: 'scripts-not-allowed' }
   | { kind: 'cancelled' };
 
 export interface HttpAnswer {

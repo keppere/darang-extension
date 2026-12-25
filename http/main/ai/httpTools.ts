@@ -1,3 +1,4 @@
+import { NOT_ALLOWED_TEXT } from '@ext/http/shared/scripts/scriptTexts';
 import {
   connectionProperty,
   inOrder,
@@ -184,7 +185,8 @@ async function requestToSend(
 const NOT_A_REPLY = {
   problems: 'not sent',
   failed: 'failed',
-  cancelled: 'not sent'
+  cancelled: 'not sent',
+  'scripts-not-allowed': 'not sent'
 } as const;
 
 const httpSend: AgentTool = {
@@ -287,6 +289,8 @@ function refusalText(outcome: Exclude<FinalOutcome, { kind: 'reply' }>): string 
       return `The request was not sent.\n${[...new Set(outcome.problems.map(fillProblemText))].join('\n')}`;
     case 'failed':
       return `There was no reply. ${redactSecrets(outcome.message)}`;
+    case 'scripts-not-allowed':
+      return `The request was not sent. ${NOT_ALLOWED_TEXT}`;
     case 'cancelled':
       return 'The request was stopped.';
     default:

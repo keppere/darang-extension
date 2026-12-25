@@ -165,6 +165,45 @@ describe('createScriptClient', () => {
     await expect(last).resolves.toMatchObject({ status: 'ok' });
   });
 
+  it('starts no process for scripts that one signal stops together', async () => {
+    const { scripts, processes } = client();
+    const controller = new AbortController();
+    const running = ['1', '2', '3'].map(code => scripts.run(script(code), controller.signal));
+    const other = scripts.run(script('other'));
+    controller.abort();
+    for (const run of running) await expect(run).rejects.toThrow('aborted');
+    expect(processes).toHaveLength(2);
+    processes[1].ready();
+    expect(processes[1].posted.map(({ code }) => code)).toEqual(['other']);
+    processes[1].end('done');
+    await expect(other).resolves.toMatchObject({ status: 'ok' });
+  });
+
+  it('ends a process that had not begun when its script was stopped', async () => {
+    const { scripts, processes } = client();
+    const controller = new AbortController();
+    const running = scripts.run(script('1'), controller.signal);
+    controller.abort();
+    await expect(running).rejects.toThrow('aborted');
+    processes[0].kill.mockClear();
+    processes[0].emit('spawn');
+    expect(processes[0].kill).toHaveBeenCalledOnce();
+  });
+
+  it('fails a script that cannot be handed over, and goes on', async () => {
+    const { scripts, processes } = client();
+    const first = scripts.run(script('1'));
+    const second = scripts.run(script('2'));
+    vi.spyOn(processes[0], 'postMessage').mockImplementation(() => {
+      throw new Error('gone');
+    });
+    processes[0].ready();
+    await expect(first).resolves.toEqual(failedWith('could not be run'));
+    processes[1].ready();
+    processes[1].end('done');
+    await expect(second).resolves.toMatchObject({ status: 'ok' });
+  });
+
   it('forgets a signal when its script has ended', async () => {
     const { scripts, processes } = client();
     const controller = new AbortController();

@@ -1,3 +1,4 @@
+import { NOT_ALLOWED_TEXT } from '@ext/http/shared/scripts/scriptTexts';
 import { clamp } from '@shared/utils/math';
 import type { HttpRowsOutcome, HttpRowsRequest, RowsRefusal } from '../shared/blocks/rows.types';
 import { MAX_FORMATTED_BYTES } from '../shared/bodyFormat';
@@ -70,6 +71,8 @@ export function createWidgetRows({ runner, engine }: WidgetRowsDeps): WidgetRows
         return { kind: 'refused', reason: refusal ?? 'has-question' };
       case 'failed':
         return { kind: 'failed', message: outcome.message };
+      case 'scripts-not-allowed':
+        return { kind: 'failed', message: NOT_ALLOWED_TEXT };
       case 'problems':
         return outcome;
       case 'reply': {

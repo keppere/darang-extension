@@ -1,4 +1,4 @@
-import { app, clipboard, shell } from 'electron';
+import { app, clipboard, shell, type UtilityProcess } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { broadcast } from '@host/main/ipcEvents';
 import { log as rootLog } from '@host/main/log';
@@ -26,6 +26,9 @@ import { FileGrants } from './fileGrants';
 import { clearHistory, createRequestHistory, listHistory, readHistory } from './requestHistory';
 import { createRequestRunner, type RequestRunner } from './requestRunner';
 import { registerRunHandlers } from './run/runHandlers';
+import { AllowedScripts } from './scripts/allowedScripts';
+import { createScriptClient } from './scripts/scriptClient';
+import { ScriptClients } from './scripts/scriptClients';
 import { createSignIns } from './signIn';
 import { createTokens } from './tokens';
 import { createTokenStore } from './tokenStore';
@@ -43,7 +46,8 @@ const offsetOf = (from: number): number => clamp(Math.trunc(from) || 0, 0, Numbe
 /** Answers with what stops everything these handlers have running, and forgets what they hold. */
 export function registerHttpHandlers(
   { handle }: ExtensionIpc,
-  engine: EngineClient
+  engine: EngineClient,
+  forkScripts: () => UtilityProcess
 ): { cancelAll(): void; runner: RequestRunner } {
   const captured = new CapturedValues(() => broadcast('http:captured-changed'));
   handle('http:env-list', () => listEnvironments());
@@ -77,8 +81,12 @@ export function registerHttpHandlers(
         throw new Error('The sign-in page could not be opened in your browser.');
       })
   });
+  const scriptClients = new ScriptClients(() =>
+    createScriptClient({ fork: forkScripts, log: log.child('scripts') })
+  );
   const runner = createRequestRunner({
     engine,
+    scripts: { clientOf: id => scriptClients.of(id), isAllowed: AllowedScripts.has },
     sendThroughEngine,
     signIns,
     openEnvironment: openForSending,
@@ -115,6 +123,8 @@ export function registerHttpHandlers(
   handle('http:oauth-answer', answer => signIns.answer(answer));
   handle('http:oauth-status', target => signIns.status(target));
   handle('http:oauth-clear', target => signIns.forget(target));
+  handle('http:scripts-check', async ({ texts }) => texts.map(AllowedScripts.has));
+  handle('http:scripts-allow', async ({ texts }) => AllowedScripts.add(texts));
   handle('http:preview', request => runner.preview(request));
 
   handle('http:cookies-list', ({ environmentId }) =>
@@ -201,6 +211,7 @@ export function registerHttpHandlers(
     cancelAll() {
       runs.closeAll();
       runner.cancelAll();
+      scriptClients.closeAll();
       signIns.cancelAll();
       widgetRows.cancelAll();
       captured.clear();

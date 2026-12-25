@@ -1,3 +1,4 @@
+import { NOT_ALLOWED_TEXT } from '@ext/http/shared/scripts/scriptTexts';
 import { formatBytesKB } from '@host/renderer/platform';
 import { redirectStopText } from '@ext/http/shared/redirectStopText';
 import { totalTimeOf, type HttpReply } from '@ext/http/shared/send.types';
@@ -50,6 +51,8 @@ export function BlockReply({ result }: { result: SendResult }) {
       return <Failure message={result.message} hops={result.hops} />;
     case 'problems':
       return <Problems problems={result.problems} />;
+    case 'scripts-not-allowed':
+      return <Failure message={`Nothing was sent. ${NOT_ALLOWED_TEXT}`} hops={[]} />;
     default:
       return result satisfies never;
   }

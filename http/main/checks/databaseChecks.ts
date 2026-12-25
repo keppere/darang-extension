@@ -13,6 +13,7 @@ import type { SecretValue } from '@ext/http/shared/environment';
 import type { HttpCheckResult } from '@ext/http/shared/send.types';
 import { fillText, type VariableScope } from '@ext/http/shared/variables';
 import type { FinalOutcome } from '../exchange';
+import { withReply } from '../withReply';
 
 /** Each can wait for a minute, one after another. */
 export const MAX_DATABASE_CHECKS = 20;
@@ -143,7 +144,7 @@ function inOrderOf(
 
 export interface WithDatabaseDeps {
   runQuery: RunReadOnlyQuery;
-  discard(replyIds: readonly string[]): void;
+  discard(replyIds: string[]): void;
 }
 
 /** Asks the database once a reply is there, and puts the answers among those about the reply. */
@@ -155,17 +156,13 @@ export async function withDatabaseChecks(
 ): Promise<FinalOutcome> {
   const ofDatabase = databaseChecksOf(checks);
   if (outcome.kind !== 'reply' || ofDatabase.length === 0) return outcome;
-  const { reply } = outcome;
-  try {
-    const input = readInput();
-    const results = await runDatabaseChecks(ofDatabase, input, runQuery);
-    // It can be stopped while the last answer is on its way.
-    input.signal.throwIfAborted();
-    const all = inOrderOf(checks, [...(reply.checks ?? []), ...results]);
-    return { ...outcome, reply: { ...reply, checks: all } };
-  } catch (err) {
-    // It was stopped, and nobody takes the reply any more.
-    discard([reply.replyId]);
-    throw err;
-  }
+  const input = readInput();
+  return withReply(
+    outcome,
+    async reply => {
+      const results = await runDatabaseChecks(ofDatabase, input, runQuery);
+      return { ...reply, checks: inOrderOf(checks, [...(reply.checks ?? []), ...results]) };
+    },
+    { signal: input.signal, discard }
+  );
 }

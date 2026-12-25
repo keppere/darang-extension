@@ -1,14 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpBodyProblem, HttpReply } from '@ext/http/shared/send.types';
-import type { BodyStore, BodyWriter } from './bodyStore';
+import { FIRST_PART_BYTES, type BodyStore, type BodyWriter } from './bodyStore';
 import { contentKindOf, type ContentKind } from './contentKind';
 import { decodeBody } from './decodeBody';
 import { TimeoutError, type HopControl, type ReplyHead } from './hop';
 import type { KnownSecrets } from './knownSecrets';
 import { longestSecretBytes } from './maskedPart';
 
-const FIRST_PART_BYTES = 1024 * 1024;
 /** Enough of a body to tell text from anything else. */
 const SNIFFED_BYTES = 4096;
 

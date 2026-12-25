@@ -53,6 +53,10 @@ function deskFor(baseUrl: string, variables: { id: string; name: string; value: 
     signIns: { accessToken: async () => expect.fail('no token was expected') },
     openEnvironment: async () => environment,
     runQuery: async () => expect.fail('no query was expected'),
+    scripts: {
+      clientOf: () => ({ run: async () => expect.fail('no script was expected') }),
+      isAllowed: () => false
+    },
     grantedFiles: { ofRequest: () => [], ofEnvironment: () => [] }
   });
   const desk = new RunDesk({

@@ -95,10 +95,10 @@ export function captureProblem(
   }
   if (!environment) return 'Choose an environment: captured values are kept with it.';
   if (environment.secrets.some(secret => secret.name.trim() === name)) {
-    return `{{${name}}} is a secret of the environment, and a reply cannot replace it.`;
+    return `{{${name}}} is a secret of the environment, and nothing replaces it.`;
   }
   if (baseUrlNames({ environment, collection: { variables: collectionVariables } }).has(name)) {
-    return `The base URL uses {{${name}}}, and a reply cannot change where requests go.`;
+    return `The base URL uses {{${name}}}, and only you decide where requests go.`;
   }
   return undefined;
 }

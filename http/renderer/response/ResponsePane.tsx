@@ -1,3 +1,4 @@
+import { NOT_ALLOWED_TEXT } from '@ext/http/shared/scripts/scriptTexts';
 import { useEffect, useState } from 'react';
 import { FileDown } from 'lucide-react';
 import { Button } from '@host/renderer/ui';
@@ -32,6 +33,8 @@ function Ended({ requestRef, ended: { result, environmentId } }: EndedProps) {
       return <Failure message={result.message} hops={result.hops} />;
     case 'problems':
       return <Problems problems={result.problems} />;
+    case 'scripts-not-allowed':
+      return <Failure message={`Nothing was sent. ${NOT_ALLOWED_TEXT}`} hops={[]} />;
     default:
       return result satisfies never;
   }

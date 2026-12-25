@@ -137,6 +137,10 @@ function start({ allowsProvider = true } = {}) {
     history: { start: () => async () => {} },
     captured,
     runQuery: async () => expect.fail('no query was expected'),
+    scripts: {
+      clientOf: () => ({ run: async () => expect.fail('no script was expected') }),
+      isAllowed: () => false
+    },
     grantedFiles: { ofRequest: () => [], ofEnvironment: () => [] }
   });
   return { environment, store, allowOrigin, openPage, signIns, runner };
