@@ -63,6 +63,7 @@ const engineMock = {
   cancel: vi.fn(),
   discard: vi.fn(),
   forgetCookies: vi.fn(),
+  stopLive: vi.fn(),
   close: vi.fn()
 };
 const KEY = 'a-long-master-key';

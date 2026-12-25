@@ -38,6 +38,7 @@ function Section({ start }: { start?: HttpScripts }) {
   return (
     <ScriptsSection
       requestId="r"
+      isSocket={false}
       scripts={scripts}
       onChange={(phase, text) => {
         onChange(phase, text);
