@@ -1,6 +1,7 @@
 import type { DbEnvironment } from '@shared/types/connection.types';
 import type { HttpVariable } from './collection.types';
 import type { HttpSecret } from './environment';
+import type { HttpNetworkForm } from './networkForm';
 
 export const HTTP_CONNECTION_KIND = 'http';
 
@@ -24,6 +25,9 @@ export interface HttpEnvironmentSummary {
   variables: HttpVariable[];
   secrets: HttpSecretName[];
   allowedOrigins: string[];
+  network: HttpNetworkForm;
+  /** Its certificate files nobody picked on this device. It sends nothing until they are. */
+  unpickedFiles: string[];
   /** Why it cannot be used or saved: the master key does not open it, or this version cannot read what it holds. */
   problem?: 'locked' | 'unreadable';
 }
@@ -50,4 +54,5 @@ export interface HttpEnvironmentChange {
   allowedOrigins: string[];
   secrets: HttpSecretChange[];
   removedSecretIds: string[];
+  network: HttpNetworkForm;
 }

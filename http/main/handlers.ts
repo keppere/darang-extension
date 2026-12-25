@@ -39,7 +39,9 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
     log,
     userAgent: `Darang/${app.getVersion()}`
   });
-  handle('http:env-test', async change => runner.test(await openChanged(change), change.id));
+  handle('http:env-test', async change =>
+    runner.test(await openChanged(change), FileGrants.whileEditing(change.id))
+  );
   handle('http:send', request => runner.send(request));
   handle('http:answer', answer => runner.answer(answer));
   handle('http:cancel', async ({ sendId }) => runner.cancel(sendId));
@@ -72,7 +74,7 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
       ? dialog.showOpenDialog(window, options)
       : dialog.showOpenDialog(options));
     const [path] = filePaths;
-    if (path !== undefined) FileGrants.add(ownerId, path);
+    if (path !== undefined) FileGrants.pick(path, ownerId);
     return path;
   });
   handle('http:save-body', async ({ replyId, suggestedName }, event) => {

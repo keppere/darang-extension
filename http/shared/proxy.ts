@@ -1,3 +1,11 @@
+/** An address a proxy can have, or `undefined`. A user name in it would be saved and shown as plain text. */
+export function parseProxyUrl(text: string): URL | undefined {
+  const url = URL.canParse(text.trim()) ? new URL(text.trim()) : undefined;
+  if (!url || !/^https?:$/.test(url.protocol)) return undefined;
+  const isBare = url.pathname === '/' && url.search === '' && url.hash === '';
+  return isBare && url.username === '' && url.password === '' ? url : undefined;
+}
+
 /** Without the brackets of an IPv6 address, and in lower case. */
 const plainHost = (host: string): string => host.replace(/^\[|\]$/g, '').toLowerCase();
 

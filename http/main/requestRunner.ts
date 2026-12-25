@@ -3,7 +3,6 @@ import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
 import { bestEffort } from '@shared/utils/async';
 import type { Logger } from '@shared/utils/logger';
 import {
-  certificateFilesOf,
   connectionOptions,
   environmentSecretValues,
   type HttpEnvironment
@@ -13,7 +12,7 @@ import { maskMarked, secretNamesIn } from '../shared/markedText';
 import { allowedOriginsOf, secretsToApprove } from '../shared/origins';
 import { fillProblemText } from '../shared/fillProblemText';
 import { shownBody, textsOf } from '../shared/requestBody';
-import { ungrantedFiles } from '../shared/fileGrants';
+import { ungrantedCertificates, ungrantedFiles } from '../shared/fileGrants';
 import { prepareRequest, type Prepared, type PreparedRequest } from '../shared/prepareRequest';
 import type {
   HttpAnswer,
@@ -50,7 +49,10 @@ export interface RequestRunner {
   cancel(sendId: string): void;
   preview(request: Omit<HttpSendRequest, 'sendId'>): Promise<HttpPreview>;
   /** Whether anything answers at an environment's base URL. */
-  test(environment: HttpEnvironment, environmentId?: string): Promise<ConnectionTestResult>;
+  test(
+    environment: HttpEnvironment,
+    grantedFiles: readonly string[]
+  ): Promise<ConnectionTestResult>;
 }
 
 interface RunningSend {
@@ -97,18 +99,17 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     };
   }
 
-  /** An environment syncs, so the certificate files it names have to be picked on this device too. */
-  function ungrantedCertificates(
+  const certificateProblems = (
     environment: HttpEnvironment | undefined,
-    environmentId: string | undefined
-  ): RequestProblem[] {
-    const paths = environment ? certificateFilesOf(environment.network) : [];
-    if (paths.length === 0) return [];
-    const granted = environmentId ? deps.grantedFiles(environmentId) : [];
-    return paths
-      .filter(path => !granted.includes(path))
-      .map(path => ({ kind: 'file-not-picked', path, place: 'environment' }));
-  }
+    granted: readonly string[]
+  ): RequestProblem[] =>
+    environment
+      ? ungrantedCertificates(environment.network, granted).map(path => ({
+          kind: 'file-not-picked',
+          path,
+          place: 'environment'
+        }))
+      : [];
 
   /** Waits for the next outcome of a send. A paused one stays known, for its answer. */
   async function nextOutcome(
@@ -147,7 +148,9 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
           return { kind: 'file-not-picked', path, place: 'body' };
         });
         const { environment, prepared } = await prepare(sending);
-        files.push(...ungrantedCertificates(environment, sending.environmentId));
+        const { environmentId } = sending;
+        const environmentGrants = environmentId ? deps.grantedFiles(environmentId) : [];
+        files.push(...certificateProblems(environment, environmentGrants));
         if (send.isCancelled) return { kind: 'cancelled' };
         if (!prepared.ok) return { kind: 'problems', problems: [...prepared.problems, ...files] };
         if (files.length > 0) return { kind: 'problems', problems: files };
@@ -156,7 +159,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
           sendId,
           request: {
             ...engineRequest(prepared.request, settings, environment, MAX_BODY_BYTES),
-            cookieJarId: sending.environmentId
+            cookieJarId: environmentId
           }
         });
       });
@@ -191,12 +194,12 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       engine.cancel(sendId);
     },
 
-    async test(environment, environmentId) {
+    async test(environment, grantedFiles) {
       const template = { method: 'GET', url: '{{baseUrl}}', params: [], headers: [] };
       if (environment.baseUrl === '') return { success: false, error: 'Enter a base URL to test.' };
       const prepared = prepareRequest(template, createVariableScope({ environment }));
       const [problem] = prepared.ok
-        ? ungrantedCertificates(environment, environmentId)
+        ? certificateProblems(environment, grantedFiles)
         : prepared.problems;
       if (problem) return { success: false, error: fillProblemText(problem) };
       if (!prepared.ok) return { success: false, error: 'This environment cannot be tested.' };

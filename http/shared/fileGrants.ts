@@ -1,7 +1,14 @@
+import { certificateFilesOf, type HttpNetworkSettings } from './environment';
 import type { HttpBody } from './collection.types';
 
 /** Also of a path from another system: collections travel. */
 export const baseNameOf = (path: string): string => path.slice(path.search(/[^/\\]*$/));
+
+/** The certificate files of an environment that nobody picked for it here. Environments sync, and so do these paths. */
+export const ungrantedCertificates = (
+  network: HttpNetworkSettings,
+  granted: readonly string[]
+): string[] => certificateFilesOf(network).filter(path => !granted.includes(path));
 
 /** The files a body would send. An empty path is a field whose file was not chosen yet. */
 export function filesOf(body: HttpBody | undefined): string[] {

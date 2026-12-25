@@ -186,15 +186,15 @@ describe('createRequestRunner', () => {
     const { test, engine } = runner();
     const reply = { replyId: 'r', status: 404, statusText: 'Not Found', timings: { total: 12.4 } };
     engine.call.mockResolvedValueOnce({ kind: 'reply', reply } as never);
-    expect(await test(environment())).toEqual({
+    expect(await test(environment(), [])).toEqual({
       success: true,
       latencyMs: 12,
       note: 'The server answered 404 Not Found.'
     });
     expect(engine.discard).toHaveBeenCalledWith(['r']);
     engine.call.mockResolvedValueOnce({ kind: 'failed', message: 'no', hops: [] } as never);
-    expect(await test(environment())).toEqual({ success: false, error: 'no' });
-    expect(await test({ ...environment(), baseUrl: '' })).toMatchObject({ success: false });
+    expect(await test(environment(), [])).toEqual({ success: false, error: 'no' });
+    expect(await test({ ...environment(), baseUrl: '' }, [])).toMatchObject({ success: false });
     expect(engine.call).toHaveBeenCalledTimes(2);
   });
 

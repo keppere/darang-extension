@@ -7,7 +7,8 @@ import type {
   HttpProxy
 } from '@ext/http/shared/environment';
 import { baseNameOf } from '@ext/http/shared/fileGrants';
-import { bypassesProxy } from '@ext/http/shared/proxyBypass';
+import { PROXY_URL_HINT } from '@ext/http/shared/networkForm';
+import { bypassesProxy, parseProxyUrl } from '@ext/http/shared/proxy';
 import { ExplainedError } from './connectionErrors';
 import type { Trust } from './secureContext';
 
@@ -36,12 +37,9 @@ async function readCertificate(path: string, what: string): Promise<Buffer> {
 
 function readProxy(proxy: HttpProxy): { server: ProxyServer; bypass: string[] } | undefined {
   if (proxy.kind === 'none') return undefined;
-  const text = proxy.url.trim();
-  const url = URL.canParse(text) ? new URL(text) : undefined;
-  if (!url || !/^https?:$/.test(url.protocol) || url.username !== '' || url.password !== '') {
-    throw new ExplainedError(
-      'The proxy of this environment needs an address like http://proxy.example.com:8080, without a user name in it.'
-    );
+  const url = parseProxyUrl(proxy.url);
+  if (!url) {
+    throw new ExplainedError(`The proxy of this environment cannot be used. ${PROXY_URL_HINT}`);
   }
   const { username = '', password = '' } = proxy;
   const credentials = Buffer.from(`${username}:${password}`).toString('base64');

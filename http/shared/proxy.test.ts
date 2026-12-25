@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bypassesProxy } from './proxyBypass';
+import { bypassesProxy } from './proxy';
 
 it.each([
   ['http://api.test/', 'api.test', true],

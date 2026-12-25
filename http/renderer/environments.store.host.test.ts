@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_NETWORK } from '../shared/environment';
+import { networkFormOf } from '../shared/networkForm';
 import type { HttpEnvironmentSummary } from '../shared/environmentSummary';
 
 const { listEnvironments } = vi.hoisted(() => ({ listEnvironments: vi.fn() }));
@@ -15,7 +17,9 @@ const named = (name: string): HttpEnvironmentSummary => ({
   baseUrl: '',
   variables: [],
   secrets: [],
-  allowedOrigins: []
+  allowedOrigins: [],
+  network: networkFormOf(DEFAULT_NETWORK),
+  unpickedFiles: []
 });
 const names = () => useEnvironmentsStore.getState().environments.map(({ name }) => name);
 
