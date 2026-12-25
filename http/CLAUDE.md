@@ -53,6 +53,10 @@ their tabs.
   `runLimits.ts`, `verdict.ts` (what failed), `exportRun.ts` (JSON and JUnit XML). `main/run/collectionRun.ts` is one run and its report,
   `runDesk.ts` all of them, `runRows.ts` the rows that wait, `runApprovals.ts` what the user allowed for one run. `renderer/run/` is its
   tab: `prepareRun.ts` (what is asked and saved first), `runs.store.ts` (the reports, read a part at a time).
+- `main/scripts/` runs a script before a request or after its reply: `scriptClient.ts` (main's side: one script at a time, in a process that
+  is started when needed), `http-scripts.worker.ts` (that process), `interpreter.ts` (one run), `guestApi.ts` (the API inside the
+  interpreter), `hostCalls.ts` (what it can call outside), `readOutcome.ts` (main's check of what comes back). `shared/scripts/` has the
+  protocol, every limit (`scriptLimits.ts`), what a script may set (`scriptRules.ts`) and the API with its declarations (`scriptApi.ts`).
 - `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
@@ -145,6 +149,14 @@ their tabs.
   value and nothing a check found: a new field of an entry goes through `exportRun.ts`, whose text must stay well-formed.
 - Where the rows of a run come from is not the run's business: it takes `RunRows`. A row without a value for a column gives that name no
   value, never the environment's.
+- **A script is hostile: it comes with someone else's collection.** It runs in QuickJS, never in `node:vm`, in a process that gets only what
+  that script may see. No secret goes in: name it in `secretNames`, and mask or leave out what was filled in from one.
+- Its memory limit is the maximum of its `WebAssembly.Memory`; the interpreter's own limit does not hold there. Every run gets a new instance.
+  The interpreter looks at the clock between steps, not within a long one, so main ends the process a moment after the limit.
+- The host never reads an object of a script. `guestApi.ts` passes texts, as JSON, and bytes; `hostCalls.ts` trusts neither, since a script can
+  break the API around it. No text of a script or a request becomes a part of source code.
+- What the process answers is checked again in main, and one thing out of place ends it. A new field of an outcome needs its line in
+  `readOutcome.ts`, a new global its entry in `SCRIPT_GLOBALS` and in the list of what a script can reach (`hostileScripts.test.ts`).
 - **An example is in a document that syncs.** `makeExample` drops cookies and credential headers, masks the credentials a body names, and leaves
   out a body where that is not certain, or that was not read whole. Every way in goes through it, an import too, and through a size limit.
 - A new list on a request is optional in the reader, and `emptyLists` starts it for new requests: two devices that each add a first entry

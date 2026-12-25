@@ -11,7 +11,10 @@ export const manifest: ExtensionManifest = {
   version: '1.0.0',
   // Keeps startup: saved environments are listed on Home and in the sidebar at boot, and open collections are restored.
   activation: ['startup'],
-  workers: { 'http-worker': 'main/http.worker.ts' },
+  workers: {
+    'http-worker': 'main/http.worker.ts',
+    'http-scripts-worker': 'main/scripts/http-scripts.worker.ts'
+  },
   localTables: HTTP_LOCAL_TABLES,
   ipc: { prefixes: ['http:'] },
   documentKinds: [COLLECTION_TYPE],

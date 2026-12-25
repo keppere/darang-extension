@@ -131,6 +131,8 @@ async function bundleNode({ entry, outDir, outName = 'index', processName, nativ
     format: 'esm',
     banner: { js: nodeBundleBanner(PLATFORM) },
     define: NODE_BUNDLE_DEFINE,
+    // A package has no file for a bundle to read next to itself: an imported WebAssembly module is its bytes.
+    loader: { '.wasm': 'binary' },
     plugins: [
       nativeRequirePlugin(nativeRoots),
       optionalNativePlugin(),
