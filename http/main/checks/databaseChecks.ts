@@ -177,7 +177,12 @@ export async function withDatabaseChecks(
     const results = await runDatabaseChecks(ofDatabase, input, runQuery);
     return { ...reply, checks: inOrderOf(checks, [...(reply.checks ?? []), ...results]) };
   };
-  if (!onAsking) return withReply(outcome, work, { signal, discard });
+  if (!onAsking || signal.aborted) return withReply(outcome, work, { signal, discard });
   onAsking(outcome.reply.status);
-  return { ...outcome, reply: await work(outcome.reply) };
+  try {
+    return { ...outcome, reply: await work(outcome.reply) };
+  } catch (err) {
+    discard([outcome.reply.replyId]);
+    throw err;
+  }
 }

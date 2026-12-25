@@ -39,7 +39,12 @@ export function environmentToConfirm({
 
 /** With the base URL the user knows the server by, and other variables by their names. */
 const addressOf = (request: Sending['request'], baseUrl: string): string =>
-  shownUrl(request).replace(/^\s*\{\{\s*baseUrl\s*\}\}/, () => baseUrl.replace(/\/$/, ''));
+  baseUrl === ''
+    ? shownUrl(request)
+    : shownUrl(request).replace(
+        /^\s*\{\{\s*baseUrl\s*\}\}(\/?)/,
+        (_, slash: string) => (slash ? baseUrl.replace(/\/$/, '') : baseUrl) + slash
+      );
 
 /** Answers whether to send it. */
 export function confirmChange(

@@ -5,10 +5,10 @@ import { ScriptToRead } from './ScriptToRead';
 import { shownScript } from './shownScript';
 
 /** As the format of the file calls them. */
-const LABELS: Readonly<Record<string, string>> = {
-  prerequest: SCRIPT_PHASE_LABELS.before,
-  test: SCRIPT_PHASE_LABELS.after
-};
+const LABELS: ReadonlyMap<string, string> = new Map([
+  ['prerequest', SCRIPT_PHASE_LABELS.before],
+  ['test', SCRIPT_PHASE_LABELS.after]
+]);
 
 interface ImportedScriptsProps {
   scripts: readonly ImportedScript[];
@@ -31,7 +31,7 @@ export function ImportedScripts({ scripts, ownerName }: ImportedScriptsProps) {
         read and to rewrite.
       </p>
       {scripts.map(({ listen, text }, index) => {
-        const label = LABELS[listen] ?? shownScript(listen);
+        const label = LABELS.get(listen) ?? shownScript(listen);
         return (
           // Two of them can be the same.
           <ScriptToRead

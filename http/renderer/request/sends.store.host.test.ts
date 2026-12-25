@@ -223,6 +223,18 @@ describe('production', () => {
   });
 
   it.each([
+    ['https://live.test/', '{{baseUrl}}orders', 'https://live.test/orders'],
+    ['', '{{baseUrl}}/orders', '{{baseUrl}}/orders']
+  ])('names the address of base URL "%s" and %s', async (baseUrl, url, shown) => {
+    setEnvironment({ baseUrl });
+    confirm.mockResolvedValue(false);
+    await startSend(ref, { ...change, request: { ...change.request, url } });
+    expect(confirm.mock.lastCall?.[0]).toMatchObject({
+      message: expect.stringContaining(`post ${shown}`)
+    });
+  });
+
+  it.each([
     ['a request that only reads', { ...change, request: request.request }, {}],
     ['another environment', change, { environment: 'staging' as const }],
     ['an environment that is told not to', change, { asksBeforeChanges: false }],

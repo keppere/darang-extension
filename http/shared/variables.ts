@@ -344,9 +344,12 @@ export function fillJson(template: string, scope: VariableScope): Filled<MarkedT
   const parts = fillParts(template, scope);
   if (!parts.ok) return parts;
   let isInString = false;
+  // How deep the text is that opened the string: a value can be JSON with strings and variables of its own.
+  let openedAt = 0;
   const pieces = parts.value.flat().map(({ path, content }) => {
-    if (path.length > 0) return isInString ? encodeMarked(content, inJsonString) : content;
+    if (isInString && path.length > openedAt) return encodeMarked(content, inJsonString);
     isInString = isInStringAfter(content.text, isInString);
+    openedAt = path.length;
     return content;
   });
   return { ok: true, value: joinMarked(pieces) };

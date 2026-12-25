@@ -218,6 +218,14 @@ describe('fillJson', () => {
     expect(text).toBe('{"n":9007199254740993,"list":["a","b"],"s":"9007199254740993"}');
   });
 
+  it('escapes what goes into a string of a value that is JSON itself', () => {
+    const { text } = json('{"body":{{payload}},"after":"{{x}}"}', {
+      environment: { payload: '{"msg":"{{x}}","n":{{n}}}' },
+      run: { x: awkward, n: '1' }
+    });
+    expect(JSON.parse(text)).toEqual({ body: { msg: awkward, n: 1 }, after: awkward });
+  });
+
   it('keeps a secret marked in the form it is written in', () => {
     const filled = json('{"key":"{{key}}"}', { secrets: { key: 'a"b' } });
     expect(filled.text).toBe('{"key":"a\\"b"}');

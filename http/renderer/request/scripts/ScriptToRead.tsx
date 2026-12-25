@@ -22,7 +22,7 @@ export function ScriptToRead({ label, text, requestNames, action }: ScriptToRead
   return (
     <section className="flex flex-col gap-1" data-testid="http-script-to-read">
       <h3 className="text-text-primary m-0 text-sm font-semibold break-words">{names}</h3>
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <p className="text-text-secondary m-0 text-xs">
           {label}, {lineCount(shown)}, {text.length.toLocaleString('en')} characters
         </p>

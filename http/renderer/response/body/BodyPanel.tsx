@@ -177,7 +177,7 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
         )}
         {format !== undefined && body.size > MAX_FORMATTED_BYTES && (
           <span className="text-text-muted text-xs">
-            Over {formatBytesKB(MAX_FORMATTED_BYTES)}: only as it came
+            Over {formatBytesKB(MAX_FORMATTED_BYTES)}: shown as it came
           </span>
         )}
         {isFilterable && (
