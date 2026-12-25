@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import {
+  checkByteLimit,
+  checkJsonDepth,
+  MAX_IMPORT_BYTES,
+  MAX_IMPORT_DEPTH,
+  parseBoundedJson,
+  sanitizeRecord
+} from './bounds';
+import { importNoteText, type ImportNote } from './importResult';
+
+describe('importNoteText', () => {
+  it('renders every note kind as a readable sentence', () => {
+    const notes: ImportNote[] = [
+      { kind: 'secrets-moved', count: 1 },
+      { kind: 'secrets-moved', count: 3 },
+      { kind: 'shell-expansion', count: 1 },
+      { kind: 'shell-expansion', count: 2 },
+      { kind: 'file-path-cleared', count: 1 },
+      { kind: 'file-path-cleared', count: 4 },
+      { kind: 'connection-option', name: '-k' },
+      { kind: 'unknown-option', name: '--mystery' },
+      { kind: 'unsupported-auth', name: 'digest' },
+      { kind: 'unsupported-auth', name: 'digest', count: 2 },
+      { kind: 'unsupported-body', name: 'custom' },
+      { kind: 'unsupported-body', name: 'custom', count: 3 },
+      { kind: 'scripts-kept', count: 1 },
+      { kind: 'scripts-kept', count: 5 },
+      { kind: 'examples-omitted', count: 1 },
+      { kind: 'examples-omitted', count: 2 },
+      { kind: 'graphql-converted', count: 1 },
+      { kind: 'graphql-converted', count: 2 },
+      { kind: 'disabled-secrets-skipped', count: 1 },
+      { kind: 'disabled-secrets-skipped', count: 2 }
+    ];
+    for (const note of notes) {
+      const sentence = importNoteText(note);
+      expect(sentence.length).toBeGreaterThan(10);
+      expect(sentence.endsWith('.')).toBe(true);
+    }
+    expect(importNoteText({ kind: 'connection-option', name: '--cacert' })).toContain('--cacert');
+    expect(importNoteText({ kind: 'unknown-option', name: '--foo' })).toContain('--foo');
+    expect(importNoteText({ kind: 'unsupported-auth', name: 'awsv4', count: 2 })).toContain('2');
+  });
+});
+
+describe('bounds', () => {
+  it('rejects text exceeding 20 MB', () => {
+    expect(checkByteLimit('a'.repeat(100))).toBeUndefined();
+    expect(checkByteLimit('a'.repeat(MAX_IMPORT_BYTES + 1))).toBeDefined();
+    // 3-byte UTF-8 character crosses 20 MB before string length does.
+    expect(checkByteLimit('€'.repeat(Math.floor(MAX_IMPORT_BYTES / 3) + 1))).toBeDefined();
+  });
+
+  it('rejects JSON nested deeper than MAX_IMPORT_DEPTH without overflowing', () => {
+    const deep = '['.repeat(5000) + ']'.repeat(5000);
+    expect(checkJsonDepth(deep, MAX_IMPORT_DEPTH)).toBe(false);
+    const parsed = parseBoundedJson(deep);
+    expect(parsed.ok).toBe(false);
+  });
+
+  it('ignores brackets inside JSON strings when checking depth', () => {
+    const bracketsInString = JSON.stringify({ text: '['.repeat(500) + '"{[\\"' });
+    expect(checkJsonDepth(bracketsInString, MAX_IMPORT_DEPTH)).toBe(true);
+    expect(parseBoundedJson(bracketsInString).ok).toBe(true);
+  });
+
+  it('strips prototype-polluting keys cleanly', () => {
+    const parsed = JSON.parse('{"__proto__":{"polluted":true},"a":{"constructor":1},"ok":2}');
+    const clean = sanitizeRecord(parsed as Record<string, unknown>);
+    expect(Object.hasOwn(clean, '__proto__')).toBe(false);
+    expect(clean.ok).toBe(2);
+    expect(clean.a).toEqual({});
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});
