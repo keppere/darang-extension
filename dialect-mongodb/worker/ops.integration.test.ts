@@ -401,8 +401,9 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('schema and index ops on a %s', (topo
     await hide('n_1', false);
     await drop('n_1');
     expect(await names()).toEqual(['_id_']);
-    // 8.0 refuses it, 9.0 does not.
-    expect(await drop('n_1')).toEqual({ wasGone: true });
+    // Up to 8.0 the server refuses an index that is gone. 9.0 says nothing of it.
+    const { version } = await root.db('admin').command({ buildInfo: 1 });
+    expect(await drop('n_1')).toEqual({ wasGone: parseInt(version, 10) < 9 });
     await expect(hide('n_1', true)).rejects.toThrow('There is no index "n_1".');
     await expect(hide('_id_', true)).rejects.toMatchObject({ code: 'MONGO_UNSUPPORTED' });
     await expect(drop('_id_')).rejects.toMatchObject({ code: 'MONGO_UNSUPPORTED' });
