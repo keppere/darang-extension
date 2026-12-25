@@ -7,6 +7,7 @@ import {
 import { closeTabs, focusTab, listTabs, openTab, renameTab } from '@host/renderer/tabs';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { ancestorIds, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
+import { RUN_TAB } from '../run/runTabs';
 import { editCollection, getOpenCollection, useCollectionsStore } from './collections.store';
 import { selectItem, setExpanded } from './collectionViews.store';
 
@@ -25,12 +26,14 @@ declare module '@host/renderer/tabKinds' {
   }
 }
 
-/** The collection a tab shows, or shows a request of. */
+/** The collection a tab shows, shows a request of, or runs. */
 export function tabCollectionId({
   extension
 }: Pick<HostDocumentTab, 'extension'>): string | undefined {
   if (extension?.kind === COLLECTION_TYPE) return extension.payload.docId;
-  if (extension?.kind === REQUEST_TAB) return extension.payload.collectionId;
+  if (extension?.kind === REQUEST_TAB || extension?.kind === RUN_TAB) {
+    return extension.payload.collectionId;
+  }
   return undefined;
 }
 

@@ -44,6 +44,10 @@ their tabs.
   captured value), `evaluateChecks.ts` (pure, for the engine now and a runner later), `captureValues.ts`, `replyJson.ts`.
   `main/engine/inspectReply.ts` runs them on the unmasked body, `main/capturedValues.ts` keeps what was captured.
   `renderer/request/checks/` edits them, `renderer/response/ChecksPanel.tsx` shows the results.
+- `shared/run/` is a run of a folder or a collection: `runPlan.ts` (which requests, in which order), `dataFile.ts` (a file as rows),
+  `runLimits.ts`, `verdict.ts` (what failed), `exportRun.ts` (JSON and JUnit XML). `main/run/collectionRun.ts` is one run and its report,
+  `runDesk.ts` all of them, `runRows.ts` the rows that wait, `runApprovals.ts` what the user allowed for one run. `renderer/run/` is its
+  tab: `prepareRun.ts` (what is asked and saved first), `runs.store.ts` (the reports, read a part at a time).
 - `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
@@ -128,6 +132,14 @@ their tabs.
   of an outcome. Every scope in main gets them (`CapturedValues.valuesOf`), and everything that masks (`secretsOf`).
 - A captured value never stands for a secret, `baseUrl` or a variable the base URL is made of. Both `captureProblem` and
   `createVariableScope` see to it: a secret of that name can be added later. It is at most 4 KB: a pattern for much more does not compile.
+- **A run lives in main and sends through `RequestRunner.sendInRun`**, with the environment as it was when the run began. The window gets
+  `http:run-changed` a few times a second at most, and reads the entries it does not have. What a run sent is not in the history.
+- A run asks on production once, before it starts, and about an address once: a yes holds for the secrets and files that were named, for
+  this run. Cancelling ends its state at once, and a reply that still comes is discarded.
+- A report holds no reply but those of its first failures, and details of failures up to a limit. An export has no body, no captured
+  value and nothing a check found: a new field of an entry goes through `exportRun.ts`, whose text must stay well-formed.
+- Where the rows of a run come from is not the run's business: it takes `RunRows`. A row without a value for a column gives that name no
+  value, never the environment's.
 - **An example is in a document that syncs.** `makeExample` drops cookies and credential headers, masks the credentials a body names, and leaves
   out a body where that is not certain, or that was not read whole. Every way in goes through it, an import too, and through a size limit.
 - A new list on a request is optional in the reader, and `emptyLists` starts it for new requests: two devices that each add a first entry

@@ -1,13 +1,4 @@
-import {
-  app,
-  BrowserWindow,
-  clipboard,
-  dialog,
-  shell,
-  type OpenDialogOptions,
-  type SaveDialogOptions,
-  type WebContents
-} from 'electron';
+import { app, clipboard, shell } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { broadcast } from '@host/main/ipcEvents';
 import { log as rootLog } from '@host/main/log';
@@ -29,9 +20,11 @@ import {
 } from './environmentStore';
 import { certificateProblems } from '../shared/fileGrants';
 import { createExchange, createOriginMemory } from './exchange';
+import { askForFile, askWhereToSave } from './fileDialogs';
 import { FileGrants } from './fileGrants';
 import { clearHistory, createRequestHistory, listHistory, readHistory } from './requestHistory';
 import { createRequestRunner, type RequestRunner } from './requestRunner';
+import { registerRunHandlers } from './run/runHandlers';
 import { createSignIns } from './signIn';
 import { createTokens } from './tokens';
 import { createTokenStore } from './tokenStore';
@@ -44,31 +37,6 @@ const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 /** A place in a file, whatever the window sent. */
 const offsetOf = (from: number): number => clamp(Math.trunc(from) || 0, 0, Number.MAX_SAFE_INTEGER);
-
-/** Asks for one file. `undefined` when none was picked. */
-async function askForFile(sender: WebContents): Promise<string | undefined> {
-  const window = BrowserWindow.fromWebContents(sender);
-  const options: OpenDialogOptions = { properties: ['openFile'] };
-  const { filePaths } = await (window
-    ? dialog.showOpenDialog(window, options)
-    : dialog.showOpenDialog(options));
-  return filePaths[0];
-}
-
-/** Asks where to save a file. `undefined` when the user thought better of it. */
-async function askWhereToSave(
-  sender: WebContents,
-  suggestedName: string,
-  options: SaveDialogOptions = {}
-): Promise<string | undefined> {
-  // A path in the name would choose the folder for the user.
-  const defaultPath = safeFileName(suggestedName, 'reply');
-  const window = BrowserWindow.fromWebContents(sender);
-  const { canceled, filePath } = await (window
-    ? dialog.showSaveDialog(window, { ...options, defaultPath })
-    : dialog.showSaveDialog({ ...options, defaultPath }));
-  return canceled || !filePath ? undefined : filePath;
-}
 
 /** Answers with what stops everything these handlers have running, and forgets what they hold. */
 export function registerHttpHandlers(
@@ -83,6 +51,7 @@ export function registerHttpHandlers(
     await removeEnvironment(id);
     engine.forgetCookies(id);
     captured.remove(id);
+    runs.stopEnvironment(id);
   });
 
   handle('http:env-add-secrets', request => addSecrets(request));
@@ -115,6 +84,7 @@ export function registerHttpHandlers(
     captured,
     grantedFiles: FileGrants
   });
+  const runs = registerRunHandlers(handle, { engine, runner, openEnvironment: openForSending });
   handle('http:env-test', async change =>
     runner.test(await openChanged(change), FileGrants.whileEditing(change.id))
   );
@@ -218,6 +188,7 @@ export function registerHttpHandlers(
   return {
     runner,
     cancelAll() {
+      runs.closeAll();
       runner.cancelAll();
       signIns.cancelAll();
       captured.clear();

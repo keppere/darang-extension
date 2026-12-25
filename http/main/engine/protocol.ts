@@ -4,6 +4,7 @@ import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environment';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
 import type { HttpReplyTable } from '@ext/http/shared/replyTable';
+import type { ParsedRows } from '@ext/http/shared/run/dataFile';
 import type { HttpRoute } from '@ext/http/shared/route';
 import type {
   HttpBodyPart,
@@ -86,6 +87,8 @@ export interface EngineCalls {
   };
   'import-forget': { params: { importId: string }; result: void };
   'export-check': { params: { content: string }; result: ExportCheck };
+  /** The rows of a data file of a run. The path comes from the system's file dialog. */
+  'read-data': { params: { path: string }; result: ParsedRows };
   'export-write': { params: { content: string; name: string; path: string }; result: void };
 }
 

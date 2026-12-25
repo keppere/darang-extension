@@ -12,7 +12,7 @@ import {
 const fields = (values: Record<string, string>) =>
   Object.entries(values).map(([name, value]) => ({ id: name, name, value }));
 interface Values {
-  run?: Record<string, string>;
+  run?: Record<string, string | undefined>;
   secrets?: Record<string, string>;
   environment?: Record<string, string>;
   collection?: Record<string, string>;
@@ -70,6 +70,16 @@ describe('where a value comes from', () => {
     expect(fill('{{a}} {{b}} {{c}}', values).text).toBe('run env coll');
   });
 
+  it('gives a name nothing where the row has no value for it', () => {
+    const values = {
+      run: { a: undefined, key: undefined },
+      environment: { a: 'env' },
+      secrets: { key: 's' }
+    };
+    expect(problems('{{a}}', values)).toMatchObject([{ kind: 'unknown-variable', name: 'a' }]);
+    expect(fill('{{key}}', values).text).toBe('s');
+  });
+
   it('never lets a row, a reply or a collection stand in for a secret', () => {
     const values = {
       secrets: { token: 's3cret' },
@@ -116,7 +126,7 @@ describe('where a value comes from', () => {
 });
 
 describe('the base URL', () => {
-  const others = { run: { baseUrl: 'run' }, environment: { baseUrl: 'env' } };
+  const others: Values = { run: { baseUrl: 'run' }, environment: { baseUrl: 'env' } };
   const collection = { baseUrl: 'https://coll.test' };
 
   it('is the one of the environment, whatever else has its name', () => {

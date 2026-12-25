@@ -64,8 +64,11 @@ const SYSTEM_BUILT_INS: BuiltInSource = {
 };
 
 export interface VariableSources {
-  /** The run's own values, such as a row's columns. */
-  run?: ReadonlyMap<string, string>;
+  /**
+   * The run's own values, such as a row's columns. A name with no value there has none at all: what the environment has
+   * under it is not what the row meant.
+   */
+  run?: ReadonlyMap<string, string | undefined>;
   /** Values captured from earlier replies. One may be a token, so what is made from them is marked like a secret. */
   captured?: ReadonlyMap<string, string>;
   environment?: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets'>;
@@ -156,8 +159,10 @@ export function createVariableScope(sources: VariableSources): VariableScope {
     const secret = secrets.get(name);
     if (secret !== undefined) return { value: secret, kind: 'secret' };
     const isBaseUrl = name === 'baseUrl';
-    const own = isBaseUrl ? undefined : run?.get(name);
-    if (own !== undefined) return { value: own, kind: 'text' };
+    if (!isBaseUrl && run?.has(name)) {
+      const own = run.get(name);
+      return own === undefined ? undefined : { value: own, kind: 'text' };
+    }
     const fromReply = reserved?.has(name) ? undefined : captured?.get(name);
     if (fromReply !== undefined) return { value: fromReply, kind: 'captured' };
     const fromEnvironment = isBaseUrl ? baseUrl || undefined : environmentVariables.get(name);

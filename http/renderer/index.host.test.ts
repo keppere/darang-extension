@@ -44,11 +44,12 @@ it('registers the connection kind, the collection document and the tabs that sho
   expect(tabKinds.mock.calls.map(([def]) => [def.id, def.persisted])).toEqual([
     ['http-collection', true],
     ['http-request', true],
-    ['http-history', true]
+    ['http-history', true],
+    ['http-run', false]
   ]);
   expect(documentKinds.mock.calls.map(([def]) => [def.id, def.tabKind])).toEqual([
     ['http-collection', 'http-collection']
   ]);
-  expect(appEffects).toHaveBeenCalledTimes(2);
+  expect(appEffects).toHaveBeenCalledTimes(3);
   expect(launcherApps.mock.calls.map(([app]) => app.id)).toEqual(httpShared.launcherAppIds);
 });

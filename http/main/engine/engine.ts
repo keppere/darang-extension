@@ -13,6 +13,7 @@ import type {
   EngineOutcome,
   EngineRequest
 } from './protocol';
+import { readDataFile } from './readDataFile';
 import { RequestQueue } from './requestQueue';
 import type { Trust } from './secureContext';
 import { sendRequest } from './sendRequest';
@@ -95,6 +96,8 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return transfers.forget(call.params.importId);
       case 'export-check':
         return transfers.check(call.params.content);
+      case 'read-data':
+        return readDataFile(call.params.path);
       case 'export-write':
         return transfers.write(call.params.content, call.params.name, call.params.path);
       default:
