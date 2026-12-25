@@ -59,6 +59,16 @@ async function readClientCertificate({
   return { cert: certificate, key, passphrase };
 }
 
+/** Node skips an empty one without a word, and the send would go on without it. */
+async function readAuthority(path: string): Promise<string> {
+  const text = (await readCertificate(path, 'CA file')).toString();
+  if (text.includes('-----BEGIN')) return text;
+  throw new ExplainedError(noCertificate(path));
+}
+
+const noCertificate = (caFile: string): string =>
+  `The CA file "${baseNameOf(caFile)}" holds no certificate.`;
+
 function createContext(options: SecureContextOptions, problem: string): SecureContext {
   try {
     return createSecureContext(options);
@@ -76,10 +86,8 @@ export async function openNetwork(
   const { caFile, clientCertificate, verifiesCertificates } = settings;
   const proxy = readProxy(settings.proxy);
   const ca = [...trust.certificates()];
-  if (caFile) ca.push((await readCertificate(caFile, 'CA file')).toString());
-  const shared = caFile
-    ? createContext({ ca }, `The CA file "${baseNameOf(caFile)}" holds no certificate.`)
-    : trust.context();
+  if (caFile) ca.push(await readAuthority(caFile));
+  const shared = caFile ? createContext({ ca }, noCertificate(caFile)) : trust.context();
   const withClient =
     clientCertificate &&
     createContext(

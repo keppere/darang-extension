@@ -335,9 +335,9 @@ describe('sending with an environment', () => {
 });
 
 describe('files', () => {
-  const pick = (path: string | undefined, ownerId?: string) => {
+  const pick = (path: string | undefined, requestId?: string) => {
     dialogMock.mockResolvedValueOnce({ filePaths: path === undefined ? [] : [path] });
-    return call('http:pick-file', { ownerId });
+    return call('http:pick-file', { requestId });
   };
   const send = (fields: object) =>
     call('http:send', {
@@ -394,6 +394,11 @@ describe('files', () => {
     });
     engineMock.call.mockResolvedValueOnce({ kind: 'cancelled' });
     expect(await send({ environmentId: id })).toEqual({ kind: 'cancelled' });
+    // What an environment connects with is not for a body, and not for the next environment.
+    const body = { kind: 'file', path: '/home/me/ca.pem' };
+    expect(await send({ requestId: id, body })).toMatchObject({ kind: 'problems' });
+    const other = await save(withCa('/home/me/ca.pem'));
+    expect(await send({ environmentId: other.id })).toMatchObject({ kind: 'problems' });
 
     await call('http:env-delete', { id });
     expect(localDb().prepare('SELECT * FROM http_file_grants WHERE ownerId = ?').all(id)).toEqual(

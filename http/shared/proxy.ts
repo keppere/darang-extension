@@ -26,6 +26,6 @@ export function bypassesProxy(url: URL, bypass: readonly string[]): boolean {
     const wanted = plainHost(name);
     if (wanted === '*' || wanted === host) return true;
     const domain = wanted.startsWith('*.') ? wanted.slice(1) : wanted;
-    return domain.startsWith('.') && (host.endsWith(domain) || host === domain.slice(1));
+    return /^\../.test(domain) && (host.endsWith(domain) || host === domain.slice(1));
   });
 }

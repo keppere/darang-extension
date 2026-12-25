@@ -48,10 +48,10 @@ declare module '@shared/types/ipc.types' {
     /** A whole body that is not text, for showing an image. */
     'http:read-image': { req: { replyId: string }; res: Uint8Array };
     /**
-     * Asks for a file, and notes that the request `ownerId` may send it from this device. Without an owner, it is for the
+     * Asks for a file, and notes that this request may send it from this device. Without a request, it is for the
      * environment being edited, which may use it once saved. Answers with its path, or nothing when none was picked.
      */
-    'http:pick-file': { req: { ownerId?: string }; res: string | undefined };
+    'http:pick-file': { req: { requestId?: string }; res: string | undefined };
     /** Asks where to save the body, as the server sent it. Answers whether it was saved. */
     'http:save-body': { req: { replyId: string; suggestedName: string }; res: boolean };
     /** Deletes bodies nobody shows any more. */

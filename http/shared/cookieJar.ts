@@ -125,10 +125,6 @@ export class CookieJar {
     this.cookies.delete(id);
   }
 
-  clear(): void {
-    this.cookies.clear();
-  }
-
   private accept(
     parsed: ParsedSetCookie,
     from: URL,

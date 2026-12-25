@@ -34,7 +34,7 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
   const runner = createRequestRunner({
     engine,
     openEnvironment: openForSending,
-    grantedFiles: FileGrants.pathsOf,
+    grantedFiles: FileGrants,
     allowOrigin,
     log,
     userAgent: `Darang/${app.getVersion()}`
@@ -67,14 +67,14 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
   handle('http:read-image', ({ replyId }) =>
     engine.call('read-bytes', { replyId, maxBytes: MAX_IMAGE_BYTES })
   );
-  handle('http:pick-file', async ({ ownerId }, event) => {
+  handle('http:pick-file', async ({ requestId }, event) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const options: OpenDialogOptions = { properties: ['openFile'] };
     const { filePaths } = await (window
       ? dialog.showOpenDialog(window, options)
       : dialog.showOpenDialog(options));
     const [path] = filePaths;
-    if (path !== undefined) FileGrants.pick(path, ownerId);
+    if (path !== undefined) FileGrants.pick(path, requestId);
     return path;
   });
   handle('http:save-body', async ({ replyId, suggestedName }, event) => {

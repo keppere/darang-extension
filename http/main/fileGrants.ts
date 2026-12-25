@@ -3,6 +3,9 @@ import { getLocalDb } from '@host/main/localDatabase';
 /** Picked in a dialog of this run that was not saved yet. */
 const picked = new Set<string>();
 
+/** A request can never be named like an environment, and send the key that one connects with. */
+const requestOwner = (requestId: string): string => `request:${requestId}`;
+
 function add(ownerId: string, path: string): void {
   getLocalDb()
     .prepare(
@@ -12,32 +15,36 @@ function add(ownerId: string, path: string): void {
     .run(ownerId, path, new Date().toISOString());
 }
 
+function pathsOf(ownerId: string): string[] {
+  const rows = getLocalDb()
+    .prepare('SELECT path FROM http_file_grants WHERE ownerId = ?')
+    .all(ownerId) as { path: string }[];
+  return rows.map(({ path }) => path);
+}
+
 /**
  * The files the user picked on this device, per request or environment (the `http_file_grants` table). Only the system's
  * file dialog adds to them: a path the window sends is a claim, not a permission.
  */
 export const FileGrants = {
-  pathsOf(ownerId: string): string[] {
-    const rows = getLocalDb()
-      .prepare('SELECT path FROM http_file_grants WHERE ownerId = ?')
-      .all(ownerId) as { path: string }[];
-    return rows.map(({ path }) => path);
-  },
+  ofRequest: (requestId: string): string[] => pathsOf(requestOwner(requestId)),
+  ofEnvironment: (environmentId: string): string[] => pathsOf(environmentId),
 
-  /** Notes a pick. Without an owner, it waits for the environment it is saved with. */
-  pick(path: string, ownerId: string | undefined): void {
-    if (ownerId === undefined) picked.add(path);
-    else add(ownerId, path);
+  /** Notes a pick. Without a request, it waits for the environment it is saved with. */
+  pick(path: string, requestId: string | undefined): void {
+    if (requestId === undefined) picked.add(path);
+    else add(requestOwner(requestId), path);
   },
 
   /** What an environment that is being edited may use. */
   whileEditing: (environmentId: string | undefined): string[] => [
     ...picked,
-    ...(environmentId === undefined ? [] : FileGrants.pathsOf(environmentId))
+    ...(environmentId === undefined ? [] : pathsOf(environmentId))
   ],
 
-  /** Grants a saved environment those of its files that were picked. */
+  /** Grants a saved environment those of its files that were picked. The next one is asked again. */
   save(environmentId: string, paths: readonly string[]): void {
     for (const path of paths) if (picked.has(path)) add(environmentId, path);
+    picked.clear();
   }
 };

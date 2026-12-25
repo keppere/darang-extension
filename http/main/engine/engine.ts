@@ -159,7 +159,7 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         await bestEffort(store().discard(command.replyIds), 'remove replies', log);
         return;
       case 'forget-cookies':
-        if (command.cookieId === undefined) jars.get(command.jarId)?.clear();
+        if (command.cookieId === undefined) jars.delete(command.jarId);
         else jars.get(command.jarId)?.remove(command.cookieId);
         return;
       case 'call':

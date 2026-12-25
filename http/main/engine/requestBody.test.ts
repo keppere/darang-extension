@@ -1,3 +1,4 @@
+import { truncateSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,5 +113,19 @@ describe('a body with files', () => {
       message: expect.stringContaining('not a file')
     });
     expect(received).toEqual([]);
+  });
+
+  it('stops, and says why, when a file gets shorter on the way', async () => {
+    const path = join(folder, 'shrinks.bin');
+    await writeFile(path, Buffer.alloc(8 * 1024 * 1024));
+    const url = await serve(request => {
+      request.once('data', () => truncateSync(path, 0));
+      request.on('error', () => {});
+      request.resume();
+    });
+    expect(await post(url, { kind: 'file', path })).toMatchObject({
+      kind: 'failed',
+      message: 'The file "shrinks.bin" could not be read: it became shorter while it was sent.'
+    });
   });
 });

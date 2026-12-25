@@ -337,6 +337,11 @@ describe('certificates', () => {
       kind: 'failed',
       message: 'The CA file "gone.pem" could not be read: it is not there.'
     });
+    const empty = await file('empty.pem', '');
+    expect(await engine.send({ url }, { network: { caFile: empty } })).toMatchObject({
+      kind: 'failed',
+      message: 'The CA file "empty.pem" holds no certificate.'
+    });
     expect(count).toBe(0);
   });
 });
