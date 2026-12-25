@@ -21,6 +21,21 @@ const { apiMock } = vi.hoisted(() => ({
 }));
 vi.mock('../http.api', () => ({ httpApi: apiMock }));
 
+const { hosts } = vi.hoisted(() => ({
+  hosts: [
+    { id: 'h1', name: 'bastion', kindLabel: 'SSH', configKey: 'sshTunnel' },
+    { id: 'c1', name: 'prod', kindLabel: 'Kubernetes', configKey: 'kubeTunnel' },
+    {
+      id: 'c2',
+      name: 'old',
+      kindLabel: 'Kubernetes',
+      configKey: 'kubeTunnel',
+      problem: 'not-installed'
+    }
+  ]
+}));
+vi.mock('@host/renderer/query', () => ({ useTunnelHosts: () => hosts }));
+
 import { useEnvironmentsStore } from '../environments.store';
 import { environmentConnectionKind } from './environmentConnectionKind';
 import {
@@ -167,6 +182,76 @@ describe('the environment form', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Send through a proxy' }));
     fireEvent.click(screen.getByText('Save'));
     expect(lastSaved()[0]).toMatchObject({ network: { proxy: undefined } });
+  });
+
+  it('goes through a host or into a cluster, with the proxy off meanwhile', () => {
+    const proxy = { url: 'http://p.test:1', hasPassword: false, bypass: [] };
+    const network = { ...saved.network, proxy };
+    render(
+      <Form
+        Section={EnvironmentNetworkSection}
+        initial={draftFromEnvironment({ ...saved, network }).draft}
+      />
+    );
+    const choose = (name: string) => {
+      fireEvent.click(screen.getByRole('combobox', { name: 'Reach the server' }));
+      const choice = screen.getByRole('option', { name });
+      fireEvent.pointerDown(choice);
+      fireEvent.pointerUp(choice);
+      fireEvent.click(choice);
+    };
+    const save = () => fireEvent.click(screen.getByText('Save'));
+    choose('bastion (SSH)');
+    expect(screen.queryByLabelText('Proxy address')).toBeNull();
+    save();
+    expect(lastSaved()[0]).toMatchObject({
+      network: { route: { sshTunnel: { hostId: 'h1' } }, proxy: undefined }
+    });
+
+    choose('prod (Kubernetes)');
+    for (const [label, value] of [
+      ['Namespace', ' shop '],
+      ['Service', 'web'],
+      ['Port', '8080']
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    save();
+    const kubeTunnel = {
+      clusterId: 'c1',
+      namespace: 'shop',
+      kind: 'service',
+      name: 'web',
+      port: 8080
+    };
+    expect(lastSaved()[0]).toMatchObject({ network: { route: { kubeTunnel }, proxy: undefined } });
+
+    choose('Directly');
+    save();
+    expect(lastSaved()[0]).toMatchObject({ network: { route: undefined, proxy } });
+  });
+
+  it('shows a saved route that is not here, and what a cluster route misses', () => {
+    const kubeTunnel = {
+      clusterId: 'gone',
+      namespace: '',
+      kind: 'pod' as const,
+      name: 'web-0',
+      port: 80
+    };
+    const network = { ...saved.network, route: { kubeTunnel } };
+    const { draft } = draftFromEnvironment({ ...saved, network });
+    render(<Form Section={EnvironmentNetworkSection} initial={draft} />);
+    expect(screen.getByRole('combobox', { name: 'Reach the server' }).textContent).toContain(
+      'Not saved on this device'
+    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Reach the server' }));
+    const uninstalled = screen.getByRole('option', { name: 'old (Kubernetes is not installed)' });
+    expect(uninstalled.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText(/is not saved on this device/)).toBeTruthy();
+    expect(validateEnvironmentDraft(draft)).toMatchObject({
+      network: { routeNamespace: 'Enter the namespace.' }
+    });
   });
 
   it('takes certificate files from the file dialog, and asks for a synced one again', async () => {

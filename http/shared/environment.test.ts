@@ -23,7 +23,7 @@ describe('environments', () => {
     expect(network).toMatchObject({ verifiesCertificates: true, allowsInsecureRedirect: false });
   });
 
-  it('refuses a proxy or client certificate it cannot read, rather than send without it', () => {
+  it('refuses a proxy, route or client certificate it cannot read, rather than send without it', () => {
     for (const proxy of [null, 'http://p', { kind: 'socks' }, { kind: 'manual', url: ' ' }]) {
       expect(parseEnvironment({ network: { proxy } })).toEqual({
         ok: false,
@@ -34,6 +34,12 @@ describe('environments', () => {
       ok: false,
       reason: 'invalid-client-certificate'
     });
+    const route = { sshTunnel: { hostId: 'h1' } };
+    const proxy = { kind: 'manual', url: 'http://p.test' };
+    for (const network of [{ route: null }, { route: { later: 1 } }, { route, proxy }]) {
+      expect(parseEnvironment({ network })).toEqual({ ok: false, reason: 'invalid-route' });
+    }
+    expect(environment({ network: { route } }).network.route).toEqual(route);
     for (const network of [null, 'corrupt', []]) {
       expect(parseEnvironment({ network })).toEqual({ ok: false, reason: 'not-an-environment' });
     }

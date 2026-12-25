@@ -262,7 +262,8 @@
       "useConnectionsTunnelledThrough",
       "useHostConnectionStatuses",
       "useHostConnections",
-      "useHostScopedConnectionsKeeping"
+      "useHostScopedConnectionsKeeping",
+      "useTunnelHosts"
     ],
     "@host/renderer/recentConnections": [
       "forgetConnection",

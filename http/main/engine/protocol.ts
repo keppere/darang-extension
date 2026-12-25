@@ -1,6 +1,7 @@
 import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environment';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
+import type { HttpRoute } from '@ext/http/shared/route';
 import type { HttpBodyPart, HttpSendOutcome } from '@ext/http/shared/send.types';
 
 /** Everything one send needs. It holds secrets: it goes from main to the worker and nowhere else. */
@@ -48,6 +49,7 @@ export type EngineCommand =
   | EngineCall
   | { type: 'cancel'; sendId: string }
   | { type: 'discard'; replyIds: string[] }
+  | ({ type: 'tunnel' } & TunnelAnswer)
   /** One cookie of a jar, or all of them. */
   | { type: 'forget-cookies'; jarId: string; cookieId?: string };
 
@@ -55,3 +57,19 @@ export type EngineCommand =
 export type EngineAnswer =
   | { id: number; ok: true; result: EngineCalls[keyof EngineCalls]['result'] }
   | { id: number; ok: false; message: string };
+
+/** worker → main, for a request with a route. One `hang-up` follows each `dial`, also one that was not answered yet. */
+export type TunnelRequest =
+  | { type: 'dial'; dialId: number; route: HttpRoute; target: { host: string; port: number } }
+  /** With the error the request ended in, main answers whether the tunnel is what failed. */
+  | { type: 'hang-up'; dialId: number; failure?: { message: string; code?: string } };
+
+/** main → worker. A dial without a `tunnel` was refused, and `problem` says why. */
+export interface TunnelAnswer {
+  dialId: number;
+  tunnel?: { socketPath: string; name: string };
+  problem?: string;
+}
+
+/** Everything the worker posts. */
+export type EngineMessage = EngineAnswer | TunnelRequest;

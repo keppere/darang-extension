@@ -1,6 +1,8 @@
 import { isRecord } from '@shared/utils/guards';
 import type { HttpAuth, HttpRequestSettings, HttpVariable } from './collection.types';
 import { assignIds, readAuth, readFields } from './collectionReader';
+import { baseOriginOf } from './origins';
+import { readRoute, type HttpRoute } from './route';
 
 /** What an environment holds, sealed as a whole. Nothing here reaches the window with its secret values. */
 export interface HttpEnvironment {
@@ -22,6 +24,8 @@ export interface HttpSecret {
 
 /** What can weaken a connection. Only an environment has these: a collection may come from someone else. */
 export interface HttpNetworkSettings {
+  /** Not with a proxy. */
+  route?: HttpRoute;
   proxy: HttpProxy;
   verifiesCertificates: boolean;
   /** Extra trusted certificates, as a file on this device. */
@@ -58,7 +62,11 @@ export const DEFAULT_NETWORK: Readonly<HttpNetworkSettings> = Object.freeze({
 
 export type ParsedEnvironment =
   | { ok: true; environment: HttpEnvironment }
-  | { ok: false; reason: 'not-an-environment' | 'invalid-proxy' | 'invalid-client-certificate' };
+  | {
+      ok: false;
+      reason:
+        'not-an-environment' | 'invalid-proxy' | 'invalid-route' | 'invalid-client-certificate';
+    };
 
 const textOr = (value: unknown, fallback: string): string =>
   typeof value === 'string' ? value : fallback;
@@ -107,6 +115,11 @@ export function parseEnvironment(value: unknown): ParsedEnvironment {
   if (!isRecord(network)) return { ok: false, reason: 'not-an-environment' };
   const proxy = readProxy(network.proxy);
   if (!proxy) return { ok: false, reason: 'invalid-proxy' };
+  const route = readRoute(network.route);
+  // Both at once is no route either: whichever was used, the other would be gone around.
+  if (network.route !== undefined && (!route || proxy.kind !== 'none')) {
+    return { ok: false, reason: 'invalid-route' };
+  }
   let clientCertificate: HttpClientCertificate | undefined;
   if (network.clientCertificate !== undefined) {
     const record = isRecord(network.clientCertificate) ? network.clientCertificate : {};
@@ -131,6 +144,7 @@ export function parseEnvironment(value: unknown): ParsedEnvironment {
       auth: readAuth(value.auth),
       network: {
         ...network,
+        route,
         proxy,
         verifiesCertificates: network.verifiesCertificates !== false,
         caFile: optionalText(network.caFile),
@@ -145,17 +159,20 @@ export interface ConnectionOptions {
   timeoutMs?: number;
   followsRedirects: boolean;
   network: Readonly<HttpNetworkSettings>;
+  /** The environment's own origin: the only one a route into a cluster leads to. */
+  baseOrigin?: string;
 }
 
 /** How to connect for one request. Whatever else its settings carry, the network part is the environment's. */
 export function connectionOptions(
   settings: HttpRequestSettings | undefined,
-  environment: Pick<HttpEnvironment, 'network'> | undefined
+  environment: Pick<HttpEnvironment, 'network' | 'baseUrl' | 'variables' | 'secrets'> | undefined
 ): ConnectionOptions {
   return {
     timeoutMs: settings?.timeoutMs,
     followsRedirects: settings?.followRedirects ?? true,
-    network: environment?.network ?? DEFAULT_NETWORK
+    network: environment?.network ?? DEFAULT_NETWORK,
+    baseOrigin: environment && baseOriginOf(environment)
   };
 }
 

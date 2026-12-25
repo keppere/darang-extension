@@ -1,6 +1,14 @@
 import type { UtilityProcess } from 'electron';
 import type { Logger } from '@shared/utils/logger';
-import type { EngineAnswer, EngineCall, EngineCalls, EngineCommand } from './engine/protocol';
+import type {
+  EngineAnswer,
+  EngineCall,
+  EngineCalls,
+  EngineCommand,
+  EngineMessage,
+  TunnelAnswer
+} from './engine/protocol';
+import type { TunnelDesk } from './tunnelDesk';
 
 export interface EngineClient {
   call<M extends keyof EngineCalls>(
@@ -21,6 +29,8 @@ export interface EngineClientDeps {
   newBodyFolder(): string;
   /** At once: the app may be quitting, and what is left for later would not happen. */
   removeFolder(folder: string): void;
+  /** Lends the tunnels one process asks for. */
+  openDesk(post: (answer: TunnelAnswer) => void): TunnelDesk;
   log: Logger;
 }
 
@@ -32,20 +42,29 @@ interface Waiting {
 /** One process, started when it is first needed and again after it ended. */
 class EngineProcess {
   private readonly waiting = new Map<number, Waiting>();
+  private readonly desk: TunnelDesk;
   private nextId = 0;
 
   constructor(
     private readonly child: UtilityProcess,
     readonly bodyFolder: string,
+    openDesk: EngineClientDeps['openDesk'],
     onExit: (code: number) => void
   ) {
-    child.on('message', (answer: EngineAnswer) => {
+    this.desk = openDesk(answer => this.post({ type: 'tunnel', ...answer }));
+    child.on('message', (message: EngineMessage) => {
+      if ('type' in message) {
+        this.desk.onRequest(message);
+        return;
+      }
+      const answer: EngineAnswer = message;
       const caller = this.waiting.get(answer.id);
       this.waiting.delete(answer.id);
       if (answer.ok) caller?.resolve(answer);
       else caller?.reject(new Error(answer.message));
     });
     child.once('exit', code => {
+      this.desk.closeAll();
       this.fail('The process that sends requests ended. Send the request again.');
       onExit(code);
     });
@@ -70,6 +89,7 @@ class EngineProcess {
 
   kill(): void {
     this.fail('The request was stopped.');
+    this.desk.closeAll();
     this.child.kill();
   }
 }
@@ -78,6 +98,7 @@ export function createEngineClient({
   fork,
   newBodyFolder,
   removeFolder,
+  openDesk,
   log
 }: EngineClientDeps): EngineClient {
   let engine: EngineProcess | undefined;
@@ -85,7 +106,7 @@ export function createEngineClient({
   function running(): EngineProcess {
     if (engine) return engine;
     const bodyFolder = newBodyFolder();
-    const started: EngineProcess = new EngineProcess(fork(), bodyFolder, code => {
+    const started: EngineProcess = new EngineProcess(fork(), bodyFolder, openDesk, code => {
       removeFolder(bodyFolder);
       if (engine !== started) return;
       engine = undefined;

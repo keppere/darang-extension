@@ -1,11 +1,14 @@
 import type { HttpClientCertificate, HttpNetworkSettings, HttpProxy } from './environment';
 import { parseProxyUrl } from './proxy';
+import { changedRoute, routeFormOf, type HttpRoute } from './route';
 
 /**
  * Network settings as the window edits them. `hasPassword` and `hasPassphrase` say that main holds one: sent back, they
  * keep it. A new one replaces it, and main never fills it in.
  */
 export interface HttpNetworkForm {
+  /** Without a proxy. */
+  route?: HttpRoute;
   proxy?: {
     url: string;
     username?: string;
@@ -24,9 +27,10 @@ export interface HttpNetworkForm {
 
 /** Names each field it passes on, so nothing secret reaches the window. */
 export function networkFormOf(network: Readonly<HttpNetworkSettings>): HttpNetworkForm {
-  const { proxy, clientCertificate, verifiesCertificates, caFile, allowsInsecureRedirect } =
+  const { route, proxy, clientCertificate, verifiesCertificates, caFile, allowsInsecureRedirect } =
     network;
   return {
+    route: route && routeFormOf(route),
     proxy:
       proxy.kind === 'manual'
         ? {
@@ -75,6 +79,7 @@ export function changedNetwork(
     : { kind: 'none' };
   return {
     ...stored,
+    route: changedRoute(stored.route, form.route),
     proxy,
     verifiesCertificates: form.verifiesCertificates,
     caFile: form.caFile,

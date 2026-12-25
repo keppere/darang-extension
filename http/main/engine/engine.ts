@@ -6,18 +6,19 @@ import type { HttpAsk, HttpSendOutcome } from '@ext/http/shared/send.types';
 import { Conversations } from '../conversations';
 import { BodyStore } from './bodyStore';
 import type {
-  EngineAnswer,
   EngineCall,
   EngineCalls,
   EngineCommand,
+  EngineMessage,
   EngineRequest
 } from './protocol';
 import { RequestQueue } from './requestQueue';
 import type { Trust } from './secureContext';
 import { sendRequest } from './sendRequest';
+import { createTunnelClient } from './tunnels';
 
 export interface EngineDeps {
-  post(answer: EngineAnswer): void;
+  post(message: EngineMessage): void;
   trust: Trust;
   log: Logger;
 }
@@ -25,6 +26,7 @@ export interface EngineDeps {
 /** What the worker does with each command, apart from the process it runs in. */
 export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const queue = new RequestQueue();
+  const tunnels = createTunnelClient(post);
   const sends = new Conversations<HttpSendOutcome>();
   let bodies: BodyStore | undefined;
 
@@ -42,7 +44,7 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
   };
 
   function start(sendId: string, request: EngineRequest): Promise<HttpSendOutcome> {
-    const deps = { bodies: store(), queue, trust, jarOf };
+    const deps = { bodies: store(), queue, trust, tunnels, jarOf };
     return sends.start(sendId, async ({ signal, ask }): Promise<HttpSendOutcome> => {
       try {
         const isAllowed = async (question: HttpAsk) => (await ask(question)).isAllowed;
@@ -87,6 +89,9 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return;
       case 'discard':
         await bestEffort(store().discard(command.replyIds), 'remove replies', log);
+        return;
+      case 'tunnel':
+        tunnels.onAnswer(command);
         return;
       case 'forget-cookies':
         if (command.cookieId === undefined) jars.delete(command.jarId);

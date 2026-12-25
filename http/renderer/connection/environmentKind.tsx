@@ -21,7 +21,11 @@ const SECTION_OF = {
   allowedOrigins: 'address',
   variables: 'variables',
   secrets: 'secrets',
-  proxyUrl: 'network'
+  proxyUrl: 'network',
+  route: 'network',
+  routeNamespace: 'network',
+  routeName: 'network',
+  routePort: 'network'
 } as const;
 
 export function validateEnvironmentDraft(draft: EnvironmentDraft): SectionErrors {

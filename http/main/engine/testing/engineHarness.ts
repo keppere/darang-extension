@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expect } from 'vitest';
 import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { connectionOptions, parseEnvironment } from '@ext/http/shared/environment';
 import { allowedOriginsOf } from '@ext/http/shared/origins';
@@ -11,6 +12,7 @@ import { prepareRequest } from '@ext/http/shared/prepareRequest';
 import type { HttpSendOutcome } from '@ext/http/shared/send.types';
 import { createVariableScope } from '@ext/http/shared/variables';
 import { createHttpEngine } from '../engine';
+import { createTunnelDesk, type TunnelDeskDeps } from '@ext/http/main/tunnelDesk';
 import type { EngineAnswer, EngineCalls } from '../protocol';
 import { createTrust } from '../secureContext';
 import { TEST_CA } from './certificates';
@@ -19,14 +21,28 @@ export const MAX_TEST_BODY = 5 * 1024 * 1024;
 
 const silent = { debug() {}, info() {}, warn() {}, error() {}, child: () => silent };
 
-/** The engine with its commands as functions, and a folder of its own. */
-export async function startEngine({ roots = [TEST_CA] } = {}) {
+interface TestEngineOptions extends Partial<Pick<TunnelDeskDeps, 'lease' | 'nameOf'>> {
+  roots?: string[];
+}
+
+/** The engine with its commands as functions, a folder of its own, and main's desk for the tunnels it asks for. */
+export async function startEngine({
+  roots = [TEST_CA],
+  lease = async () => expect.fail('no tunnel was expected'),
+  nameOf = async () => 'bastion'
+}: TestEngineOptions = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'darang-http-'));
   const bodyFolder = join(folder, 'bodies');
   const waiting = new Map<number, (answer: EngineAnswer) => void>();
   let nextId = 0;
+  const desk = createTunnelDesk({ lease, nameOf, log: silent }, answer => {
+    void handle({ type: 'tunnel', ...answer });
+  });
   const handle = createHttpEngine({
-    post: answer => waiting.get(answer.id)?.(answer),
+    post: message => {
+      if ('type' in message) desk.onRequest(message);
+      else waiting.get(message.id)?.(message);
+    },
     trust: createTrust(() => roots),
     log: silent
   });

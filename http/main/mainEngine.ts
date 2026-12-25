@@ -5,12 +5,15 @@ import { app } from 'electron';
 import type { MainContext } from '@host/main/lifecycle';
 import { bestEffortSync } from '@shared/utils/async';
 import { createEngineClient, type EngineClient } from './engineClient';
+import { savedConnectionName } from './environmentStore';
+import { createTunnelDesk } from './tunnelDesk';
 
 /** The engine in its own process. Bodies are kept in the app's own folder, which other accounts cannot reach. */
 export function createMainEngine({
   workers,
+  tunnels,
   log
-}: Pick<MainContext, 'workers' | 'log'>): EngineClient {
+}: Pick<MainContext, 'workers' | 'tunnels' | 'log'>): EngineClient {
   const root = join(app.getPath('userData'), 'http-replies');
   const removeFolder = (folder: string) =>
     void bestEffortSync(
@@ -25,6 +28,8 @@ export function createMainEngine({
     fork: () => workers.fork('http-worker'),
     newBodyFolder: () => join(root, randomUUID()),
     removeFolder,
+    openDesk: post =>
+      createTunnelDesk({ lease: tunnels.lease, nameOf: savedConnectionName, log }, post),
     log
   });
 }
