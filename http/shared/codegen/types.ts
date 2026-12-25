@@ -5,7 +5,8 @@ export type CodeTarget = 'javascript' | 'python' | 'go' | 'java' | 'csharp';
 export interface CodeTargetInfo {
   id: CodeTarget;
   label: string;
-  language: string;
+  /** The text editor's name for it. */
+  language: CodeTarget;
 }
 
 export const CODE_TARGETS: readonly CodeTargetInfo[] = [

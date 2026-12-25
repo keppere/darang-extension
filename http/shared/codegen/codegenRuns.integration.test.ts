@@ -100,6 +100,8 @@ describe('generated code runs against a local HTTP server', () => {
   let baseUrl = '';
   let tempDir = '';
   let lastRequest: RecordedRequest | undefined;
+  // Set by the server while a program runs, which the compiler cannot see.
+  const recorded = (): RecordedRequest | undefined => lastRequest;
   let followedCount = 0;
 
   beforeAll(async () => {
@@ -160,7 +162,7 @@ describe('generated code runs against a local HTTP server', () => {
       const file = join(tempDir, `${sample.id}.mjs`);
       await writeFile(file, generated.code, 'utf8');
       const { stdout } = await execFileAsync('node', [file], { cwd: tempDir });
-      return { recorded: lastRequest, stdout, followedDelta: followedCount - beforeFollowed };
+      return { recorded: recorded(), stdout, followedDelta: followedCount - beforeFollowed };
     }
     if (runner === 'python') {
       const generated = generateCode('python', sample.request);
@@ -168,7 +170,7 @@ describe('generated code runs against a local HTTP server', () => {
       const file = join(tempDir, `${sample.id}.py`);
       await writeFile(file, generated.code, 'utf8');
       const { stdout } = await execFileAsync('python3', [file], { cwd: tempDir });
-      return { recorded: lastRequest, stdout, followedDelta: followedCount - beforeFollowed };
+      return { recorded: recorded(), stdout, followedDelta: followedCount - beforeFollowed };
     }
     const exported = writeCurl(sample.request);
     if (!exported.ok) throw new Error(exported.message);
@@ -179,7 +181,7 @@ describe('generated code runs against a local HTTP server', () => {
     const { stdout } = await execFileAsync('sh', ['-c', `${cmd} -s -o - -w '\\n%{http_code}'`], {
       cwd: tempDir
     });
-    return { recorded: lastRequest, stdout, followedDelta: followedCount - beforeFollowed };
+    return { recorded: recorded(), stdout, followedDelta: followedCount - beforeFollowed };
   }
 
   it('sends matching method, path, headers and body across JavaScript, Python and cURL', async () => {

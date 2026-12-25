@@ -33,6 +33,12 @@ vi.mock('@renderer/bridge/api', () => ({
   invoke: (answer: unknown) => Promise.resolve(answer)
 }));
 
+vi.mock('@host/renderer/textEditor', () => ({
+  TextBox: ({ label, value }: { label: string; value: string }) => (
+    <pre aria-label={label}>{value}</pre>
+  )
+}));
+
 import { resetDocuments, setStoredDocuments } from '@host/renderer/testing/documents';
 import { getCloudSyncState } from '@host/renderer/cloudDocuments';
 import { registerTabKind } from '@host/renderer/tabKinds';
@@ -59,6 +65,7 @@ import {
   readPastedText,
   useImportStore
 } from './import.store';
+import { chooseCodeTarget, closeRequestCode, openRequestCode } from './requestCode.store';
 import { TransferButton } from './TransferButton';
 import { importCurlInto } from './importCurl';
 import { TransferDialogs } from './TransferDialogs';
@@ -163,6 +170,7 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+afterEach(closeRequestCode);
 
 describe('the import dialog', () => {
   it('reads once, shows what comes in, and saves the secrets before the collection', async () => {
@@ -508,5 +516,44 @@ describe('export', () => {
       title: 'Nothing was copied',
       message: '{{x}} has no value.'
     });
+  });
+});
+
+describe('a request as code', () => {
+  const openCode = () => {
+    show({
+      ...editRequest(blank, 'r1', r => ({ ...r, url: '{{baseUrl}}/a' })),
+      auth: { kind: 'bearer', token: '{{apiToken}}' }
+    });
+    act(() => openRequestCode(REF));
+  };
+
+  it('is shown in the chosen language, with references in place of secrets', async () => {
+    openCode();
+    render(
+      <StrictMode>
+        <TransferDialogs />
+      </StrictMode>
+    );
+    const code = await screen.findByLabelText('The request as code');
+    expect(code.textContent).toContain('await fetch(');
+    expect(code.textContent).toContain('Bearer {{apiToken}}');
+    expect(screen.getByText(/Values of variables and secrets are not in it/)).toBeTruthy();
+    act(() => chooseCodeTarget('python'));
+    await waitFor(() =>
+      expect(screen.getByLabelText('The request as code').textContent).toContain('import requests')
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the code' }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('requests.request('))
+    );
+  });
+
+  it('says why a request cannot be written as code', async () => {
+    show(editRequest(blank, 'r1', request => ({ ...request, url: 'ftp://a.test' })));
+    act(() => openRequestCode(REF));
+    render(<TransferDialogs />);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/http/);
+    expect(screen.queryByRole('button', { name: 'Copy the code' })).toBeNull();
   });
 });

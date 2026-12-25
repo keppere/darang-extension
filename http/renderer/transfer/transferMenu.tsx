@@ -1,8 +1,9 @@
-import { Download, Terminal, Upload } from 'lucide-react';
+import { Code, Download, Terminal, Upload } from 'lucide-react';
 import type { MenuItem } from '@host/renderer/ui';
 import { openExport } from './export.store';
 import { copyAsCurl } from './exportRequest';
 import { openImport } from './import.store';
+import { openRequestCode } from './requestCode.store';
 
 export const collectionTransferItems = (collectionId: string): MenuItem[] => [
   {
@@ -17,7 +18,7 @@ export const collectionTransferItems = (collectionId: string): MenuItem[] => [
   }
 ];
 
-export const curlItems = (collectionId: string, requestId: string): MenuItem[] => [
+export const requestCopyItems = (collectionId: string, requestId: string): MenuItem[] => [
   {
     label: 'Copy as cURL',
     icon: <Terminal size={13} />,
@@ -27,5 +28,10 @@ export const curlItems = (collectionId: string, requestId: string): MenuItem[] =
     label: 'Copy as cURL with Secret Values',
     icon: <Terminal size={13} />,
     onClick: () => void copyAsCurl({ collectionId, requestId }, { withValues: true })
+  },
+  {
+    label: 'Copy as Code…',
+    icon: <Code size={13} />,
+    onClick: () => openRequestCode({ collectionId, requestId })
   }
 ];

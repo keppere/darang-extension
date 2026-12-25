@@ -65,6 +65,8 @@ interface ConnectionsStore {
      */
     sessionRestorePending: boolean;
     loadConfigs: () => Promise<void>;
+    /** Reads the items of every extension kind again. One of them alone can show that the master key does not fit. */
+    loadKindItems: () => Promise<void>;
     /** Activates the dialect packs the saved connections need that are not active yet (after a live install too). */
     activateSavedDialects: () => Promise<void>;
     /**
