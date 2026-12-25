@@ -8,8 +8,17 @@ import {
   splitUrlQueryAndFragment
 } from './textHelpers';
 
+export interface PathVarState {
+  usedVarNames: Set<string>;
+  collectionVarValues: Map<string, string>;
+  pathVarFirst: Map<string, string>;
+  pathVarByValue: Map<string, Map<string, string>>;
+  pathVarNextSuffix: Map<string, number>;
+  pathVars: Map<string, { value: string; description?: string }>;
+}
+
 function recordPathVarValue(
-  ctx: CollectionReadContext,
+  ctx: PathVarState,
   baseName: string,
   value: string,
   allocated: string
@@ -22,7 +31,7 @@ function recordPathVarValue(
   byValue.set(value, allocated);
 }
 
-function allocateFreshPathVarName(ctx: CollectionReadContext, baseName: string): string {
+function allocateFreshPathVarName(ctx: PathVarState, baseName: string): string {
   let candidate = baseName;
   if (ctx.usedVarNames.has(candidate)) {
     let suffix = ctx.pathVarNextSuffix.get(baseName) ?? 2;
@@ -37,8 +46,8 @@ function allocateFreshPathVarName(ctx: CollectionReadContext, baseName: string):
   return candidate;
 }
 
-function resolvePathVar(
-  ctx: CollectionReadContext,
+export function resolvePathVar(
+  ctx: PathVarState,
   baseName: string,
   value: string,
   description?: string

@@ -38,7 +38,25 @@ describe('importNoteText', () => {
       { kind: 'secret-renamed', from: 'tok', to: 'tok_2' },
       { kind: 'only-first-command' },
       { kind: 'data-dropped', count: 1 },
-      { kind: 'data-dropped', count: 2 }
+      { kind: 'data-dropped', count: 2 },
+      { kind: 'remote-reference', count: 1 },
+      { kind: 'remote-reference', count: 3 },
+      { kind: 'relative-server-url', count: 1 },
+      { kind: 'relative-server-url', count: 2 },
+      { kind: 'server-override', count: 1 },
+      { kind: 'server-override', count: 4 },
+      { kind: 'cookie-parameter', count: 1 },
+      { kind: 'cookie-parameter', count: 2 },
+      { kind: 'unsupported-security-scheme', name: 'openIdConnect' },
+      { kind: 'unsupported-security-scheme', name: 'apiKey (cookie)', count: 2 },
+      { kind: 'servers-skipped', count: 1 },
+      { kind: 'servers-skipped', count: 15 },
+      { kind: 'parameters-skipped', count: 1 },
+      { kind: 'parameters-skipped', count: 9 },
+      { kind: 'bodies-left-empty', count: 1 },
+      { kind: 'bodies-left-empty', count: 40 },
+      { kind: 'security-scheme-dropped', name: 'secondaryBearer' },
+      { kind: 'security-scheme-dropped', name: 'secondaryBearer', count: 3 }
     ];
     for (const note of notes) {
       const sentence = importNoteText(note);
