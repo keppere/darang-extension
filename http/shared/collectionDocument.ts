@@ -137,12 +137,13 @@ export function serializeCollection(collection: HttpCollection): string {
 }
 
 export interface CollectionSize {
-  bytes: number;
   state: 'ok' | 'near-limit' | 'too-large';
 }
 
 export function collectionSize(text: string): CollectionSize {
+  // No text has fewer bytes than characters, and encoding a large one holds up the window.
+  if (text.length > COLLECTION_MAX_BYTES) return { state: 'too-large' };
   const bytes = utf8ByteLength(text);
-  if (bytes > COLLECTION_MAX_BYTES) return { bytes, state: 'too-large' };
-  return { bytes, state: bytes >= COLLECTION_WARN_BYTES ? 'near-limit' : 'ok' };
+  if (bytes > COLLECTION_MAX_BYTES) return { state: 'too-large' };
+  return { state: bytes >= COLLECTION_WARN_BYTES ? 'near-limit' : 'ok' };
 }
