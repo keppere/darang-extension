@@ -155,7 +155,7 @@ export class CollectionRun {
         // A copy: remembering an address changes it.
         opened: opened && { ...opened },
         row,
-        iteration: iteration + 1
+        iteration
       }
     );
     try {

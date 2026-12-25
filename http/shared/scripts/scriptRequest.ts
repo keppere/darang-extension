@@ -2,11 +2,13 @@ import type { HttpBody, HttpField, HttpRequestTemplate } from '@ext/http/shared/
 import { fillForm } from '@ext/http/shared/fillForm';
 import { fillUrl } from '@ext/http/shared/fillUrl';
 import { segmentsOf, type MarkedText } from '@ext/http/shared/markedText';
+import type { SecretFinder } from '@ext/http/shared/secretFinder';
 import { shownUrl } from '@ext/http/shared/urlParams';
 import {
   fillText,
   parseTemplate,
   renameReferences,
+  VARIABLE_REFERENCE,
   type Filled,
   type VariableScope
 } from '@ext/http/shared/variables';
@@ -98,7 +100,7 @@ export function visibleRequest(
 export function visibleVariables(
   names: Iterable<string>,
   scope: VariableScope,
-  secretNames: ReadonlySet<string>
+  { names: secretNames, findSecrets }: { names: ReadonlySet<string>; findSecrets: SecretFinder }
 ): { variables: ScriptVariable[]; secretNames: string[] } {
   const variables: ScriptVariable[] = [];
   const secrets = new Set(secretNames);
@@ -106,9 +108,9 @@ export function visibleVariables(
     if (secrets.has(name)) continue;
     const filled = fillText(`{{${name}}}`, scope);
     if (!filled.ok) continue;
-    const holdsSecret = filled.value.secrets.some(span =>
-      span.names.some(used => secretNames.has(used))
-    );
+    const holdsSecret =
+      filled.value.secrets.some(span => span.names.some(used => secretNames.has(used))) ||
+      findSecrets(filled.value.text).secrets.length > 0;
     if (holdsSecret) secrets.add(name);
     else variables.push({ name, value: filled.value.text });
   }
@@ -117,6 +119,9 @@ export function visibleVariables(
 
 const referencesIn = (text: string): string[] =>
   parseTemplate(text).flatMap(part => (part.kind === 'variable' ? [part.name] : []));
+
+/** As `VARIABLE_REFERENCE`, to test with: that one remembers where it was. */
+const VARIABLE_REFERENCE_TEXT = new RegExp(VARIABLE_REFERENCE.source);
 
 /** Of a reference that is only text. No variable of the user's starts with `$`. */
 const LITERAL = '$script-text-';
@@ -128,7 +133,7 @@ export interface ChangedRequest {
 
 /**
  * The request with what the script changed. What it wrote is a template again, but only for the names its code or the
- * request itself refers to: a script puts texts of servers together, and a reply that says `{{apiToken}}` must not
+ * parts it sees refer to: a script puts texts of servers together, and a reply that says `{{apiToken}}` must not
  * receive the token.
  */
 export function changedRequest(
@@ -139,7 +144,9 @@ export function changedRequest(
 ): ChangedRequest {
   const known = new Set([
     ...referencesIn(code),
-    ...referencesIn(JSON.stringify(request)),
+    ...referencesIn(shownUrl(request)),
+    ...request.headers.filter(isUsed).flatMap(({ value }) => referencesIn(value)),
+    ...referencesIn(JSON.stringify(request.body ?? '')),
     ...seen.secrets
   ]);
   const literals = new Map<string, string>();
@@ -176,7 +183,7 @@ export function changedRequest(
     ];
   }
   if (body?.kind === 'none') changed.body = undefined;
-  if (body?.kind === 'text') changed.body = textBody(request.body, written(body.text));
+  if (body?.kind === 'text') changed.body = textBody(request.body, body.text, written);
   return {
     request: changed,
     scope: name => {
@@ -186,15 +193,48 @@ export function changedRequest(
   };
 }
 
+/** An encoded form and nothing else, once its references are out of the way. */
+const FORM_TEXT = /^[\w.~!*'()%+&=\uE000\uE001-]*$/;
+
+/**
+ * The fields of an encoded form, so that a secret in one is encoded like the rest. A reference that shows only once a
+ * field is decoded was sent as text, and stays that.
+ */
+function formFields(text: string, written: (text: string) => string): HttpField[] | undefined {
+  const references: string[] = [];
+  const bare = text.replace(VARIABLE_REFERENCE, reference => {
+    references.push(written(reference));
+    return `\uE000${references.length - 1}\uE001`;
+  });
+  if (!FORM_TEXT.test(bare)) return undefined;
+  const decoded = [...new URLSearchParams(bare)];
+  if (decoded.some(pair => pair.some(part => VARIABLE_REFERENCE_TEXT.test(part)))) return undefined;
+  const restore = (part: string): string =>
+    part.replace(/\uE000(\d+)\uE001/g, (_, index: string) => references[Number(index)] ?? '');
+  return decoded.map(([name, value], index) => ({
+    id: `script-${index}`,
+    name: restore(name),
+    value: restore(value)
+  }));
+}
+
 /** The new text is sent as what the body was. */
-function textBody(body: HttpBody | undefined, text: string): HttpBody {
+function textBody(
+  body: HttpBody | undefined,
+  text: string,
+  written: (text: string) => string
+): HttpBody {
   switch (body?.kind) {
     case 'json':
     case 'text':
-      return { ...body, text };
-    case 'form':
-      return { kind: 'text', text, contentType: 'application/x-www-form-urlencoded' };
+      return { ...body, text: written(text) };
+    case 'form': {
+      const fields = formFields(text, written);
+      return fields
+        ? { ...body, fields }
+        : { kind: 'text', text: written(text), contentType: 'application/x-www-form-urlencoded' };
+    }
     default:
-      return { kind: 'text', text };
+      return { kind: 'text', text: written(text) };
   }
 }

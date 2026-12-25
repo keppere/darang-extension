@@ -84,9 +84,11 @@ const ask: HttpAsk = {
 
 describe('CollectionRun', () => {
   it('sends the requests of each iteration in order, with the row of that iteration', async () => {
+    const iterations: (number | undefined)[] = [];
     const sent: unknown[] = [];
     const { run, discard } = make(
-      async (id, { row }) => {
+      async (id, { row, iteration }) => {
+        iterations.push(iteration);
         sent.push([id, row?.get('n'), row?.has('m')]);
         return reply();
       },
@@ -101,6 +103,8 @@ describe('CollectionRun', () => {
       }
     );
     await run.run();
+    expect(iterations[0]).toBe(1);
+    expect(iterations.at(-1)).toBe(2);
     expect(sent).toEqual([
       ['a', '1', true],
       ['b', '1', true],

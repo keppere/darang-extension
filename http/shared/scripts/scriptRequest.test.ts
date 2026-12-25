@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { prepareRequest } from '@ext/http/shared/prepareRequest';
 import { maskMarked } from '@ext/http/shared/markedText';
+import { createSecretFinder } from '@ext/http/shared/secretFinder';
 import { createVariableScope } from '@ext/http/shared/variables';
 import { changedRequest, visibleRequest, visibleVariables } from './scriptRequest';
 
@@ -57,7 +58,10 @@ describe('a request as a script sees it', () => {
   });
 
   it('gives variables by value, and only the names of those that hold a secret', () => {
-    const seen = visibleVariables(['page', 'alias', 'session', 'apiToken'], scope, secretNames);
+    const seen = visibleVariables(['page', 'alias', 'session', 'apiToken'], scope, {
+      names: secretNames,
+      findSecrets: createSecretFinder([{ name: 'apiToken', value: SECRET }])
+    });
     expect(seen).toEqual({
       variables: [
         { name: 'page', value: '2' },
@@ -129,6 +133,41 @@ describe('a request after a script', () => {
       ok: true,
       request: { body: [{ content: { text: 'a reply said {{apiToken}}', secrets: [] } }] }
     });
+  });
+
+  it('does not fill in a secret that only the sign-in or a switched-off header names', () => {
+    const request = template({
+      params: [],
+      headers: [{ ...field('X-Off', '{{apiToken}}'), enabled: false }],
+      auth: { kind: 'bearer', token: '{{apiToken}}' },
+      body: { kind: 'json', text: '{}' }
+    });
+    const seen = visibleRequest(request, scope, secretNames);
+    const changes = { headers: [], body: { kind: 'text' as const, text: '"{{apiToken}}"' } };
+    const changed = changedRequest({ request, scope }, '', seen, changes);
+    expect(prepareRequest(changed.request, changed.scope)).toMatchObject({
+      ok: true,
+      request: { body: [{ content: { text: '"{{apiToken}}"', secrets: [] } }] }
+    });
+  });
+
+  it('encodes a secret in a form the script added to', () => {
+    const fields = [field('secret', '{{apiToken}}'), field('note', 'a b&c')];
+    const request = template({ body: { kind: 'form', fields } });
+    const seen = visibleRequest(request, scope, secretNames);
+    const sent = (text: string) => {
+      const changes = { headers: [], body: { kind: 'text' as const, text } };
+      const changed = changedRequest({ request, scope }, '', seen, changes);
+      const prepared = prepareRequest(changed.request, changed.scope);
+      return prepared.ok && prepared.request.body?.[0];
+    };
+    const { body } = seen.request;
+    const text = body && 'text' in body ? body.text : '';
+    expect(sent(`${text}&grant=x`)).toMatchObject({
+      content: { text: 'secret=a%2Fb%26c&note=a+b%26c&grant=x' }
+    });
+    // Something else than a form is sent as it is.
+    expect(sent('{"a": 1}')).toMatchObject({ content: { text: '{"a": 1}' } });
   });
 
   it('sends no body when the script takes it out', () => {

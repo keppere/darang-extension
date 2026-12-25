@@ -48,8 +48,8 @@ export interface ScriptedSend {
   moreSecrets: readonly SecretValue[];
   /** `false` for a send nobody watches: what its scripts set is gone with it. */
   keepsVariables: boolean;
-  /** The variables, with those that scripts of this send set. */
-  scopeWith(own: ReadonlyMap<string, string>): VariableScope;
+  /** The variables, with those that scripts of this send set, and without those they removed (`undefined`). */
+  scopeWith(own: ReadonlyMap<string, string | undefined>): VariableScope;
   signal: AbortSignal;
 }
 
@@ -71,9 +71,15 @@ const failureText = (
 export class SendScripts {
   readonly reports: HttpScriptReport[] = [];
   /** Set by the scripts, where there is no environment to keep it with or nothing is to be kept. */
-  private readonly own = new Map<string, string>();
+  private readonly own = new Map<string, string | undefined>();
+  /**
+   * Every value a script of this send could read or has set, and that is not for every server. They stay here when the
+   * script removes the variable: it knows the value all the same.
+   */
+  private readonly known: SecretValue[] = [];
+  /** Of what the script before the request could put in, whatever became of the variables. */
+  private mayHold: string[] = [];
   private readonly secretNames: ReadonlySet<string>;
-  private hasChangedRequest = false;
 
   constructor(
     private readonly send: ScriptedSend,
@@ -88,20 +94,26 @@ export class SendScripts {
     return this.send.scopeWith(this.own);
   }
 
-  /** What a script could read and that is not for every server. Without an environment, there is nothing like it. */
-  private readable(): SecretValue[] {
-    const { opened } = this.send;
-    if (!opened) return [];
-    return [...this.deps.captured.secretsOf(opened.id), ...this.unsavedSecrets()];
+  private learn(values: readonly SecretValue[]): void {
+    // Without an environment, there is nothing that is not for every server.
+    if (!this.send.opened) return;
+    for (const { name, value } of values) {
+      const isKnown = this.known.some(known => known.name === name && known.value === value);
+      if (!isKnown) this.known.push({ name, value });
+    }
   }
 
-  /** Values of the scripts that are kept nowhere else, and are to be hidden all the same. */
+  /** Values to hide in what is sent and answered, though they may no longer be among the captured ones. */
   unsavedSecrets(): SecretValue[] {
-    return this.send.opened ? [...this.own].map(([name, value]) => ({ name, value })) : [];
+    const { opened } = this.send;
+    const captured =
+      opened &&
+      new Map(this.deps.captured.secretsOf(opened.id).map(({ name, value }) => [name, value]));
+    return this.known.filter(({ name, value }) => captured?.get(name) !== value);
   }
 
   private finder(): SecretFinder {
-    return createSecretFinder([...this.neverRead(), ...this.readable()]);
+    return createSecretFinder([...this.neverRead(), ...this.known]);
   }
 
   /** What no script gets to see. */
@@ -110,23 +122,30 @@ export class SendScripts {
     return [...(opened ? environmentSecretValues(opened.environment) : []), ...moreSecrets];
   }
 
-  private inputBase(code: string, scope: VariableScope) {
-    const { opened, collectionVariables, row, iteration } = this.send;
+  /** What the scripts get of the variables, and the names they get instead of a value. */
+  private look(scope: VariableScope) {
+    const { opened, collectionVariables, row } = this.send;
+    if (opened) this.learn(this.deps.captured.secretsOf(opened.id));
     const names = [
       'baseUrl',
       ...(row?.keys() ?? []),
-      ...this.readable().map(({ name }) => name),
+      ...this.known.map(({ name }) => name),
       ...this.own.keys(),
       ...[...(opened?.environment.variables ?? []), ...collectionVariables]
         .filter(({ enabled, name }) => enabled !== false && name.trim() !== '')
         .map(({ name }) => name.trim())
     ];
+    // A server can repeat a secret, and a capture then holds it under another name.
+    const findSecrets = createSecretFinder(this.neverRead());
+    return visibleVariables(names, scope, { names: this.secretNames, findSecrets });
+  }
+
+  private place() {
+    const { row, iteration } = this.send;
+    const values = row && [...row];
     return {
-      code,
-      ...visibleVariables(names, scope, this.secretNames),
       iteration,
-      row:
-        row && [...row].flatMap(([name, value]) => (value === undefined ? [] : [{ name, value }]))
+      row: values?.flatMap(([name, value]) => (value === undefined ? [] : [{ name, value }]))
     };
   }
 
@@ -145,8 +164,8 @@ export class SendScripts {
       }
       const name = change.name.trim();
       if (change.kind === 'remove') {
-        this.own.delete(name);
         if (opened && keepsVariables) this.deps.captured.remove(opened.id, name);
+        else this.own.set(name, undefined);
         continue;
       }
       const value = { name, value: change.value };
@@ -160,6 +179,7 @@ export class SendScripts {
       }
       kept.push(value);
     }
+    this.learn(kept);
     if (kept.length > 0 && !opened) {
       notes.push('Variables are kept for this request only. Choose an environment to keep them.');
     }
@@ -193,17 +213,22 @@ export class SendScripts {
     const code = this.send.scripts.before?.text;
     const scope = this.scope();
     if (isBlankScript(code)) return { ok: true, request, scope };
-    const seen = visibleRequest(request, scope, this.secretNames);
+    const variables = this.look(scope);
+    const seen = visibleRequest(request, scope, new Set(variables.secretNames));
     const { outcome, report } = await this.run(
-      { phase: 'before', request: seen.request, ...this.inputBase(code, scope) },
-      ({ variables }, notes) => this.keep(variables, notes)
+      { phase: 'before', code, request: seen.request, ...variables, ...this.place() },
+      ({ variables: changes }, notes) => this.keep(changes, notes)
     );
     if (outcome.status === 'failed') {
       const failure = failureText('The script before the request', report.failure ?? outcome);
       return { ok: false, failure };
     }
     const { method, url, headers, body } = outcome.request;
-    this.hasChangedRequest = [method, url, body].some(Boolean) || headers.length > 0;
+    const isChanged = [method, url, body].some(Boolean) || headers.length > 0;
+    // A variable it set can be in the request too.
+    if (isChanged || outcome.variables.some(({ kind }) => kind === 'set')) {
+      this.mayHold = [...new Set(this.known.map(({ name }) => name))];
+    }
     return {
       ok: true,
       ...changedRequest({ request, scope: this.scope() }, code, seen, outcome.request)
@@ -215,7 +240,7 @@ export class SendScripts {
    * names are of all it could read, since it can also write one in a way no search finds.
    */
   marked(prepared: PreparedRequest): { request: PreparedRequest; mayHold: string[] } {
-    if (!this.hasChangedRequest) return { request: prepared, mayHold: [] };
+    if (this.mayHold.length === 0) return { request: prepared, mayHold: [] };
     const find = this.finder();
     const mark = (text: MarkedText): MarkedText =>
       withSpans(text.text, [...text.secrets, ...find(text.text).secrets]);
@@ -228,7 +253,7 @@ export class SendScripts {
           piece.kind === 'text' ? { ...piece, content: mark(piece.content) } : piece
         )
       },
-      mayHold: this.readable().map(({ name }) => name)
+      mayHold: this.mayHold
     };
   }
 
@@ -260,21 +285,27 @@ export class SendScripts {
     if (isBlankScript(code)) return reply;
     const find = createSecretFinder(this.neverRead());
     let kept: SecretValue[] = [];
+    const variables = this.look(this.scope());
     const { outcome, report, hide } = await this.run(
       {
         phase: 'after',
-        request: visibleRequest(request, scope, this.secretNames).request,
+        code,
+        request: visibleRequest(request, scope, new Set(variables.secretNames)).request,
         reply: {
           status: reply.status,
           statusText: reply.statusText,
-          headers: headers.map(({ name, value }) => ({ name, value: maskSecrets(value, find) })),
+          headers: headers.map(({ name, value }) => ({
+            name: maskSecrets(name, find),
+            value: maskSecrets(value, find)
+          })),
           body: await this.readBody(reply, find),
           timeMs: reply.timings.total
         },
-        ...this.inputBase(code, this.scope())
+        ...variables,
+        ...this.place()
       },
-      ({ variables }, notes) => {
-        kept = this.keep(variables, notes);
+      ({ variables: changes }, notes) => {
+        kept = this.keep(changes, notes);
       }
     );
     const checks = outcome.checks.map(({ name, passed, message }, index): HttpCheckResult => ({
@@ -307,12 +338,29 @@ export class SendScripts {
       headers.map(header => ({ ...header, value: hide(header.value) }));
     const firstPart =
       body.firstPart && (await this.deps.engine.call('hide-in-body', { replyId, secrets }));
+    // What was written before knew less.
+    for (const report of this.reports) {
+      report.logs = report.logs.map(log => ({ ...log, text: hide(log.text) }));
+      report.notes = report.notes.map(hide);
+    }
+    const { problem } = body;
     return {
       ...reply,
       statusText: hide(reply.statusText),
       headers: hideAll(reply.headers),
       hops: reply.hops.map(hop => ({ ...hop, url: hide(hop.url), headers: hideAll(hop.headers) })),
-      body: { ...body, firstPart }
+      checks: reply.checks?.map(check => ({
+        ...check,
+        demand: check.demand && hide(check.demand),
+        actual: check.actual && hide(check.actual),
+        problem: check.problem && hide(check.problem)
+      })),
+      body: {
+        ...body,
+        firstPart,
+        problem:
+          problem?.kind === 'incomplete' ? { ...problem, message: hide(problem.message) } : problem
+      }
     };
   }
 }

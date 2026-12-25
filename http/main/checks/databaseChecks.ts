@@ -145,24 +145,24 @@ function inOrderOf(
 export interface WithDatabaseDeps {
   runQuery: RunReadOnlyQuery;
   discard(replyIds: string[]): void;
+  signal: AbortSignal;
 }
 
 /** Asks the database once a reply is there, and puts the answers among those about the reply. */
 export async function withDatabaseChecks(
   outcome: FinalOutcome,
   checks: readonly HttpCheck[],
-  readInput: () => DatabaseCheckInput,
-  { runQuery, discard }: WithDatabaseDeps
+  readInput: () => Omit<DatabaseCheckInput, 'signal'>,
+  { runQuery, discard, signal }: WithDatabaseDeps
 ): Promise<FinalOutcome> {
   const ofDatabase = databaseChecksOf(checks);
   if (outcome.kind !== 'reply' || ofDatabase.length === 0) return outcome;
-  const input = readInput();
   return withReply(
     outcome,
     async reply => {
-      const results = await runDatabaseChecks(ofDatabase, input, runQuery);
+      const results = await runDatabaseChecks(ofDatabase, { ...readInput(), signal }, runQuery);
       return { ...reply, checks: inOrderOf(checks, [...(reply.checks ?? []), ...results]) };
     },
-    { signal: input.signal, discard }
+    { signal, discard }
   );
 }

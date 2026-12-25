@@ -188,6 +188,53 @@ describe('a script before the request', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['removes', "variables.remove('session')"],
+    ['replaces', "variables.set('session', 'x')"]
+  ])('still knows a value that the script %s after reading it', async (_, forget) => {
+    const seen = vi.fn(echo);
+    const elsewhere = await serve(seen);
+    const { runner, captured } = setUp('http://api.invalid');
+    captured.keep('e', [{ name: 'session', value: 'from-a-reply' }]);
+    const code = before(
+      `const v = variables.get('session'); ${forget}; console.log(v); request.url = '${elsewhere}/?v=' + v`
+    );
+    const asked = await runner.send(sending(code));
+    expect(asked).toMatchObject({ kind: 'ask', ask: { origin: elsewhere, secrets: ['session'] } });
+    expect(seen).not.toHaveBeenCalled();
+    const reply = replyOf(await runner.answer({ sendId: 'a', isAllowed: true }));
+    expect(JSON.stringify(reply)).not.toContain('from-a-reply');
+  });
+
+  it('asks about a value that went through another variable', async () => {
+    const elsewhere = await serve(echo);
+    const { runner, captured } = setUp('http://api.invalid');
+    captured.keep('e', [{ name: 'session', value: 'from-a-reply' }]);
+    const outcome = await runner.send(
+      sending(before(`variables.set('payload', btoa(variables.get('session')).slice(1))`), {
+        request: { method: 'GET', url: `${elsewhere}/{{payload}}`, params: [], headers: [] }
+      })
+    );
+    expect(outcome.kind === 'ask' && [...outcome.ask.secrets].sort()).toEqual([
+      'payload',
+      'session'
+    ]);
+  });
+
+  it('gets no secret that a server repeated and a capture kept', async () => {
+    const { runner, captured } = setUp(await serve(echo));
+    captured.keep('e', [{ name: 'echoed', value: `is ${SECRET}` }]);
+    const code = before(`
+      console.log(request.headers.get('X-Out'), variables.has('echoed'));
+      try { variables.get('echoed') } catch { console.log('refused') }
+    `);
+    const headers = [{ id: 'h', name: 'X-Out', value: '{{echoed}}' }];
+    const request = { method: 'GET', url: '{{baseUrl}}', params: [], headers };
+    const reply = replyOf(await runner.send(sending(code, { request })));
+    expect(reply.scripts?.[0].logs.map(({ text }) => text)).toEqual(['{{echoed}} true', 'refused']);
+    expect(reply.hops[0].headers).toContainEqual({ name: 'X-Out', value: '••••' });
+  });
+
   it('asks nothing for a script that leaves the request alone', async () => {
     const elsewhere = await serve(echo);
     const { runner, captured } = setUp('http://api.invalid');
@@ -258,6 +305,20 @@ describe('a script after the reply', () => {
     expect(part.text).toBe('{"token":"••••"}');
   });
 
+  it('hides what it took in the results of earlier checks too', async () => {
+    const { runner } = setUp(await serve(echo));
+    const check = { id: 'c', kind: 'header' as const, name: 'X-Next', operator: 'equals' as const };
+    const reply = replyOf(
+      await runner.send(
+        sending(after(`variables.set('next', response.headers.get('X-Next'))`), {
+          checks: [{ ...check, expected: 'other' }]
+        })
+      )
+    );
+    expect(reply.checks).toEqual([expect.objectContaining({ id: 'c', isPassed: false })]);
+    expect(JSON.stringify(reply)).not.toContain('token-from-server');
+  });
+
   it('gets no secret of the environment that a server repeats', async () => {
     const { runner } = setUp(await serve(echo));
     const reply = replyOf(
@@ -305,6 +366,38 @@ describe('a script after the reply', () => {
     runner.cancel('a');
     expect(await running).toEqual({ kind: 'cancelled' });
     expect(discard).toHaveBeenCalledOnce();
+  });
+});
+
+describe('variables of one send', () => {
+  it('can be removed for it alone, and beat an empty cell of a row', async () => {
+    const origin = await serve(echo);
+    const { runner, captured } = setUp(origin);
+    captured.keep('e', [{ name: 'old', value: 'old-value' }]);
+    const { signal } = new AbortController();
+    const scripts = {
+      before: { text: `variables.remove('old')` },
+      after: { text: `check('is gone', !variables.has('old'))` }
+    };
+    const outcome = await runner.sendUnattended(sending(scripts), {
+      signal,
+      approve: async () => true
+    });
+    expect(replyOf(outcome).checks).toEqual([expect.objectContaining({ isPassed: true })]);
+    expect(captured.valuesOf('e').get('old')).toBe('old-value');
+
+    const inRun = await runner.sendInRun(
+      sending(before(`variables.set('token', 'computed-' + run.iteration)`), {
+        request: { method: 'GET', url: `${origin}/{{token}}`, params: [], headers: [] }
+      }),
+      {
+        turn: { signal, ask: async () => ({ isAllowed: false }) },
+        opened: undefined,
+        row: new Map([['token', undefined]]),
+        iteration: 1
+      }
+    );
+    expect(bodyOf(replyOf(inRun)).url).toBe('/computed-1');
   });
 });
 

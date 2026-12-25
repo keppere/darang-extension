@@ -171,7 +171,8 @@ describe('withDatabaseChecks', () => {
     const checks = [status, check(), check({ id: 'off', enabled: false }), last];
     const result = await withDatabaseChecks(outcome, checks, input, {
       runQuery: answers('paid'),
-      discard: () => expect.fail('the reply is wanted')
+      discard: () => expect.fail('the reply is wanted'),
+      signal: new AbortController().signal
     });
     expect(result.kind === 'reply' && result.reply.checks?.map(({ id }) => id)).toEqual([
       's',
@@ -184,7 +185,7 @@ describe('withDatabaseChecks', () => {
   it('asks nothing when no reply came', async () => {
     const runQuery = answers('paid');
     const failed: FinalOutcome = { kind: 'failed', message: 'No answer', hops: [] };
-    const deps = { runQuery, discard: vi.fn() };
+    const deps = { signal: new AbortController().signal, runQuery, discard: vi.fn() };
     expect(await withDatabaseChecks(failed, [check()], input, deps)).toBe(failed);
     expect(runQuery).not.toHaveBeenCalled();
   });
@@ -194,7 +195,7 @@ describe('withDatabaseChecks', () => {
     const signal = AbortSignal.abort();
     const runQuery = async () => Promise.reject(new Error('stopped'));
     await expect(
-      withDatabaseChecks(outcome, [check()], () => input({ signal }), { runQuery, discard })
+      withDatabaseChecks(outcome, [check()], input, { runQuery, discard, signal })
     ).rejects.toThrow();
     expect(discard).toHaveBeenCalledWith(['r']);
   });

@@ -9,6 +9,7 @@ export async function withReply(
 ): Promise<FinalOutcome> {
   if (outcome.kind !== 'reply') return outcome;
   try {
+    signal.throwIfAborted();
     const reply = await work(outcome.reply);
     // It can be stopped while the last answer is on its way.
     signal.throwIfAborted();

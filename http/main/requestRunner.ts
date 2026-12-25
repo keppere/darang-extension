@@ -183,6 +183,16 @@ const withRefusedSignIn = (outcome: FinalOutcome): FinalOutcome =>
     ? { ...outcome, reply: { ...outcome.reply, isSignInRefused: true } }
     : outcome;
 
+/** The last value of each name, without those that have none in the end. */
+function withValues(entries: Iterable<[string, string | undefined]>): Map<string, string> {
+  const values = new Map<string, string>();
+  for (const [name, value] of entries) {
+    if (value === undefined) values.delete(name);
+    else values.set(name, value);
+  }
+  return values;
+}
+
 type KeptValues = Pick<CapturedValues, 'valuesOf' | 'secretsOf'>;
 
 function scopeOf(
@@ -191,12 +201,12 @@ function scopeOf(
   variables: HttpSendRequest['collectionVariables'],
   inRun?: SendInRun,
   /** Set by scripts of this send, and kept nowhere else. */
-  own: ReadonlyMap<string, string> = new Map()
+  own: ReadonlyMap<string, string | undefined> = new Map()
 ): VariableScope {
   return createVariableScope({
     // Without an environment, nothing a script could read is a secret, and neither is what it sets.
-    run: opened ? inRun?.row : new Map([...own, ...(inRun?.row ?? [])]),
-    captured: opened && new Map([...kept.valuesOf(opened.id), ...own]),
+    run: opened ? inRun?.row : withValues([...own, ...withValues(inRun?.row ?? [])]),
+    captured: opened && withValues([...kept.valuesOf(opened.id), ...own]),
     environment: opened?.environment,
     collection: { variables }
   });
@@ -214,6 +224,24 @@ function secretsOf(
     secretNames: new Set(ofEnvironment.map(({ name }) => name.trim())),
     secrets: [...ofEnvironment, ...captured, ...more]
   };
+}
+
+/** The files of a body, and the certificates of an environment, that nobody picked here. */
+function fileProblems(
+  requestId: string | undefined,
+  body: HttpRequestTemplate['body'],
+  opened: OpenEnvironment | undefined,
+  grantedFiles: RequestRunnerDeps['grantedFiles']
+): RequestProblem[] {
+  const granted = requestId ? grantedFiles.ofRequest(requestId) : [];
+  const ofBody = ungrantedFiles(body, granted).map((path): RequestProblem => ({
+    kind: 'file-not-picked',
+    path,
+    place: 'body'
+  }));
+  if (!opened) return ofBody;
+  const picked = grantedFiles.ofEnvironment(opened.id);
+  return [...ofBody, ...certificateProblems(opened.environment.network, picked)];
 }
 
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
@@ -237,23 +265,6 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       scope: scopeOf(deps.captured, opened, collectionVariables, inRun),
       request: { ...request, auth: effectiveAuth(request.auth, environment) }
     };
-  }
-
-  /** The files of a body, and the certificates of an environment, that nobody picked here. */
-  function fileProblems(
-    requestId: string | undefined,
-    body: HttpRequestTemplate['body'],
-    opened: OpenEnvironment | undefined
-  ): RequestProblem[] {
-    const granted = requestId ? deps.grantedFiles.ofRequest(requestId) : [];
-    const ofBody = ungrantedFiles(body, granted).map((path): RequestProblem => ({
-      kind: 'file-not-picked',
-      path,
-      place: 'body'
-    }));
-    if (!opened) return ofBody;
-    const picked = deps.grantedFiles.ofEnvironment(opened.id);
-    return [...ofBody, ...certificateProblems(opened.environment.network, picked)];
   }
 
   async function run(
@@ -293,7 +304,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       return { kind: 'failed', message: before.failure, hops: [], scripts: sendScripts.reports };
     }
     const { request, scope } = before;
-    const problems = fileProblems(requestId, request.body, opened);
+    const problems = fileProblems(requestId, request.body, opened, deps.grantedFiles);
     const signIn = tokenSignInOf(request);
     // Everything else must be right before a token is asked for.
     const checked = prepareRequest(request, scope, signIn && PLACEHOLDER_TOKEN);
@@ -312,7 +323,10 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     let accessToken: MarkedText | undefined;
     if (signIn) {
       const outcome = await deps.signIns.accessToken({ auth: signIn, opened, scope }, turn);
-      if (outcome.kind === 'failed') return { kind: 'failed', message: outcome.message, hops: [] };
+      if (outcome.kind === 'failed') {
+        const failed = { kind: 'failed' as const, message: outcome.message, hops: [] };
+        return withReports(failed, sendScripts.reports);
+      }
       if (outcome.kind !== 'token') return outcome;
       const value = outcome.token.accessToken;
       accessToken = secretText(value, ACCESS_TOKEN);
@@ -361,10 +375,9 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       (approve === undefined && sending.checks) || [],
       () => ({
         scope: sendScripts.scope(),
-        ...secretsOf(deps.captured, opened, moreSecrets),
-        signal: turn.signal
+        ...secretsOf(deps.captured, opened, moreSecrets)
       }),
-      { runQuery: deps.runQuery, discard: deps.engine.discard }
+      { runQuery: deps.runQuery, discard: deps.engine.discard, signal: turn.signal }
     );
     return signIn ? withRefusedSignIn(checkedOutcome) : checkedOutcome;
   }
@@ -412,7 +425,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       const { opened, captured, scope, request } = await open(previewed);
       const token = tokenSignInOf(request) && PLACEHOLDER_TOKEN;
       const prepared = prepareRequest(request, scope, token);
-      const problems = fileProblems(previewed.requestId, request.body, opened);
+      const problems = fileProblems(previewed.requestId, request.body, opened, deps.grantedFiles);
       if (!prepared.ok) return { ok: false, problems: [...prepared.problems, ...problems] };
       if (problems.length > 0) return { ok: false, problems };
       const {
