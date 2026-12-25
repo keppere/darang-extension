@@ -170,6 +170,17 @@ describe('a script before the request', () => {
     expect(captured.list('e')).toEqual([]);
   });
 
+  it('sends nothing when it waits for something that never happens', async () => {
+    const seen = vi.fn(echo);
+    const { runner } = setUp(await serve(seen));
+    const code = "request.headers.set('A', 'b'); await new Promise(() => {}); request.url += '/x'";
+    expect(await runner.send(sending(before(code)))).toMatchObject({
+      kind: 'failed',
+      message: expect.stringContaining('waited for something that never happens')
+    });
+    expect(seen).not.toHaveBeenCalled();
+  });
+
   it('asks before a value it could read goes to another server, however it is written', async () => {
     const seen = vi.fn(echo);
     const elsewhere = await serve(seen);

@@ -399,12 +399,52 @@ describe('how a script fails', () => {
     );
   });
 
-  it('ends well when a promise never settles, and says so if the script waited for it', async () => {
-    expect(await before('new Promise(() => {})')).toMatchObject({ status: 'ok', logs: [] });
-    expect(await before("variables.set('a', 1); await new Promise(() => {})")).toMatchObject({
+  it('fails before a request when it waits for something that never happens', async () => {
+    const outcome = await before(
+      "console.log('a'); await new Promise(() => {}); request.url = 'b'"
+    );
+    expect(outcome).toEqual({
+      status: 'failed',
+      message: 'The script waited for something that never happens, and ended there.',
+      checks: [],
+      logs: [{ level: 'log', text: 'a' }]
+    });
+  });
+
+  it('ends well when a promise it did not wait for never settles', async () => {
+    const code = "new Promise(() => {}); request.method = 'PUT'";
+    expect(await before(code)).toMatchObject({
+      status: 'ok',
+      request: { method: 'PUT' },
+      logs: []
+    });
+  });
+
+  it('only warns after a reply, which is there already', async () => {
+    expect(await afterReply("variables.set('a', 1); await new Promise(() => {})")).toMatchObject({
       status: 'ok',
       variables: [{ name: 'a' }],
       logs: [{ level: 'warn' }]
     });
+  });
+
+  it.each([
+    "fetch('https://a.test')",
+    "require('fs')",
+    'process.env.HOME',
+    'setTimeout(() => {}, 1)',
+    "import fs from 'fs'",
+    "await import('fs')"
+  ])('says what a script has not, for %s', async code => {
+    const outcome = await before(code);
+    expect(outcome.status === 'failed' && outcome.message).toMatch(
+      /^(?:Reference|Syntax)Error: .*no network, files, modules or timers\. “What a script can use”/
+    );
+  });
+
+  it('says so in a check too, and not of a mistyped name', async () => {
+    const outcome = await afterReply("check('a', () => fetch('x')); check('b', () => fetsh('x'))");
+    expect(outcome.checks[0].message).toContain('no network');
+    expect(outcome.checks[1].message).toBe("ReferenceError: 'fetsh' is not defined");
   });
 });
