@@ -17,7 +17,7 @@ export function connectionErrorText(err: unknown, host: string): string {
 
 /** The same, for a connection through the saved host or cluster `route`, when that has no explanation of its own. */
 export function routedErrorText(err: unknown, host: string, route: string): string {
-  switch (errorCode(rootOf(err))) {
+  switch (errorCode(rootOf(err)) ?? errorCode(err)) {
     // Of the tunnel's own socket: the server is never dialled from here.
     case 'ENOENT':
     case 'ECONNREFUSED':

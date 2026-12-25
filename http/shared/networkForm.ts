@@ -65,18 +65,20 @@ export function changedNetwork(
   const isSameCertificate =
     storedCertificate?.certificateFile === certificateForm?.certificateFile &&
     storedCertificate?.keyFile === certificateForm?.keyFile;
-  const proxy: HttpProxy = proxyForm
-    ? {
-        ...storedProxy,
-        kind: 'manual',
-        url: proxyForm.url.trim(),
-        username: proxyForm.username,
-        password:
-          proxyForm.password ??
-          (proxyForm.hasPassword && isSameProxy ? storedProxy?.password : undefined),
-        bypass: proxyForm.bypass
-      }
-    : { kind: 'none' };
+  // A route and a proxy together could not be read back.
+  const proxy: HttpProxy =
+    proxyForm && !form.route
+      ? {
+          ...storedProxy,
+          kind: 'manual',
+          url: proxyForm.url.trim(),
+          username: proxyForm.username,
+          password:
+            proxyForm.password ??
+            (proxyForm.hasPassword && isSameProxy ? storedProxy?.password : undefined),
+          bypass: proxyForm.bypass
+        }
+      : { kind: 'none' };
   return {
     ...stored,
     route: changedRoute(stored.route, form.route),

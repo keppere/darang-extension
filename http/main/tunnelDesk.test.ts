@@ -37,3 +37,23 @@ it('gives back what it lent and what still opens when the process ends, and answ
   await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(2));
   expect(post).toHaveBeenCalledOnce();
 });
+
+it('answers and lends nothing to a process that has ended', async () => {
+  const explained = Promise.withResolvers<Error | undefined>();
+  const lease = vi.fn(async () => ({ socketPath: '/s', release: () => explained.promise }));
+  const post = vi.fn();
+  const desk = createTunnelDesk(
+    { lease, nameOf: async () => 'bastion', log: { debug() {} } },
+    post
+  );
+  desk.onRequest(dial(0));
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+  desk.onRequest({ type: 'hang-up', dialId: 0, failure: { message: 'reset' } });
+
+  desk.closeAll();
+  explained.resolve(new Error('The host went away.'));
+  desk.onRequest(dial(1));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(post).toHaveBeenCalledOnce();
+  expect(lease).toHaveBeenCalledOnce();
+});

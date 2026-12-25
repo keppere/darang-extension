@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { MainContext } from '@host/main/lifecycle';
 
-vi.mock('./handlers', () => ({ registerHttpHandlers: vi.fn() }));
+vi.mock('./handlers', () => ({ registerHttpHandlers: vi.fn(() => ({ cancelAll() {} })) }));
 vi.mock('./mainEngine', () => ({ createMainEngine: vi.fn() }));
 
 import { httpKindCore } from '../shared/kindCore';

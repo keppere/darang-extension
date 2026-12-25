@@ -45,7 +45,9 @@ interface EnvironmentRouteFieldsProps {
 export function EnvironmentRouteFields({ route, errors, onChange }: EnvironmentRouteFieldsProps) {
   const isRouted = route.through !== undefined;
   const hosts = useTunnelHosts(isRouted ? route.itemId : undefined);
-  const chosen = hosts.find(({ id }) => id === route.itemId);
+  const chosen = hosts.find(
+    ({ id, configKey }) => id === route.itemId && configKey === route.through
+  );
   const unavailable = isRouted ? unavailableText(chosen) : undefined;
   const choose = (id: string): void => {
     const host = hosts.find(candidate => candidate.id === id);

@@ -97,9 +97,11 @@ export function changedRoute(
   form: HttpRoute | undefined
 ): HttpRoute | undefined {
   if (!form) return undefined;
+  // What is stored beside the fields is about that host or cluster, not about another.
+  const kept = stored && routeItemId(stored) === routeItemId(form) ? stored : undefined;
   return form.sshTunnel
-    ? { sshTunnel: { ...stored?.sshTunnel, ...form.sshTunnel } }
-    : { kubeTunnel: { ...stored?.kubeTunnel, ...form.kubeTunnel } };
+    ? { sshTunnel: { ...kept?.sshTunnel, ...form.sshTunnel } }
+    : { kubeTunnel: { ...kept?.kubeTunnel, ...form.kubeTunnel } };
 }
 
 /** The saved host or cluster. */

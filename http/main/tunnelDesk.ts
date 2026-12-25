@@ -47,6 +47,7 @@ export function createTunnelDesk(
   post: (answer: TunnelAnswer) => void
 ): TunnelDesk {
   const dials = new Map<number, Dial>();
+  let isClosed = false;
 
   async function dial({
     dialId,
@@ -100,13 +101,28 @@ export function createTunnelDesk(
     }
     const error = Object.assign(new Error(failure.message), { code: failure.code });
     const explained = await ended?.lease?.release(error);
+    if (isClosed) return;
     const isTunnels = ended !== undefined && explained !== undefined && explained !== error;
     post({ dialId, problem: isTunnels ? lossText(ended.name, explained.message) : undefined });
   }
 
   return {
-    onRequest: request => void (request.type === 'dial' ? dial(request) : hangUp(request)),
+    onRequest(request) {
+      // A process can end with messages still on their way.
+      if (isClosed) return;
+      switch (request.type) {
+        case 'dial':
+          void dial(request);
+          return;
+        case 'hang-up':
+          void hangUp(request);
+          return;
+        default:
+          request satisfies never;
+      }
+    },
     closeAll() {
+      isClosed = true;
       for (const { lease: held } of dials.values()) void held?.release();
       dials.clear();
     }
