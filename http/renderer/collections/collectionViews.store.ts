@@ -14,14 +14,48 @@ export interface CollectionView {
   /** What the right side shows the settings of, in place of the request. Not kept for the next start. */
   readonly settingsOf?: { readonly folderId?: string };
   readonly collapsedIds: readonly string[];
+  readonly mock?: MockView;
+}
+
+/** How its mock server is started here. */
+export interface MockView {
+  /** As typed. Empty for any free port. */
+  readonly port: string;
+  /** In milliseconds, as typed. */
+  readonly delay: string;
+  /** The example each request is answered with, where it is not the first. */
+  readonly exampleIds: Readonly<Record<string, string>>;
+  /** Not kept for the next start: it opens the server to every page. */
+  readonly allowsWebPages: boolean;
 }
 
 const log = rootLog.child('http-collection-views');
 const STORAGE_PREFIX = 'darang:http:collection:';
 const EMPTY_VIEW: CollectionView = { collapsedIds: [] };
+export const EMPTY_MOCK_VIEW: MockView = {
+  port: '',
+  delay: '',
+  exampleIds: {},
+  allowsWebPages: false
+};
 
 const readId = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
+
+const readText = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+function readMockView(value: unknown): MockView | undefined {
+  if (!isRecord(value)) return undefined;
+  const chosen = isRecord(value.exampleIds) ? Object.entries(value.exampleIds) : [];
+  return {
+    port: readText(value.port),
+    delay: readText(value.delay),
+    exampleIds: Object.fromEntries(
+      chosen.flatMap(([requestId, id]) => (typeof id === 'string' ? [[requestId, id]] : []))
+    ),
+    allowsWebPages: false
+  };
+}
 
 function loadView(collectionId: string): CollectionView {
   try {
@@ -35,7 +69,8 @@ function loadView(collectionId: string): CollectionView {
       requestId: readId(stored.requestId),
       collapsedIds: Array.isArray(stored.collapsedIds)
         ? stored.collapsedIds.flatMap(id => readId(id) ?? [])
-        : []
+        : [],
+      mock: readMockView(stored.mock)
     };
   } catch (err) {
     log.warn('A stored collection view could not be read', { reason: errorMessage(err) });
@@ -95,6 +130,11 @@ export const showSettings = (collectionId: string, folderId?: string): void =>
 
 export const hideSettings = (collectionId: string): void =>
   patchView(collectionId, { settingsOf: undefined });
+
+export function changeMockView(collectionId: string, patch: Partial<MockView>): void {
+  const { mock = EMPTY_MOCK_VIEW } = getCollectionView(collectionId);
+  patchView(collectionId, { mock: { ...mock, ...patch } });
+}
 
 export function setExpanded(
   collectionId: string,

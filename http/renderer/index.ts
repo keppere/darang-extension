@@ -13,6 +13,7 @@ import { httpSettingsPage } from './httpSettingsPage';
 import { registerFolders } from './folder/registerFolders';
 import { httpLauncherKind } from './launcher/httpLauncherKind';
 import { registerLive } from './live/registerLive';
+import { registerMocks } from './mock/registerMocks';
 import { registerRuns } from './run/registerRuns';
 import { registerScripts } from './request/scripts/registerScripts';
 import { environmentSidebarSection } from './sidebar/environmentSidebarSection';
@@ -39,6 +40,7 @@ export const httpRenderer = defineRendererExtension({
     registerCollections(ctx);
     registerTransfers(ctx);
     registerRuns(ctx);
+    registerMocks(ctx);
     registerBlocks(ctx);
     registerFolders(ctx);
     registerScripts(ctx);

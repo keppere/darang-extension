@@ -16,6 +16,7 @@ import type {
   HttpRunExportFormat,
   HttpRunStart
 } from '../shared/run/run.types';
+import type { MockSettings, MockStart } from '../shared/mock/mock.types';
 import type { CopyCurlRequest } from '../shared/transfer/curlWithValues';
 import type { StoredSecrets, StoreSecretsRequest } from '../shared/transfer/import.types';
 import { extensionInvoke } from '@host/renderer/ipc';
@@ -124,5 +125,11 @@ export const httpApi = {
   takeFolder: (planId: string) => extensionInvoke('http:folder-take', { planId }),
   /** The collection a read ended in was saved. */
   folderTaken: (planId: string, collectionId: string) =>
-    extensionInvoke('http:folder-taken', { planId, collectionId })
+    extensionInvoke('http:folder-taken', { planId, collectionId }),
+  startMock: (start: MockStart) => extensionInvoke('http:mock-start', start),
+  updateMock: (collectionId: string, settings: MockSettings) =>
+    extensionInvoke('http:mock-update', { collectionId, ...settings }),
+  /** Resolves once its port is free. */
+  stopMock: (collectionId: string) => extensionInvoke('http:mock-stop', { collectionId }),
+  mockStatus: (collectionId: string) => extensionInvoke('http:mock-status', { collectionId })
 };

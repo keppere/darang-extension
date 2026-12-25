@@ -64,6 +64,14 @@ their tabs.
   what they set, and their logs. `scriptClients.ts` has one process for each collection, `allowedScripts.ts` which texts may run here.
 - `renderer/request/scripts/` edits the scripts (`ScriptsSection.tsx`), knows which were typed here (`typedScripts.ts`), and asks about the
   others (`allowScripts.ts`, `ScriptReviewDialog.tsx`). `renderer/response/ScriptsPanel.tsx` shows what they logged.
+- `main/engine/live/` follows a connection that stays open: `frames.ts` (the WebSocket frames), `webSocket.ts` (one connection), `handshake.ts`,
+  `eventStream.ts` (events out of a body), `liveLog.ts` and `liveDesk.ts` (the logs of all of them, masked, in the engine's process),
+  `liveReply.ts` (makes a reply of it once it ends). `main/liveSends.ts` fills in the messages a user sends. `renderer/live/` shows the log
+  (`LiveLogView.tsx`) and edits and sends the messages; `shared/socketRequest.ts` says what a WebSocket request is.
+- `shared/mock/` says how a collection is served: `mockPlan.ts` (the route of each request), `pathPattern.ts` and `matchRequest.ts` (which
+  route and example a request gets), `mockLimits.ts`. `main/mock/` serves it: `mockDesk.ts` (main's side: the servers and their logs),
+  `http-mock.worker.ts` (one process for all of them), `mockHost.ts` (its commands), `mockServer.ts` (one server) and `mockReply.ts`.
+  `renderer/mock/` is the tab, and `MockSync.tsx` gives a running server the changes of its collection.
 - `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
@@ -193,6 +201,19 @@ their tabs.
   out a body where that is not certain, or that was not read whole. Every way in goes through it, an import too, and through a size limit.
 - A new list on a request is optional in the reader, and `emptyLists` starts it for new requests: two devices that each add a first entry
   then merge. An entry of an unknown kind, or whose operator is not one of its kind, stays `unsupported` as it was written.
+- **A live connection is a send that has not ended.** It takes the same way (`sendRequest.ts`, `performHop`), so the questions, routes, proxy and
+  certificates are those of every request, and its outcome is a reply. Never open one past them, with a library or in the window.
+- What goes into a live log is masked before it is cut, and once more when a secret is learned later. A message is asked about like a request: a
+  secret goes only to an address the environment names or the user agreed to for this connection.
+- A WebSocket works only in the request's own tab. Runs, notebooks, dashboards and the assistant refuse it, and wait for the end of an event stream.
+- **A mock server listens on `127.0.0.1` only**, a constant that nothing passes in. It refuses a request whose `Host` is not this machine's
+  with its port: a web page can make its own name lead here.
+- **It starts only by the user's click in its tab**, never with the app, a tab or a collection. It ends with its collection, its folder's link, the
+  workspace and the window that started it, also when that is only loaded again.
+- Web pages may read it only while the user lets them, which is not kept for the next start, and never with credentials. The `Access-Control-`
+  headers of an example are left out: they are what another server allowed.
+- Of a request, its log has the method, the path and the names in its query. Never a value of the query, a header or a body.
+- Paths are compared by hand (`matchesText`), never with a regular expression made of a template.
 - **Other documents name a request by its ids, and hold nothing else of it** (`shared/blocks/`): a notebook block and a dashboard widget. The
   request is read from its saved collection each time. What is gone is named on screen, and the ids stay.
 - **A notebook block sends only when its Send is clicked**, through `sends.store.ts` under a key of its own, so every question is asked as in

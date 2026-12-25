@@ -51,7 +51,8 @@ it('registers the connection kind, the collection document and the tabs that sho
     ['http-collection', true],
     ['http-request', true],
     ['http-history', true],
-    ['http-run', false]
+    ['http-run', false],
+    ['http-mock', true]
   ]);
   expect(documentKinds.mock.calls.map(([def]) => [def.id, def.tabKind])).toEqual([
     ['http-collection', 'http-collection']

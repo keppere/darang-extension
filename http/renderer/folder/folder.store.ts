@@ -11,6 +11,7 @@ import type {
 } from '@ext/http/shared/folder/folder.types';
 import { getOpenCollection } from '../collections/collections.store';
 import { httpApi } from '../http.api';
+import { stopMock } from '../mock/mocks.store';
 import { collectionTextOf } from '../transfer/export.store';
 import { addCollection } from '../transfer/saveImported';
 import { replaceCollection, type ReplacedCollection } from './saveFromFolder';
@@ -158,6 +159,8 @@ export async function disconnectFolder(collectionId: string): Promise<void> {
     await report('The folder is still connected', err);
     return;
   }
+  // It may serve what came from that folder.
+  void stopMock(collectionId);
   useFolderStore.setState(({ links }) => ({
     links: Object.fromEntries(Object.entries(links).filter(([id]) => id !== collectionId))
   }));

@@ -11,6 +11,7 @@ import { dropCollectionView } from './collectionViews.store';
 import { folderFileActions } from '../folder/folderMenu';
 import { HISTORY_TAB } from '../history/openHistoryTab';
 import { isScratchWorthKeeping, removeScratch } from '../request/scratch';
+import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { openExport } from '../transfer/export.store';
 import { useCollectionSync } from './useCollectionSync';
@@ -84,6 +85,7 @@ export function registerCollections(ctx: RendererContext): void {
     supportsManualSave: false,
     fileMenuActions: docId => [
       { label: 'Run…', onClick: () => openRunTab(docId) },
+      { label: 'Mock Server', onClick: () => openMockTab(docId) },
       { label: 'Export Collection…', onClick: () => openExport(docId) },
       ...folderFileActions(docId)
     ],

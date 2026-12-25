@@ -19,7 +19,8 @@ export const httpMain = defineMainExtension({
       { httpTools, HTTP_PROMPT_HINT },
       { registerFolderHandlers },
       { LiveSends },
-      { broadcast }
+      { broadcast },
+      { registerMockHandlers }
     ] = await Promise.all([
       import('./handlers'),
       import('./mainEngine'),
@@ -28,7 +29,8 @@ export const httpMain = defineMainExtension({
       import('./ai/httpTools'),
       import('./folder/folderHandlers'),
       import('./liveSends'),
-      import('@host/main/ipcEvents')
+      import('@host/main/ipcEvents'),
+      import('./mock/mockHandlers')
     ]);
     const liveSends = new LiveSends(change => broadcast('http:live-changed', change));
     const engine = createMainEngine({ ...ctx, onLive: notice => liveSends.notice(notice) });
@@ -36,12 +38,14 @@ export const httpMain = defineMainExtension({
       ctx.workers.fork('http-scripts-worker')
     );
     registerFolderHandlers(ctx.ipc, engine);
+    const mocks = registerMockHandlers(ctx.ipc, () => ctx.workers.fork('http-mock-worker'));
     ctx.ai.registerAccess('http', id =>
       openHttpAccess({ listEnvironments, runner, discard: engine.discard }, id)
     );
     ctx.ai.registerTools(httpTools, HTTP_PROMPT_HINT);
     ctx.sessions.onCloseAll(() => {
       cancelAll();
+      mocks.closeAll();
       engine.close();
     });
   }
