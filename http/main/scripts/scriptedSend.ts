@@ -7,6 +7,7 @@ import { captureProblem } from '@ext/http/shared/checks/prepareChecks';
 import { environmentSecretValues, type SecretValue } from '@ext/http/shared/environment';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
 import { withSpans, type MarkedText } from '@ext/http/shared/markedText';
+import { longEnoughToHide } from '@ext/http/shared/checks/captureValues';
 import { createSecretFinder, maskSecrets, type SecretFinder } from '@ext/http/shared/secretFinder';
 import type { HttpCheckResult, HttpReply, HttpScriptReport } from '@ext/http/shared/send.types';
 import type {
@@ -31,7 +32,7 @@ import type { ScriptClient } from './scriptClient';
 
 export interface ScriptDeps {
   client: Pick<ScriptClient, 'run'>;
-  captured: Pick<CapturedValues, 'secretsOf' | 'keep' | 'remove'>;
+  captured: Pick<CapturedValues, 'valuesOf' | 'keep' | 'remove'>;
   engine: Pick<EngineClient, 'call'>;
 }
 
@@ -106,14 +107,12 @@ export class SendScripts {
   /** Values to hide in what is sent and answered, though they may no longer be among the captured ones. */
   unsavedSecrets(): SecretValue[] {
     const { opened } = this.send;
-    const captured =
-      opened &&
-      new Map(this.deps.captured.secretsOf(opened.id).map(({ name, value }) => [name, value]));
-    return this.known.filter(({ name, value }) => captured?.get(name) !== value);
+    const captured = opened && this.deps.captured.valuesOf(opened.id);
+    return longEnoughToHide(this.known).filter(({ name, value }) => captured?.get(name) !== value);
   }
 
   private finder(): SecretFinder {
-    return createSecretFinder([...this.neverRead(), ...this.known]);
+    return createSecretFinder([...this.neverRead(), ...longEnoughToHide(this.known)]);
   }
 
   /** What no script gets to see. */
@@ -125,7 +124,10 @@ export class SendScripts {
   /** What the scripts get of the variables, and the names they get instead of a value. */
   private look(scope: VariableScope) {
     const { opened, collectionVariables, row } = this.send;
-    if (opened) this.learn(this.deps.captured.secretsOf(opened.id));
+    if (opened) {
+      const captured = [...this.deps.captured.valuesOf(opened.id)];
+      this.learn(captured.map(([name, value]) => ({ name, value })));
+    }
     const names = [
       'baseUrl',
       ...(row?.keys() ?? []),

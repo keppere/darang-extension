@@ -1,5 +1,6 @@
 import type { SecretValue } from '../shared/environment';
 import type { HttpCapturedValue } from '../shared/send.types';
+import { longEnoughToHide } from '../shared/checks/captureValues';
 
 /** Of one environment. Every reply is searched for each of its values, which takes a second for 50 KB of them. */
 const MAX_VALUES = 50;
@@ -33,7 +34,9 @@ export class CapturedValues {
 
   /** To find them in what a server writes. */
   secretsOf(environmentId: string): SecretValue[] {
-    return this.entriesOf(environmentId).map(([name, { value }]) => ({ name, value }));
+    return longEnoughToHide(
+      this.entriesOf(environmentId).map(([name, { value }]) => ({ name, value }))
+    );
   }
 
   /** What the window may know without asking: everything but the values. */

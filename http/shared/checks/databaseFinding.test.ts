@@ -66,7 +66,8 @@ describe('the first value', () => {
   });
 
   it('is never like NULL', () => {
-    expect(first(null, 'equals', 'NULL')).toEqual({ isPassed: false, actual: 'NULL' });
+    expect(first(null, 'equals', 'paid')).toEqual({ isPassed: false, actual: 'NULL' });
+    expect(first(null, 'equals', 'null').problem).toContain('IS NULL');
     expect(first(null, 'not-equals', 'paid').isPassed).toBe(true);
     expect(first(null, 'less', '5').isPassed).toBe(false);
   });

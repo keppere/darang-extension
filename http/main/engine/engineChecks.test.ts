@@ -52,6 +52,18 @@ describe('checks and captured values in the engine', () => {
     expect(text).toBe('{"token":"••••","status":"ok"}');
   });
 
+  it('leaves a short value readable, wherever it shows up', async () => {
+    const url = await serve((_, response) => response.end('{"id":3,"total":9007199254740993}'));
+    const { reply, capturedValues } = await sent(
+      { url },
+      { baseUrl: url },
+      { captures: [{ kind: 'body', id: 'c', variable: 'id', path: '$.id' }] }
+    );
+    expect(capturedValues).toEqual([{ name: 'id', value: '3' }]);
+    const { text } = await engine.call('read', { replyId: reply.replyId, start: 0, length: 1000 });
+    expect(text).toBe('{"id":3,"total":9007199254740993}');
+  });
+
   it('looks at the body before secrets are masked', async () => {
     const url = await logInServer();
     const { reply } = await sent(

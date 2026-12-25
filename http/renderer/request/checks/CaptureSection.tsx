@@ -44,21 +44,22 @@ function CaptureRow({ capture, problem, onChange, onRemove }: CaptureRowProps) {
           onChange={event => onChange({ ...capture, variable: event.target.value })}
         />
       </div>
-      <Select
-        size="sm"
-        className="w-28 shrink-0"
-        aria-label="Where it is in the reply"
-        value={kind}
-        options={SOURCES}
-        onChange={({ target }) => {
-          if (target.value === kind) return;
-          onChange(
-            target.value === 'header'
-              ? { id, enabled, variable, kind: 'header', name: '' }
-              : { id, enabled, variable, kind: 'body', path: '$.' }
-          );
-        }}
-      />
+      <div className="w-28 shrink-0">
+        <Select
+          size="sm"
+          aria-label="Where it is in the reply"
+          value={kind}
+          options={SOURCES}
+          onChange={({ target }) => {
+            if (target.value === kind) return;
+            onChange(
+              target.value === 'header'
+                ? { id, enabled, variable, kind: 'header', name: '' }
+                : { id, enabled, variable, kind: 'body', path: '$.' }
+            );
+          }}
+        />
+      </div>
       <div className="min-w-32 flex-1">
         <Input
           size="sm"

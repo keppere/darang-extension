@@ -22,7 +22,7 @@ export interface ExchangeDeps {
   engine: Pick<EngineClient, 'call' | 'cancel' | 'discard'>;
   rememberOrigin: RememberOrigin;
   userAgent: string;
-  captured: Pick<CapturedValues, 'secretsOf' | 'keep'>;
+  captured: Pick<CapturedValues, 'valuesOf' | 'secretsOf' | 'keep'>;
 }
 
 /** An environment with the id it is saved under. */
@@ -83,12 +83,12 @@ type ExchangeOutcome = Exclude<FinalOutcome, { kind: 'scripts-not-allowed' }>;
 export function capturedIn(
   { secrets }: HttpAsk,
   opened: OpenEnvironment | undefined,
-  captured: Pick<CapturedValues, 'secretsOf'>
+  captured: Pick<CapturedValues, 'valuesOf'>
 ): string[] | undefined {
   if (!opened) return undefined;
   const own = new Set(environmentSecretValues(opened.environment).map(({ name }) => name.trim()));
-  const names = new Set(captured.secretsOf(opened.id).map(({ name }) => name));
-  const found = secrets.filter(name => names.has(name) && !own.has(name));
+  const values = captured.valuesOf(opened.id);
+  const found = secrets.filter(name => values.has(name) && !own.has(name));
   return found.length > 0 ? found : undefined;
 }
 

@@ -32,7 +32,7 @@ export interface LiveConnection extends Pick<LiveState, 'kind'> {
 
 interface MessageDeps {
   engine: Pick<EngineClient, 'call'>;
-  captured: Pick<CapturedValues, 'secretsOf'>;
+  captured: Pick<CapturedValues, 'valuesOf' | 'secretsOf'>;
   rememberOrigin: RememberOrigin;
 }
 

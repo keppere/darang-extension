@@ -52,7 +52,6 @@ function Operator({ check, what, onChange }: FieldProps) {
   if (check.kind === 'time') return <span className="text-text-secondary text-xs">is below</span>;
   const common = {
     size: 'sm' as const,
-    className: 'w-36 shrink-0',
     'aria-label': `What ${what} must be`,
     value: check.operator
   };
@@ -106,19 +105,20 @@ function Expected({ check, what, onChange, hintOf }: FieldProps & { hintOf: Vari
   const label = `Expected value of ${what}`;
   if (operator === 'type') {
     return (
-      <Select
-        size="sm"
-        className="w-28 shrink-0"
-        aria-label={label}
-        value={check.expected}
-        options={[
-          ...JSON_TYPES.map(type => ({ value: type, label: type })),
-          ...(JSON_TYPES.some(type => type === check.expected)
-            ? []
-            : [{ value: check.expected, label: check.expected || '(none)' }])
-        ]}
-        onChange={({ target }) => onChange({ ...check, expected: target.value })}
-      />
+      <div className="w-28 shrink-0">
+        <Select
+          size="sm"
+          aria-label={label}
+          value={check.expected}
+          options={[
+            ...JSON_TYPES.map(type => ({ value: type, label: type })),
+            ...(JSON_TYPES.some(type => type === check.expected)
+              ? []
+              : [{ value: check.expected, label: check.expected || '(none)' }])
+          ]}
+          onChange={({ target }) => onChange({ ...check, expected: target.value })}
+        />
+      </div>
     );
   }
   return (
@@ -168,17 +168,18 @@ function CheckRow({ check, onChange, onRemove, hintOf }: CheckRowProps) {
       }
       below={check.kind === 'database' && <DatabaseQueryFields check={check} onChange={onChange} />}
     >
-      <Select
-        size="sm"
-        className="w-28 shrink-0"
-        aria-label={`What to check instead of ${what}`}
-        value={check.kind}
-        options={KINDS}
-        onChange={({ target }) => {
-          const kind = KINDS.find(({ value }) => value === target.value)?.value;
-          if (kind) onChange(withKind(check, kind));
-        }}
-      />
+      <div className="w-28 shrink-0">
+        <Select
+          size="sm"
+          aria-label={`What to check instead of ${what}`}
+          value={check.kind}
+          options={KINDS}
+          onChange={({ target }) => {
+            const kind = KINDS.find(({ value }) => value === target.value)?.value;
+            if (kind) onChange(withKind(check, kind));
+          }}
+        />
+      </div>
       {(check.kind === 'header' || check.kind === 'body') && (
         <div className="min-w-32 flex-1">
           <Input
@@ -199,7 +200,9 @@ function CheckRow({ check, onChange, onRemove, hintOf }: CheckRowProps) {
           />
         </div>
       )}
-      <Operator check={check} what={what} onChange={onChange} />
+      <div className={check.kind === 'time' ? 'shrink-0' : 'w-36 shrink-0'}>
+        <Operator check={check} what={what} onChange={onChange} />
+      </div>
       <Expected check={check} what={what} onChange={onChange} hintOf={hintOf} />
     </EntryRow>
   );

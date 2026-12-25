@@ -20,31 +20,33 @@ interface DatabaseCheckFieldsProps {
 export function DatabaseMeasureFields({ check, onChange }: DatabaseCheckFieldsProps) {
   return (
     <>
-      <Select
-        size="sm"
-        className="w-36 shrink-0"
-        aria-label="What to look at in the database"
-        value={check.measure}
-        options={DATABASE_MEASURES.map(value => ({ value, label: MEASURE_TEXTS[value] }))}
-        onChange={({ target }) => {
-          const measure = DATABASE_MEASURES.find(known => known === target.value);
-          if (measure) onChange({ ...check, measure });
-        }}
-      />
-      <Select
-        size="sm"
-        className="w-36 shrink-0"
-        aria-label="How to compare it"
-        value={check.operator}
-        options={DATABASE_OPERATORS.map(value => ({
-          value,
-          label: DATABASE_OPERATOR_TEXTS[value]
-        }))}
-        onChange={({ target }) => {
-          const operator = DATABASE_OPERATORS.find(known => known === target.value);
-          if (operator) onChange({ ...check, operator });
-        }}
-      />
+      <div className="w-36 shrink-0">
+        <Select
+          size="sm"
+          aria-label="What to look at in the database"
+          value={check.measure}
+          options={DATABASE_MEASURES.map(value => ({ value, label: MEASURE_TEXTS[value] }))}
+          onChange={({ target }) => {
+            const measure = DATABASE_MEASURES.find(known => known === target.value);
+            if (measure) onChange({ ...check, measure });
+          }}
+        />
+      </div>
+      <div className="w-36 shrink-0">
+        <Select
+          size="sm"
+          aria-label="How to compare it"
+          value={check.operator}
+          options={DATABASE_OPERATORS.map(value => ({
+            value,
+            label: DATABASE_OPERATOR_TEXTS[value]
+          }))}
+          onChange={({ target }) => {
+            const operator = DATABASE_OPERATORS.find(known => known === target.value);
+            if (operator) onChange({ ...check, operator });
+          }}
+        />
+      </div>
     </>
   );
 }
@@ -69,19 +71,20 @@ export function DatabaseQueryFields({ check, onChange }: DatabaseCheckFieldsProp
       />
       <div className="flex items-center gap-2">
         <span className="text-text-secondary text-xs whitespace-nowrap">Ask again for</span>
-        <Select
-          size="sm"
-          className="w-28 shrink-0"
-          aria-label="How long to ask the database again"
-          value={String(waitMs)}
-          options={waits.map(ms => ({
-            value: String(ms),
-            label: ms === 0 ? 'No time' : `${ms / 1000} s`
-          }))}
-          onChange={({ target }) =>
-            onChange({ ...check, waitMs: Number(target.value) || undefined })
-          }
-        />
+        <div className="w-28 shrink-0">
+          <Select
+            size="sm"
+            aria-label="How long to ask the database again"
+            value={String(waitMs)}
+            options={waits.map(ms => ({
+              value: String(ms),
+              label: ms === 0 ? 'No time' : `${ms / 1000} s`
+            }))}
+            onChange={({ target }) =>
+              onChange({ ...check, waitMs: Number(target.value) || undefined })
+            }
+          />
+        </div>
       </div>
       <p className="text-text-muted m-0 text-xs">
         Write <code>:name</code> for a variable. The query can only read.

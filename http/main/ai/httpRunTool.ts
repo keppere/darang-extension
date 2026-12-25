@@ -17,8 +17,12 @@ import {
   type ToolResult
 } from '@host/main/aiTools';
 import { allowsContent } from '@shared/utils/aiDataPolicy';
-import type { HttpCollection, HttpRequestItem } from '@ext/http/shared/collection.types';
-import { expectsTypedCredential } from '@ext/http/shared/checks/checkTexts';
+import type {
+  HttpCollection,
+  HttpRequestItem,
+  KnownCheck
+} from '@ext/http/shared/collection.types';
+import { checkDemand, expectsTypedCredential } from '@ext/http/shared/checks/checkTexts';
 import { databaseChecksOf } from '@ext/http/shared/checks/prepareChecks';
 import { httpKindCore } from '@ext/http/shared/kindCore';
 import { redirectStopText } from '@ext/http/shared/redirectStopText';
@@ -89,13 +93,10 @@ function readFolder(collection: HttpCollection, wanted: string): Read<FolderChoi
 /** Checks of a script have texts that the script made, of what it read in the reply too. */
 const isOfScript = ({ id }: HttpCheckResult): boolean => /^script(?:-|$)/.test(id);
 
-const checkText = ({ subject, demand }: HttpCheckResult): string =>
-  demand === undefined ? subject : `${subject} ${demand}`;
-
 /** What a failed check wanted, as a fact, and what it found, which is content of the reply. */
 function failedCheckTexts(
   result: HttpCheckResult,
-  credentialIds: ReadonlySet<string>
+  checks: ReadonlyMap<string, KnownCheck>
 ): { fact: string; found?: string } {
   if (isOfScript(result)) {
     return {
@@ -104,9 +105,13 @@ function failedCheckTexts(
     };
   }
   const { subject, actual, problem } = result;
-  const text = credentialIds.has(result.id)
-    ? `${subject} (what is expected is a typed credential)`
-    : checkText(result);
+  const check = checks.get(result.id);
+  // As it was written: filled in, it can hold what an earlier reply said.
+  const demand = check && checkDemand(check, check.expected);
+  const text =
+    check && expectsTypedCredential(check)
+      ? `${subject} (what is expected is a typed credential)`
+      : [subject, demand].filter(Boolean).join(' ');
   return {
     fact: problem === undefined ? text : `${text}: ${problem}`,
     found: actual === undefined ? undefined : `${subject} = ${actual}`
@@ -131,13 +136,13 @@ function tell(position: number, planned: PlannedRequest, outcome: FinalOutcome):
     ...(status === undefined ? [] : [`status ${status}`]),
     ...(timeMs === undefined ? [] : [`${Math.round(timeMs)} ms`])
   ].join(', ');
-  const credentialIds = new Set(
+  const checks = new Map(
     (item.checks ?? []).flatMap(check =>
-      check.kind !== 'unsupported' && expectsTypedCredential(check) ? [check.id] : []
+      check.kind === 'unsupported' ? [] : [[check.id, check] as const]
     )
   );
   const failedChecks = (failure?.checks ?? []).slice(0, MAX_CHECKS_TOLD);
-  const texts = failedChecks.map(check => failedCheckTexts(check, credentialIds));
+  const texts = failedChecks.map(check => failedCheckTexts(check, checks));
   const rest = (failure?.checks?.length ?? 0) - failedChecks.length;
   const reply = outcome.kind === 'reply' ? outcome.reply : undefined;
   const unsaved = (reply?.captured ?? []).flatMap(({ variable, problem }) =>

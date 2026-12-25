@@ -55,3 +55,10 @@ export function captureValues(
   });
   return { results, values: [...values].map(([name, value]) => ({ name, value })) };
 }
+
+/** A token is longer. Hiding an id like 3 would only make every reply with a 3 in it unreadable. */
+const MIN_HIDDEN_LENGTH = 4;
+
+/** Of values that came from a reply or a script, those to hide wherever they show up. */
+export const longEnoughToHide = (values: readonly SecretValue[]): SecretValue[] =>
+  values.filter(({ value }) => value.length >= MIN_HIDDEN_LENGTH);

@@ -6,7 +6,10 @@ export function checksLabelOf({
   captured = []
 }: Pick<HttpReply, 'checks' | 'captured'>): string | undefined {
   if (checks.length === 0) {
-    return captured.length === 0 ? undefined : `Captured (${captured.length})`;
+    if (captured.length === 0) return undefined;
+    const saved = captured.filter(({ problem }) => problem === undefined).length;
+    const count = saved === captured.length ? saved : `${saved} of ${captured.length}`;
+    return `Captured (${count})`;
   }
   const failed = checks.filter(({ isPassed }) => !isPassed).length;
   return failed > 0

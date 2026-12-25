@@ -229,7 +229,7 @@ describe('http_run', () => {
     expect(facts).not.toContain('Hanoi');
     expect(facts).toContain('does not share');
     for (const text of [shared, facts]) {
-      expect(text).toContain('$.sent is not ••••');
+      expect(text).toContain('$.sent is not {{key}}');
       expect(text).not.toContain(SECRET);
     }
   });

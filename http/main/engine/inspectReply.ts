@@ -1,5 +1,5 @@
 import { MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
-import { captureValues } from '@ext/http/shared/checks/captureValues';
+import { captureValues, longEnoughToHide } from '@ext/http/shared/checks/captureValues';
 import { evaluateChecks } from '@ext/http/shared/checks/evaluateChecks';
 import { readReplyJson, type ReplyJson } from '@ext/http/shared/checks/replyJson';
 import type { SecretValue } from '@ext/http/shared/environment';
@@ -59,7 +59,8 @@ export function inspectReply(
       if (needsJson) json = await readJson(body);
       if (captures.length === 0) return;
       taken = captureValues(captures, { headers: headerPairs(head), json });
-      if (taken.values.length > 0) secrets.learn(taken.values);
+      const hidden = longEnoughToHide(taken.values);
+      if (hidden.length > 0) secrets.learn(hidden);
     },
     end: (head, timeMs) => ({
       checks:

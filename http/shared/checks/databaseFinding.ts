@@ -85,6 +85,11 @@ export function databaseFinding(
   const [value] = row;
   // It is equal to nothing, and to no text that reads the same.
   if (value === null || value === undefined) {
+    if (check.operator === 'equals' && expected.trim().toUpperCase() === 'NULL') {
+      return problem(
+        'The value is NULL, which is equal to nothing. Ask for it with IS NULL in the query, and check the number of rows.'
+      );
+    }
     return { isPassed: check.operator === 'not-equals', actual: 'NULL' };
   }
   const actual = databaseText(value);

@@ -4,13 +4,13 @@ import { CapturedValues } from './capturedValues';
 it('keeps the values of each environment apart, and lists them without the values', () => {
   const onChange = vi.fn();
   const captured = new CapturedValues(onChange);
-  captured.keep('a', [{ name: 'token', value: 'one' }], 'Log in');
-  captured.keep('b', [{ name: 'token', value: 'two' }]);
+  captured.keep('a', [{ name: 'token', value: 'token-one' }], 'Log in');
+  captured.keep('b', [{ name: 'token', value: 'token-two' }]);
   expect(JSON.stringify(captured.list('a'))).not.toContain('one');
-  expect(captured.reveal('a', 'token')).toBe('one');
+  expect(captured.reveal('a', 'token')).toBe('token-one');
   captured.remove('a', 'token');
   expect(captured.reveal('a', 'token')).toBeUndefined();
-  expect(captured.secretsOf('b')).toEqual([{ name: 'token', value: 'two' }]);
+  expect(captured.secretsOf('b')).toEqual([{ name: 'token', value: 'token-two' }]);
   captured.clear();
   expect(captured.list('b')).toEqual([]);
   expect(onChange).toHaveBeenCalledTimes(4);
@@ -27,8 +27,8 @@ it('refuses what is too much together, and still replaces a value', () => {
 
 it('keeps nothing for an environment that was deleted while a reply was on its way', () => {
   const captured = new CapturedValues(() => {});
-  captured.keep('a', [{ name: 'token', value: 'one' }]);
+  captured.keep('a', [{ name: 'token', value: 'token-one' }]);
   captured.drop('a');
-  expect(captured.keep('a', [{ name: 'token', value: 'two' }])).toEqual([]);
+  expect(captured.keep('a', [{ name: 'token', value: 'token-two' }])).toEqual([]);
   expect(captured.list('a')).toEqual([]);
 });
