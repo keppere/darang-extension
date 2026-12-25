@@ -79,6 +79,8 @@ export interface UnattendedSend {
   signal: AbortSignal;
   /** Decides about exactly what is sent then. */
   approve(request: ShownRequest): Promise<boolean>;
+  /** `false` keeps it out of the history, for what is sent again and again. */
+  isRecorded?: boolean;
 }
 
 /** One request of a run. */
@@ -92,6 +94,11 @@ export interface SendInRun {
 
 /** Resolves to a path the user picked in the system's dialog. */
 export type ChooseFile = () => Promise<string | undefined>;
+
+type RunOptions = Partial<Omit<UnattendedSend, 'signal'>> & {
+  chooseFile?: ChooseFile;
+  inRun?: SendInRun;
+};
 
 export interface RequestRunner {
   /** `chooseFile` asks where a download goes. */
@@ -150,6 +157,12 @@ function shownRequest(
   };
 }
 
+/** Of a request that was sent with a token. */
+const withRefusedSignIn = (outcome: FinalOutcome): FinalOutcome =>
+  outcome.kind === 'reply' && outcome.reply.status === 401
+    ? { ...outcome, reply: { ...outcome.reply, isSignInRefused: true } }
+    : outcome;
+
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   const sends = new Conversations<FinalOutcome>();
@@ -199,15 +212,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   async function run(
     sending: Omit<HttpSendRequest, 'sendId'>,
     turn: Turn,
-    {
-      chooseFile,
-      approve,
-      inRun
-    }: {
-      chooseFile?: ChooseFile;
-      approve?: UnattendedSend['approve'];
-      inRun?: SendInRun;
-    } = {}
+    { chooseFile, approve, isRecorded = true, inRun }: RunOptions = {}
   ): Promise<FinalOutcome> {
     const { requestId } = sending;
     const { opened, scope, request } = await open(sending, inRun);
@@ -226,7 +231,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     turn.signal.throwIfAborted();
     if (chooseFile && downloadTo === undefined) return { kind: 'cancelled' };
 
-    const recordEnd = inRun ? undefined : deps.history.start(sending);
+    const recordEnd = isRecorded && !inRun ? deps.history.start(sending) : undefined;
     let accessToken: MarkedText | undefined;
     const moreSecrets: SecretValue[] = [];
     if (signIn) {
@@ -266,10 +271,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       turn
     );
     await recordEnd?.(outcome);
-    if (signIn && outcome.kind === 'reply' && outcome.reply.status === 401) {
-      return { ...outcome, reply: { ...outcome.reply, isSignInRefused: true } };
-    }
-    return outcome;
+    return signIn ? withRefusedSignIn(outcome) : outcome;
   }
 
   return {
@@ -283,7 +285,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         }
       }),
     answer: async ({ sendId, ...answer }) => sends.answer(sendId, answer),
-    async sendUnattended(sending, { signal, approve }) {
+    async sendUnattended(sending, { signal, approve, isRecorded }) {
       let approvedOrigin: string | undefined;
       const turn: Turn = {
         signal,
@@ -293,6 +295,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       };
       try {
         return await run(sending, turn, {
+          isRecorded,
           async approve(request) {
             if (!(await approve(request))) return false;
             approvedOrigin = request.origin;

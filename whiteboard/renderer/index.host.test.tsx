@@ -54,6 +54,8 @@ describe('whiteboardRenderer', () => {
         }
       },
       aiActions: { register: () => ({ dispose: () => {} }) },
+      notebookBlocks: { register: () => ({ dispose: () => {} }) },
+      widgetSources: { register: () => ({ dispose: () => {} }) },
       menuActions: { register: () => ({ dispose: () => {} }) },
       dialects: { register: () => ({ dispose: () => {} }) },
       kinds: { register: () => ({ dispose: () => {} }) },

@@ -228,6 +228,12 @@
     "@host/renderer/log": [
       "log"
     ],
+    "@host/renderer/notebookBlocks": [
+      "NotebookBlockView",
+      "listNotebookBlocks",
+      "notebookBlockRegistry",
+      "registerNotebookBlock"
+    ],
     "@host/renderer/objectEditors": [
       "ObjectTitle",
       "SQLCodeView",
@@ -385,6 +391,14 @@
       "useThemeBase",
       "useThemeMode",
       "writeHostClipboardText"
+    ],
+    "@host/renderer/widgetSources": [
+      "MissingWidgetSource",
+      "WidgetSourceEditor",
+      "getWidgetSource",
+      "registerWidgetSource",
+      "useWidgetSources",
+      "widgetSourceRegistry"
     ],
     "@host/renderer/workspaceScope": [
       "activeWorkspaceProjects",

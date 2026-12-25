@@ -180,9 +180,8 @@ function registerDashboardDocumentKind(ctx: RendererContext): void {
         defaultConnectionId: doc.metadata.defaultConnectionId,
         ...(domainEnabled
           ? {
-              widgets: doc.widgets.map(w => ({
-                ...w
-              }))
+              // Rows of an extension's source are not a database's, whose sharing rule the assistant follows.
+              widgets: doc.widgets.map(w => ({ ...w, ...(w.source && { output: undefined }) }))
             }
           : {})
       };

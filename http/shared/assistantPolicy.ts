@@ -1,9 +1,8 @@
 import type { ActionTier } from '@shared/ai/policy/gate';
+import { overridesMethod } from './production';
 import type { ShownHeader } from './send.types';
 
 const READING_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-/** `X-HTTP-Method-Override` and its like: the server does what it says, whatever the method is. */
-const METHOD_OVERRIDE = /^x-(?:http-)?method(?:-override)?$/i;
 
 /**
  * How far a request that the assistant sends reaches. A URL can carry data out, so any server the environment does not
@@ -18,7 +17,7 @@ export function assistantSendTier({
   headers: readonly ShownHeader[];
   goesToKnownOrigin: boolean;
 }): ActionTier {
-  if (!goesToKnownOrigin || headers.some(({ name }) => METHOD_OVERRIDE.test(name.trim()))) {
+  if (!goesToKnownOrigin || overridesMethod(headers)) {
     return 'destructive';
   }
   const verb = method.trim().toUpperCase();

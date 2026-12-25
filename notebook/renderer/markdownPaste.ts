@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { Fragment, Slice, type Schema } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { EXTENSION_BLOCK_NODE, toEditorDoc } from '@ext/notebook/renderer/extensionBlocks';
 import { parseNotebookMarkdown } from '@ext/notebook/renderer/notebookSchema';
 
 /**
@@ -25,7 +26,9 @@ export function parseMarkdownToSlice(text: string, schema: Schema, plain = false
     return paragraphs.length === 1 ? Slice.maxOpen(fragment) : new Slice(fragment, 0, 0);
   }
 
-  const parsedDoc = parseNotebookMarkdown(text);
+  const parsedDoc = schema.nodes[EXTENSION_BLOCK_NODE]
+    ? toEditorDoc(parseNotebookMarkdown(text))
+    : parseNotebookMarkdown(text);
   const pmDoc = schema.nodeFromJSON(parsedDoc);
 
   if (pmDoc.childCount === 1 && pmDoc.firstChild?.type.name === 'paragraph') {

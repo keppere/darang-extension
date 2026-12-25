@@ -2,18 +2,19 @@ import type {
   DashboardWidgetType,
   DashboardWidgetOptions,
   DataTransformation,
-  DashboardWidgetOutput
+  DashboardWidgetOutput,
+  DashboardWidgetSource
 } from '@shared/types/query.types';
 import type { HostConnectionSummary } from '@host/renderer/query';
-import { Combobox, MultiSelectCombobox, SegmentedControl } from '@host/renderer/ui';
-import { getConnectionCapabilities, offersQueryModeChoice } from '@host/renderer/dialects';
+import { Combobox, MultiSelectCombobox } from '@host/renderer/ui';
 import {
-  DatasourceOption,
+  DataFromOption,
   ChartTypeOption,
   TimeRangeOption,
   RefreshOption,
   MaxRowsOption
 } from './options';
+import { QuerySourceSection } from './QuerySourceSection';
 import { TransformationEditor } from './TransformationEditor';
 import { mappingFieldsFor, type MappingSlot } from './dataMappings';
 import { detectWidgetType } from '@ext/dashboard/renderer/utils/dashboard';
@@ -53,6 +54,9 @@ interface SetupTabProps {
   queryMode?: 'sql' | 'esql';
   setQueryMode?: (mode: 'sql' | 'esql') => void;
   offersQueryModes?: boolean;
+  /** Set: the rows come from an extension instead of a query. */
+  widgetSource?: DashboardWidgetSource;
+  setWidgetSource?: (source: DashboardWidgetSource | undefined) => void;
 }
 
 export function SetupTab({
@@ -89,17 +93,10 @@ export function SetupTab({
   setMaxRows,
   queryMode,
   setQueryMode,
-  offersQueryModes
+  offersQueryModes,
+  widgetSource,
+  setWidgetSource
 }: SetupTabProps) {
-  // Widgets always run read-only; engines without a native read-only mode rely on the SQL
-  // analysis alone, which the user is told here.
-  const selected = configs.find(c => c.id === connectionId);
-  const lexicalOnly =
-    selected !== undefined &&
-    getConnectionCapabilities(selected.dialect).nativeReadOnlyMode === 'none';
-  const selectedOffersQueryModes =
-    offersQueryModes ?? (selected !== undefined && offersQueryModeChoice(selected.dialect));
-
   // Auto-detect maps columns for the type it would draw.
   const effectiveType = type === 'auto' ? detectWidgetType(output || null) : type;
   const mappingFields = mappingFieldsFor(effectiveType);
@@ -150,33 +147,18 @@ export function SetupTab({
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      {/* 1. Datasource Connection & Database */}
-      <DatasourceOption
-        connectionId={connectionId}
-        database={database}
-        onChange={setSource}
-        configs={configs}
-      />
-      {lexicalOnly && (
-        <p className="text-text-muted -mt-2 text-xs" data-testid="widget-readonly-note">
-          Widget queries are read-only. This database type has no engine-level read-only mode, so
-          they are checked by SQL analysis only.
-        </p>
-      )}
-
-      {/* 1b. Query Language (only where the dialect offers more than SQL) */}
-      {selectedOffersQueryModes && setQueryMode && (
-        <div className="border-border bg-bg-surface flex flex-col gap-2 rounded border p-3">
-          <SegmentedControl<'sql' | 'esql'>
-            label="Query language"
-            value={queryMode ?? 'sql'}
-            onChange={setQueryMode}
-            options={[
-              { value: 'sql', label: 'SQL' },
-              { value: 'esql', label: 'ES|QL' }
-            ]}
-          />
-        </div>
+      {/* 1. Where the rows come from */}
+      {setWidgetSource && <DataFromOption source={widgetSource} onChange={setWidgetSource} />}
+      {!widgetSource && (
+        <QuerySourceSection
+          connectionId={connectionId}
+          database={database}
+          setSource={setSource}
+          configs={configs}
+          queryMode={queryMode}
+          setQueryMode={setQueryMode}
+          offersQueryModes={offersQueryModes}
+        />
       )}
 
       {/* 2. Chart type */}
@@ -191,7 +173,9 @@ export function SetupTab({
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-text-secondary text-xs font-semibold">Data Mappings</span>
             {availableColumns.length === 0 && (
-              <span className="text-text-muted text-[10px]">Run the query to list its columns</span>
+              <span className="text-text-muted text-[10px]">
+                {widgetSource ? 'Run it to list its columns' : 'Run the query to list its columns'}
+              </span>
             )}
           </div>
 
@@ -234,13 +218,15 @@ export function SetupTab({
       <div className="border-border bg-bg-surface flex flex-col gap-3 rounded border p-3">
         <span className="text-text-secondary text-xs font-semibold">Time & Refresh Controls</span>
         <div className="flex flex-col gap-3.5">
-          <TimeRangeOption
-            timeRange={timeRange}
-            setTimeRange={setTimeRange}
-            timeRangeOptions={timeRangeOptions}
-            dashboardTimeRange={dashboardTimeRange}
-            dashboardTimezone={dashboardTimezone}
-          />
+          {!widgetSource && (
+            <TimeRangeOption
+              timeRange={timeRange}
+              setTimeRange={setTimeRange}
+              timeRangeOptions={timeRangeOptions}
+              dashboardTimeRange={dashboardTimeRange}
+              dashboardTimezone={dashboardTimezone}
+            />
+          )}
           <RefreshOption
             refreshInterval={refreshInterval}
             setRefreshInterval={setRefreshInterval}

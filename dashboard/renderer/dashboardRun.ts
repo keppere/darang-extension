@@ -93,7 +93,9 @@ function summarizeWidgetRun(result: RunResult): RunSummary {
     case 'superseded':
       return { ok: false, error: 'A newer refresh of this widget replaced this one.' };
     case 'skipped':
-      return { ok: false, reason: 'empty', error: 'The widget has no SQL.' };
+      return result.reason === 'missing_source'
+        ? { ok: false, error: 'The extension this widget takes its rows from is not running.' }
+        : { ok: false, reason: 'empty', error: 'The widget has no SQL.' };
   }
 }
 

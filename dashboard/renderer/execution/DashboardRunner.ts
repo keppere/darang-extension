@@ -74,18 +74,7 @@ export class DashboardRunner {
       e => e.widgetId === widgetId && !e.settled
     );
     if (executing) {
-      executing.settled = true;
-      if (executing.timeoutTimer) {
-        clearTimeout(executing.timeoutTimer);
-        executing.timeoutTimer = null;
-      }
-      executing.abortController.abort();
-      executing.resolve({ status: 'superseded' });
-      this.executing.delete(executing.id);
-      if (!executing.slotReleased) {
-        executing.slotReleased = true;
-        this.activeSlots--;
-      }
+      this.supersede(executing);
     }
 
     // 3. Queue the new run and pump queue.
@@ -118,6 +107,19 @@ export class DashboardRunner {
       return Promise.resolve({ status: 'skipped' });
     }
     return this.run(widgetId, task);
+  }
+
+  /** Ends what a widget runs or waits for, because its rows are not wanted any more. True when there was something. */
+  cancel(widgetId: string): boolean {
+    const isQueued = (item: QueuedRunItem): boolean => item.widgetId === widgetId;
+    const queued = this.queue.filter(isQueued);
+    this.queue = this.queue.filter(item => !isQueued(item));
+    for (const item of queued) item.resolve({ status: 'superseded' });
+
+    const running = [...this.executing.values()].filter(e => e.widgetId === widgetId && !e.settled);
+    for (const executing of running) this.supersede(executing);
+    if (running.length > 0) this.pumpQueue();
+    return queued.length + running.length > 0;
   }
 
   isBusy(widgetId: string): boolean {
@@ -165,6 +167,22 @@ export class DashboardRunner {
         executing.abortController.abort();
         executing.resolve({ status: 'superseded' });
       }
+    }
+  }
+
+  /** Leaves the free slot to the caller, who may have a run for it. */
+  private supersede(executing: ExecutingRunItem): void {
+    executing.settled = true;
+    if (executing.timeoutTimer) {
+      clearTimeout(executing.timeoutTimer);
+      executing.timeoutTimer = null;
+    }
+    executing.abortController.abort();
+    executing.resolve({ status: 'superseded' });
+    this.executing.delete(executing.id);
+    if (!executing.slotReleased) {
+      executing.slotReleased = true;
+      this.activeSlots--;
     }
   }
 

@@ -46,6 +46,8 @@ describe('the Universe launcher app', () => {
       appEffects: { register: () => ({ dispose: vi.fn() }) },
       keyOwnership: { register: () => ({ dispose: vi.fn() }) },
       aiActions: { register: () => ({ dispose: vi.fn() }) },
+      notebookBlocks: { register: () => ({ dispose: () => {} }) },
+      widgetSources: { register: () => ({ dispose: () => {} }) },
       menuActions: { register: () => ({ dispose: vi.fn() }) },
       dialects: { register: () => ({ dispose: () => {} }) },
       kinds: { register: () => ({ dispose: () => {} }) },

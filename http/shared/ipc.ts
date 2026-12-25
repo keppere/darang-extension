@@ -1,4 +1,5 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
+import type { HttpRowsOutcome, HttpRowsRequest } from './blocks/rows.types';
 import type { BodyIndexStep, BodySearchStep } from './bodyRows';
 import type { CookieSummary } from './cookieJar';
 import type {
@@ -56,8 +57,13 @@ declare module '@shared/types/ipc.types' {
     'http:env-add-secrets': { req: NewSecrets; res: string[] };
     /** Fills in and sends a request. A question is an outcome too: `http:answer` gives the next one. */
     'http:send': { req: HttpSendRequest; res: HttpSendOutcome };
+    /**
+     * Sends a request that only reads, to an address its environment names, and answers with rows of its reply. Asks
+     * nothing: what would is a refusal. `http:cancel` stops it.
+     */
+    'http:read-rows': { req: HttpRowsRequest; res: HttpRowsOutcome };
     'http:answer': { req: HttpAnswer; res: HttpSendOutcome };
-    /** Stops a send or a sign-in. */
+    /** Stops a send, a widget's included, or a sign-in. */
     'http:cancel': { req: { sendId: string }; res: void };
     /** What a request would send, secrets masked. Sends nothing. */
     'http:preview': { req: Omit<HttpSendRequest, 'sendId'>; res: HttpPreview };

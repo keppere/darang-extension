@@ -1,4 +1,5 @@
 import type { HttpEnvironmentChange, NewSecrets, ProjectLink } from '../shared/environmentSummary';
+import type { HttpRowsRequest } from '../shared/blocks/rows.types';
 import type { HttpHistoryFilter } from '../shared/history.types';
 import type {
   HttpAnswer,
@@ -31,6 +32,8 @@ export const httpApi = {
   signInStatus: (target: HttpSignInTarget) => extensionInvoke('http:oauth-status', target),
   forgetSignIn: (target: HttpSignInTarget) => extensionInvoke('http:oauth-clear', target),
   send: (request: HttpSendRequest) => extensionInvoke('http:send', request),
+  /** For a widget. */
+  readRows: (request: HttpRowsRequest) => extensionInvoke('http:read-rows', request),
   answer: (answer: HttpAnswer) => extensionInvoke('http:answer', answer),
   /** Of a send or a sign-in. */
   cancel: (sendId: string) => extensionInvoke('http:cancel', { sendId }),
