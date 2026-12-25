@@ -1,6 +1,6 @@
 import type { DbEnvironment } from '@shared/types/connection.types';
-import type { HttpVariable } from './collection.types';
-import type { HttpSecret } from './environment';
+import type { HttpAuth, HttpVariable } from './collection.types';
+import type { HttpSecret, SecretValue } from './environment';
 import type { HttpNetworkForm } from './networkForm';
 
 export const HTTP_CONNECTION_KIND = 'http';
@@ -25,6 +25,9 @@ export interface HttpEnvironmentSummary {
   variables: HttpVariable[];
   secrets: HttpSecretName[];
   allowedOrigins: string[];
+  /** Its credential is a reference. Of one this version does not know, only that there is one. */
+  auth?: HttpAuth;
+  asksBeforeChanges: boolean;
   network: HttpNetworkForm;
   /** Its certificate files nobody picked on this device. It sends nothing until they are. */
   unpickedFiles: string[];
@@ -35,6 +38,15 @@ export interface HttpEnvironmentSummary {
 /** A new secret, or a change to a saved one. Without `value`, a saved secret keeps the one it has. */
 export interface HttpSecretChange extends HttpSecretName {
   value?: string;
+}
+
+/** Secrets for a saved environment, from a request's editor or an import. */
+export interface NewSecrets {
+  environmentId: string;
+  /** Under the names they would like. */
+  secrets: SecretValue[];
+  /** Names in use elsewhere: a secret goes before a collection's variable of the same name. */
+  reservedNames: string[];
 }
 
 /**
@@ -54,5 +66,8 @@ export interface HttpEnvironmentChange {
   allowedOrigins: string[];
   secrets: HttpSecretChange[];
   removedSecretIds: string[];
+  /** Left out, or of a kind this version does not know, the saved one stays. */
+  auth?: HttpAuth;
+  asksBeforeChanges: boolean;
   network: HttpNetworkForm;
 }

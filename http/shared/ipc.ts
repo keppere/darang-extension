@@ -3,6 +3,7 @@ import type { CookieSummary } from './cookieJar';
 import type {
   HttpEnvironmentChange,
   HttpEnvironmentSummary,
+  NewSecrets,
   ProjectLink
 } from './environmentSummary';
 import type {
@@ -29,6 +30,8 @@ declare module '@shared/types/ipc.types' {
     'http:env-test': { req: HttpEnvironmentChange; res: ConnectionTestResult };
     'http:env-set-projects': { req: { id: string; projects: ProjectLink[] }; res: void };
     'http:env-delete': { req: { id: string }; res: void };
+    /** Adds secrets under names that are free, and answers with those names, in the same order. */
+    'http:env-add-secrets': { req: NewSecrets; res: string[] };
     /** Fills in and sends a request. A question is an outcome too: `http:answer` gives the next one. */
     'http:send': { req: HttpSendRequest; res: HttpSendOutcome };
     'http:answer': { req: HttpAnswer; res: HttpSendOutcome };

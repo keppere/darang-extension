@@ -16,6 +16,8 @@ import {
 } from '@ext/http/shared/collectionEdits';
 import { editCollection, getOpenCollection } from './collections.store';
 import { closeRequestTabs } from './collectionTabs';
+import { dropHeldCredentials } from '../request/heldCredentials.store';
+import { dropSends } from '../request/sends.store';
 import { getCollectionView, selectItem, setExpanded } from './collectionViews.store';
 
 const itemOf = (collectionId: string, itemId: string): HttpItem | undefined => {
@@ -86,6 +88,8 @@ export async function askToDelete(collectionId: string, item: HttpItem): Promise
   const gone = subtreeIds(now.collection.items, item.id);
   editCollection(collectionId, collection => deleteItem(collection, item.id));
   closeRequestTabs(collectionId, gone);
+  dropSends(collectionId, gone);
+  dropHeldCredentials(collectionId, gone);
 }
 
 export function move(collectionId: string, itemId: string, target: MoveTarget): void {

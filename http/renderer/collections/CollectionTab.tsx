@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ExternalLink, FolderPlus, Plus } from 'lucide-react';
+import { ExternalLink, FolderPlus, Plus, Settings } from 'lucide-react';
 import { Button, SearchBox } from '@host/renderer/ui';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { findRequest } from '@ext/http/shared/collectionEdits';
@@ -9,7 +9,8 @@ import { CollectionGate } from './CollectionGate';
 import type { OpenCollection } from './collections.store';
 import { openRequestTab } from './collectionTabs';
 import { CollectionTree } from './CollectionTree';
-import { useCollectionView } from './collectionViews.store';
+import { CollectionSettings } from './CollectionSettings';
+import { showSettings, useCollectionView } from './collectionViews.store';
 import { EnvironmentPicker } from './EnvironmentPicker';
 
 interface CollectionBodyProps {
@@ -20,7 +21,7 @@ interface CollectionBodyProps {
 
 function CollectionBody({ collectionId, entry: { collection }, isActive }: CollectionBodyProps) {
   const [search, setSearch] = useState('');
-  const { requestId } = useCollectionView(collectionId);
+  const { requestId, settingsOf } = useCollectionView(collectionId);
   const request = requestId === undefined ? undefined : findRequest(collection, requestId);
   return (
     <div className="flex min-h-0 flex-1">
@@ -50,6 +51,15 @@ function CollectionBody({ collectionId, entry: { collection }, isActive }: Colle
           >
             <FolderPlus size={14} />
           </Button>
+          <Button
+            variant="icon"
+            size="sm"
+            title="Collection settings"
+            aria-label="Collection settings"
+            onClick={() => showSettings(collectionId)}
+          >
+            <Settings size={14} />
+          </Button>
         </div>
         <CollectionTree
           collectionId={collectionId}
@@ -60,7 +70,7 @@ function CollectionBody({ collectionId, entry: { collection }, isActive }: Colle
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="border-border-subtle flex shrink-0 items-center justify-end gap-2 border-b p-2">
-          {request && (
+          {request && !settingsOf && (
             <Button
               variant="ghost"
               size="sm"
@@ -74,7 +84,14 @@ function CollectionBody({ collectionId, entry: { collection }, isActive }: Colle
             <EnvironmentPicker collectionId={collectionId} />
           </div>
         </div>
-        {request ? (
+        {settingsOf ? (
+          <CollectionSettings
+            key={settingsOf.folderId}
+            collectionId={collectionId}
+            collection={collection}
+            folderId={settingsOf.folderId}
+          />
+        ) : request ? (
           <RequestPane collectionId={collectionId} requestId={request.id} />
         ) : (
           <div className="text-text-muted flex flex-1 items-center justify-center p-6 text-center text-xs">

@@ -1,5 +1,7 @@
 import type { Identity } from '@host/renderer/connectionDialog';
-import type { HttpVariable } from '@ext/http/shared/collection.types';
+import type { HttpAuth, HttpVariable } from '@ext/http/shared/collection.types';
+import { signInToSave, withCredential } from '@ext/http/shared/credentialFields';
+import { SecretAllocator } from '@ext/http/shared/transfer/secretAllocator';
 import { environmentProblems, type EnvironmentProblem } from '@ext/http/shared/environmentRules';
 import type {
   HttpEnvironmentChange,
@@ -28,6 +30,10 @@ export interface EnvironmentDraft {
   removedSecretIds: string[];
   /** One address per line. */
   allowedOrigins: string;
+  auth: HttpAuth;
+  /** What was typed for the sign-in's password, token or key. It becomes a secret when the form is saved. */
+  typedCredential?: string;
+  asksBeforeChanges: boolean;
   network: NetworkDraft;
   /** Files of the saved environment to choose again on this device. */
   unpickedFiles: string[];
@@ -40,6 +46,8 @@ export function emptyEnvironmentDraft(): EnvironmentDraft {
     secrets: [],
     removedSecretIds: [],
     allowedOrigins: '',
+    auth: { kind: 'none' },
+    asksBeforeChanges: true,
     network: emptyNetworkDraft(),
     unpickedFiles: []
   };
@@ -56,6 +64,8 @@ export function draftFromEnvironment(environment: HttpEnvironmentSummary): {
       secrets: environment.secrets.map(secret => ({ ...secret, isSaved: true })),
       removedSecretIds: [],
       allowedOrigins: environment.allowedOrigins.join('\n'),
+      auth: environment.auth ?? { kind: 'none' },
+      asksBeforeChanges: environment.asksBeforeChanges,
       network: networkDraftOf(environment.network),
       unpickedFiles: environment.unpickedFiles
     },
@@ -96,12 +106,32 @@ export function draftProblems(draft: EnvironmentDraft): EnvironmentProblem[] {
   ];
 }
 
+/** The sign-in of the form, with a credential that was typed into it as one more secret. */
+function signInFromDraft({
+  auth,
+  typedCredential,
+  variables,
+  secrets
+}: EnvironmentDraft): Pick<HttpEnvironmentChange, 'auth' | 'secrets'> {
+  if (!typedCredential) return { auth, secrets: [] };
+  const { secrets: added, template } = signInToSave(auth, typedCredential);
+  const taken = [...variables, ...secrets].map(({ name }) => name.trim());
+  const names = new SecretAllocator(['baseUrl', ...taken]);
+  const named = added.map(({ name, value }) => ({
+    id: crypto.randomUUID(),
+    name: names.allocate(name, value, true),
+    value
+  }));
+  return { auth: withCredential(auth, template(named.map(({ name }) => name))), secrets: named };
+}
+
 /** What to send to main. `id` and `projects` say whether it is a new environment. */
 export function changeFromDraft(
   draft: EnvironmentDraft,
   identity: Identity,
   target: { id: string } | { projects?: ProjectLink[] }
 ): HttpEnvironmentChange {
+  const signIn = signInFromDraft(draft);
   return {
     ...target,
     name: identity.name.trim(),
@@ -112,11 +142,16 @@ export function changeFromDraft(
       .filter(variable => !isBlankVariable(variable))
       .map(variable => ({ ...variable, name: variable.name.trim() })),
     allowedOrigins: originLines(draft.allowedOrigins),
-    secrets: draft.secrets
-      .filter(secret => !isBlankSecret(secret))
-      // An emptied field means "keep it": a saved secret is removed with its button.
-      .map(({ id, name, value }) => ({ id, name: name.trim(), value: value || undefined })),
+    secrets: [
+      ...draft.secrets
+        .filter(secret => !isBlankSecret(secret))
+        // An emptied field means "keep it": a saved secret is removed with its button.
+        .map(({ id, name, value }) => ({ id, name: name.trim(), value: value || undefined })),
+      ...signIn.secrets
+    ],
     removedSecretIds: draft.removedSecretIds,
+    auth: signIn.auth,
+    asksBeforeChanges: draft.asksBeforeChanges,
     network: networkFormFromDraft(draft.network)
   };
 }

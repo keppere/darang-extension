@@ -1,9 +1,10 @@
-import { Copy, ExternalLink, FolderPlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Copy, ExternalLink, FolderPlus, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
 import type { MenuItem } from '@host/renderer/ui';
 import type { HttpItem } from '@ext/http/shared/collection.types';
 import { isRenamable } from '@ext/http/shared/collectionEdits';
 import { addItem, askToDelete, askToRename, duplicate, shift } from './collectionActions';
 import { openRequestTab } from './collectionTabs';
+import { showSettings } from './collectionViews.store';
 
 /** The menu of an item of the tree, or of the collection itself. */
 export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[] {
@@ -21,7 +22,12 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
       onClick: () => addItem(collectionId, 'folder', nearId)
     }
   ];
-  if (!item) return adding;
+  const settings: MenuItem = {
+    label: item ? 'Folder Settings' : 'Collection Settings',
+    icon: <Settings size={13} />,
+    onClick: () => showSettings(collectionId, item?.id)
+  };
+  if (!item) return [...adding, { divider: true }, settings];
   const opening: MenuItem[] =
     item.kind === 'request'
       ? [
@@ -32,7 +38,9 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
           },
           { divider: true }
         ]
-      : [];
+      : item.kind === 'folder'
+        ? [settings, { divider: true }]
+        : [];
   return [
     ...opening,
     ...adding,

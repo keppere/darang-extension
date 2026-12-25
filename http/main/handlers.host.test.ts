@@ -135,6 +135,7 @@ const change = (overrides: Partial<HttpEnvironmentChange> = {}): HttpEnvironment
   allowedOrigins: ['https://auth.example.com/login'],
   secrets: [{ id: 's1', name: 'apiToken', value: SECRET }],
   removedSecretIds: [],
+  asksBeforeChanges: true,
   network: networkFormOf(DEFAULT_NETWORK),
   ...overrides
 });
@@ -190,6 +191,7 @@ describe('http environments', () => {
         variables: [{ id: 'v1', name: 'tenant', value: 'acme' }],
         secrets: [{ id: 's1', name: 'apiToken' }],
         allowedOrigins: ['https://auth.example.com'],
+        asksBeforeChanges: true,
         network: networkFormOf(DEFAULT_NETWORK),
         unpickedFiles: []
       }
@@ -236,6 +238,57 @@ describe('http environments', () => {
     ]);
     const [environment] = await list();
     expect(environment.secrets.map(({ name }) => name)).toEqual(['apiToken', 'second', 'third']);
+  });
+
+  it('keeps a sign-in whose credential is a secret, and refuses any other', async () => {
+    const auth = { kind: 'bearer' as const, token: '{{apiToken}}' };
+    const { id } = await save(change({ auth, asksBeforeChanges: false }));
+    expect((await list())[0]).toMatchObject({ auth, asksBeforeChanges: false });
+    await expect(save(change({ id, auth: { ...auth, token: 'typed-out' } }))).rejects.toThrow(
+      'as a secret'
+    );
+    await save(change({ id }));
+    expect(sealedFields(id)).toMatchObject({ auth, asksBeforeChanges: true });
+    await save(change({ id, auth: { kind: 'none' } }));
+    expect((await list())[0].auth).toBeUndefined();
+  });
+
+  it('shows the window no credential of a stored sign-in, and only that there is an unknown one', async () => {
+    seed('e1', { auth: { kind: 'basic', username: 'me', password: 'typed-out' } });
+    seed('e2', { auth: { kind: 'passkey', with: 'a newer version' } });
+    const environments = await list();
+    const authOf = (id: string) => environments.find(environment => environment.id === id)?.auth;
+    expect(authOf('e1')).toEqual({ kind: 'basic', username: 'me', password: '' });
+    expect(authOf('e2')).toEqual({ kind: 'unsupported', original: {} });
+    await save(change({ id: 'e2', secrets: [], auth: authOf('e2') }));
+    expect(sealedFields('e2').auth).toEqual({ kind: 'passkey', with: 'a newer version' });
+  });
+
+  it('adds secrets under free names, and never over what is there', async () => {
+    const { id } = await save(change());
+    const names = await call('http:env-add-secrets', {
+      environmentId: id,
+      reservedNames: ['userId'],
+      secrets: [
+        { name: 'apiToken', value: 'new-1' },
+        { name: 'tenant', value: 'new-2' },
+        { name: 'userId', value: 'new-3' },
+        { name: 'baseUrl', value: 'new-4' },
+        { name: 'password', value: 'new-5' }
+      ]
+    });
+    expect(names).toEqual(['apiToken_2', 'tenant_2', 'userId_2', 'baseUrl_2', 'password']);
+    expect(sealedFields(id).secrets).toMatchObject([
+      { name: 'apiToken', value: SECRET },
+      { name: 'apiToken_2', value: 'new-1' },
+      { name: 'tenant_2', value: 'new-2' },
+      { name: 'userId_2', value: 'new-3' },
+      { name: 'baseUrl_2', value: 'new-4' },
+      { name: 'password', value: 'new-5' }
+    ]);
+    expect(JSON.stringify(await list())).not.toContain('new-');
+    const empty = { environmentId: id, reservedNames: [], secrets: [{ name: 'x', value: '' }] };
+    await expect(call('http:env-add-secrets', empty)).rejects.toThrow('Enter a value');
   });
 
   it.each([

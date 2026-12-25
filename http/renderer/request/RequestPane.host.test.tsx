@@ -1,0 +1,241 @@
+// @vitest-environment happy-dom
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+
+const { httpApi } = vi.hoisted(() => ({
+  httpApi: {
+    preview: vi.fn(),
+    send: vi.fn(),
+    answer: vi.fn(),
+    cancel: vi.fn(),
+    discard: vi.fn(),
+    addSecrets: vi.fn(),
+    listEnvironments: vi.fn(),
+    signInStatus: vi.fn(),
+    pickBodyFile: vi.fn()
+  }
+}));
+vi.mock('../http.api', () => ({ httpApi }));
+vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm: vi.fn() } }));
+vi.mock('@host/renderer/textEditor', () => ({
+  TextBox: ({ value, label, onChange }: Record<string, never>) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={event => (onChange as (text: string) => void)(event.target.value)}
+    />
+  )
+}));
+
+import { serializeCollection } from '@ext/http/shared/collectionDocument';
+import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
+import { getOpenCollection, showCollection } from '../collections/collections.store';
+import { chooseEnvironment } from '../collections/collectionViews.store';
+import { useEnvironmentsStore } from '../environments.store';
+import { dropHeldCredentials } from './heldCredentials.store';
+import { RequestPane } from './RequestPane';
+import { dropSends } from './sends.store';
+
+const environment = {
+  id: 'e1',
+  name: 'Staging',
+  projects: [],
+  baseUrl: 'https://s.test',
+  variables: [],
+  secrets: [],
+  allowedOrigins: [],
+  asksBeforeChanges: true,
+  unpickedFiles: []
+} as unknown as HttpEnvironmentSummary;
+
+function open(request: Partial<HttpRequestTemplate> = {}): void {
+  const collection = {
+    type: 'http-collection' as const,
+    version: 1 as const,
+    variables: [],
+    items: [
+      {
+        kind: 'request' as const,
+        id: 'r1',
+        name: 'One',
+        request: { method: 'GET', url: 'https://a.test', params: [], headers: [], ...request }
+      }
+    ]
+  };
+  const content = serializeCollection(collection);
+  showCollection('c1', {
+    name: 'C',
+    collection,
+    saved: collection,
+    baseText: content,
+    stored: { updatedAt: '1', content },
+    replaced: []
+  });
+}
+
+function request(): HttpRequestTemplate {
+  const item = getOpenCollection('c1')?.collection.items[0];
+  if (item?.kind !== 'request') throw new Error('no request');
+  return item.request;
+}
+
+const show = () =>
+  render(
+    <StrictMode>
+      <RequestPane collectionId="c1" requestId="r1" />
+    </StrictMode>
+  );
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const goTo = (name: RegExp) => fireEvent.click(screen.getByRole('tab', { name }));
+
+beforeEach(() => {
+  for (const mock of Object.values(httpApi)) mock.mockReset().mockResolvedValue(undefined);
+  httpApi.listEnvironments.mockResolvedValue([environment]);
+  httpApi.send.mockResolvedValue({ kind: 'cancelled' });
+  useEnvironmentsStore.setState({ environments: [environment] });
+  dropSends('c1');
+  dropHeldCredentials('c1');
+  chooseEnvironment('c1', undefined);
+  open();
+});
+afterEach(cleanup);
+
+describe('the URL', () => {
+  it('is one with the parameters', () => {
+    show();
+    type('URL', 'https://a.test/?page=2');
+    expect(request()).toMatchObject({
+      url: 'https://a.test/',
+      params: [{ name: 'page', value: '2' }]
+    });
+    type('Value of page', '3');
+    expect(screen.getByLabelText<HTMLInputElement>('URL').value).toBe('https://a.test/?page=3');
+  });
+
+  it('gives a login to the sign-in, and saves none of it', () => {
+    show();
+    type('URL', 'https://me:hunter2@a.test/x');
+    expect(request()).toMatchObject({
+      url: 'https://a.test/x',
+      auth: { kind: 'basic', username: 'me', password: '' }
+    });
+    expect(JSON.stringify(getOpenCollection('c1')?.collection)).not.toContain('hunter2');
+    goTo(/Sign-in/);
+    expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('hunter2');
+  });
+
+  it('does not save a password while it is typed', () => {
+    show();
+    type('URL', 'https://me:hunt');
+    expect(screen.getByLabelText<HTMLInputElement>('URL').value).toBe('https://me:hunt');
+    expect(request().url).toBe('https://a.test');
+    // What is on screen is not what would be sent.
+    fireEvent.click(screen.getByTestId('http-request-send'));
+    expect(screen.getByText(/The URL is not saved yet/)).toBeTruthy();
+    expect(httpApi.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a key before the host, and saves the URL without it', () => {
+    show();
+    type('URL', 'https://sk_live_1:@a.test/v1');
+    expect(request().url).toBe('https://a.test/v1');
+    expect(request().auth).toBeUndefined();
+    expect(screen.getByText(/enter it under Sign-in/)).toBeTruthy();
+  });
+});
+
+describe('a typed credential', () => {
+  it('asks for an environment before it is sent', async () => {
+    open({ auth: { kind: 'bearer', token: '' } });
+    show();
+    goTo(/Sign-in/);
+    type('Token', 'sk-live-1');
+    fireEvent.click(screen.getByTestId('http-request-send'));
+    await waitFor(() => expect(screen.getByText(/Choose an environment first/)).toBeTruthy());
+    expect(httpApi.send).not.toHaveBeenCalled();
+  });
+
+  it('is a secret of the environment by the time the request is sent', async () => {
+    httpApi.addSecrets.mockResolvedValue(['apiToken']);
+    chooseEnvironment('c1', 'e1');
+    open({ auth: { kind: 'bearer', token: '' } });
+    show();
+    goTo(/Sign-in/);
+    type('Token', 'sk-live-1');
+    fireEvent.keyDown(screen.getByLabelText('Token'), { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(httpApi.send).toHaveBeenCalledOnce());
+    expect(httpApi.send.mock.calls[0][0].request.auth).toEqual({
+      kind: 'bearer',
+      token: '{{apiToken}}'
+    });
+  });
+});
+
+it('shows what is wrong beside its field, and goes there after Send', async () => {
+  const problems = [{ place: 'header', kind: 'unknown-variable', name: 'gone', fieldId: 'h1' }];
+  httpApi.preview.mockResolvedValue({ ok: false, problems });
+  httpApi.send.mockResolvedValue({ kind: 'problems', problems });
+  open({ headers: [{ id: 'h1', name: 'X-A', value: '{{gone}}' }] });
+  show();
+  fireEvent.click(screen.getByTestId('http-request-send'));
+  await waitFor(() => expect(screen.getByTestId('http-section-headers')).toBeTruthy());
+  await waitFor(() =>
+    expect(screen.getByTestId('http-section-headers').textContent).toContain(
+      '{{gone}} has no value.'
+    )
+  );
+});
+
+it('asks before a secret goes to another address', async () => {
+  const ask = {
+    origin: 'https://b.test',
+    secrets: ['token'],
+    sendsFiles: false,
+    isRedirect: false,
+    canRemember: true
+  };
+  httpApi.send.mockResolvedValue({ kind: 'ask', ask });
+  httpApi.answer.mockResolvedValue({ kind: 'cancelled' });
+  show();
+  fireEvent.click(screen.getByTestId('http-request-send'));
+  const panel = await screen.findByTestId('http-ask');
+  expect(panel.textContent).toContain('https://b.test');
+  expect(panel.textContent).toContain('the secret token');
+  fireEvent.click(screen.getByRole('checkbox', { name: /Always allow/ }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Send' }).at(-1) as HTMLElement);
+  await waitFor(() =>
+    expect(httpApi.answer).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ isAllowed: true, shouldRemember: true })
+    )
+  );
+});
+
+it('keeps what a body held while its kind changes', async () => {
+  open({ body: { kind: 'json', text: '{"a":1}' } });
+  show();
+  expect(await screen.findByLabelText('Body')).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: 'Form' }));
+  expect(request().body).toEqual({ kind: 'form', fields: [] });
+  fireEvent.click(screen.getByRole('radio', { name: 'JSON' }));
+  expect(request().body).toEqual({ kind: 'json', text: '{"a":1}' });
+});
+
+it('previews once the user stops typing', async () => {
+  vi.useFakeTimers();
+  try {
+    show();
+    type('URL', 'https://a.test/1');
+    type('URL', 'https://a.test/12');
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(httpApi.preview).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        request: expect.objectContaining({ url: 'https://a.test/12' }) as unknown
+      })
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});

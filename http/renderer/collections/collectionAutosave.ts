@@ -19,11 +19,13 @@ import {
   getOpenCollection,
   hasUnsavedEdits,
   isSameVersion,
+  isScratch,
   patchCollection,
   useCollectionsStore,
   type OpenCollection
 } from './collections.store';
 import { openTabCollectionId, tabCollectionId } from './collectionTabs';
+import { storeScratch } from '../request/scratch';
 
 const log = rootLog.child('http-collections');
 
@@ -118,6 +120,15 @@ async function writeSnapshot(collectionId: string): Promise<void> {
   try {
     if (text === entry.baseText) {
       patchCollection(collectionId, { saved: entry.collection, saveError: undefined });
+      return;
+    }
+    if (isScratch(collectionId)) {
+      storeScratch(collectionId, text);
+      patchCollection(collectionId, {
+        saved: entry.collection,
+        baseText: text,
+        saveError: undefined
+      });
       return;
     }
     const stored = await store(collectionId, entry, text);

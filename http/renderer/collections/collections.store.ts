@@ -2,6 +2,14 @@ import { create } from 'zustand';
 import type { CloudDocument } from '@shared/types/document.types';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 
+/**
+ * A request that is in no collection yet is the only item of one that is no document (`request/scratch.ts`). It opens,
+ * is edited and is sent like any other, and is kept in this device's own storage.
+ */
+const SCRATCH_PREFIX = 'scratch:';
+export const newScratchId = (): string => SCRATCH_PREFIX + crypto.randomUUID();
+export const isScratch = (collectionId: string): boolean => collectionId.startsWith(SCRATCH_PREFIX);
+
 /** One version of the stored document. Two writes can share a timestamp, so it takes the text to tell them apart. */
 export type StoredVersion = Pick<CloudDocument, 'updatedAt' | 'content'>;
 

@@ -1,9 +1,11 @@
 import { Button } from '@host/renderer/ui';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { CollectionGate } from '../collections/CollectionGate';
+import { isScratch } from '../collections/collections.store';
 import { showInCollection } from '../collections/collectionTabs';
 import { EnvironmentPicker } from '../collections/EnvironmentPicker';
 import { RequestPane } from './RequestPane';
+import { SaveToCollection } from './SaveToCollection';
 
 /** A request in a tab of its own, under the name of its collection. */
 export function RequestTab({
@@ -14,15 +16,19 @@ export function RequestTab({
       {({ name }) => (
         <>
           <div className="border-border-subtle flex shrink-0 items-center justify-between gap-2 border-b p-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              title="Show in the collection"
-              className="min-w-0"
-              onClick={() => showInCollection(collectionId, requestId)}
-            >
-              <span className="truncate">{name}</span>
-            </Button>
+            {isScratch(collectionId) ? (
+              <SaveToCollection requestRef={{ collectionId, requestId }} />
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                title="Show in the collection"
+                className="min-w-0"
+                onClick={() => showInCollection(collectionId, requestId)}
+              >
+                <span className="truncate">{name}</span>
+              </Button>
+            )}
             <div className="w-48 shrink-0">
               <EnvironmentPicker collectionId={collectionId} />
             </div>
