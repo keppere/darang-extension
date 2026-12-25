@@ -7,7 +7,7 @@ const MAX_RESULT_CHARS = 20_000_000;
 const MAX_PATH_LENGTH = 1000;
 
 /** A value by where it is written. */
-interface JsonNode {
+export interface JsonNode {
   start: number;
   end: number;
   /** Where each key is written, for an object. */
@@ -194,7 +194,7 @@ class PathParser {
   }
 }
 
-function readTree(text: string): JsonNode {
+export function readTree(text: string): JsonNode {
   const roots: JsonNode[] = [];
   const open: JsonNode[] = [];
   const add = (node: JsonNode): void => {

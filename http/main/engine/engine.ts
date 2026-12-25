@@ -68,6 +68,8 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return store().readText(call.params.replyId, call.params.start, call.params.length);
       case 'open-view':
         return store().openView(call.params.replyId, call.params.view);
+      case 'read-table':
+        return store().readTable(call.params.replyId, call.params.path);
       case 'index':
         return store().index(call.params.id, call.params.from);
       case 'search':

@@ -291,6 +291,13 @@
       "fn",
       "formatFunctionSignature"
     ],
+    "@host/renderer/tableImport": [
+      "importRows",
+      "listImportColumns",
+      "listImportDatabases",
+      "listImportTables",
+      "useImportConnections"
+    ],
     "@host/renderer/tabs": [
       "closeTabs",
       "dropTabs",

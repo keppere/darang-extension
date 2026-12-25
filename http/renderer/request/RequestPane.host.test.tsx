@@ -20,6 +20,8 @@ const { httpApi } = vi.hoisted(() => ({
 vi.mock('../http.api', () => ({ httpApi }));
 const { importCurlInto } = vi.hoisted(() => ({ importCurlInto: vi.fn() }));
 vi.mock('../transfer/importCurl', () => ({ importCurlInto }));
+// It brings the host's grid and database stores, which read the bridge when they load.
+vi.mock('../response/table/ReplyTable', () => ({ ReplyTable: () => null }));
 const { prompt } = vi.hoisted(() => ({
   prompt: vi.fn<(options: object) => Promise<string | null>>()
 }));

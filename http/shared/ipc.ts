@@ -8,6 +8,7 @@ import type {
   ProjectLink
 } from './environmentSummary';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
+import type { HttpReplyTable } from './replyTable';
 import type {
   HttpAnswer,
   HttpBodyPart,
@@ -77,6 +78,11 @@ declare module '@shared/types/ipc.types' {
       req: { replyId: string; view: HttpBodyView };
       res: HttpOpenedBodyView;
     };
+    /**
+     * The lists in a JSON body, and the rows of the one at `path`, or else of the first. Secrets are masked. Values are
+     * JSON as the server wrote it, so numbers keep every digit.
+     */
+    'http:read-table': { req: { replyId: string; path?: string }; res: HttpReplyTable };
     /** The pages of a text body from byte `from`: some of them, and where to go on. */
     'http:index-body': { req: { replyId: string; from: number }; res: BodyIndexStep };
     /** The next matches from the page at `from`, and where to go on. */

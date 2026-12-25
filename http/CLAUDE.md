@@ -23,6 +23,9 @@ their tabs.
 - `renderer/response/` is the reply: `ResponsePane.tsx` (its states), `ReplyView.tsx` (its parts), `body/` (the text of any size, search,
   filter), `preview/`, `replyTexts.ts` (what it says). `renderer/history/` lists and opens earlier requests, and `renderer/launcher/`
   finds saved ones by name, method and URL.
+- `shared/replyTable.ts` finds the lists in a JSON reply and reads one as rows (in the engine's process), `shared/tableValues.ts` says what
+  a cell holds, and `shared/insertPlan.ts` which column of a database table gets it. `renderer/response/table/` is the view, the export
+  and the insert dialog.
 - `shared/index.ts` is the document kind and its sync policy, `shared/collectionEdits.ts` every edit of a collection (pure),
   `shared/collectionTree.ts` the rows of its tree and where a drop goes.
 - `renderer/collections/` is the collection in the window: `collections.store.ts` (the open ones, by document id), `collectionSync.ts`
@@ -84,6 +87,11 @@ their tabs.
   engine ends after about 100 ms or 1 000 matches, and cancelling is not asking for the next one.
 - A view of a body is made from its masked text. Only `http:save-body` and a download write the bytes as the server sent them, to a file
   the user picked in the dialog that main opens; the window only suggests a name, and main cleans it (`shared/fileName.ts`).
+- **A cell of a table is JSON as the server wrote it**, masked, until it is shown or stored: never `JSON.parse` a number out of it.
+  JSON is exported from those texts; the other formats go through the host's export.
+- **Rows go into a database only through `@host/renderer/tableImport`**, which offers the connections, asks on production and writes the
+  file. The columns named are the table's own, never a key of the reply. Numbers go as text, for the column's type to read. A masked value
+  is never inserted before the user chose what to do with it.
 - **A preview loads, runs and follows nothing.** Three things see to it, each on its own: `previewDocument` strips the page, its policy
   allows no address, and the frame has an empty `sandbox`. `e2e/http-response.spec.ts` in the host counts hits on a server.
 - The history has no reply, no cookie and no credential: main masks what was typed into a request as well as secrets. A new place for

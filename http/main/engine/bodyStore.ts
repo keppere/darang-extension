@@ -15,6 +15,7 @@ import { pipeline } from 'node:stream/promises';
 import { formatBody, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
 import type { BodyIndexStep, BodySearchStep } from '@ext/http/shared/bodyRows';
 import { filterJson, JsonPathError } from '@ext/http/shared/jsonPath';
+import { tableOf, type HttpReplyTable } from '@ext/http/shared/replyTable';
 import { plainText } from '@ext/http/shared/markedText';
 import { bestEffort } from '@shared/utils/async';
 import type { Logger } from '@shared/utils/logger';
@@ -245,6 +246,14 @@ export class BodyStore {
       await this.remove([old.path]);
     }
     return { ok: true, viewId, count };
+  }
+
+  /** Made from the masked text, like a view. */
+  async readTable(replyId: string, path: string | undefined): Promise<HttpReplyTable> {
+    const { size } = this.textOf(replyId);
+    if (size > MAX_FORMATTED_BYTES) return { ok: false, reason: 'too-large' };
+    const { text } = await this.readText(replyId, 0, size);
+    return tableOf(text, path);
   }
 
   async readText(id: string, start: number, length: number): Promise<HttpBodyPart> {

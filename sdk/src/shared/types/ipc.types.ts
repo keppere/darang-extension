@@ -140,6 +140,9 @@ export interface MenuRecentPayload {
   hasActiveDatabase: boolean;
 }
 
+/** A value of `data:import-rows`. */
+export type ImportCell = string | boolean | null;
+
 export interface IpcChannels {
   // Connection management
   'connection:add': { req: ConnectionConfig; res: void };
@@ -1241,6 +1244,22 @@ export interface IpcChannels {
       delimiter?: string;
       /** Schema qualifier of a file database (`main` or an attached alias) for the target table. */
       schema?: string;
+    };
+    res: { jobId: string };
+  };
+  /**
+   * Appends rows the window holds to an existing table, through a private file that is gone when the job ends. A column
+   * the table does not have is refused. Text keeps a number's digits: the column's type decides what is stored.
+   */
+  'data:import-rows': {
+    req: {
+      connectionId: string;
+      database: string;
+      schema?: string;
+      tableName: string;
+      columns: string[];
+      /** Each row aligned to `columns`. */
+      rows: ImportCell[][];
     };
     res: { jobId: string };
   };

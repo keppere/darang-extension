@@ -35,6 +35,9 @@ export const httpApi = {
   cancel: (sendId: string) => extensionInvoke('http:cancel', { sendId }),
   openBodyView: (replyId: string, view: HttpBodyView) =>
     extensionInvoke('http:open-body-view', { replyId, view }),
+  /** Of the first list without a `path`. */
+  readTable: (replyId: string, path?: string) =>
+    extensionInvoke('http:read-table', { replyId, path }),
   /** `bodyId` is a reply's id or that of a view opened on it, here and in the next two. */
   indexBody: (bodyId: string, from: number) =>
     extensionInvoke('http:index-body', { replyId: bodyId, from }),
