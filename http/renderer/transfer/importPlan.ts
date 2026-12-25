@@ -1,5 +1,5 @@
 import { errorMessage } from '@shared/utils/errors';
-import type { ProjectLink } from '@ext/http/shared/environmentSummary';
+import type { HttpEnvironmentSummary, ProjectLink } from '@ext/http/shared/environmentSummary';
 import type {
   ImportedContent,
   ImportPreview,
@@ -57,14 +57,31 @@ export function initialForm(
   };
 }
 
-/** What stops the import, to be shown under the field it is about. */
+export interface FormProblem {
+  field: 'name' | 'secretsGoTo' | 'environmentName';
+  message: string;
+}
+
+/**
+ * What stops the import, to be shown under the field it is about. Given `environments`, the chosen one has to be among
+ * them: it can be deleted or locked while the form is open.
+ */
 export function formProblem(
   { kind }: ImportPreview,
   form: ImportForm,
-  { ref }: ImportContext
-): { field: 'name' | 'environmentName'; message: string } | undefined {
+  { ref }: ImportContext,
+  environments?: readonly Pick<HttpEnvironmentSummary, 'id' | 'problem'>[]
+): FormProblem | undefined {
   if (!(kind === 'request' && ref) && form.name.trim() === '') {
     return { field: 'name', message: 'Enter a name.' };
+  }
+  const { secretsGoTo } = form;
+  const isSaved = secretsGoTo !== NEW_ENVIRONMENT && secretsGoTo !== NO_ENVIRONMENT;
+  if (isSaved && environments?.some(e => e.id === secretsGoTo && !e.problem) === false) {
+    return {
+      field: 'secretsGoTo',
+      message: 'This environment can no longer be used. Choose another place.'
+    };
   }
   const makesEnvironment = kind !== 'environment' && form.secretsGoTo === NEW_ENVIRONMENT;
   return makesEnvironment && form.environmentName.trim() === ''
@@ -80,7 +97,11 @@ export function secretsToStore(
 ): StoreSecretsRequest | undefined {
   const { importId, kind } = preview;
   const { typedValues, secretsGoTo } = form;
-  const common = { importId, typedValues, reservedNames };
+  const common = {
+    importId,
+    typedValues: secretsGoTo === NO_ENVIRONMENT ? {} : typedValues,
+    reservedNames
+  };
   if (kind === 'environment') {
     return {
       ...common,

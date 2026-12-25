@@ -53,7 +53,11 @@ describe('what is stored for an import', () => {
       includesSecrets: true
     });
     const without = { ...form, secretsGoTo: NO_ENVIRONMENT };
-    expect(secretsToStore(p, without, none)).toMatchObject({ includesSecrets: false });
+    const typed = { ...without, typedValues: { pin: '1234' } };
+    expect(secretsToStore(p, typed, none)).toMatchObject({
+      includesSecrets: false,
+      typedValues: {}
+    });
   });
 
   it('starts from a server the file names', () => {

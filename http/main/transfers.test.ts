@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -170,6 +170,26 @@ describe('storing the secrets of an import', () => {
     expect(saveEnvironment.mock.calls[1][0].secrets).toEqual([]);
   });
 
+  it('names only the secrets of an environment it kept', async () => {
+    const values = [
+      { key: 'baseUrl', value: 'https://a.example', type: 'secret' },
+      { key: 'one', value: SECRET, type: 'secret' }
+    ];
+    const { importId, secrets } = await transfers.read(JSON.stringify({ name: 'Dev', values }));
+    expect(secrets).toEqual([{ name: 'one', hasValue: true }]);
+    const target = { kind: 'new-environment' as const, name: 'Dev' };
+    expect(await store(importId, { target })).toMatchObject({
+      secretCount: 1,
+      names: [['one', 'one']]
+    });
+  });
+
+  it('refuses names that do not match the secrets', async () => {
+    addSecrets.mockResolvedValue(['apiToken']);
+    const { importId } = await transfers.read(collectionFile);
+    await expect(store(importId, {})).rejects.toThrow('names');
+  });
+
   it('keeps the name of a secret that is left out from meaning another one', async () => {
     const text = JSON.stringify({
       name: 'E',
@@ -219,10 +239,43 @@ describe('files', () => {
     await expect(transfers.readFile(source)).rejects.toThrow('20 MB');
   });
 
+  it('refuses what is no file', async () => {
+    await expect(transfers.readFile(folder)).rejects.toThrow('not a file');
+    if (process.platform !== 'win32') {
+      await expect(transfers.readFile('/dev/null')).rejects.toThrow('not a file');
+    }
+  });
+
+  it('puts an export in the place of the old file, whole or not at all', async () => {
+    const content = JSON.stringify({
+      type: 'http-collection',
+      version: 1,
+      variables: [],
+      items: []
+    });
+    const path = join(folder, 'out.json');
+    await writeFile(path, 'old');
+    // Another name of the old file: it changes when that is written over.
+    await link(path, join(folder, 'old.json'));
+    await engine.call('export-write', { content, name: 'Shop', path });
+    expect(await readFile(path, 'utf8')).toContain('Shop');
+    expect(await readFile(join(folder, 'old.json'), 'utf8')).toBe('old');
+
+    await mkdir(join(folder, 'taken'));
+    const taken = { content, name: 'Shop', path: join(folder, 'taken') };
+    await expect(engine.call('export-write', taken)).rejects.toThrow();
+    expect((await readdir(folder)).sort()).toEqual(['old.json', 'out.json', 'taken']);
+  });
+
   it('names where a credential is written out', async () => {
     const request = { method: 'GET', url: '', params: [], headers: [] };
     const auth = { kind: 'bearer', token: SECRET };
-    const items = [{ kind: 'request', id: 'r', name: 'List', request: { ...request, auth } }];
+    const items = ['r', 's'].map(id => ({
+      kind: 'request',
+      id,
+      name: 'List',
+      request: { ...request, auth, headers: [{ id: 'h', name: 'X-Api-Key', value: SECRET }] }
+    }));
     const content = JSON.stringify({
       type: 'http-collection',
       version: 1,
@@ -233,8 +286,8 @@ describe('files', () => {
     const check = await engine.call('export-check', { content });
     expect(check).toEqual({
       notes: [],
-      literalSecrets: ['The sign-in of the collection', 'List'],
-      literalSecretCount: 2
+      literalSecrets: ['The sign-in of the collection', 'List', 'List'],
+      literalSecretCount: 3
     });
     await expect(engine.call('export-check', { content: '{}' })).rejects.toThrow('cannot be read');
   });

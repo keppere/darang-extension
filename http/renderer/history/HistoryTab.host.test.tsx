@@ -12,22 +12,28 @@ vi.hoisted(() => {
   Object.assign(window, { electron: new Proxy(() => undefined, handler) });
 });
 
-const { api, events, dialogs, documents, sendRequest, openTab, openDocument } = vi.hoisted(() => ({
-  api: { listHistory: vi.fn(), readHistory: vi.fn(), clearHistory: vi.fn(async () => {}) },
-  events: new Set<() => void>(),
-  dialogs: { alert: vi.fn(), confirm: vi.fn() },
-  documents: [] as { id: string; type: string; name: string; content: string }[],
-  sendRequest: vi.fn(async () => {}),
-  openTab: vi.fn(),
-  openDocument: vi.fn()
-}));
+const { api, events, dialogs, documents, tabs, sendRequest, openTab, openDocument } = vi.hoisted(
+  () => ({
+    api: { listHistory: vi.fn(), readHistory: vi.fn(), clearHistory: vi.fn(async () => {}) },
+    events: new Set<() => void>(),
+    dialogs: { alert: vi.fn(), confirm: vi.fn() },
+    documents: [] as { id: string; type: string; name: string; content: string }[],
+    tabs: [] as object[],
+    sendRequest: vi.fn(async () => {}),
+    openTab: vi.fn(),
+    openDocument: vi.fn()
+  })
+);
 vi.mock('../http.api', () => ({ httpApi: api }));
 vi.mock('../request/sendRequest', () => ({ sendRequest }));
 vi.mock('@host/renderer/uiState', () => ({ hostDialogs: dialogs }));
 vi.mock('@host/renderer/tabs', () => ({ openTab, listTabs: () => [] }));
 vi.mock('@host/renderer/cloudDocuments', () => ({
   getHostCloudDocuments: () => documents,
-  getCloudSyncState: () => ({ documents }),
+  getCloudSyncState: () => ({ documents, hasLoaded: true }),
+  getHostTabs: () => tabs,
+  isHostSyncOrAuthBusy: () => false,
+  isCloudDocumentDeletedHere: () => true,
   openHostCloudDocumentTab: openDocument
 }));
 vi.mock('@host/renderer/ipc', () => ({
@@ -58,6 +64,8 @@ import {
   showCollection,
   useCollectionsStore
 } from '../collections/collections.store';
+import { reconcileCollections } from '../collections/collectionSync';
+import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { HistoryTab } from './HistoryTab';
 
@@ -77,6 +85,11 @@ const entry = (fields: Partial<HttpHistoryEntry> = {}): HttpHistoryEntry => ({
   isBodyLeftOut: false,
   ...fields
 });
+
+const COLLECTION_TAB = { extension: { kind: 'http-collection', payload: { docId: 'c1' } } };
+const setEnvironments = (...environments: object[]) =>
+  useEnvironmentsStore.setState({ environments: environments as never });
+const message = () => (dialogs.alert.mock.calls[0]?.[0] as { message: string }).message;
 
 async function show(shown: HttpHistoryEntry): Promise<void> {
   api.listHistory.mockResolvedValue([shown]);
@@ -100,6 +113,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   useCollectionsStore.setState({ open: {}, problems: {} });
+  useEnvironmentsStore.setState({ environments: [] });
+  chooseEnvironment('c1', undefined);
+  openDocument.mockImplementation(() => tabs.splice(0, 1, COLLECTION_TAB));
+  tabs.length = 0;
   const collection = editRequest(
     addRequest(emptyCollection(), { id: 'r1', name: 'List users' }),
     'r1',
@@ -171,6 +188,97 @@ it('sends nothing with a gap where a password was', async () => {
   expect(dialogs.alert.mock.calls[0][0].message).toContain('••••');
   expect(openedCopy().item).toMatchObject({ request: { headers } });
   expect(sendRequest).not.toHaveBeenCalled();
+});
+
+it('sends an unchanged request only in the environment of its row', async () => {
+  setEnvironments({ id: 'e1', name: 'Staging' }, { id: 'e2', name: 'Live' });
+  chooseEnvironment('c1', 'e2');
+  await show(entry({ environmentId: 'e1' }));
+  press('Send List users again');
+  await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
+  act(() => showCollection('c1', {} as never));
+  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  expect(message()).toMatch(/“Staging”.*“Live”/);
+  expect(sendRequest).not.toHaveBeenCalled();
+  expect(getCollectionView('c1').environmentId).toBe('e2');
+
+  act(() => chooseEnvironment('c1', 'e1'));
+  press('Send List users again');
+  await waitFor(() => expect(sendRequest).toHaveBeenCalledOnce());
+});
+
+it('opens a changed request in the environment of its row, and sends it only if that is the chosen one', async () => {
+  setEnvironments({ id: 'e1', name: 'Staging' }, { id: 'e2', name: 'Live' });
+  chooseEnvironment('c1', 'e2');
+  await show(entry({ environmentId: 'e1', template: { ...template, method: 'DELETE' } }));
+  press('Send List users again');
+  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  expect(getCollectionView(openedCopy().ref.collectionId).environmentId).toBe('e1');
+  expect(sendRequest).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['gone', [{ id: 'e2', name: 'Live' }]],
+  ['cannot be used', [{ id: 'e1', name: 'Staging', problem: 'locked' }]]
+])('does not send in an environment that is %s', async (words, environments) => {
+  setEnvironments(...environments);
+  chooseEnvironment('c1', 'e1');
+  await show(entry({ environmentId: 'e1', collectionId: undefined }));
+  press('Send List users again');
+  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  expect(message()).toContain(words);
+  expect(getCollectionView(openedCopy().ref.collectionId).environmentId).toBeUndefined();
+  expect(sendRequest).not.toHaveBeenCalled();
+});
+
+it('sends an unchanged request not at once when the history does not have all of it', async () => {
+  const body = { kind: 'text', text: 'password=x' } as const;
+  const collection = editRequest(
+    addRequest(emptyCollection(), { id: 'r1', name: 'List users' }),
+    'r1',
+    request => ({ ...request, ...template, body })
+  );
+  documents[0].content = serializeCollection(collection);
+  await show(entry({ isBodyLeftOut: true }));
+  press('Send List users again');
+  await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
+  act(() => showCollection('c1', {} as never));
+  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  expect(message()).toContain('may have changed');
+  expect(sendRequest).not.toHaveBeenCalled();
+});
+
+it('does not send when its collection cannot be shown, or its tab was closed', async () => {
+  await show(entry());
+  press('Send List users again');
+  await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
+  act(() => useCollectionsStore.setState({ problems: { c1: 'The saved copy is damaged.' } }));
+  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  expect(message()).toBe('The saved copy is damaged.');
+
+  dialogs.alert.mockClear();
+  useCollectionsStore.setState({ problems: {} });
+  press('Send List users again');
+  await waitFor(() => expect(openDocument).toHaveBeenCalledTimes(2));
+  tabs.length = 0;
+  act(() => reconcileCollections());
+  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  expect(sendRequest).not.toHaveBeenCalled();
+});
+
+it('shows nothing of another account while it loads', async () => {
+  await show(entry());
+  api.listHistory.mockReturnValue(new Promise(() => undefined));
+  act(() => setEnvironments());
+  expect(screen.queryAllByTestId('http-history-row')).toHaveLength(0);
+});
+
+it('offers to clear only what is listed whole', async () => {
+  await show(entry());
+  const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Clear history' });
+  expect(button.disabled).toBe(false);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'users' } });
+  expect(button.disabled).toBe(true);
 });
 
 it('is cleared after a yes', async () => {

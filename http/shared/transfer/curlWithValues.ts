@@ -22,7 +22,12 @@ function filledParts(
 ): { ok: true; body: HttpBody } | { ok: false; message: string } {
   const parts: typeof body.parts = [];
   for (const part of body.parts) {
-    if (part.kind === 'unsupported' || part.enabled === false) continue;
+    if (part.kind === 'unsupported') {
+      // The command is written without it, and says so.
+      parts.push(part);
+      continue;
+    }
+    if (part.enabled === false) continue;
     const name = fillText(part.name, scope);
     const value = fillText(part.kind === 'text' ? part.value : '', scope);
     if (!name.ok) return { ok: false, message: fillProblemText(name.problems[0]) };

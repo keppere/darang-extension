@@ -83,11 +83,14 @@ their tabs.
   body with the same `eachRow` and the same page ends, so a position means the same place in all three. A body can be 100 MB: a step of the
   engine ends after about 100 ms or 1 000 matches, and cancelling is not asking for the next one.
 - A view of a body is made from its masked text. Only `http:save-body` and a download write the bytes as the server sent them, to a file
-  the user picked in the dialog that main opens; the window only suggests a name.
+  the user picked in the dialog that main opens; the window only suggests a name, and main cleans it (`shared/fileName.ts`).
 - **A preview loads, runs and follows nothing.** Three things see to it, each on its own: `previewDocument` strips the page, its policy
   allows no address, and the frame has an empty `sandbox`. `e2e/http-response.spec.ts` in the host counts hits on a server.
 - The history has no reply, no cookie and no credential: main masks what was typed into a request as well as secrets. A new place for
-  a credential in a request needs its line in `historyTemplate`. Writing it never fails a send.
+  a credential in a request needs its line in `historyTemplate`. A text body that is no JSON and names a credential is left out whole.
+  Writing it never fails a send.
+- **An earlier request is sent again only as its row shows it:** in that environment, and only when the history has all of it. Otherwise it
+  is opened and the user is told why (`openHistoryEntry.ts`).
 - **An import shows itself before it saves anything, and stores secrets first.** The window gets names, counts and sentences
   (`ImportPreview`), never a value. References follow the names the secrets were given (`contentOf`), all at once. When the collection
   cannot be saved after that, the dialog says where the secrets are and does not store them again.

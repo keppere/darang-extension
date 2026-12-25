@@ -12,6 +12,7 @@ import type { ExtensionIpc } from '@host/main/ipc';
 import { log as rootLog } from '@host/main/log';
 import { clamp } from '@shared/utils/math';
 // The `http:` channels this file registers, merged into IpcChannels.
+import { safeFileName } from '../shared/fileName';
 import type {} from '../shared/ipc';
 import type { EngineClient } from './engineClient';
 import {
@@ -39,6 +40,9 @@ const log = rootLog.child('http');
 const MAX_PART_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
+/** A place in a file, whatever the window sent. */
+const offsetOf = (from: number): number => clamp(Math.trunc(from) || 0, 0, Number.MAX_SAFE_INTEGER);
+
 /** Asks for one file. `undefined` when none was picked. */
 async function askForFile(sender: WebContents): Promise<string | undefined> {
   const window = BrowserWindow.fromWebContents(sender);
@@ -56,7 +60,7 @@ async function askWhereToSave(
   options: SaveDialogOptions = {}
 ): Promise<string | undefined> {
   // A path in the name would choose the folder for the user.
-  const defaultPath = suggestedName.replace(/[/\\:*?"<>|\0]/g, '_');
+  const defaultPath = safeFileName(suggestedName, 'reply');
   const window = BrowserWindow.fromWebContents(sender);
   const { canceled, filePath } = await (window
     ? dialog.showSaveDialog(window, { ...options, defaultPath })
@@ -137,15 +141,15 @@ export function registerHttpHandlers(
 
   handle('http:open-body-view', ({ replyId, view }) => engine.call('open-view', { replyId, view }));
   handle('http:index-body', ({ replyId, from }) =>
-    engine.call('index', { id: replyId, from: from || 0 })
+    engine.call('index', { id: replyId, from: offsetOf(from) })
   );
   handle('http:search-body', ({ replyId, from, query }) =>
-    engine.call('search', { id: replyId, from: from || 0, query })
+    engine.call('search', { id: replyId, from: offsetOf(from), query })
   );
   handle('http:read-body', ({ replyId, start, length }) =>
     engine.call('read', {
       replyId,
-      start: start || 0,
+      start: offsetOf(start),
       length: clamp(length || 0, 1, MAX_PART_BYTES)
     })
   );
@@ -185,7 +189,7 @@ export function registerHttpHandlers(
   handle('http:import-forget', request => engine.call('import-forget', request));
   handle('http:export-check', request => engine.call('export-check', request));
   handle('http:export-save', async ({ content, name }, event) => {
-    const path = await askWhereToSave(event.sender, `${name}.json`, {
+    const path = await askWhereToSave(event.sender, `${safeFileName(name, 'collection')}.json`, {
       filters: [{ name: 'JSON', extensions: ['json'] }]
     });
     if (path === undefined) return false;

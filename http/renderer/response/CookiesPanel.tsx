@@ -6,6 +6,7 @@ import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import { SECRET_MASK } from '@ext/http/shared/markedText';
 import { errorMessage } from '@shared/utils/errors';
 import { httpApi } from '../http.api';
+import { useIsMounted } from './useIsMounted';
 
 function traitsOf(cookie: CookieSummary): string {
   const { domain, path, isHostOnly, isSecure, isHttpOnly, expiresAt } = cookie;
@@ -29,10 +30,14 @@ interface CookieRowProps {
 
 function CookieRow({ environmentId, cookie, onRemove }: CookieRowProps) {
   const [value, setValue] = useState<string>();
+  const isMounted = useIsMounted();
   const reveal = async () => {
     try {
-      setValue((await httpApi.revealCookie(environmentId, cookie.id)) ?? '');
+      const revealed = await httpApi.revealCookie(environmentId, cookie.id);
+      if (revealed === undefined) throw new Error('This cookie has expired or was removed.');
+      setValue(revealed);
     } catch (err) {
+      if (!isMounted()) return;
       await hostDialogs.alert({ title: 'The value cannot be shown', message: errorMessage(err) });
     }
   };

@@ -173,7 +173,9 @@ function appendBodyArgs(
         );
       }
       return;
-    case 'multipart':
+    case 'multipart': {
+      const unknown = body.parts.filter(({ kind }) => kind === 'unsupported').length;
+      if (unknown > 0) notes.push({ kind: 'unsupported-parts-omitted', count: unknown });
       for (const part of body.parts) {
         if (part.kind === 'unsupported' || part.enabled === false) continue;
         const hasDeclaredType = part.contentType !== undefined && part.contentType.trim() !== '';
@@ -198,6 +200,7 @@ function appendBodyArgs(
         }
       }
       return;
+    }
     case 'file':
       if (!hasType && body.contentType) {
         if (isHeaderValue(body.contentType)) {

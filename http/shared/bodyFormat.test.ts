@@ -58,6 +58,11 @@ describe('formatJson', () => {
     '{"a":1,,}'
   ])('leaves %j alone', text => expect(formatJson(text)).toBeUndefined());
 
+  it('looks at the whole of a word', () => {
+    expect(formatJson(`[${'1'.repeat(400)}x]`)).toBeUndefined();
+    expect(formatJson(`[${'1'.repeat(500)}]`)).toContain('1'.repeat(500));
+  });
+
   it('stops at brackets that would fill the memory', () => {
     expect(formatJson('['.repeat(2_000_000))).toBeUndefined();
   });
@@ -102,6 +107,13 @@ describe('formatting markup', () => {
   it('shows what does not end as text, and refuses text without markup', () => {
     expect(formatBody('<a>1 < 2</a><b "', 'xml')).toBe('<a>1 < 2</a>\n<b "');
     expect(formatBody('hello', 'xml')).toBeUndefined();
+  });
+
+  it('stops at text that would fill the memory once it is indented', () => {
+    const deep = '<a>'.repeat(50);
+    expect(formatBody(`${deep}<b/>${'a\n'.repeat(500_000)}`, 'xml')).toBeUndefined();
+    const short = `<a>${'x'.repeat(4_999_990)}</a>`;
+    expect(formatBody(short.repeat(9), 'xml')).toBeUndefined();
   });
 
   it('is done with hostile text at once', () => {

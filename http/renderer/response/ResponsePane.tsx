@@ -11,7 +11,7 @@ import { failureHint, formatDuration, PROBLEM_PLACES } from './replyTexts';
 const TICK_MS = 100;
 
 function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(since);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS);
     return () => clearInterval(timer);

@@ -200,8 +200,11 @@ function buildNotes(
 /** Reads a collection JSON v2.1 document into a flat Darang collection with secrets moved out. */
 export function readCollectionJson(text: unknown): CollectionImportResult {
   const parsed = parseBoundedJson(text);
-  if (!parsed.ok) return parsed;
-  const root = parsed.value;
+  return parsed.ok ? readCollectionRoot(parsed.value) : parsed;
+}
+
+/** The same, for a text that was parsed already: one of 20 MB takes a while. */
+export function readCollectionRoot(root: unknown): CollectionImportResult {
   if (!isRecord(root) || !isRecord(root.info)) {
     return { ok: false, message: 'The JSON is not a collection v2.1 document.' };
   }

@@ -37,7 +37,25 @@ describe('what the response pane says', () => {
     [{ url: 'https://a.test/files/photo.png?size=2#top' }, 'photo.png'],
     [{ url: '{{baseUrl}}/users', contentType: 'application/json; charset=utf-8' }, 'users.json'],
     [{ url: '{{baseUrl}}/users/{{id}}', contentType: 'image/png' }, 'reply.png'],
-    [{ url: 'https://a.test' }, 'reply']
+    [{ url: 'https://a.test' }, 'reply'],
+    [
+      { url: 'https://a.test/x', disposition: 'attachment; x-filename=no.bin; filename=yes.bin' },
+      'yes.bin'
+    ],
+    [
+      {
+        url: 'https://a.test/x',
+        disposition: `attachment; filename="na_ve.txt"; filename*=UTF-8''na%C3%AFve%20one.txt`
+      },
+      'naïve one.txt'
+    ],
+    [
+      { url: 'https://a.test/x', disposition: `attachment; filename=a.txt; filename*=UTF-8''%E9` },
+      'a.txt'
+    ],
+    [{ url: 'https://a.test/b.zip', disposition: 'attachment; filename=".."' }, 'b.zip'],
+    [{ url: 'https://a.test/files/..' }, 'reply'],
+    [{ url: 'https://a.test/a\\b.txt' }, 'b.txt']
   ])('names the file of %o', (from, name) => {
     expect(suggestedFileName(from)).toBe(name);
   });

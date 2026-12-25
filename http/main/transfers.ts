@@ -86,7 +86,10 @@ export function createTransfers({
     return {
       environmentId: id,
       secretCount: saved.secrets.length,
-      names: secrets.map(({ name }, index) => [name, names[index]])
+      names: secrets.flatMap(({ name }, index) => {
+        const given = names[index].trim();
+        return saved.secrets.some(kept => kept.name === given) ? [[name, given]] : [];
+      })
     };
   }
 
@@ -120,6 +123,9 @@ export function createTransfers({
       const { environmentId } = target;
       if (secrets.length === 0) return { environmentId, secretCount: 0, names: [] };
       const given = await addSecrets({ environmentId, secrets, reservedNames: reserved });
+      if (given.length !== secrets.length) {
+        throw new Error('The names of the stored secrets do not match those of the import.');
+      }
       return {
         environmentId,
         secretCount: new Set(given).size,

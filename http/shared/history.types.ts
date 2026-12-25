@@ -21,7 +21,7 @@ export interface HttpHistoryRow {
 
 export interface HttpHistoryEntry extends HttpHistoryRow {
   template: HttpRequestTemplate;
-  /** The body was too long to keep. */
+  /** The body was too long to keep, or held a credential that could not be masked. */
   isBodyLeftOut: boolean;
 }
 

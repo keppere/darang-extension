@@ -100,7 +100,8 @@ export function createRequestHistory(log: Pick<Logger, 'debug'>): RequestHistory
       const sentAt = Date.now();
       // Whoever is signed in when it ends may be someone else.
       const owner = requireUserId();
-      owner.catch(() => undefined);
+      // Not every send gets as far as a row, and then nobody else hears of it.
+      void bestEffort(owner, 'read whose history a request goes to', log);
       return async outcome => {
         if (outcome.kind !== 'reply' && outcome.kind !== 'failed') return;
         await bestEffort(

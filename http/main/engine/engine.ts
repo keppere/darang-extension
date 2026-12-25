@@ -102,7 +102,7 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
   return async function handle(command: EngineCommand): Promise<void> {
     switch (command.type) {
       case 'start':
-        bodies = new BodyStore(command.bodyFolder);
+        bodies = new BodyStore(command.bodyFolder, log);
         return;
       case 'cancel':
         sends.cancel(command.sendId);

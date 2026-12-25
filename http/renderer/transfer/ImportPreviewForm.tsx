@@ -9,11 +9,11 @@ import { findRequest } from '@ext/http/shared/collectionEdits';
 import { useCollectionsStore } from '../collections/collections.store';
 import { changeImportForm, chooseAnother } from './import.store';
 import {
-  formProblem,
   needsEnvironment,
   NEW_ENVIRONMENT,
   NO_COLLECTION,
   NO_ENVIRONMENT,
+  type FormProblem,
   type ImportContext,
   type ImportForm
 } from './importPlan';
@@ -26,26 +26,35 @@ const MAX_NAMED = 12;
 interface PartProps {
   preview: ImportPreview;
   form: ImportForm;
+  problem?: FormProblem;
   isLocked: boolean;
 }
 
+interface SecretsPartProps extends PartProps {
+  /** They are in their environment already. */
+  isStored: boolean;
+}
+
 /** Where the credentials go, and what to enter for those that came without a value. */
-function SecretsPart({ preview, form, isLocked }: PartProps) {
+function SecretsPart({ preview, form, problem, isLocked, isStored }: SecretsPartProps) {
   const environments = useEnvironmentsStore(s => s.environments);
   const { secrets, kind, environments: servers } = preview;
   const isEnvironment = kind === 'environment';
   const withoutValue = secrets.filter(({ hasValue }) => !hasValue);
-  const goSomewhere = form.secretsGoTo !== NO_ENVIRONMENT;
+  const asked =
+    isStored || form.secretsGoTo === NO_ENVIRONMENT ? [] : withoutValue.slice(0, MAX_ASKED);
+  const notAsked = asked.length === 0 ? 0 : withoutValue.length - asked.length;
   const names = secrets.slice(0, MAX_NAMED).map(({ name }) => name);
   const more = secrets.length - names.length;
-  const problem = formProblem(preview, form, {});
+  const targetError = problem?.field === 'secretsGoTo' ? problem.message : undefined;
   const targets = isEnvironment
     ? [{ value: NEW_ENVIRONMENT, label: 'The new environment' }]
     : [
         { value: NEW_ENVIRONMENT, label: 'A new environment' },
         ...environments
           .filter(environment => !environment.problem)
-          .map(({ id, name }) => ({ value: id, label: name }))
+          .map(({ id, name }) => ({ value: id, label: name })),
+        ...(targetError ? [{ value: form.secretsGoTo, label: 'Not available' }] : [])
       ];
   return (
     <section className="border-border-subtle flex flex-col gap-3 rounded-md border p-3">
@@ -61,6 +70,7 @@ function SecretsPart({ preview, form, isLocked }: PartProps) {
         label={secrets.length > 0 ? 'Keep the secrets in' : 'Environment'}
         data-testid="http-import-secrets"
         disabled={isLocked}
+        error={targetError}
         value={form.secretsGoTo}
         options={[
           ...targets,
@@ -93,33 +103,38 @@ function SecretsPart({ preview, form, isLocked }: PartProps) {
           }))}
           onChange={event => {
             const serverIndex = Number(event.target.value);
-            changeImportForm({ serverIndex, environmentName: servers[serverIndex].name });
+            const environmentName = servers[serverIndex]?.name || preview.name;
+            changeImportForm({ serverIndex, environmentName });
           }}
         />
       )}
-      {secrets.length > 0 && (
+      {secrets.length > 0 && !isStored && (
         <p className="text-text-muted m-0 text-xs" data-testid="http-import-secrets-effect">
           {secretsEffect(preview, form)}
         </p>
       )}
-      {goSomewhere &&
-        withoutValue.slice(0, MAX_ASKED).map(({ name }) => (
-          <Input
-            key={name}
-            size="sm"
-            type="password"
-            label={`Value of ${name}`}
-            hint="It came without a value. Leave it empty to enter it later."
-            autoComplete="off"
-            disabled={isLocked}
-            value={form.typedValues[name] ?? ''}
-            onChange={event =>
-              changeImportForm({
-                typedValues: { ...form.typedValues, [name]: event.target.value }
-              })
-            }
-          />
-        ))}
+      {asked.map(({ name }) => (
+        <Input
+          key={name}
+          size="sm"
+          type="password"
+          label={`Value of ${name}`}
+          hint="It came without a value. Leave it empty to enter it later."
+          autoComplete="off"
+          disabled={isLocked}
+          value={form.typedValues[name] ?? ''}
+          onChange={event =>
+            changeImportForm({
+              typedValues: { ...form.typedValues, [name]: event.target.value }
+            })
+          }
+        />
+      ))}
+      {notAsked > 0 && (
+        <p className="text-text-muted m-0 text-xs">
+          And {notAsked} more without a value. Enter those later, in the environment.
+        </p>
+      )}
     </section>
   );
 }
@@ -129,7 +144,7 @@ function RequestTarget({
   form,
   context: { ref },
   isLocked
-}: Omit<PartProps, 'preview'> & { context: ImportContext }) {
+}: Pick<PartProps, 'form' | 'isLocked'> & { context: ImportContext }) {
   const documents = useScopedCloudDocuments();
   const replaced = useCollectionsStore(s => {
     const entry = ref && s.open[ref.collectionId];
@@ -172,13 +187,16 @@ export function ImportPreviewForm({
   preview,
   form,
   context,
+  problem,
   stored,
   isLocked
 }: ImportPreviewFormProps) {
   const storedIn = useEnvironmentsStore(
     s => stored && findEnvironment(s.environments, stored.environmentId)?.name
   );
-  const problem = formProblem(preview, form, context);
+  const newName = form.secretsGoTo === NEW_ENVIRONMENT ? form.environmentName : undefined;
+  const storedName = storedIn ?? newName;
+  const storedPlace = storedName === undefined ? 'you chose' : `“${storedName}”`;
   const hasSecrets = preview.secrets.length > 0;
   return (
     <>
@@ -188,8 +206,8 @@ export function ImportPreviewForm({
       {stored && (
         <p className="text-text-secondary m-0 text-sm" role="note">
           {stored.secretCount === 0
-            ? `The environment “${storedIn ?? form.environmentName}” is saved already.`
-            : `The secrets are already in the environment “${storedIn ?? form.environmentName}”.`}{' '}
+            ? `The environment ${storedPlace} is saved already.`
+            : `The secrets are already in the environment ${storedPlace}.`}{' '}
           Press Import to try only the rest again.
         </p>
       )}
@@ -207,7 +225,13 @@ export function ImportPreviewForm({
         <RequestTarget form={form} context={context} isLocked={isLocked} />
       )}
       {(needsEnvironment(preview) || hasSecrets) && (
-        <SecretsPart preview={preview} form={form} isLocked={isLocked || stored !== undefined} />
+        <SecretsPart
+          preview={preview}
+          form={form}
+          problem={problem}
+          isLocked={isLocked || stored !== undefined}
+          isStored={stored !== undefined}
+        />
       )}
       {preview.notes.length > 0 && (
         <section>

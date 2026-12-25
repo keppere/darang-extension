@@ -118,7 +118,7 @@ export function HistoryTab({
         />
         <Button
           size="sm"
-          disabled={!isSearching && !rows?.length}
+          disabled={isSearching || !rows?.length}
           onClick={() => void clear(collectionId)}
         >
           Clear history

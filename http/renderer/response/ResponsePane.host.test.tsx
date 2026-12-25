@@ -12,7 +12,8 @@ vi.hoisted(() => {
   Object.assign(window, { electron: new Proxy(() => undefined, handler) });
 });
 
-const { api, copy } = vi.hoisted(() => ({
+const { api, copy, alert } = vi.hoisted(() => ({
+  alert: vi.fn(async () => undefined),
   copy: vi.fn(async (_text: string) => ({ success: true })),
   api: {
     send: vi.fn(),
@@ -31,7 +32,7 @@ const { api, copy } = vi.hoisted(() => ({
 }));
 vi.mock('../http.api', () => ({ httpApi: api }));
 vi.mock('@host/renderer/uiState', () => ({
-  hostDialogs: { alert: vi.fn() },
+  hostDialogs: { alert },
   writeHostClipboardText: copy
 }));
 
@@ -161,6 +162,41 @@ describe('the response pane', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('No end.'));
   });
 
+  it('gives no count of a filter that is still being read, and says that it formats', async () => {
+    await show(replyWith('{"id":7}'));
+    const field = screen.getByLabelText('Filter by JSONPath');
+    fireEvent.change(field, { target: { value: '$.id' } });
+    await screen.findByText('1 value');
+    fireEvent.change(field, { target: { value: '$.other' } });
+    expect(screen.queryByText('1 value')).toBeNull();
+    cleanup();
+    api.openBodyView.mockReturnValue(new Promise(() => undefined));
+    await show(replyWith('{"id":7}'));
+    expect(screen.getByText('Formatting the body…')).toBeDefined();
+  });
+
+  it('asks for no view of a body that is not there', async () => {
+    await show(replyWith('{}', { savedTo: '/home/me/users.json' }));
+    cleanup();
+    await show(replyWith('', {}));
+    await act(() => new Promise(resolve => setTimeout(resolve, 5)));
+    expect(api.openBodyView).not.toHaveBeenCalled();
+  });
+
+  it('finds with Ctrl+F, and leaves other shortcuts with F alone', async () => {
+    await show(replyWith('{"id":7}'));
+    await waitFor(() => expect(bodyRows()).toHaveLength(3));
+    const field = screen.getByLabelText('Search the body');
+    const text = screen.getByTestId('http-body-text');
+    // The mark of a Mac is in its user agent, which this environment does not have.
+    for (const extra of [{ shiftKey: true }, { altKey: true }, { metaKey: true }]) {
+      expect(fireEvent.keyDown(text, { key: 'f', ctrlKey: true, ...extra })).toBe(true);
+    }
+    expect(document.activeElement).not.toBe(field);
+    expect(fireEvent.keyDown(text, { key: 'f', ctrlKey: true })).toBe(false);
+    expect(document.activeElement).toBe(field);
+  });
+
   it('counts what it finds, and goes from one to the next', async () => {
     const found = (row: number) => ({ pageStart: 0, row, column: 2, length: 1 });
     api.searchBody.mockResolvedValueOnce({ matches: [found(0)], next: 5 });
@@ -255,6 +291,8 @@ describe('the response pane', () => {
     expect(table.textContent).not.toContain('session=abc');
     press('Show Set-Cookie');
     expect(table.textContent).toContain('session=abc');
+    press('Hide Set-Cookie');
+    expect(table.textContent).not.toContain('session=abc');
   });
 
   it('shows the value of a cookie when asked, and removes one or all', async () => {
@@ -285,6 +323,18 @@ describe('the response pane', () => {
     press('Remove all');
     await waitFor(() => expect(screen.getByText('This environment has no cookies.')).toBeDefined());
     expect(api.removeCookies).toHaveBeenCalledWith('e1', undefined);
+  });
+
+  it('says when a cookie is gone', async () => {
+    const cookie = { id: 'one', name: 'one', domain: 'api.test', path: '/' };
+    api.listCookies.mockResolvedValue([cookie]);
+    api.revealCookie.mockResolvedValue(undefined);
+    await show(replyWith('{}'), 'e1');
+    choose(/Cookies/);
+    const list = await screen.findByTestId('http-cookies');
+    press('Show the value of one');
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(list.textContent).toContain('••••');
   });
 
   it('tells how the reply came about', async () => {
