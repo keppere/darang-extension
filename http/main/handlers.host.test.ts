@@ -9,7 +9,8 @@ interface IpcEnvelope {
 }
 const ipcHandlers = new Map<string, (event: unknown, req?: unknown) => Promise<IpcEnvelope>>();
 vi.mock('electron', () => ({
-  app: { on: vi.fn(), getPath: () => '/tmp', isPackaged: false },
+  app: { on: vi.fn(), getPath: () => '/tmp', getVersion: () => '9.9.9', isPackaged: false },
+  dialog: {},
   BrowserWindow: { getAllWindows: () => [] },
   ipcMain: {
     handle: (channel: string, fn: (event: unknown, req?: unknown) => Promise<IpcEnvelope>) =>
@@ -45,6 +46,7 @@ import { decryptPayload, encryptPayload } from '@host/main/testing/crypto';
 import { manifest } from '../manifest';
 import { registerHttpHandlers } from './handlers';
 
+const engineMock = { call: vi.fn(), cancel: vi.fn(), discard: vi.fn(), close: vi.fn() };
 const KEY = 'a-long-master-key';
 const SECRET = 'sk-live-4242';
 
@@ -147,7 +149,7 @@ beforeEach(async () => {
   keychain.clear();
   syncMock.triggerSync.mockClear();
   dbRef.db = openDb();
-  registerHttpHandlers(createExtensionIpc(manifest));
+  registerHttpHandlers(createExtensionIpc(manifest), engineMock);
   await secretKeyService.setSecretKey(KEY);
 });
 
@@ -255,6 +257,36 @@ describe('http environments', () => {
     expect(problems).toEqual({ fine: undefined, sealed: 'locked', newer: 'unreadable' });
     await expect(save(change({ id: 'sealed' }))).rejects.toThrow('cannot open');
     await expect(save(change({ id: 'newer' }))).rejects.toThrow('cannot read');
+  });
+});
+
+describe('sending with an environment', () => {
+  it('gives the engine the secrets, and remembers an origin the user agreed to', async () => {
+    const { id } = await save(change());
+    const ask = { origin: 'https://other.example', secrets: ['apiToken'] };
+    engineMock.call.mockResolvedValueOnce({ kind: 'ask', ask });
+    engineMock.call.mockResolvedValueOnce({ kind: 'cancelled' });
+    const request = {
+      method: 'GET',
+      url: 'https://other.example/{{tenant}}?k={{apiToken}}',
+      params: [],
+      headers: []
+    };
+    await call('http:send', { sendId: 'a', environmentId: id, request, collectionVariables: [] });
+    expect(engineMock.call.mock.lastCall?.[1]).toMatchObject({
+      request: {
+        request: { url: { text: `https://other.example/acme?k=${SECRET}` } },
+        allowedOrigins: ['https://api.example.com', 'https://auth.example.com'],
+        secrets: [{ name: 'apiToken', value: SECRET }],
+        userAgent: 'Darang/9.9.9'
+      }
+    });
+    await call('http:answer', { sendId: 'a', isAllowed: true, remember: true });
+    expect((await list())[0].allowedOrigins).toEqual([
+      'https://auth.example.com',
+      'https://other.example'
+    ]);
+    expect(sealedFields(id).secrets).toEqual([{ id: 's1', name: 'apiToken', value: SECRET }]);
   });
 });
 

@@ -9,6 +9,7 @@ export const manifest: ExtensionManifest = {
   version: '1.0.0',
   // Keeps startup: saved environments are listed on Home and in the sidebar at boot.
   activation: ['startup'],
+  workers: { 'http-worker': 'main/http.worker.ts' },
   ipc: { prefixes: ['http:'] },
   connectionKinds: [
     {

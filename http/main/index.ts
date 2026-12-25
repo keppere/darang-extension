@@ -9,7 +9,12 @@ export const httpMain = defineMainExtension({
   // Loaded here, not at module scope: the registration list must load in plain Node (registry.test.ts), and the
   // handlers reach the sealed store, which needs Electron.
   async activate(ctx) {
-    const { registerHttpHandlers } = await import('./handlers');
-    registerHttpHandlers(ctx.ipc);
+    const [{ registerHttpHandlers }, { createMainEngine }] = await Promise.all([
+      import('./handlers'),
+      import('./mainEngine')
+    ]);
+    const engine = createMainEngine(ctx);
+    registerHttpHandlers(ctx.ipc, engine);
+    ctx.sessions.onCloseAll(() => engine.close());
   }
 });

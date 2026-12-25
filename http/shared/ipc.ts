@@ -3,6 +3,13 @@ import type {
   HttpEnvironmentSummary,
   ProjectLink
 } from './environmentSummary';
+import type {
+  HttpAnswer,
+  HttpBodyPart,
+  HttpPreview,
+  HttpSendOutcome,
+  HttpSendRequest
+} from './send.types';
 
 // The HTTP client's IPC, merged into the core contract. Every channel here starts with `http:`, the prefix the manifest
 // declares.
@@ -14,5 +21,22 @@ declare module '@shared/types/ipc.types' {
     'http:env-save': { req: HttpEnvironmentChange; res: { id: string } };
     'http:env-set-projects': { req: { id: string; projects: ProjectLink[] }; res: void };
     'http:env-delete': { req: { id: string }; res: void };
+    /** Fills in and sends a request. A question is an outcome too: `http:answer` gives the next one. */
+    'http:send': { req: HttpSendRequest; res: HttpSendOutcome };
+    'http:answer': { req: HttpAnswer; res: HttpSendOutcome };
+    'http:cancel': { req: { sendId: string }; res: void };
+    /** What a request would send, secrets masked. Sends nothing. */
+    'http:preview': { req: Omit<HttpSendRequest, 'sendId'>; res: HttpPreview };
+    /** Part of a text body, secrets masked. */
+    'http:read-body': {
+      req: { replyId: string; start: number; length: number };
+      res: HttpBodyPart;
+    };
+    /** A whole body that is not text, for showing an image. */
+    'http:read-image': { req: { replyId: string }; res: Uint8Array };
+    /** Asks where to save the body, as the server sent it. Answers whether it was saved. */
+    'http:save-body': { req: { replyId: string; suggestedName: string }; res: boolean };
+    /** Deletes bodies nobody shows any more. */
+    'http:discard': { req: { replyIds: string[] }; res: void };
   }
 }

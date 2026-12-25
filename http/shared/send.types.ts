@@ -1,0 +1,127 @@
+import type { HttpRequestTemplate, HttpVariable } from './collection.types';
+import type { RedirectStop } from './redirects';
+import type { FillProblem } from './variables';
+
+/** One send, as the window asks for it: templates and ids. Main fills it in. */
+export interface HttpSendRequest {
+  /** Made by the window, so that it can cancel before the first answer. */
+  sendId: string;
+  /** Without one, there are no secrets and the connection has the default settings. */
+  environmentId?: string;
+  request: HttpRequestTemplate;
+  collectionVariables: HttpVariable[];
+}
+
+export type RequestProblem = FillProblem & { place: 'method' | 'url' | 'header' | 'body' };
+
+/** A question that must be answered before anything more is sent. */
+export interface HttpAsk {
+  origin: string;
+  /** Names of the secrets that would go there. */
+  secrets: string[];
+  sendsFiles: boolean;
+  /** The server sent the request on to this origin, as opposed to the user's own URL. */
+  isRedirect: boolean;
+}
+
+export interface HttpTimings {
+  /** Milliseconds each. A step that did not happen is absent. */
+  queued?: number;
+  dns?: number;
+  connect?: number;
+  tls?: number;
+  waiting?: number;
+  download?: number;
+  total: number;
+}
+
+export interface ShownHeader {
+  name: string;
+  value: string;
+}
+
+export interface HttpTlsInfo {
+  protocol: string;
+  cipher: string;
+  subject: string;
+  issuer: string;
+  validTo: string;
+}
+
+/** One request of a send, with its secrets masked. */
+export interface HttpHop {
+  method: string;
+  url: string;
+  /** Everything that was sent, what the engine added included. */
+  headers: ShownHeader[];
+  /** Taken out because the redirect led elsewhere. */
+  droppedHeaders: string[];
+  status?: number;
+  timings: HttpTimings;
+}
+
+export type HttpBodyProblem =
+  | { kind: 'too-large'; limit: number }
+  /** The connection ended early, or the body is not what its headers say. */
+  | { kind: 'incomplete'; message: string }
+  | { kind: 'unknown-encoding'; encoding: string };
+
+/** A part of a reply's body as text, from byte `start` to `end`, with secrets masked. */
+export interface HttpBodyPart {
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface HttpReply {
+  /** Names the body for `http:read-body`, `http:save-body` and `http:discard`. */
+  replyId: string;
+  status: number;
+  statusText: string;
+  httpVersion: string;
+  headers: ShownHeader[];
+  tls?: HttpTlsInfo;
+  /** In order; the last one gave this reply. */
+  hops: HttpHop[];
+  timings: HttpTimings;
+  body: {
+    /** Decoded bytes. */
+    size: number;
+    isText: boolean;
+    contentType?: string;
+    problem?: HttpBodyProblem;
+    /** The start of a text body. */
+    firstPart?: HttpBodyPart;
+  };
+  /** Why the redirect this reply asks for was not followed. */
+  stoppedRedirect?: RedirectStop;
+}
+
+export type HttpSendOutcome =
+  | { kind: 'reply'; reply: HttpReply }
+  /** Waits for `http:answer`, which gives the next outcome. */
+  | { kind: 'ask'; ask: HttpAsk }
+  /** Nothing was sent. */
+  | { kind: 'problems'; problems: RequestProblem[] }
+  | { kind: 'failed'; message: string; hops: HttpHop[] }
+  | { kind: 'cancelled' };
+
+export interface HttpAnswer {
+  sendId: string;
+  isAllowed: boolean;
+  /** Adds the origin to the environment's allowed ones. */
+  remember?: boolean;
+}
+
+/** What a request would send, with secrets masked. */
+export type HttpPreview =
+  | {
+      ok: true;
+      method: string;
+      url: string;
+      headers: ShownHeader[];
+      body?: string;
+      /** Secrets that would need the user's approval for this URL's origin. */
+      secretsToApprove: string[];
+    }
+  | { ok: false; problems: RequestProblem[] };

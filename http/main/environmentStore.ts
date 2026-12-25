@@ -108,6 +108,14 @@ async function openEnvironment(
   return { ...opened, environment: parsed.environment };
 }
 
+/** An environment with its secrets, for filling in a request. */
+export async function openForSending(id: string): Promise<HttpEnvironment> {
+  const userId = await requireUserId();
+  const secretKey = await secretKeyService.getSecretKey();
+  if (!secretKey) throw new Error('Unlock your master secret key first.');
+  return (await openEnvironment(userId, id, secretKey)).environment;
+}
+
 let lastWrite: Promise<unknown> = Promise.resolve();
 
 /** One write at a time: each reads what is stored and writes it back changed. */
@@ -178,6 +186,24 @@ export function setEnvironmentProjects(
       kind: HTTP_CONNECTION_KIND,
       config: fields,
       projectIds: projects.map(project => project.id),
+      localOnly: isLocalOnlyEnvironment(environment)
+    });
+    requestSync(SYNC_DELAY_MS);
+  });
+}
+
+/** Lets an environment's secrets go to one more origin. */
+export function allowOrigin(id: string, origin: string): Promise<void> {
+  return inTurn(async () => {
+    const { userId, secretKey } = await prepareWrite();
+    const { row, fields, environment } = await openEnvironment(userId, id, secretKey);
+    if (environment.allowedOrigins.includes(origin)) return;
+    await SealedConnectionStore.update(userId, secretKey, {
+      id,
+      name: row.name,
+      kind: HTTP_CONNECTION_KIND,
+      config: { ...fields, allowedOrigins: [...environment.allowedOrigins, origin] },
+      projectIds: row.projects.map(project => project.id),
       localOnly: isLocalOnlyEnvironment(environment)
     });
     requestSync(SYNC_DELAY_MS);

@@ -22,6 +22,10 @@ export function fillProblemText(problem: FillProblem): string {
       return 'A header value cannot hold line breaks or characters outside Latin-1.';
     case 'invalid-url':
       return 'This is not a valid URL.';
+    case 'invalid-method':
+      return 'This is not a method Darang can send.';
+    case 'unsupported-body':
+      return 'This version of Darang cannot send this kind of body.';
     case 'unsupported-scheme':
       return 'The URL must start with http:// or https://.';
     case 'credentials-in-url':

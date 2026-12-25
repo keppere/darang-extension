@@ -17,6 +17,9 @@ export type FillProblem = (
   | { kind: 'reserved-header'; name: string }
   | { kind: 'invalid-header-value' }
   | { kind: 'invalid-url' }
+  | { kind: 'invalid-method' }
+  /** A body this version cannot send. */
+  | { kind: 'unsupported-body' }
   | { kind: 'unsupported-scheme' }
   | { kind: 'credentials-in-url' }
   | { kind: 'invalid-host-value'; names: string[] }

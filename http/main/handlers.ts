@@ -1,16 +1,55 @@
+import { app, BrowserWindow, dialog } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
+import { clamp } from '@shared/utils/math';
 // The `http:` channels this file registers, merged into IpcChannels.
 import type {} from '../shared/ipc';
+import type { EngineClient } from './engineClient';
 import {
+  allowOrigin,
   listEnvironments,
+  openForSending,
   removeEnvironment,
   saveEnvironment,
   setEnvironmentProjects
 } from './environmentStore';
+import { createRequestRunner } from './requestRunner';
 
-export function registerHttpHandlers({ handle }: ExtensionIpc): void {
+const MAX_PART_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+
+export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineClient): void {
   handle('http:env-list', () => listEnvironments());
   handle('http:env-save', change => saveEnvironment(change));
   handle('http:env-set-projects', ({ id, projects }) => setEnvironmentProjects(id, projects));
   handle('http:env-delete', ({ id }) => removeEnvironment(id));
+
+  const runner = createRequestRunner({
+    engine,
+    openEnvironment: openForSending,
+    allowOrigin,
+    userAgent: `Darang/${app.getVersion()}`
+  });
+  handle('http:send', request => runner.send(request));
+  handle('http:answer', answer => runner.answer(answer));
+  handle('http:cancel', async ({ sendId }) => runner.cancel(sendId));
+  handle('http:preview', request => runner.preview(request));
+
+  handle('http:read-body', ({ replyId, start, length }) =>
+    engine.call('read', { replyId, start, length: clamp(length, 1, MAX_PART_BYTES) })
+  );
+  handle('http:read-image', ({ replyId }) =>
+    engine.call('read-bytes', { replyId, maxBytes: MAX_IMAGE_BYTES })
+  );
+  handle('http:save-body', async ({ replyId, suggestedName }, event) => {
+    // A path in the name would choose the folder for the user.
+    const defaultPath = suggestedName.replace(/[/\\:*?"<>|\0]/g, '_');
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const { canceled, filePath } = await (window
+      ? dialog.showSaveDialog(window, { defaultPath })
+      : dialog.showSaveDialog({ defaultPath }));
+    if (canceled || !filePath) return false;
+    await engine.call('copy', { replyId, destination: filePath });
+    return true;
+  });
+  handle('http:discard', async ({ replyIds }) => engine.discard(replyIds));
 }
