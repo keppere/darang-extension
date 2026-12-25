@@ -238,6 +238,33 @@ describe('http environments', () => {
     expect(environment.secrets.map(({ name }) => name)).toEqual(['apiToken', 'second', 'third']);
   });
 
+  it('adds secrets under free names, and never over what is there', async () => {
+    const { id } = await save(change());
+    const names = await call('http:env-add-secrets', {
+      environmentId: id,
+      reservedNames: ['userId'],
+      secrets: [
+        { name: 'apiToken', value: 'new-1' },
+        { name: 'tenant', value: 'new-2' },
+        { name: 'userId', value: 'new-3' },
+        { name: 'baseUrl', value: 'new-4' },
+        { name: 'password', value: 'new-5' }
+      ]
+    });
+    expect(names).toEqual(['apiToken_2', 'tenant_2', 'userId_2', 'baseUrl_2', 'password']);
+    expect(sealedFields(id).secrets).toMatchObject([
+      { name: 'apiToken', value: SECRET },
+      { name: 'apiToken_2', value: 'new-1' },
+      { name: 'tenant_2', value: 'new-2' },
+      { name: 'userId_2', value: 'new-3' },
+      { name: 'baseUrl_2', value: 'new-4' },
+      { name: 'password', value: 'new-5' }
+    ]);
+    expect(JSON.stringify(await list())).not.toContain('new-');
+    const empty = { environmentId: id, reservedNames: [], secrets: [{ name: 'x', value: '' }] };
+    await expect(call('http:env-add-secrets', empty)).rejects.toThrow('Enter a value');
+  });
+
   it.each([
     ['a name', { name: ' ' }],
     ['a value for a new secret', { secrets: [{ id: 's1', name: 'apiToken' }] }],

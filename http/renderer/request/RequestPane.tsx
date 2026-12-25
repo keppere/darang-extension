@@ -1,15 +1,13 @@
 import { useState, type KeyboardEvent } from 'react';
-import { Input, Select } from '@host/renderer/ui';
+import { Button, Input, Select } from '@host/renderer/ui';
 import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { editRequest, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
+import { ResponsePane } from '../response/ResponsePane';
+import { cancelSend, useRequestSend, type RequestRef } from './sends.store';
+import { sendRequest } from './sendRequest';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
-
-export interface RequestPaneProps {
-  collectionId: string;
-  requestId: string;
-}
 
 interface NameFieldProps {
   name: string;
@@ -41,7 +39,8 @@ function NameField({ name, onRename }: NameFieldProps) {
 }
 
 /** One request of a collection. It reads and edits through the store, so every tab that shows the request is in step. */
-export function RequestPane({ collectionId, requestId }: RequestPaneProps) {
+export function RequestPane({ collectionId, requestId }: RequestRef) {
+  const { running } = useRequestSend({ collectionId, requestId });
   const item = useCollectionsStore(s => {
     const entry = s.open[collectionId];
     return entry && findRequest(entry.collection, requestId);
@@ -92,7 +91,26 @@ export function RequestPane({ collectionId, requestId }: RequestPaneProps) {
             onChange={event => change({ url: event.target.value })}
           />
         </div>
+        {running ? (
+          <Button
+            size="sm"
+            data-testid="http-request-cancel"
+            onClick={() => cancelSend({ collectionId, requestId })}
+          >
+            Cancel
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            size="sm"
+            data-testid="http-request-send"
+            onClick={() => void sendRequest({ collectionId, requestId })}
+          >
+            Send
+          </Button>
+        )}
       </div>
+      <ResponsePane collectionId={collectionId} requestId={requestId} />
     </div>
   );
 }

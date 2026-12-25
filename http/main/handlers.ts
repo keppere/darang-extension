@@ -6,6 +6,7 @@ import { clamp } from '@shared/utils/math';
 import type {} from '../shared/ipc';
 import type { EngineClient } from './engineClient';
 import {
+  addSecrets,
   allowOrigin,
   listEnvironments,
   openChanged,
@@ -39,6 +40,8 @@ export function registerHttpHandlers(
     await removeEnvironment(id);
     engine.forgetCookies(id);
   });
+
+  handle('http:env-add-secrets', request => addSecrets(request));
 
   const rememberOrigin = createOriginMemory(allowOrigin, log);
   const sendThroughEngine = createExchange({

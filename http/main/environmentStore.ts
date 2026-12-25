@@ -23,11 +23,13 @@ import {
   HTTP_CONNECTION_KIND,
   type HttpEnvironmentChange,
   type HttpEnvironmentSummary,
+  type NewSecrets,
   type ProjectLink
 } from '../shared/environmentSummary';
 import { ungrantedCertificates } from '../shared/fileGrants';
 import { changedNetwork, networkFormOf } from '../shared/networkForm';
 import { originOf } from '../shared/origins';
+import { SecretAllocator } from '../shared/transfer/secretAllocator';
 import { FileGrants } from './fileGrants';
 
 /** What is sealed: the environment, and the tag and colour every connection has. */
@@ -240,22 +242,51 @@ export function setEnvironmentProjects(
   });
 }
 
-/** Lets an environment's secrets go to one more origin. */
-export function allowOrigin(id: string, origin: string): Promise<void> {
+/** Writes what `change` gives over the stored fields, or nothing when it gives `undefined`. */
+function changeStored(
+  id: string,
+  change: (environment: HttpEnvironment) => Partial<HttpEnvironment> | undefined
+): Promise<void> {
   return inTurn(async () => {
     const { userId, secretKey } = await prepareWrite();
     const { row, fields, environment } = await openEnvironment(userId, id, secretKey);
-    if (environment.allowedOrigins.includes(origin)) return;
+    const changed = change(environment);
+    if (!changed) return;
     await SealedConnectionStore.update(userId, secretKey, {
       id,
       name: row.name,
       kind: HTTP_CONNECTION_KIND,
-      config: { ...fields, allowedOrigins: [...environment.allowedOrigins, origin] },
+      config: { ...fields, ...changed },
       projectIds: row.projects.map(project => project.id),
-      localOnly: isLocalOnlyEnvironment(environment)
+      localOnly: isLocalOnlyEnvironment({ ...environment, ...changed })
     });
     requestSync(SYNC_DELAY_MS);
   });
+}
+
+/** Lets an environment's secrets go to one more origin. */
+export function allowOrigin(id: string, origin: string): Promise<void> {
+  return changeStored(id, ({ allowedOrigins }) =>
+    allowedOrigins.includes(origin) ? undefined : { allowedOrigins: [...allowedOrigins, origin] }
+  );
+}
+
+/** Adds secrets under names nothing uses yet, and resolves to those names. Never changes a saved one. */
+export async function addSecrets({
+  environmentId,
+  secrets,
+  reservedNames
+}: NewSecrets): Promise<string[]> {
+  if (secrets.some(({ value }) => value === '')) throw new Error('Enter a value for the secret.');
+  let names: string[] = [];
+  await changeStored(environmentId, ({ variables, secrets: saved }) => {
+    const taken = [...variables, ...saved].map(({ name }) => name.trim());
+    const allocator = new SecretAllocator(['baseUrl', ...reservedNames, ...taken]);
+    names = secrets.map(({ name, value }) => allocator.allocate(name, value, true));
+    const added = allocator.secrets.map(secret => ({ id: randomUUID(), ...secret }));
+    return { secrets: [...saved, ...added] };
+  });
+  return names;
 }
 
 export function removeEnvironment(id: string): Promise<void> {

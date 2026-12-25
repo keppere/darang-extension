@@ -5,9 +5,10 @@ import type { RendererContext } from '@host/renderer/lifecycle';
 import { httpShared } from '@ext/http/shared';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { flushTab, hasTabSaveError } from './collectionAutosave';
-import { forgetCollection, useCollectionsStore } from './collections.store';
+import { forgetCollection, isScratch, useCollectionsStore } from './collections.store';
 import { openTabCollectionId, renameTabRequest, REQUEST_TAB } from './collectionTabs';
 import { dropCollectionView } from './collectionViews.store';
+import { isScratchWorthKeeping, removeScratch } from '../request/scratch';
 import { useCollectionSync } from './useCollectionSync';
 
 const LazyCollectionTab = lazy(() =>
@@ -39,7 +40,18 @@ export function registerCollections(ctx: RendererContext): void {
     component: LazyRequestTab,
     icon: () => createElement(FileText, { size: 14 }),
     persisted: true,
-    onRenamed: renameTabRequest
+    onRenamed: renameTabRequest,
+    onClosed({ collectionId }) {
+      if (isScratch(collectionId)) removeScratch(collectionId);
+    },
+    unsavedEdits: {
+      count(tabId) {
+        const collectionId = openTabCollectionId(tabId);
+        return collectionId !== undefined && isScratchWorthKeeping(collectionId) ? 1 : 0;
+      },
+      describe: count =>
+        count === 1 ? 'a request that is in no collection' : `${count} requests in no collection`
+    }
   });
 
   ctx.documentKinds.register({

@@ -1,0 +1,96 @@
+// @vitest-environment happy-dom
+import { renderHook } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { HttpReply, HttpSendOutcome } from '@ext/http/shared/send.types';
+
+const { httpApi } = vi.hoisted(() => ({
+  httpApi: { send: vi.fn(), answer: vi.fn(), cancel: vi.fn(), discard: vi.fn() }
+}));
+vi.mock('../http.api', () => ({ httpApi }));
+
+import { answerSend, cancelSend, dropSends, startSend, useRequestSend } from './sends.store';
+
+const ref = { collectionId: 'c1', requestId: 'r1' };
+const request = {
+  request: { method: 'GET', url: 'https://a.test', params: [], headers: [] },
+  collectionVariables: []
+};
+const reply = (replyId: string): HttpSendOutcome => ({
+  kind: 'reply',
+  reply: { replyId } as HttpReply
+});
+const ask = { origin: 'https://b.test', secrets: [], sendsFiles: false, isRedirect: true };
+const now = (of = ref) => renderHook(() => useRequestSend(of)).result.current;
+const sentId = (): string => httpApi.send.mock.lastCall?.[0].sendId;
+
+beforeEach(() => {
+  dropSends('c1');
+  for (const mock of Object.values(httpApi)) mock.mockReset().mockResolvedValue(undefined);
+});
+
+it('keeps the last reply until the next one, and then deletes its body', async () => {
+  httpApi.send.mockResolvedValueOnce(reply('one'));
+  await startSend(ref, { ...request, environmentId: 'e1' });
+  expect(now().ended).toMatchObject({ result: reply('one'), environmentId: 'e1' });
+
+  const second = Promise.withResolvers<HttpSendOutcome>();
+  httpApi.send.mockReturnValueOnce(second.promise);
+  const sending = startSend(ref, request);
+  void startSend(ref, request);
+  expect(httpApi.send).toHaveBeenCalledTimes(2);
+  expect(now()).toMatchObject({ running: {}, ended: { result: reply('one') } });
+  expect(httpApi.discard).not.toHaveBeenCalled();
+
+  second.resolve(reply('two'));
+  await sending;
+  expect(now()).toMatchObject({ ended: { result: reply('two') } });
+  expect(now().running).toBeUndefined();
+  expect(httpApi.discard).toHaveBeenCalledExactlyOnceWith(['one']);
+});
+
+it('waits for the answer to a question', async () => {
+  httpApi.send.mockResolvedValueOnce({ kind: 'ask', ask: { ...ask, canRemember: false } });
+  await startSend(ref, request);
+  expect(now().running?.ask?.origin).toBe('https://b.test');
+  httpApi.answer.mockResolvedValueOnce(reply('one'));
+  await answerSend(ref, undefined, { isAllowed: true });
+  expect(httpApi.answer).toHaveBeenCalledWith({ sendId: sentId(), isAllowed: true });
+  expect(now()).toMatchObject({ ended: { result: reply('one') } });
+  expect(now().running).toBeUndefined();
+});
+
+it('shows an error of the call itself as a failed send', async () => {
+  httpApi.send.mockRejectedValueOnce(new Error('Unlock your master secret key first.'));
+  await startSend(ref, request);
+  expect(now().ended?.result).toMatchObject({
+    kind: 'failed',
+    message: 'Unlock your master secret key first.'
+  });
+});
+
+it('lets go of a cancelled or dropped request, also of what still comes back for it', async () => {
+  for (const end of [() => cancelSend(ref), () => dropSends('c1', new Set(['r1']))]) {
+    const late = Promise.withResolvers<HttpSendOutcome>();
+    httpApi.send.mockReturnValueOnce(late.promise);
+    const sending = startSend(ref, request);
+    end();
+    expect(httpApi.cancel).toHaveBeenLastCalledWith(sentId());
+    expect(now().running).toBeUndefined();
+    late.resolve(reply('late'));
+    await sending;
+    expect(now().ended).toBeUndefined();
+    expect(httpApi.discard).toHaveBeenLastCalledWith(['late']);
+  }
+});
+
+it('drops the requests of one collection only', async () => {
+  const other = { collectionId: 'c10', requestId: 'r1' };
+  httpApi.send.mockResolvedValueOnce(reply('one')).mockResolvedValueOnce(reply('ten'));
+  await startSend(ref, request);
+  await startSend(other, request);
+  dropSends('c1');
+  expect(now().ended).toBeUndefined();
+  expect(now(other).ended).toBeDefined();
+  expect(httpApi.discard).toHaveBeenCalledExactlyOnceWith(['one']);
+  dropSends('c10');
+});
