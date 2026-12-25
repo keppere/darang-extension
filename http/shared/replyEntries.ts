@@ -1,5 +1,8 @@
+import { isRecord } from '@shared/utils/guards';
 import type {
   BodyOperator,
+  DatabaseMeasure,
+  DatabaseOperator,
   HeaderOperator,
   HttpCapture,
   HttpCheck,
@@ -27,6 +30,22 @@ export const BODY_OPERATORS: readonly BodyOperator[] = [
   'type',
   'length'
 ];
+
+export const DATABASE_MEASURES: readonly DatabaseMeasure[] = ['row-count', 'first-value'];
+export const DATABASE_OPERATORS: readonly DatabaseOperator[] = [
+  'equals',
+  'not-equals',
+  'greater',
+  'less',
+  'contains'
+];
+/** Longer, and a run of many requests would stand still. */
+export const MAX_DATABASE_WAIT_MS = 60_000;
+
+const readWait = (value: unknown): number | undefined =>
+  typeof value === 'number' && value > 0
+    ? Math.min(Math.round(value), MAX_DATABASE_WAIT_MS)
+    : undefined;
 
 const unsupported = (id: string, original: JsonRecord) =>
   ({ kind: 'unsupported', id, original }) as const;
@@ -64,6 +83,22 @@ export function readChecks(value: unknown): HttpCheck[] {
         return operator
           ? { ...common, kind: 'body', operator, path: readText(record.path) }
           : unsupported(id, record);
+      }
+      case 'database': {
+        const measure = DATABASE_MEASURES.find(known => known === record.measure);
+        const operator = DATABASE_OPERATORS.find(known => known === record.operator);
+        if (!measure || !operator) return unsupported(id, record);
+        const query = isRecord(record.query) ? record.query : {};
+        return {
+          ...common,
+          kind: 'database',
+          connectionId: readText(record.connectionId),
+          database: readOptionalText(record.database),
+          query: { ...query, text: readText(query.text) },
+          measure,
+          operator,
+          waitMs: readWait(record.waitMs)
+        };
       }
       default:
         return unsupported(id, record);

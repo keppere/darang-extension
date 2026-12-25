@@ -125,6 +125,9 @@ export type HeaderOperator = 'exists' | 'equals' | 'contains' | 'matches';
 export type BodyOperator =
   'exists' | 'equals' | 'not-equals' | 'contains' | 'greater' | 'less' | 'type' | 'length';
 
+export type DatabaseMeasure = 'row-count' | 'first-value';
+export type DatabaseOperator = 'equals' | 'not-equals' | 'greater' | 'less' | 'contains';
+
 /** What a reply must be like. `expected` may use variables; it is kept, and not used, where `operator` is `exists`. */
 export type KnownCheck = EntryBase & { expected: string } & (
     | { kind: 'status'; operator: StatusOperator }
@@ -133,7 +136,25 @@ export type KnownCheck = EntryBase & { expected: string } & (
     | { kind: 'header'; name: string; operator: HeaderOperator }
     /** A value of the JSON body, by its JSONPath. */
     | { kind: 'body'; path: string; operator: BodyOperator }
+    /**
+     * What a query that only reads finds in a saved connection once the reply is there. It is asked again for up to
+     * `waitMs`, for a server that writes after it answered.
+     */
+    | {
+        kind: 'database';
+        /** Empty until one is chosen. */
+        connectionId: string;
+        database?: string;
+        query: { text: string };
+        measure: DatabaseMeasure;
+        operator: DatabaseOperator;
+        waitMs?: number;
+      }
   );
+
+export type DatabaseCheck = Extract<KnownCheck, { kind: 'database' }>;
+/** A check that only needs the reply. */
+export type ReplyCheck = Exclude<KnownCheck, { kind: 'database' }>;
 
 export type HttpCheck = KnownCheck | (Unsupported & { id: string });
 

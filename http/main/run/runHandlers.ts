@@ -8,10 +8,12 @@ import { safeFileName } from '@ext/http/shared/fileName';
 import { dataPreview } from '@ext/http/shared/run/dataFile';
 import { reportParts } from '@ext/http/shared/run/exportRun';
 import type { HttpReply } from '@ext/http/shared/send.types';
+import type { RunReadOnlyQuery } from '../checks/databaseChecks';
 import type { EngineClient } from '../engineClient';
 import { askForFile, askWhereToSave } from '../fileDialogs';
 import type { RequestRunner } from '../requestRunner';
 import { writeWholeFile } from '../wholeFile';
+import { queryRunRows } from './queryRows';
 import { RunDesk } from './runDesk';
 import { KeptRows } from './runRows';
 
@@ -27,6 +29,7 @@ const FILES = {
 export interface RunHandlerDeps {
   engine: Pick<EngineClient, 'call' | 'discard'>;
   runner: Pick<RequestRunner, 'sendInRun'>;
+  runQuery: RunReadOnlyQuery;
   openEnvironment(id: string): Promise<HttpEnvironment>;
 }
 
@@ -38,7 +41,7 @@ export interface Runs {
 /** The runs of collections: their channels, and what stops them. */
 export function registerRunHandlers(
   handle: ExtensionIpc['handle'],
-  { engine, runner, openEnvironment }: RunHandlerDeps
+  { engine, runner, runQuery, openEnvironment }: RunHandlerDeps
 ): Runs {
   const keptRows = new KeptRows();
   const desk = new RunDesk({
@@ -60,6 +63,12 @@ export function registerRunHandlers(
     const dataId = randomUUID();
     keptRows.keep(dataId, parsed.data);
     return dataPreview(dataId, baseNameOf(path), parsed.data);
+  });
+  handle('http:run-query-data', async query => {
+    const rows = await queryRunRows(query, runQuery);
+    const dataId = randomUUID();
+    keptRows.keep(dataId, rows);
+    return { ...dataPreview(dataId, 'Database query', rows), isFromQuery: true };
   });
   handle('http:run-forget-data', async ({ dataId }) => keptRows.forget(dataId));
 

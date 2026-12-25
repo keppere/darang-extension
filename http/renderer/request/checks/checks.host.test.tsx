@@ -13,7 +13,37 @@ const { api, events, alert } = vi.hoisted(() => ({
   }
 }));
 vi.mock('@ext/http/renderer/http.api', () => ({ httpApi: api }));
-vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { alert } }));
+vi.mock('@host/renderer/uiState', () => ({
+  hostDialogs: { alert },
+  useThemeBase: () => 'dark'
+}));
+// The app's own list opens over the page, which takes a layout.
+vi.mock('@host/renderer/ui', async importOriginal => ({
+  ...(await importOriginal<typeof HostUi>()),
+  Select: ({ options = [], onChange, value, ...props }: Parameters<typeof HostUi.Select>[0]) => (
+    <select aria-label={props['aria-label']} value={value} onChange={onChange}>
+      {options.map(option => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  )
+}));
+vi.mock('@host/renderer/query', () => ({
+  useHostScopedConnectionsKeeping: () => [
+    { id: 'db', name: 'Shop', dialect: 'sqlite', database: 'main' },
+    { id: 'cache', name: 'Cache', dialect: 'redis' }
+  ]
+}));
+vi.mock('@host/renderer/dialects', () => ({
+  isQueriedInSql: (dialect: string) => dialect !== 'redis'
+}));
+vi.mock('@host/renderer/sqlEditor', () => ({
+  SqlEditor: ({ value, onChange }: { value: string; onChange: (text: string) => void }) => (
+    <textarea aria-label="SQL" value={value} onChange={event => onChange(event.target.value)} />
+  )
+}));
 vi.mock('@host/renderer/ipc', () => ({
   onExtensionEvent: (_channel: string, listener: () => void) => {
     events.add(listener);
@@ -21,6 +51,7 @@ vi.mock('@host/renderer/ipc', () => ({
   }
 }));
 
+import type * as HostUi from '@host/renderer/ui';
 import type { HttpCapture, HttpCheck } from '@ext/http/shared/collection.types';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import { CaptureSection } from './CaptureSection';
@@ -162,4 +193,53 @@ it('lists the kept values, and shows one only when asked', async () => {
   expect(api.removeCaptured).toHaveBeenCalledWith('e1', undefined);
   cleanup();
   expect(events.size).toBe(0);
+});
+
+it('takes a query on a saved connection, and says how it is compared', async () => {
+  render(<Checks start={[{ id: 'a', kind: 'time', expected: '1000' }]} />);
+  type('What to check instead of Time', 'database');
+  type('Connection of the check', 'db');
+  expect(screen.queryByRole('option', { name: 'Cache' })).toBeNull();
+  fireEvent.change(await screen.findByLabelText('SQL'), {
+    target: { value: 'SELECT status FROM orders WHERE id = :id' }
+  });
+  type('What to look at in the database', 'first-value');
+  type('How to compare it', 'contains');
+  type('Expected value of Value in the database', 'paid');
+  type('How long to ask the database again', '5000');
+  type('Database of the check', 'archive');
+  expect(saveChecks).toHaveBeenLastCalledWith([
+    {
+      id: 'a',
+      enabled: undefined,
+      kind: 'database',
+      connectionId: 'db',
+      database: 'archive',
+      query: { text: 'SELECT status FROM orders WHERE id = :id' },
+      measure: 'first-value',
+      operator: 'contains',
+      expected: 'paid',
+      waitMs: 5000
+    }
+  ]);
+});
+
+it('keeps a connection that is not here, and says so', () => {
+  render(
+    <Checks
+      start={[
+        {
+          id: 'a',
+          kind: 'database',
+          connectionId: 'gone',
+          query: { text: 'SELECT 1' },
+          measure: 'row-count',
+          operator: 'equals',
+          expected: '1'
+        }
+      ]}
+    />
+  );
+  expect(screen.getByLabelText<HTMLSelectElement>('Connection of the check').value).toBe('gone');
+  expect(screen.getByRole('option', { name: 'A connection that is not here' })).toBeTruthy();
 });

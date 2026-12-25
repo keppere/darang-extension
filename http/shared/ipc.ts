@@ -31,7 +31,8 @@ import type {
   HttpRunData,
   HttpRunExportFormat,
   HttpRunPage,
-  HttpRunStart
+  HttpRunStart,
+  DatabaseQuery
 } from './run/run.types';
 import type { CopyCurlRequest, CopiedCurl } from './transfer/curlWithValues';
 import type {
@@ -154,6 +155,8 @@ declare module '@shared/types/ipc.types' {
     'http:copy-curl': { req: CopyCurlRequest; res: CopiedCurl };
     /** Asks for a CSV or JSON file with a row for each iteration of a run, and keeps the rows. */
     'http:run-pick-data': { req: void; res: HttpRunData | undefined };
+    /** Runs a query that only reads, and keeps its rows for a run. */
+    'http:run-query-data': { req: DatabaseQuery; res: HttpRunData };
     'http:run-forget-data': { req: { dataId: string }; res: void };
     /** Starts a run in main. `http:run-changed` says when there is more of its report to read. */
     'http:run-start': { req: HttpRunStart; res: { runId: string } };

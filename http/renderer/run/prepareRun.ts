@@ -24,23 +24,33 @@ export interface RunChoice {
 const plural = (count: number, one: string): string =>
   `${count.toLocaleString('en')} ${one}${count === 1 ? '' : 's'}`;
 
+interface RunCounts {
+  total: number;
+  changing: number;
+}
+
+const effectText = ({ total, changing }: RunCounts): string =>
+  changing === 0
+    ? 'None of them is of a kind that changes data.'
+    : changing === total
+      ? total === 1
+        ? 'It can change data there.'
+        : 'All of them can change data there.'
+      : `${changing.toLocaleString('en')} of them can change data there.`;
+
 /** What the user is told before a run on production. */
 export function productionQuestion(
   name: string,
-  { total, changing }: { total: number; changing: number },
+  counts: RunCounts,
   stopsAtFailure: boolean
 ): string {
   const upTo = stopsAtFailure ? 'up to ' : '';
-  const effect =
-    changing === 0
-      ? 'None of them is of a kind that changes data.'
-      : changing === total
-        ? total === 1
-          ? 'It can change data there.'
-          : 'All of them can change data there.'
-        : `${changing.toLocaleString('en')} of them can change data there.`;
-  return `${name} is a production environment, and this run sends ${upTo}${plural(total, 'request')}. ${effect}`;
+  return `${name} is a production environment, and this run sends ${upTo}${plural(counts.total, 'request')}. ${effectText(counts)}`;
 }
+
+/** What the user is told before a run whose rows a query found. */
+export const queryQuestion = (rowCount: number, counts: RunCounts): string =>
+  `The query found ${plural(rowCount, 'row')}, so this run sends up to ${plural(counts.total, 'request')}. ${effectText(counts)}`;
 
 const chosenRequests = (
   collection: HttpCollection,
@@ -88,6 +98,17 @@ function confirmProduction(
   });
 }
 
+/** Nobody typed how many rows there are, so many changes may come as a surprise. */
+async function confirmQueryRows(rowCount: number, methods: readonly string[]): Promise<boolean> {
+  const counts = countRequests(methods, rowCount);
+  if (counts.changing === 0) return true;
+  return hostDialogs.confirm({
+    title: `Run for ${plural(rowCount, 'row')}?`,
+    message: queryQuestion(rowCount, counts),
+    confirmText: 'Run'
+  });
+}
+
 /**
  * Everything a run needs, from the collection as it is on screen now. On production it asks once, whatever the methods
  * are: many requests are a load of their own. `undefined` when the user thought better of it.
@@ -109,10 +130,12 @@ export async function prepareRun(
     await ensureListed({ environmentId });
     environment = findEnvironment(useEnvironmentsStore.getState().environments, environmentId);
   }
+  const methods = requests.map(({ item }) => item.request.method);
   if (environment && isProduction(environment)) {
-    const methods = requests.map(({ item }) => item.request.method);
     const iterations = data?.rowCount ?? options.iterations;
     if (!(await confirmProduction(environment, methods, iterations, options))) return undefined;
+  } else if (data?.isFromQuery) {
+    if (!(await confirmQueryRows(data.rowCount, methods))) return undefined;
   }
   await saveTypedCredentials(collectionId, ids, environmentId);
 

@@ -2,6 +2,7 @@ import { app, clipboard, shell } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { broadcast } from '@host/main/ipcEvents';
 import { log as rootLog } from '@host/main/log';
+import { runReadOnlyQuery } from '@host/main/readOnlyQuery';
 import { clamp } from '@shared/utils/math';
 // The `http:` channels this file registers, merged into IpcChannels.
 import { safeFileName } from '../shared/fileName';
@@ -83,9 +84,15 @@ export function registerHttpHandlers(
     openEnvironment: openForSending,
     history: createRequestHistory(log),
     captured,
+    runQuery: runReadOnlyQuery,
     grantedFiles: FileGrants
   });
-  const runs = registerRunHandlers(handle, { engine, runner, openEnvironment: openForSending });
+  const runs = registerRunHandlers(handle, {
+    engine,
+    runner,
+    runQuery: runReadOnlyQuery,
+    openEnvironment: openForSending
+  });
   handle('http:env-test', async change =>
     runner.test(await openChanged(change), FileGrants.whileEditing(change.id))
   );

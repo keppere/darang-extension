@@ -9,7 +9,12 @@ import type {
   HttpSignInRequest,
   HttpSignInTarget
 } from '../shared/send.types';
-import type { HttpRunAnswer, HttpRunExportFormat, HttpRunStart } from '../shared/run/run.types';
+import type {
+  DatabaseQuery,
+  HttpRunAnswer,
+  HttpRunExportFormat,
+  HttpRunStart
+} from '../shared/run/run.types';
 import type { CopyCurlRequest } from '../shared/transfer/curlWithValues';
 import type { StoredSecrets, StoreSecretsRequest } from '../shared/transfer/import.types';
 import { extensionInvoke } from '@host/renderer/ipc';
@@ -81,6 +86,7 @@ export const httpApi = {
     extensionInvoke('http:export-save', { content, name }),
   copyCurlWithValues: (request: CopyCurlRequest) => extensionInvoke('http:copy-curl', request),
   pickRunData: () => extensionInvoke('http:run-pick-data'),
+  queryRunData: (query: DatabaseQuery) => extensionInvoke('http:run-query-data', query),
   forgetRunData: (dataId: string) => extensionInvoke('http:run-forget-data', { dataId }),
   startRun: (start: HttpRunStart) => extensionInvoke('http:run-start', start),
   /** The report from the entry at `from`, or nothing when it is gone. */

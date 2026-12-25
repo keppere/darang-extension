@@ -166,6 +166,7 @@ export const MAIN_HOST_MODULES = [
   { id: '@host/main/localDatabase', kind: 'sync' },
   { id: '@host/main/log', kind: 'sync' },
   { id: '@host/main/privateEndpoint', kind: 'sync' },
+  { id: '@host/main/readOnlyQuery', kind: 'sync' },
   { id: '@host/main/sealedConnections', kind: 'sync' },
   { id: '@host/main/terminal', kind: 'sync' },
   { id: '@host/shared/aiPolicy', kind: 'sync' },

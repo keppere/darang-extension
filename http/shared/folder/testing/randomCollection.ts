@@ -160,7 +160,18 @@ export function randomCollection(random: Random, size: number): HttpCollection {
       ...(random() < 0.4 && {
         checks: [
           { kind: 'status', id: 'c', operator: 'equals', expected: '200' },
-          { kind: 'later', id: 'd', rule: randomText(random) }
+          { kind: 'later', id: 'd', rule: randomText(random) },
+          {
+            kind: 'database',
+            id: 'q',
+            connectionId: 'c1',
+            database: 'shop',
+            query: { text: randomText(random) },
+            measure: 'first-value',
+            operator: 'contains',
+            expected: randomText(random),
+            waitMs: 5000
+          }
         ],
         captures: [{ kind: 'body', id: 'e', variable: 'token', path: 'data.token' }],
         examples: [

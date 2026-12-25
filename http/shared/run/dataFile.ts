@@ -1,3 +1,4 @@
+import { twiceIn } from '../databaseText';
 import { tableOf, textOfString } from '../replyTable';
 import type { HttpRunData, RunRows } from './run.types';
 import { MAX_ITERATIONS } from './runLimits';
@@ -98,7 +99,7 @@ function parseCsvRows(text: string): ParsedRows {
     return failed(`Column ${Math.max(unnamed, 0) + 1} has no name in the first line.`);
   }
   if (columns.length > MAX_DATA_COLUMNS) return TOO_MANY_COLUMNS;
-  const twice = columns.find((name, index) => columns.indexOf(name) !== index);
+  const twice = twiceIn(columns);
   if (twice !== undefined) return failed(`Two columns are called "${twice}".`);
   if (records.length === 0) return failed('The file has a first line with names, and no rows.');
   if (records.length > MAX_ITERATIONS) return TOO_MANY_ROWS;

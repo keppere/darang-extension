@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FileSpreadsheet, Play, X } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { Button, Checkbox, Input, VirtualTree } from '@host/renderer/ui';
 import { log as rootLog } from '@host/renderer/log';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
@@ -12,6 +12,7 @@ import { useCollectionView } from '../collections/collectionViews.store';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 import { prepareRun } from './prepareRun';
+import { RunDataSection } from './RunDataSection';
 import { startRun } from './runs.store';
 import { choiceOf, INITIAL_SETUP, runSetupReducer } from './setupState';
 import type { RunTabPayload } from './runTabs';
@@ -22,60 +23,6 @@ const ROW_PX = 28;
 const forget = (data: HttpRunData | undefined): void => {
   if (data) void bestEffort(httpApi.forgetRunData(data.dataId), 'forget run data', log);
 };
-
-function DataPreview({ data, notes }: { data: HttpRunData; notes: readonly string[] }) {
-  const { columns, rowCount, firstRows } = data;
-  return (
-    <div className="flex flex-col gap-1" data-testid="http-run-data">
-      <p className="text-text-secondary m-0 text-xs">
-        {rowCount.toLocaleString('en')} {rowCount === 1 ? 'row' : 'rows'}, one iteration each. Use a
-        column as <code className="font-mono">{`{{${columns[0]}}}`}</code>. The values are not
-        hidden in the report.
-      </p>
-      {notes.map(note => (
-        <p key={note} className="text-status-warning m-0 text-xs">
-          {note}
-        </p>
-      ))}
-      <div className="border-border-subtle max-h-48 overflow-auto rounded-md border">
-        <table className="text-text-primary border-collapse text-xs">
-          <caption className="sr-only">The first rows</caption>
-          <thead>
-            <tr>
-              {columns.map(column => (
-                <th
-                  key={column}
-                  scope="col"
-                  className="border-border-subtle bg-bg-surface max-w-60 truncate border-b px-2 py-1 text-left font-semibold"
-                >
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {firstRows.map((row, index) => (
-              <tr key={index}>
-                {row.map((value, at) => (
-                  <td
-                    key={columns[at]}
-                    title={value}
-                    className="border-border-subtle max-w-60 truncate border-b px-2 py-1 font-mono"
-                  >
-                    {value ?? <span className="text-text-muted italic">no value</span>}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {rowCount > firstRows.length && (
-        <p className="text-text-muted m-0 text-xs">These are the first {firstRows.length}.</p>
-      )}
-    </div>
-  );
-}
 
 export interface RunSetupProps {
   tab: RunTabPayload;
@@ -127,13 +74,13 @@ export function RunSetup({ tab, collection, isVisible, onStarted }: RunSetupProp
       setIsBusy(false);
     }
   };
-  const pickData = () =>
+  const takeData = (read: () => Promise<HttpRunData | undefined>) =>
     attempt(async () => {
-      const picked = await httpApi.pickRunData();
-      if (!picked) return;
-      if (!isMounted.current) return forget(picked);
+      const taken = await read();
+      if (!taken) return;
+      if (!isMounted.current) return forget(taken);
       forget(data);
-      dispatch({ type: 'change', patch: { data: picked } });
+      dispatch({ type: 'change', patch: { data: taken } });
     });
   const removeData = () => {
     forget(data);
@@ -224,40 +171,14 @@ export function RunSetup({ tab, collection, isVisible, onStarted }: RunSetupProp
             dispatch({ type: 'change', patch: { failsOnErrorStatus: event.target.checked } })
           }
         />
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              icon={<FileSpreadsheet size={13} />}
-              disabled={isBusy}
-              onClick={() => void pickData()}
-            >
-              {data ? 'Choose another file…' : 'Choose a data file…'}
-            </Button>
-            {data && (
-              <>
-                <span className="text-text-secondary min-w-0 truncate text-xs">{data.name}</span>
-                <Button
-                  variant="icon"
-                  size="sm"
-                  title="Run without the file"
-                  aria-label="Run without the file"
-                  disabled={isBusy}
-                  onClick={removeData}
-                >
-                  <X size={13} />
-                </Button>
-              </>
-            )}
-          </div>
-          {data ? (
-            <DataPreview data={data} notes={notes} />
-          ) : (
-            <p className="text-text-muted m-0 text-xs">
-              CSV or JSON with a row for each iteration, whose columns are variables.
-            </p>
-          )}
-        </div>
+        <RunDataSection
+          data={data}
+          notes={notes}
+          isBusy={isBusy}
+          onPickFile={() => void takeData(httpApi.pickRunData)}
+          onAsk={query => void takeData(() => httpApi.queryRunData(query))}
+          onRemove={removeData}
+        />
         {(problem ?? error) !== undefined && (
           <p role="alert" className="text-status-error m-0 text-xs">
             {problem ?? error}

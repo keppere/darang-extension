@@ -17,7 +17,7 @@ export class KeptRows {
 
   get(dataId: string): RunRows {
     const rows = this.kept.get(dataId);
-    if (!rows) throw new Error('The data is no longer there. Choose the file again.');
+    if (!rows) throw new Error('The data is no longer there. Choose it again.');
     return rows;
   }
 

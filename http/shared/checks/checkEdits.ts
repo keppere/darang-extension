@@ -17,6 +17,17 @@ export function withKind(check: KnownCheck, kind: CheckKind): KnownCheck {
       return { id, enabled, kind, name: 'Content-Type', operator: 'exists', expected: '' };
     case 'body':
       return { id, enabled, kind, path: '$.', operator: 'exists', expected: '' };
+    case 'database':
+      return {
+        id,
+        enabled,
+        kind,
+        connectionId: '',
+        query: { text: '' },
+        measure: 'row-count',
+        operator: 'equals',
+        expected: '1'
+      };
     default:
       return kind satisfies never;
   }

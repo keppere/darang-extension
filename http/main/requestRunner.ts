@@ -2,7 +2,11 @@ import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
 import { clamp } from '@shared/utils/math';
 import { placeOfSignature } from '../shared/signing';
 import type { HttpRequestTemplate } from '../shared/collection.types';
-import type { HttpEnvironment, SecretValue } from '../shared/environment';
+import {
+  environmentSecretValues,
+  type HttpEnvironment,
+  type SecretValue
+} from '../shared/environment';
 import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
 import { fillProblemText } from '../shared/fillProblemText';
 import { maskHeader } from '../shared/headers';
@@ -26,9 +30,10 @@ import type {
   ShownHeader
 } from '../shared/send.types';
 import { tokenSignInOf } from '../shared/signIn';
-import { createVariableScope } from '../shared/variables';
+import { createVariableScope, type VariableScope } from '../shared/variables';
 import { prepareCaptures, prepareChecks } from '../shared/checks/prepareChecks';
 import type { CapturedValues } from './capturedValues';
+import { withDatabaseChecks, type RunReadOnlyQuery } from './checks/databaseChecks';
 import { Conversations, type Turn } from './conversations';
 import type { EngineClient } from './engineClient';
 import type { FinalOutcome, OpenEnvironment, SendThroughEngine } from './exchange';
@@ -53,7 +58,9 @@ export interface RequestRunnerDeps {
   signIns: Pick<SignIns, 'accessToken'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
   history: RequestHistory;
-  captured: Pick<CapturedValues, 'valuesOf'>;
+  captured: Pick<CapturedValues, 'valuesOf' | 'secretsOf'>;
+  /** Asks a saved connection, for the checks that look into a database. */
+  runQuery: RunReadOnlyQuery;
   /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
   grantedFiles: {
     ofRequest(requestId: string): string[];
@@ -163,6 +170,36 @@ const withRefusedSignIn = (outcome: FinalOutcome): FinalOutcome =>
     ? { ...outcome, reply: { ...outcome.reply, isSignInRefused: true } }
     : outcome;
 
+type KeptValues = RequestRunnerDeps['captured'];
+
+function scopeOf(
+  kept: KeptValues,
+  opened: OpenEnvironment | undefined,
+  variables: HttpSendRequest['collectionVariables'],
+  inRun?: SendInRun
+): VariableScope {
+  return createVariableScope({
+    run: inRun?.row,
+    captured: opened && kept.valuesOf(opened.id),
+    environment: opened?.environment,
+    collection: { variables }
+  });
+}
+
+/** What a database may not get, and what is masked in what it says. */
+function secretsOf(
+  kept: KeptValues,
+  opened: OpenEnvironment | undefined,
+  more: readonly SecretValue[]
+) {
+  const ofEnvironment = opened ? environmentSecretValues(opened.environment) : [];
+  const captured = opened ? kept.secretsOf(opened.id) : [];
+  return {
+    secretNames: new Set(ofEnvironment.map(({ name }) => name.trim())),
+    secrets: [...ofEnvironment, ...captured, ...more]
+  };
+}
+
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   const sends = new Conversations<FinalOutcome>();
@@ -178,16 +215,10 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     const opened = inRun ? inRun.opened : await openSaved(environmentId);
     const environment = opened?.environment;
     const captured = opened && deps.captured.valuesOf(opened.id);
-    const scope = createVariableScope({
-      run: inRun?.row,
-      captured,
-      environment,
-      collection: { variables: collectionVariables }
-    });
     return {
       opened,
       captured,
-      scope,
+      scope: scopeOf(deps.captured, opened, collectionVariables, inRun),
       request: { ...request, auth: effectiveAuth(request.auth, environment) }
     };
   }
@@ -271,7 +302,18 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       turn
     );
     await recordEnd?.(outcome);
-    return signIn ? withRefusedSignIn(outcome) : outcome;
+    const checkedOutcome = await withDatabaseChecks(
+      outcome,
+      // Only for a user who looks: nobody agreed to a query of an unattended request.
+      (approve === undefined && sending.checks) || [],
+      () => ({
+        scope: scopeOf(deps.captured, opened, sending.collectionVariables, inRun),
+        ...secretsOf(deps.captured, opened, moreSecrets),
+        signal: turn.signal
+      }),
+      { runQuery: deps.runQuery, discard: deps.engine.discard }
+    );
+    return signIn ? withRefusedSignIn(checkedOutcome) : checkedOutcome;
   }
 
   return {

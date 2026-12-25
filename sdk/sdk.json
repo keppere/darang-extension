@@ -14,6 +14,7 @@
     "@host/main/localDatabase",
     "@host/main/log",
     "@host/main/privateEndpoint",
+    "@host/main/readOnlyQuery",
     "@host/main/sealedConnections",
     "@host/main/terminal",
     "@host/main/testing/adapters",

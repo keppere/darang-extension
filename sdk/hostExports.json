@@ -74,6 +74,7 @@
       "GENERIC_INSERT_SCRIPT",
       "getConnectionCapabilities",
       "getSqlSyntaxCapabilities",
+      "isQueriedInSql",
       "offersQueryModeChoice"
     ],
     "@host/renderer/dialogs": [
@@ -487,6 +488,9 @@
     ],
     "@host/main/privateEndpoint": [
       "privateEndpoint"
+    ],
+    "@host/main/readOnlyQuery": [
+      "runReadOnlyQuery"
     ],
     "@host/main/sealedConnections": [
       "SealedConnectionStore",

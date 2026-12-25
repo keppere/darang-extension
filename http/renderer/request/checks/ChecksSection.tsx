@@ -18,13 +18,15 @@ import { MAX_CHECKS } from '@ext/http/shared/checks/prepareChecks';
 import { BODY_OPERATORS, HEADER_OPERATORS, STATUS_OPERATORS } from '@ext/http/shared/replyEntries';
 import { Button, Input, Select } from '@host/renderer/ui';
 import { variablesTitle, type VariableHint } from '../variableMarks';
+import { DatabaseMeasureFields, DatabaseQueryFields } from './DatabaseCheckFields';
 import { EntryRow } from './EntryRow';
 
 const KINDS: { value: CheckKind; label: string }[] = [
   { value: 'status', label: 'Status' },
   { value: 'time', label: 'Time' },
   { value: 'header', label: 'Header' },
-  { value: 'body', label: 'JSON body' }
+  { value: 'body', label: 'JSON body' },
+  { value: 'database', label: 'Database' }
 ];
 
 const optionsOf = <T extends string>(operators: readonly T[], texts: Record<T, string>) =>
@@ -91,6 +93,8 @@ function Operator({ check, what, onChange }: FieldProps) {
           }}
         />
       );
+    case 'database':
+      return <DatabaseMeasureFields check={check} onChange={onChange} />;
     default:
       return check satisfies never;
   }
@@ -162,6 +166,7 @@ function CheckRow({ check, onChange, onRemove, hintOf }: CheckRowProps) {
           ? 'This is saved in the collection as plain text. Make it a secret of the environment, and use {{name}} here.'
           : undefined
       }
+      below={check.kind === 'database' && <DatabaseQueryFields check={check} onChange={onChange} />}
     >
       <Select
         size="sm"

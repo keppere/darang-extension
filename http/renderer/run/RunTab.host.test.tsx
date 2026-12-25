@@ -16,6 +16,7 @@ const { api, dialogs } = vi.hoisted(() => ({
   api: {
     listEnvironments: vi.fn(),
     pickRunData: vi.fn(),
+    queryRunData: vi.fn(),
     forgetRunData: vi.fn(async () => {}),
     startRun: vi.fn(),
     readRun: vi.fn(),
@@ -27,6 +28,14 @@ const { api, dialogs } = vi.hoisted(() => ({
     exportRun: vi.fn()
   },
   dialogs: { alert: vi.fn(), confirm: vi.fn() }
+}));
+vi.mock('../database/QueryFields', () => ({
+  QueryFields: ({ query, onChange }: Parameters<typeof QueryFields>[0]) => (
+    <textarea
+      aria-label="Query"
+      onChange={({ target }) => onChange({ ...query, connectionId: 'db', sql: target.value })}
+    />
+  )
 }));
 vi.mock('../http.api', () => ({ httpApi: api }));
 vi.mock('@host/renderer/uiState', async importOriginal => ({
@@ -46,6 +55,7 @@ vi.mock('@host/renderer/ui', async importOriginal => ({
 }));
 
 import type * as HostUi from '@host/renderer/ui';
+import type { QueryFields } from '../database/QueryFields';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
 import { addFolder, addRequest, editRequest } from '@ext/http/shared/collectionEdits';
 import type { HttpRunPage } from '@ext/http/shared/run/run.types';
@@ -179,6 +189,36 @@ it('shows the rows of a file, and lets go of them with the tab', async () => {
   expect(api.forgetRunData).not.toHaveBeenCalled();
   unmount();
   await waitFor(() => expect(api.forgetRunData).toHaveBeenCalledWith('d1'));
+});
+
+it('runs once for each row of a query, and asks first when that changes data', async () => {
+  setEnvironment('staging');
+  api.queryRunData.mockResolvedValue({
+    dataId: 'q1',
+    name: 'Database query',
+    isFromQuery: true,
+    columns: ['name'],
+    rowCount: 300,
+    firstRows: [['ann']]
+  });
+  dialogs.confirm.mockResolvedValue(false);
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Use a database query…' }));
+  fireEvent.change(screen.getByLabelText('Query'), {
+    target: { value: 'SELECT name FROM people' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Get the rows' }));
+  await screen.findByTestId('http-run-data');
+  expect(api.queryRunData).toHaveBeenCalledWith({
+    connectionId: 'db',
+    sql: 'SELECT name FROM people'
+  });
+  start();
+  await waitFor(() => expect(dialogs.confirm).toHaveBeenCalled());
+  expect(dialogs.confirm.mock.calls[0][0].message).toBe(
+    'The query found 300 rows, so this run sends up to 600 requests. 300 of them can change data there.'
+  );
+  expect(api.startRun).not.toHaveBeenCalled();
 });
 
 it('follows a run, filters what failed, and says why', async () => {

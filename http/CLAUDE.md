@@ -49,6 +49,9 @@ their tabs.
   captured value), `evaluateChecks.ts` (pure, for the engine now and a runner later), `captureValues.ts`, `replyJson.ts`.
   `main/engine/inspectReply.ts` runs them on the unmasked body, `main/capturedValues.ts` keeps what was captured.
   `renderer/request/checks/` edits them, `renderer/response/ChecksPanel.tsx` shows the results.
+  A check that asks a database is made in main instead, once the reply is there: `main/checks/databaseChecks.ts` asks,
+  `shared/checks/databaseFinding.ts` compares. `main/run/queryRows.ts` gets the rows of a run from a query. Both go through
+  `@host/main/readOnlyQuery`, and `renderer/database/QueryFields.tsx` edits both.
 - `shared/run/` is a run of a folder or a collection: `runPlan.ts` (which requests, in which order), `dataFile.ts` (a file as rows),
   `runLimits.ts`, `verdict.ts` (what failed), `exportRun.ts` (JSON and JUnit XML). `main/run/collectionRun.ts` is one run and its report,
   `runDesk.ts` all of them, `runRows.ts` the rows that wait, `runApprovals.ts` what the user allowed for one run. `renderer/run/` is its
@@ -144,6 +147,10 @@ their tabs.
 - **Checks run in the engine, on the body as it came, and their results are for the window:** masked, then cut, never with the length of a
   secret. What could not be looked at has failed: an unknown kind, a body that is cut, a variable without a value. A pattern comes from
   the collection, so it runs under `node:vm` with a time limit (`matchPattern.ts`).
+- **A database gets values as bound parameters only, and no secret of the environment**, not through a variable that holds one either: a
+  database logs what it is asked. A captured value may go there. `{{name}}` in the text of a query is refused, not filled in.
+- A database check has the variables as they are after the reply. It is made for a send of the user's and in a run, never for an
+  unattended send: nobody agreed to it there.
 - **A captured value is treated like a secret.** Its kind in the scope is `captured`, and what is made from it is a `MarkedText`. The engine
   learns it before the body can be read, so the reply it came with is masked too. `exchange.ts` is the one place that takes the values out
   of an outcome. Every scope in main gets them (`CapturedValues.valuesOf`), and everything that masks (`secretsOf`).

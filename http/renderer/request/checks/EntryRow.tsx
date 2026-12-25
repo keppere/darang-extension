@@ -12,6 +12,8 @@ interface EntryRowProps {
   problem?: string;
   note?: string;
   testId: string;
+  /** What does not fit in the row, under it. */
+  below?: ReactNode;
   children: ReactNode;
 }
 
@@ -24,6 +26,7 @@ export function EntryRow({
   problem,
   note,
   testId,
+  below,
   children
 }: EntryRowProps) {
   return (
@@ -49,6 +52,7 @@ export function EntryRow({
           <Trash2 size={13} />
         </Button>
       </div>
+      {below}
       {problem !== undefined && <p className="text-error pl-7 text-xs">{problem}</p>}
       {note !== undefined && <p className="text-warning-text pl-7 text-xs">{note}</p>}
     </li>

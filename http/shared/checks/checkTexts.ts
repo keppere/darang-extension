@@ -1,4 +1,10 @@
-import type { BodyOperator, HeaderOperator, KnownCheck, StatusOperator } from '../collection.types';
+import type {
+  BodyOperator,
+  DatabaseOperator,
+  HeaderOperator,
+  KnownCheck,
+  StatusOperator
+} from '../collection.types';
 import { isCredentialHeader } from '../headers';
 import { isCredentialName } from '../transfer/credentialNames';
 import { hasLiteralText } from '../variables';
@@ -26,6 +32,14 @@ export const BODY_OPERATOR_TEXTS: Record<BodyOperator, string> = {
   length: 'has the length'
 };
 
+export const DATABASE_OPERATOR_TEXTS: Record<DatabaseOperator, string> = {
+  equals: 'is',
+  'not-equals': 'is not',
+  greater: 'is greater than',
+  less: 'is less than',
+  contains: 'contains'
+};
+
 /** What a check looks at. */
 export function checkSubject(check: KnownCheck): string {
   switch (check.kind) {
@@ -37,6 +51,8 @@ export function checkSubject(check: KnownCheck): string {
       return `Header ${check.name.trim() || '(no name)'}`;
     case 'body':
       return check.path.trim() || '(no path)';
+    case 'database':
+      return check.measure === 'row-count' ? 'Rows in the database' : 'Value in the database';
     default:
       return check satisfies never;
   }
@@ -55,6 +71,10 @@ export function checkDemand(check: KnownCheck, expected: string): string {
         check.kind === 'header' ? HEADER_OPERATOR_TEXTS : BODY_OPERATOR_TEXTS;
       const operator = texts[check.operator];
       return check.operator === 'exists' ? operator : `${operator} ${expected}`;
+    }
+    case 'database': {
+      const demand = `${DATABASE_OPERATOR_TEXTS[check.operator]} ${expected}`;
+      return check.waitMs ? `${demand} within ${check.waitMs / 1000} s` : demand;
     }
     default:
       return check satisfies never;
