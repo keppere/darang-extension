@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ThresholdStep } from '@shared/types/query.types';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Combobox, Input } from '@host/renderer/ui';
@@ -20,6 +21,48 @@ const NEW_STEP_COLORS = [
 ];
 
 /**
+ * A step's value, typed freely: the text stays as typed (an empty or half-typed number is kept here, not in the step),
+ * and the list is sorted only when the field loses focus, so the row being typed in never moves under the cursor.
+ */
+function StepValueInput({
+  value,
+  onValue,
+  onDone
+}: {
+  value: number;
+  onValue: (value: number) => void;
+  onDone: () => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [shown, setShown] = useState(value);
+  // A value changed from outside (another row's removal, an undo) replaces the text.
+  if (shown !== value && parseFloat(text) !== value) {
+    setShown(value);
+    setText(String(value));
+  }
+  return (
+    <Input
+      type="number"
+      aria-label="Step value"
+      value={text}
+      onChange={e => {
+        setText(e.target.value);
+        const n = parseFloat(e.target.value);
+        if (!isNaN(n)) {
+          setShown(n);
+          onValue(n);
+        }
+      }}
+      onBlur={() => {
+        setText(String(value));
+        onDone();
+      }}
+      className="h-6! w-20! py-0.5! text-[11px]!"
+    />
+  );
+}
+
+/**
  * Threshold steps: a base color for everything below the first step, then a color from each value up.
  * Steps are kept in ascending order; any step but the base can be removed, and a new one goes above the highest.
  */
@@ -29,18 +72,22 @@ export function ThresholdStepsEditor({
   steps,
   setSteps
 }: ThresholdStepsEditorProps) {
-  const sorted = sortedThresholdSteps(steps);
-  const hasBase = sorted.some(s => s.value === null);
+  // Rows keep the stored order while a value is typed; a step is put in its place when its field loses focus.
+  const hasBase = steps.some(s => s.value === null);
 
   const update = (index: number, patch: Partial<ThresholdStep>) =>
-    setSteps(sortedThresholdSteps(sorted.map((x, i) => (i === index ? { ...x, ...patch } : x))));
+    setSteps(steps.map((x, i) => (i === index ? { ...x, ...patch } : x)));
+  const sortSteps = () => {
+    const sorted = sortedThresholdSteps(steps);
+    if (sorted.some((s, i) => s !== steps[i])) setSteps(sorted);
+  };
 
   const addStep = () => {
-    const values = sorted.map(s => s.value).filter((v): v is number => v !== null);
+    const values = steps.map(s => s.value).filter((v): v is number => v !== null);
     const next = values.length > 0 ? Math.max(...values) + 10 : 80;
     const color = NEW_STEP_COLORS[values.length % NEW_STEP_COLORS.length];
     const base: ThresholdStep[] = hasBase ? [] : [{ value: null, color: 'var(--color-success)' }];
-    setSteps(sortedThresholdSteps([...base, ...sorted, { value: next, color }]));
+    setSteps(sortedThresholdSteps([...base, ...steps, { value: next, color }]));
   };
 
   return (
@@ -57,7 +104,7 @@ export function ThresholdStepsEditor({
         />
       </div>
 
-      {sorted.map((step, sIdx) => {
+      {steps.map((step, sIdx) => {
         const hexColor = resolveCssColorHex(step.color || 'var(--color-accent)');
         return (
           <div key={sIdx} className="flex items-center justify-between gap-2 text-xs">
@@ -75,15 +122,10 @@ export function ThresholdStepsEditor({
             </div>
             {step.value !== null && (
               <div className="flex items-center gap-1">
-                <Input
-                  type="number"
-                  aria-label="Step value"
-                  value={String(step.value)}
-                  onChange={e => {
-                    const val = parseFloat(e.target.value);
-                    if (!isNaN(val)) update(sIdx, { value: val });
-                  }}
-                  className="h-6! w-20! py-0.5! text-[11px]!"
+                <StepValueInput
+                  value={step.value}
+                  onValue={n => update(sIdx, { value: n })}
+                  onDone={sortSteps}
                 />
                 <Button
                   type="button"
@@ -93,7 +135,7 @@ export function ThresholdStepsEditor({
                   title="Remove step"
                   aria-label="Remove step"
                   icon={<Trash2 size={12} />}
-                  onClick={() => setSteps(sorted.filter((_, i) => i !== sIdx))}
+                  onClick={() => setSteps(steps.filter((_, i) => i !== sIdx))}
                 />
               </div>
             )}

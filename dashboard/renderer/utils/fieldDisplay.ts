@@ -263,3 +263,35 @@ export function valueExtent(
   if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
   return { min, max };
 }
+
+/**
+ * The extent of stacked columns: per row, the positive values add up toward the top and the negative ones toward the
+ * bottom, as a stacked chart draws them. Widened by explicit bounds; null when there are no numbers.
+ */
+export function stackedExtent(
+  rows: readonly Record<string, unknown>[],
+  columns: readonly string[],
+  bounds?: { min?: number; max?: number }
+): { min: number; max: number } | null {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const r of rows) {
+    let up = 0;
+    let down = 0;
+    let any = false;
+    for (const col of columns) {
+      const n = toNumberOrNull(r[col]);
+      if (n === null) continue;
+      any = true;
+      if (n >= 0) up += n;
+      else down += n;
+    }
+    if (!any) continue;
+    if (down < min) min = down;
+    if (up > max) max = up;
+  }
+  if (bounds?.min !== undefined) min = bounds.min;
+  if (bounds?.max !== undefined) max = bounds.max;
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  return { min, max };
+}

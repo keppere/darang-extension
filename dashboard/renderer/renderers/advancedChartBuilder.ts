@@ -16,17 +16,27 @@ function nameWords(name: string): string[] {
 }
 
 /**
- * The column a candlestick reads a price from: the one the user picked, else the first whose name holds one of the
- * words (whole words, so "flow" is not a low and "disclosed" is not a close), else the column at the fallback index.
+ * The column a candlestick reads a price from: the one the user picked; else, leaving out the x column, the first whose
+ * whole name is one of the words ("open", "Open"); else the first whose name holds one of them as a word (whole words,
+ * so "flow" is not a low and "disclosed" is not a close); else the column at the fallback index.
  */
-function candleColumn(
+export function candleColumn(
   names: readonly string[],
   picked: string | undefined,
   words: readonly string[],
-  fallbackIndex: number
+  fallbackIndex: number,
+  xCol = ''
 ): string {
   if (picked && names.includes(picked)) return picked;
-  return names.find(n => nameWords(n).some(w => words.includes(w))) ?? names[fallbackIndex] ?? '';
+  const candidates = names.filter(n => n !== xCol);
+  const exact = candidates.find(n => {
+    const nw = nameWords(n);
+    return nw.length === 1 && words.includes(nw[0]);
+  });
+  if (exact) return exact;
+  return (
+    candidates.find(n => nameWords(n).some(w => words.includes(w))) ?? names[fallbackIndex] ?? ''
+  );
 }
 
 // ── Heatmap color scheme presets ─────────────────────────────────────────────
@@ -253,11 +263,17 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
   if (effectiveType === 'candlestick') {
     const names = fields.map(f => f.name);
     const xCol = xAxisColumn || (names[0] ?? '');
-    const openCol = candleColumn(names, options?.candleOpenColumn, ['open', 'o'], 1);
-    const closeCol = candleColumn(names, options?.candleCloseColumn, ['close', 'c'], 2);
-    const lowCol = candleColumn(names, options?.candleLowColumn, ['low', 'min', 'l'], 3);
-    const highCol = candleColumn(names, options?.candleHighColumn, ['high', 'max', 'h'], 4);
-    const volumeCol = candleColumn(names, options?.candleVolumeColumn, ['volume', 'vol', 'v'], -1);
+    const openCol = candleColumn(names, options?.candleOpenColumn, ['open', 'o'], 1, xCol);
+    const closeCol = candleColumn(names, options?.candleCloseColumn, ['close', 'c'], 2, xCol);
+    const lowCol = candleColumn(names, options?.candleLowColumn, ['low', 'min', 'l'], 3, xCol);
+    const highCol = candleColumn(names, options?.candleHighColumn, ['high', 'max', 'h'], 4, xCol);
+    const volumeCol = candleColumn(
+      names,
+      options?.candleVolumeColumn,
+      ['volume', 'vol', 'v'],
+      -1,
+      xCol
+    );
     const showVolume = !!options?.candleShowVolume && volumeCol !== '';
 
     // ── User-configurable candle colors ──

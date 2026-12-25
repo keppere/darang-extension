@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { DashboardWidgetOptions } from '@shared/types/query.types';
 import { Checkbox, Combobox, Input } from '@host/renderer/ui';
 import { AccordionSection } from '../AccordionSection';
@@ -10,14 +11,48 @@ interface TimelineOptionsSectionProps {
   setOptions: (opts: DashboardWidgetOptions) => void;
 }
 
-/** A share from 10 to 100 %, typed as a percent and stored as 0.1 to 1. */
-function percentInput(value: number | undefined, fallback: number): string {
-  return String(Math.round((value ?? fallback) * 100));
-}
-
-function percentValue(text: string): number | undefined {
-  const n = parseInt(text);
-  return isNaN(n) ? undefined : Math.max(10, Math.min(100, n)) / 100;
+/**
+ * A share from 10 to 100 %, typed as a percent and stored as 0.1 to 1. The text stays as typed and is only clamped when
+ * the field loses focus, so "50" can be typed through "5" (the chart clamps whatever is stored meanwhile).
+ */
+function PercentInput({
+  label,
+  value,
+  fallback,
+  onChange
+}: {
+  label: string;
+  value: number | undefined;
+  fallback: number;
+  onChange: (share: number | undefined) => void;
+}) {
+  const [text, setText] = useState(String(Math.round((value ?? fallback) * 100)));
+  return (
+    <Input
+      label={label}
+      type="number"
+      min="10"
+      max="100"
+      value={text}
+      onChange={e => {
+        setText(e.target.value);
+        const n = parseInt(e.target.value);
+        onChange(isNaN(n) ? undefined : n / 100);
+      }}
+      onBlur={() => {
+        const n = parseInt(text);
+        if (isNaN(n)) {
+          // An emptied field goes back to the default.
+          setText(String(Math.round(fallback * 100)));
+          onChange(undefined);
+          return;
+        }
+        const pct = Math.max(10, Math.min(100, n));
+        setText(String(pct));
+        onChange(pct / 100);
+      }}
+    />
+  );
 }
 
 /** Options of the state timeline and status history charts. */
@@ -71,22 +106,18 @@ export function TimelineOptionsSection({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Input
+        <PercentInput
           label="Row height (%)"
-          type="number"
-          min="10"
-          max="100"
-          value={percentInput(options.timelineRowHeight, 0.9)}
-          onChange={e => opt('timelineRowHeight', percentValue(e.target.value))}
+          value={options.timelineRowHeight}
+          fallback={0.9}
+          onChange={v => opt('timelineRowHeight', v)}
         />
         {!isTimeline && (
-          <Input
+          <PercentInput
             label="Column width (%)"
-            type="number"
-            min="10"
-            max="100"
-            value={percentInput(options.statusColumnWidth, 0.9)}
-            onChange={e => opt('statusColumnWidth', percentValue(e.target.value))}
+            value={options.statusColumnWidth}
+            fallback={0.9}
+            onChange={v => opt('statusColumnWidth', v)}
           />
         )}
       </div>

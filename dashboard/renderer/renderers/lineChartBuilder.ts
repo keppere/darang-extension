@@ -4,7 +4,7 @@ import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue, formatDateAxisLabel } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
 import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
-import { withThresholds } from './thresholdSeries';
+import { thresholdAxisBounds, withThresholds, type ThresholdScale } from './thresholdSeries';
 
 export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsOption {
   const {
@@ -31,6 +31,13 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
   const isTimeSeriesAxis = effectiveType === 'timeseries';
   const is100Percent = ['stackedarea100', 'stackedsteppedarea100'].includes(effectiveType);
 
+  const isStacked =
+    ['stackedarea', 'stackedarea100', 'stackedsteppedarea', 'stackedsteppedarea100'].includes(
+      effectiveType
+    ) || !!options?.stacked;
+  const thresholdScale: ThresholdScale = is100Percent ? 'percent' : isStacked ? 'stacked' : 'plain';
+  const stepBounds = thresholdAxisBounds(ctx, yCols, thresholdScale);
+
   const series = yCols.map((col, i) => {
     const color = getSeriesColor(col, i);
     return {
@@ -42,12 +49,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
       step: ['steppedarea', 'stackedsteppedarea', 'stackedsteppedarea100'].includes(effectiveType)
         ? ('start' as const)
         : undefined,
-      stack:
-        ['stackedarea', 'stackedarea100', 'stackedsteppedarea', 'stackedsteppedarea100'].includes(
-          effectiveType
-        ) || options?.stacked
-          ? 'total'
-          : undefined,
+      stack: isStacked ? 'total' : undefined,
       areaStyle:
         [
           'area',
@@ -98,7 +100,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
       })
     };
   });
-  const seriesWithThresholds = withThresholds(series, ctx, 'yAxis', yCols, is100Percent);
+  const seriesWithThresholds = withThresholds(series, ctx, 'yAxis', yCols, thresholdScale);
 
   return {
     ...baseOption,
@@ -160,8 +162,8 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
       nameTextStyle: axisTitleStyle(options),
       inverse: !!options?.vAxisInvert,
       splitNumber: options?.gridlineCount || undefined,
-      min: options?.min !== undefined ? options.min : undefined,
-      max: is100Percent ? 100 : options?.max !== undefined ? options.max : undefined,
+      min: options?.min !== undefined ? options.min : stepBounds.min,
+      max: is100Percent ? 100 : options?.max !== undefined ? options.max : stepBounds.max,
       axisLabel: {
         color: options?.textColor || 'var(--color-text-muted)',
         fontSize: 10,
@@ -204,6 +206,8 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
     yAxisColumns && yAxisColumns.length > 0
       ? yAxisColumns
       : [fields.find(f => f.name !== xCol)?.name || fields[0]?.name || ''];
+
+  const stepBounds = thresholdAxisBounds(ctx, yCols);
 
   const series = yCols.map((col, index) => {
     const comboType = index % 2 === 0 ? ('bar' as const) : ('line' as const);
@@ -260,8 +264,8 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
       nameTextStyle: axisTitleStyle(options),
       inverse: !!options?.vAxisInvert,
       splitNumber: options?.gridlineCount || undefined,
-      min: options?.min !== undefined ? options.min : undefined,
-      max: options?.max !== undefined ? options.max : undefined,
+      min: options?.min !== undefined ? options.min : stepBounds.min,
+      max: options?.max !== undefined ? options.max : stepBounds.max,
       axisLabel: {
         color: options?.textColor || 'var(--color-text-muted)',
         fontSize: 10,

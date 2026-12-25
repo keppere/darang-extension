@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildTimelineData, contrastText, timelineColumns } from './timelineData';
+import {
+  MAX_LEGEND_VALUES,
+  buildTimelineData,
+  contrastText,
+  escapeHtml,
+  timelineColumns
+} from './timelineData';
 import type { TimelineInput } from './timelineData';
 
 const base = (over: Partial<TimelineInput>): TimelineInput => ({
@@ -179,5 +185,45 @@ describe('contrastText', () => {
     expect(contrastText('#ffffff')).toBe('#111111');
     expect(contrastText('rgb(10, 20, 30)')).toBe('#ffffff');
     expect(contrastText(undefined)).toBe('#ffffff');
+  });
+});
+
+describe('buildTimelineData: legend', () => {
+  const lane = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ t: i, state: `s${i}` }));
+
+  it('lists each value once while there are few of them', () => {
+    const data = buildTimelineData(
+      base({
+        rows: [...lane(3), { t: 3, state: 's0' }],
+        fieldNames: ['t', 'state'],
+        xAxisColumn: 't'
+      }),
+      'state'
+    );
+    expect(data.legend.map(l => l.text)).toEqual(['s0', 's1', 's2']);
+  });
+
+  it('drops the legend when there are more values than it can show', () => {
+    const atCap = buildTimelineData(
+      base({ rows: lane(MAX_LEGEND_VALUES), fieldNames: ['t', 'state'], xAxisColumn: 't' }),
+      'state'
+    );
+    expect(atCap.legend).toHaveLength(MAX_LEGEND_VALUES);
+    const over = buildTimelineData(
+      base({ rows: lane(MAX_LEGEND_VALUES + 1), fieldNames: ['t', 'state'], xAxisColumn: 't' }),
+      'state'
+    );
+    expect(over.legend).toEqual([]);
+    expect(over.cells).toHaveLength(MAX_LEGEND_VALUES + 1);
+  });
+});
+
+describe('escapeHtml', () => {
+  it('turns markup into text', () => {
+    expect(escapeHtml('<img src=x onerror="alert(1)">')).toBe(
+      '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;'
+    );
+    expect(escapeHtml("Tom & Jerry's")).toBe('Tom &amp; Jerry&#39;s');
   });
 });

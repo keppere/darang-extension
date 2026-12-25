@@ -1,0 +1,213 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  const w = globalThis as unknown as { window?: Record<string, unknown> };
+  w.window = w.window ?? {};
+  const deepProxy: unknown = new Proxy(() => Promise.resolve({ success: true, data: null }), {
+    get: () => deepProxy,
+    apply: () => Promise.resolve({ success: true, data: null })
+  });
+  w.window.electron = deepProxy;
+});
+
+import type * as echarts from 'echarts';
+import type { ChartBuilderContext } from './types';
+import { buildBarChartOption } from './barChartBuilder';
+import { buildLineChartOption } from './lineChartBuilder';
+import { buildAdvancedChartOption, candleColumn } from './advancedChartBuilder';
+import { buildStateTimelineOption, buildStatusHistoryOption } from './timelineChartBuilder';
+
+function context(over: Partial<ChartBuilderContext>): ChartBuilderContext {
+  return {
+    title: 'Test',
+    effectiveType: 'line',
+    rows: [],
+    fields: [],
+    chartColors: ['#111111', '#222222'],
+    getSeriesColor: (_key, i) => (i % 2 === 0 ? '#111111' : '#222222'),
+    baseOption: { tooltip: { trigger: 'axis' }, legend: { show: true } },
+    ...over
+  };
+}
+
+type Series = {
+  data?: unknown[];
+  markLine?: { data?: unknown[] };
+  markArea?: { data?: unknown[] };
+};
+const seriesOf = (option: echarts.EChartsOption | null) => (option?.series ?? []) as Series[];
+const axisOf = (option: echarts.EChartsOption | null, key: 'xAxis' | 'yAxis') =>
+  option?.[key] as { min?: number; max?: number };
+
+const twoSeries = [
+  { x: 'a', p: 30, q: 40 },
+  { x: 'b', p: 20, q: 50 }
+];
+const twoFields = [{ name: 'x' }, { name: 'p' }, { name: 'q' }];
+
+describe('thresholds on axis charts', () => {
+  it('measures percentage steps against the stacked totals on a stacked chart', () => {
+    const option = buildBarChartOption(
+      context({
+        effectiveType: 'stackedcolumn',
+        rows: twoSeries,
+        fields: twoFields,
+        xAxisColumn: 'x',
+        yAxisColumns: ['p', 'q'],
+        options: { thresholdsStyle: 'line' },
+        fieldConfig: {
+          thresholds: {
+            mode: 'percentage',
+            steps: [
+              { value: null, color: 'green' },
+              { value: 50, color: 'red' }
+            ]
+          }
+        }
+      })
+    );
+    // Stacks reach 70 at most, so 50 % of the range 0 to 70 is 35, not 50 % of the biggest single value (25).
+    const line = seriesOf(option)[0].markLine?.data?.[0] as { yAxis?: number };
+    expect(line.yAxis).toBe(35);
+  });
+
+  it('extends the value axis so a step above the data is drawn', () => {
+    const option = buildLineChartOption(
+      context({
+        rows: twoSeries,
+        fields: twoFields,
+        xAxisColumn: 'x',
+        yAxisColumns: ['p'],
+        options: { thresholdsStyle: 'line' },
+        fieldConfig: {
+          thresholds: {
+            mode: 'absolute',
+            steps: [
+              { value: null, color: 'green' },
+              { value: 100, color: 'red' }
+            ]
+          }
+        }
+      })
+    );
+    expect(axisOf(option, 'yAxis').max).toBeGreaterThanOrEqual(100);
+  });
+
+  it('leaves the value axis alone when the user set a maximum or the steps are hidden', () => {
+    const thresholds = {
+      mode: 'absolute' as const,
+      steps: [
+        { value: null, color: 'green' },
+        { value: 100, color: 'red' }
+      ]
+    };
+    const base = { rows: twoSeries, fields: twoFields, xAxisColumn: 'x', yAxisColumns: ['p'] };
+    const userMax = buildLineChartOption(
+      context({
+        ...base,
+        options: { thresholdsStyle: 'line', max: 60 },
+        fieldConfig: { thresholds }
+      })
+    );
+    expect(axisOf(userMax, 'yAxis').max).toBe(60);
+    const hidden = buildLineChartOption(context({ ...base, fieldConfig: { thresholds } }));
+    expect(axisOf(hidden, 'yAxis').max).toBeUndefined();
+  });
+});
+
+describe('empty cells', () => {
+  it('draws no bar for an empty cell, also in a 100 % stack', () => {
+    const rows = [
+      { x: 'a', p: 30, q: null },
+      { x: 'b', p: '', q: 50 }
+    ];
+    const plain = buildBarChartOption(
+      context({
+        effectiveType: 'column',
+        rows,
+        fields: twoFields,
+        xAxisColumn: 'x',
+        yAxisColumns: ['p', 'q']
+      })
+    );
+    expect(seriesOf(plain).map(s => s.data)).toEqual([
+      [30, null],
+      [null, 50]
+    ]);
+    const full = buildBarChartOption(
+      context({
+        effectiveType: 'stackedcolumn100',
+        rows,
+        fields: twoFields,
+        xAxisColumn: 'x',
+        yAxisColumns: ['p', 'q']
+      })
+    );
+    expect(seriesOf(full).map(s => s.data)).toEqual([
+      [100, null],
+      [null, 100]
+    ]);
+  });
+});
+
+describe('candlestick columns', () => {
+  it('prefers an exact name and never takes the x column', () => {
+    const names = ['open_time', 'open', 'high', 'low', 'close'];
+    expect(candleColumn(names, undefined, ['open', 'o'], 1, 'open_time')).toBe('open');
+    expect(
+      candleColumn(['open_time', 'open_price', 'close'], undefined, ['open', 'o'], 1, 'open_time')
+    ).toBe('open_price');
+  });
+
+  it('reads the prices from the named columns when time comes first', () => {
+    const option = buildAdvancedChartOption(
+      context({
+        effectiveType: 'candlestick',
+        rows: [{ open_time: '2026-01-01', open: 1, high: 4, low: 0, close: 3 }],
+        fields: ['open_time', 'open', 'high', 'low', 'close'].map(name => ({ name })),
+        xAxisColumn: 'open_time'
+      })
+    );
+    const candles = seriesOf(option).find(s => Array.isArray(s.data?.[0]));
+    expect(candles?.data?.[0]).toEqual([1, 3, 0, 4]);
+  });
+});
+
+describe('timeline tooltips', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const rows = [
+    { t: 'a', [evil]: evil },
+    { t: 'b', [evil]: 'ok' }
+  ];
+  const ctx = context({
+    rows,
+    fields: [{ name: 't' }, { name: evil }],
+    xAxisColumn: 't',
+    yAxisColumns: [evil]
+  });
+  const tooltipText = (option: echarts.EChartsOption | null) => {
+    const formatter = (option?.tooltip as { formatter: (p: unknown) => string }).formatter;
+    return formatter({ value: [0, 0, 1, 0], marker: '' });
+  };
+
+  it('shows query text in a state timeline tooltip as text, not markup', () => {
+    const text = tooltipText(buildStateTimelineOption({ ...ctx, effectiveType: 'statetimeline' }));
+    expect(text).not.toContain('<img');
+    expect(text).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it('shows query text in a status history tooltip as text, not markup', () => {
+    const text = tooltipText(buildStatusHistoryOption({ ...ctx, effectiveType: 'statushistory' }));
+    expect(text).not.toContain('<img');
+    expect(text).toContain('&lt;img');
+  });
+
+  it('leaves the legend out when values are colored by threshold steps', () => {
+    const option = buildStateTimelineOption({
+      ...ctx,
+      effectiveType: 'statetimeline',
+      options: { timelineColorMode: 'thresholds' }
+    });
+    expect(seriesOf(option)).toHaveLength(1);
+  });
+});

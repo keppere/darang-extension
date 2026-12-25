@@ -754,7 +754,7 @@ export interface DashboardWidgetOptions {
    * filled regions, or as both lines and regions.
    */
   thresholdsStyle?: 'off' | 'line' | 'dashed' | 'area' | 'line+area';
-  /** Reduce the rows of the value column to one number (gauge). Default 'last'. */
+  /** Reduce the rows of the value column to one number (gauge). Default 'first'. */
   valueCalc?: 'last' | 'first' | 'mean' | 'min' | 'max' | 'sum' | 'count';
 
   // ── Scatter / XY chart options ─────────────────────────────

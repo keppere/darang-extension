@@ -3,7 +3,8 @@ import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
-import { withThresholds } from './thresholdSeries';
+import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
+import { thresholdAxisBounds, withThresholds, type ThresholdScale } from './thresholdSeries';
 
 export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOption | null {
   const {
@@ -109,6 +110,8 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
     ['stackedcolumn', 'stackedcolumn100', 'stackedbar', 'stackedbar100'].includes(effectiveType) ||
     !!options?.stacked;
   const is100Percent = ['stackedcolumn100', 'stackedbar100'].includes(effectiveType);
+  const thresholdScale: ThresholdScale = is100Percent ? 'percent' : isStacked ? 'stacked' : 'plain';
+  const stepBounds = thresholdAxisBounds(ctx, yCols, thresholdScale);
 
   // ── Show data labels on all bars when user enables it ──
   const showLabels = !!options?.showDataLabels;
@@ -140,11 +143,11 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
           : options?.textColor || 'var(--color-text-muted)'
       },
       data: rows.map(r => {
-        const yVal = Number(r[col]);
-        let finalY = isNaN(yVal) ? 0 : yVal;
+        // An empty or non-numeric cell draws no bar, never a bar of zero.
+        let finalY = toNumberOrNull(r[col]);
 
-        if (is100Percent) {
-          const rowSum = yCols.reduce((sum, c) => sum + Math.abs(Number(r[c]) || 0), 0);
+        if (is100Percent && finalY !== null) {
+          const rowSum = yCols.reduce((sum, c) => sum + Math.abs(toNumberOrNull(r[c]) ?? 0), 0);
           finalY = rowSum === 0 ? 0 : (finalY / rowSum) * 100;
         }
         return finalY;
@@ -173,8 +176,8 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
     type: options?.logScale ? ('log' as const) : ('value' as const),
     inverse: !!options?.vAxisInvert,
     splitNumber: options?.gridlineCount || undefined,
-    min: options?.min !== undefined ? options.min : undefined,
-    max: is100Percent ? 100 : options?.max !== undefined ? options.max : undefined,
+    min: options?.min !== undefined ? options.min : stepBounds.min,
+    max: is100Percent ? 100 : options?.max !== undefined ? options.max : stepBounds.max,
     axisLabel: {
       color: options?.textColor || 'var(--color-text-muted)',
       fontSize: 10,
@@ -211,6 +214,6 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
     ...baseOption,
     xAxis,
     yAxis,
-    series: withThresholds(series, ctx, isColumnLike ? 'yAxis' : 'xAxis', yCols, is100Percent)
+    series: withThresholds(series, ctx, isColumnLike ? 'yAxis' : 'xAxis', yCols, thresholdScale)
   };
 }

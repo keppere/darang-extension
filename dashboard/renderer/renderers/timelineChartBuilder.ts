@@ -5,6 +5,7 @@ import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
 import {
   buildTimelineData,
   contrastText,
+  escapeHtml,
   type TimelineData
 } from '@ext/dashboard/renderer/utils/timelineData';
 
@@ -85,8 +86,12 @@ function rectElement(
   } as echarts.CustomSeriesRenderItemReturn;
 }
 
-/** One empty series per value text, so the legend explains the colors (clicking it toggles nothing). */
-function legendSeries(data: TimelineData): echarts.SeriesOption[] {
+/**
+ * One empty series per value text, so the legend explains the colors (clicking it toggles nothing). None when colors
+ * come from threshold steps (a legend of every reading explains nothing) or there are too many values to list.
+ */
+function legendSeries(ctx: ChartBuilderContext, data: TimelineData): echarts.SeriesOption[] {
+  if (ctx.options?.timelineColorMode === 'thresholds') return [];
   return data.legend.map(l => ({
     name: l.text,
     type: 'bar' as const,
@@ -174,7 +179,8 @@ export function buildStateTimelineOption(ctx: ChartBuilderContext): echarts.ECha
       const c = data.cells[i];
       if (!c) return '';
       const to = isCategory && c.end >= data.positions.length ? '' : ` → ${positionText(c.end)}`;
-      return `${data.lanes[c.lane]}: <b>${c.text}</b><br/>${positionText(c.start)}${to}`;
+      // Every part is query text, and ECharts writes the tooltip as HTML.
+      return `${escapeHtml(data.lanes[c.lane] ?? '')}: <b>${escapeHtml(c.text)}</b><br/>${escapeHtml(positionText(c.start))}${escapeHtml(to)}`;
     }),
     legend: legendOption(ctx),
     xAxis: {
@@ -210,7 +216,7 @@ export function buildStateTimelineOption(ctx: ChartBuilderContext): echarts.ECha
           itemStyle: { color: c.color }
         }))
       },
-      ...legendSeries(data)
+      ...legendSeries(ctx, data)
     ]
   };
 }
@@ -248,7 +254,7 @@ export function buildStatusHistoryOption(ctx: ChartBuilderContext): echarts.ECha
     tooltip: itemTooltip(ctx, i => {
       const c = data.cells[i];
       if (!c) return '';
-      return `${data.lanes[c.lane]}: <b>${c.text}</b><br/>${data.positionLabels[c.column] ?? ''}`;
+      return `${escapeHtml(data.lanes[c.lane] ?? '')}: <b>${escapeHtml(c.text)}</b><br/>${escapeHtml(data.positionLabels[c.column] ?? '')}`;
     }),
     legend: legendOption(ctx),
     xAxis: {
@@ -275,7 +281,7 @@ export function buildStatusHistoryOption(ctx: ChartBuilderContext): echarts.ECha
           itemStyle: { color: c.color }
         }))
       },
-      ...legendSeries(data)
+      ...legendSeries(ctx, data)
     ]
   };
 }

@@ -31,9 +31,15 @@ export interface TimelineData {
   /** Label of each position (category axis and status history columns). */
   positionLabels: string[];
   cells: TimelineCell[];
-  /** The distinct value texts in order of first appearance, with their colors (for the legend). */
+  /**
+   * The distinct value texts in order of first appearance, with their colors (for the legend); empty when there are more
+   * than {@link MAX_LEGEND_VALUES}, since a legend that long explains nothing and costs a series per entry.
+   */
   legend: { text: string; color: string }[];
 }
+
+/** The most distinct values a timeline lists in its legend. */
+export const MAX_LEGEND_VALUES = 20;
 
 export interface TimelineInput {
   rows: readonly Record<string, unknown>[];
@@ -151,12 +157,20 @@ export function buildTimelineData(input: TimelineInput, mode: 'state' | 'status'
   const step = median(gaps) || (axis === 'time' ? 60_000 : 1);
 
   // ── Text and color of each value ──
-  const numbers = entries.map(e => toNumberOrNull(e.raw)).filter((n): n is number => n !== null);
-  const min = fieldConfig?.min ?? (numbers.length ? Math.min(...numbers) : 0);
-  const max = fieldConfig?.max ?? (numbers.length ? Math.max(...numbers) : 100);
+  // A loop, not Math.min(...numbers), which overflows the call stack on a large result.
+  let lowest = Infinity;
+  let highest = -Infinity;
+  for (const e of entries) {
+    const n = toNumberOrNull(e.raw);
+    if (n === null) continue;
+    if (n < lowest) lowest = n;
+    if (n > highest) highest = n;
+  }
+  const min = fieldConfig?.min ?? (Number.isFinite(lowest) ? lowest : 0);
+  const max = fieldConfig?.max ?? (Number.isFinite(highest) ? highest : 100);
   const byThresholds = options?.timelineColorMode === 'thresholds';
   const textOrder = new Map<string, number>();
-  const legend: { text: string; color: string }[] = [];
+  const legendColors = new Map<string, string>();
 
   const describe = (raw: unknown): { text: string; color: string } | null => {
     const mapped = applyValueMappings(raw, mappings);
@@ -170,14 +184,18 @@ export function buildTimelineData(input: TimelineInput, mode: 'state' | 'status'
         ? thresholdColorFor(n, fieldConfig?.thresholds, min, max)
         : undefined) ??
       input.paletteColor(text, textOrder.get(text) ?? 0);
-    if (!legend.some(l => l.text === text)) legend.push({ text, color });
+    if (!legendColors.has(text) && legendColors.size <= MAX_LEGEND_VALUES) {
+      legendColors.set(text, color);
+    }
     return { text, color };
   };
 
   const cells: TimelineCell[] = [];
   const merge = mode === 'state' && options?.timelineMergeValues !== false;
+  const byLane: (typeof entries)[] = lanes.map(() => []);
+  for (const e of entries) byLane[e.lane]?.push(e);
   for (let lane = 0; lane < lanes.length; lane++) {
-    const laneEntries = entries.filter(e => e.lane === lane).sort((a, b) => a.pos - b.pos);
+    const laneEntries = byLane[lane].sort((a, b) => a.pos - b.pos);
     laneEntries.forEach((e, i) => {
       const shown = describe(e.raw);
       if (!shown) return;
@@ -213,8 +231,21 @@ export function buildTimelineData(input: TimelineInput, mode: 'state' | 'status'
     positions,
     positionLabels: positions.map(p => positionLabel.get(p) ?? String(p)),
     cells,
-    legend
+    legend:
+      legendColors.size > MAX_LEGEND_VALUES
+        ? []
+        : Array.from(legendColors, ([text, color]) => ({ text, color }))
   };
+}
+
+/** Text from a query, made safe to put in the HTML of a tooltip. */
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /** Black or white text, whichever reads better on a concrete `#rrggbb` or `rgb()` fill. */
