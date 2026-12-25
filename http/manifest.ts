@@ -1,0 +1,22 @@
+import type { ExtensionManifest } from '@host/shared/extension';
+import { HTTP_CONNECTION_KIND } from './shared/environmentSummary';
+
+export const manifest: ExtensionManifest = {
+  id: 'http',
+  label: 'HTTP client',
+  description:
+    'Send HTTP requests: collections saved with your workspace, and environments with secrets.',
+  version: '1.0.0',
+  // Keeps startup: saved environments are listed on Home and in the sidebar at boot.
+  activation: ['startup'],
+  ipc: { prefixes: ['http:'] },
+  connectionKinds: [
+    {
+      id: HTTP_CONNECTION_KIND,
+      label: 'HTTP environment',
+      blurb: 'Base URL, variables & secrets',
+      family: 'remote',
+      order: 30
+    }
+  ]
+};

@@ -1,0 +1,50 @@
+import type { DbEnvironment } from '@shared/types/connection.types';
+import type { HttpVariable } from './collection.types';
+import type { HttpSecret } from './environment';
+
+export const HTTP_CONNECTION_KIND = 'http';
+
+export type ProjectLink = { id: string; name: string };
+
+/** A secret as the window knows it. Its value stays in main. */
+export type HttpSecretName = Pick<HttpSecret, 'id' | 'name'>;
+
+/** A saved environment as the window sees it: everything it may show, and no secret value. */
+export interface HttpEnvironmentSummary {
+  id: string;
+  name: string;
+  projects: ProjectLink[];
+  /** The tag every connection has. Untagged counts as development. */
+  environment?: DbEnvironment;
+  color?: string;
+  baseUrl: string;
+  variables: HttpVariable[];
+  secrets: HttpSecretName[];
+  allowedOrigins: string[];
+  /** Why it cannot be used or saved: the master key does not open it, or this version cannot read what it holds. */
+  problem?: 'locked' | 'unreadable';
+}
+
+/** A new secret, or a change to a saved one. Without `value`, a saved secret keeps the one it has. */
+export interface HttpSecretChange extends HttpSecretName {
+  value?: string;
+}
+
+/**
+ * What the connection dialog saves. Secrets are changed one by one, so one that arrived from another device while the
+ * dialog was open is not lost.
+ */
+export interface HttpEnvironmentChange {
+  /** Absent for a new environment. */
+  id?: string;
+  name: string;
+  environment: DbEnvironment;
+  color?: string;
+  /** Only for a new environment; `http:env-set-projects` changes them later. */
+  projects?: ProjectLink[];
+  baseUrl: string;
+  variables: HttpVariable[];
+  allowedOrigins: string[];
+  secrets: HttpSecretChange[];
+  removedSecretIds: string[];
+}
