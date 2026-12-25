@@ -17,26 +17,30 @@ export const httpMain = defineMainExtension({
       { listEnvironments },
       { openHttpAccess },
       { httpTools, HTTP_PROMPT_HINT },
-      { registerFolderHandlers }
+      { registerFolderHandlers },
+      { registerMockHandlers }
     ] = await Promise.all([
       import('./handlers'),
       import('./mainEngine'),
       import('./environmentStore'),
       import('./ai/httpAccess'),
       import('./ai/httpTools'),
-      import('./folder/folderHandlers')
+      import('./folder/folderHandlers'),
+      import('./mock/mockHandlers')
     ]);
     const engine = createMainEngine(ctx);
     const { cancelAll, runner } = registerHttpHandlers(ctx.ipc, engine, () =>
       ctx.workers.fork('http-scripts-worker')
     );
     registerFolderHandlers(ctx.ipc, engine);
+    const mocks = registerMockHandlers(ctx.ipc, () => ctx.workers.fork('http-mock-worker'));
     ctx.ai.registerAccess('http', id =>
       openHttpAccess({ listEnvironments, runner, discard: engine.discard }, id)
     );
     ctx.ai.registerTools(httpTools, HTTP_PROMPT_HINT);
     ctx.sessions.onCloseAll(() => {
       cancelAll();
+      mocks.closeAll();
       engine.close();
     });
   }

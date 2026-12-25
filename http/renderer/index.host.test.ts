@@ -51,7 +51,8 @@ it('registers the connection kind, the collection document and the tabs that sho
     ['http-collection', true],
     ['http-request', true],
     ['http-history', true],
-    ['http-run', false]
+    ['http-run', false],
+    ['http-mock', true]
   ]);
   expect(documentKinds.mock.calls.map(([def]) => [def.id, def.tabKind])).toEqual([
     ['http-collection', 'http-collection']
@@ -59,6 +60,6 @@ it('registers the connection kind, the collection document and the tabs that sho
   // Saved in notebooks and dashboards.
   expect(notebookBlocks.mock.calls.map(([def]) => def.id)).toEqual(['request']);
   expect(widgetSources.mock.calls.map(([def]) => def.id)).toEqual(['request']);
-  expect(appEffects).toHaveBeenCalledTimes(5);
+  expect(appEffects).toHaveBeenCalledTimes(6);
   expect(launcherApps.mock.calls.map(([app]) => app.id)).toEqual(httpShared.launcherAppIds);
 });

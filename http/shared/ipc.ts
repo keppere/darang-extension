@@ -10,6 +10,7 @@ import type {
 } from './environmentSummary';
 import type { FolderLink, FolderPick, FolderPlan, FolderPlanRequest } from './folder/folder.types';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
+import type { MockSettings, MockStart, MockStatus } from './mock/mock.types';
 import type { HttpReplyTable } from './replyTable';
 import type {
   HttpAnswer,
@@ -198,6 +199,16 @@ declare module '@shared/types/ipc.types' {
     'http:folder-take': { req: { planId: string }; res: { name: string; content: string } };
     /** The window saved it as this collection, which is linked to the folder from now on. */
     'http:folder-taken': { req: { planId: string; collectionId: string }; res: void };
+    /**
+     * Serves the examples of a collection on this machine, and answers once it listens. It ends with the window that
+     * asked, and rejects with why it cannot listen.
+     */
+    'http:mock-start': { req: MockStart; res: void };
+    /** Changes what a running server answers. */
+    'http:mock-update': { req: MockSettings & { collectionId: string }; res: void };
+    /** Answers once the port is free. The log stays until the next start of the app. */
+    'http:mock-stop': { req: { collectionId: string }; res: void };
+    'http:mock-status': { req: { collectionId: string }; res: MockStatus };
   }
 }
 
@@ -206,5 +217,6 @@ declare module '@shared/types/ipc.events' {
     'http:history-changed': undefined;
     'http:captured-changed': undefined;
     'http:run-changed': { runId: string };
+    'http:mock-changed': { collectionId: string };
   }
 }

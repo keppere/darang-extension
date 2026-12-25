@@ -13,7 +13,8 @@ export const manifest: ExtensionManifest = {
   activation: ['startup'],
   workers: {
     'http-worker': 'main/http.worker.ts',
-    'http-scripts-worker': 'main/scripts/http-scripts.worker.ts'
+    'http-scripts-worker': 'main/scripts/http-scripts.worker.ts',
+    'http-mock-worker': 'main/mock/http-mock.worker.ts'
   },
   localTables: HTTP_LOCAL_TABLES,
   ipc: { prefixes: ['http:'] },

@@ -51,7 +51,8 @@ interface UrlPieces {
   fragment: string;
 }
 
-function cutUrl(url: string): UrlPieces {
+/** Cuts a URL template at its `?` and `#`, and not at those inside a reference. */
+export function cutUrl(url: string): UrlPieces {
   const shape = shapeOf(url);
   const hash = shape.indexOf('#');
   const end = hash === -1 ? url.length : hash;
@@ -63,7 +64,7 @@ function cutUrl(url: string): UrlPieces {
   };
 }
 
-function cutPairs(query: string): string[] {
+export function cutPairs(query: string): string[] {
   const shape = shapeOf(query);
   const pieces: string[] = [];
   let start = 0;

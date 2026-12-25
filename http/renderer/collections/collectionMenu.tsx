@@ -1,9 +1,20 @@
-import { Copy, ExternalLink, FolderPlus, Pencil, Play, Plus, Settings, Trash2 } from 'lucide-react';
+import {
+  Copy,
+  ExternalLink,
+  FolderPlus,
+  Pencil,
+  Play,
+  Plus,
+  Server,
+  Settings,
+  Trash2
+} from 'lucide-react';
 import type { MenuItem } from '@host/renderer/ui';
 import type { HttpItem } from '@ext/http/shared/collection.types';
 import { isRenamable } from '@ext/http/shared/collectionEdits';
 import { addItem, askToDelete, askToRename, duplicate, shift } from './collectionActions';
 import { openRequestTab } from './collectionTabs';
+import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { collectionTransferItems, requestCopyItems } from '../transfer/transferMenu';
 import { showSettings } from './collectionViews.store';
@@ -37,6 +48,11 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
   if (!item)
     return [
       running,
+      {
+        label: 'Mock Server',
+        icon: <Server size={13} />,
+        onClick: () => openMockTab(collectionId)
+      },
       { divider: true },
       ...adding,
       { divider: true },
