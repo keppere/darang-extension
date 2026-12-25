@@ -28,11 +28,20 @@ export function environmentToSave({
   secrets: readonly SecretValue[];
 }): EnvironmentToSave {
   const notes: string[] = [];
-  const secrets = givenSecrets.filter(({ name, value }) => value !== '' && isReferenceable(name));
-  const unusableSecrets = givenSecrets.filter(({ name }) => !isReferenceable(name));
-  if (unusableSecrets.length > 0) {
+  const namedSecrets = givenSecrets.map(({ name, value }) => ({ name: name.trim(), value }));
+  const usableSecrets = namedSecrets.filter(
+    ({ name, value }) => value !== '' && isReferenceable(name)
+  );
+  const secrets = [...new Map(usableSecrets.map(secret => [secret.name, secret])).values()];
+  if (namedSecrets.some(({ name }) => name === 'baseUrl')) {
+    notes.push('Left out the secret "baseUrl": Darang uses that name itself.');
+  }
+  const unusableSecrets = namedSecrets.filter(
+    ({ name }) => name !== 'baseUrl' && !isReferenceable(name)
+  ).length;
+  if (unusableSecrets > 0) {
     notes.push(
-      `Left out the secret ${unusableSecrets.map(({ name }) => `"${name}"`).join(', ')}: Darang uses that name itself.`
+      `Left out ${counted(unusableSecrets, 'secret', 'secrets')} without a name that can be used in {{…}}.`
     );
   }
   const secretNames = new Set(secrets.map(({ name }) => name));

@@ -9,12 +9,12 @@ import type { CurlExportResult, ExportNote } from './importResult';
 import { encodeTemplateQueryPart, splitUrlQueryAndFragment } from './textHelpers';
 
 /** Matches RFC 9110 header/method tokens; rejects `@file`, whitespace, colons and control bytes. */
-const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+export const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 /** Matches plain `type/subtype` media types so multipart `;type=` cannot inject extra attributes. */
 const PLAIN_MEDIA_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
 const GLOB_CHARS = /[{}[\]]/;
 
-function hasControlChar(value: string, allowTab = false): boolean {
+export function hasControlChar(value: string, allowTab = false): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
     if (allowTab && code === 9) continue;
@@ -32,7 +32,7 @@ export function quotePosix(value: string): string {
   return `'${safe.replaceAll("'", "'\\''")}'`;
 }
 
-function checkUrlScheme(url: string): string | undefined {
+export function checkUrlScheme(url: string): string | undefined {
   const trimmed = url.trim();
   const schemeWithSlashes = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(trimmed);
   if (schemeWithSlashes) {
@@ -57,7 +57,7 @@ function checkUrlScheme(url: string): string | undefined {
   return undefined;
 }
 
-function validateAuth(auth: HttpAuth | undefined): string | undefined {
+export function validateAuth(auth: HttpAuth | undefined): string | undefined {
   if (!auth) return undefined;
   switch (auth.kind) {
     case 'basic':
@@ -85,14 +85,14 @@ function validateAuth(auth: HttpAuth | undefined): string | undefined {
   }
 }
 
-function formatPlainDecimalSeconds(timeoutMs: number): string {
+export function formatPlainDecimalSeconds(timeoutMs: number): string {
   if (timeoutMs === 0) return '0';
   const seconds = timeoutMs / 1000;
   if (seconds >= 1e15) return BigInt(Math.trunc(seconds)).toString();
   return seconds.toFixed(9).replace(/\.?0+$/, '');
 }
 
-function plainMediaType(contentType: string | undefined): string | undefined {
+export function plainMediaType(contentType: string | undefined): string | undefined {
   if (!contentType) return undefined;
   const trimmed = contentType.trim();
   return PLAIN_MEDIA_TYPE.test(trimmed) ? trimmed : undefined;
@@ -108,7 +108,7 @@ function isSafeFormValue(value: string): boolean {
   );
 }
 
-function appendQueryParams(
+export function appendQueryParams(
   baseUrl: string,
   params: readonly HttpField[],
   extraQuery?: { name: string; value: string }
@@ -135,7 +135,7 @@ function appendQueryParams(
   return `${beforeQuery}?${combined}${fragment}`;
 }
 
-function hasEnabledContentType(headers: readonly HttpField[]): boolean {
+export function hasEnabledContentType(headers: readonly HttpField[]): boolean {
   return headers.some(
     header => header.enabled !== false && header.name.trim().toLowerCase() === 'content-type'
   );
@@ -173,7 +173,9 @@ function appendBodyArgs(
         );
       }
       return;
-    case 'multipart':
+    case 'multipart': {
+      const unknown = body.parts.filter(({ kind }) => kind === 'unsupported').length;
+      if (unknown > 0) notes.push({ kind: 'unsupported-parts-omitted', count: unknown });
       for (const part of body.parts) {
         if (part.kind === 'unsupported' || part.enabled === false) continue;
         const hasDeclaredType = part.contentType !== undefined && part.contentType.trim() !== '';
@@ -198,6 +200,7 @@ function appendBodyArgs(
         }
       }
       return;
+    }
     case 'file':
       if (!hasType && body.contentType) {
         if (isHeaderValue(body.contentType)) {
@@ -217,6 +220,17 @@ function appendBodyArgs(
 }
 
 /**
+ * Names the method only where cURL would choose another: `-X` also holds for the request after a redirect, so a POST would be
+ * posted again to the page it leads to, and `-X HEAD` waits for a body that never comes.
+ */
+function methodArgs(method: string, bodyArgs: readonly string[]): string[] {
+  const sendsData = bodyArgs.some(arg => arg.startsWith('--data') || arg.startsWith('-F '));
+  if (method === (sendsData ? 'POST' : 'GET')) return [];
+  if (method === 'HEAD' && !sendsData) return ['--head'];
+  return [`-X ${quotePosix(method)}`];
+}
+
+/**
  * Exports one Darang request as a POSIX-quoted cURL command, keeping secrets as `{{references}}`.
  * Does not refuse literal credentials: the caller prompts the user before exporting.
  */
@@ -232,14 +246,13 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
   const authError = validateAuth(request.auth);
   if (authError) return { ok: false, message: authError };
 
-  const args: string[] = [];
   const notes: ExportNote[] = [];
-  const hasBody = request.body !== undefined && request.body.kind !== 'unsupported';
-  if (method !== 'GET' || hasBody) {
-    args.push(`-X ${quotePosix(method)}`);
-  }
+  const bodyNotes: ExportNote[] = [];
+  const bodyArgs: string[] = [];
+  appendBodyArgs(request.body, request.headers, bodyArgs, bodyNotes);
 
-  if (request.settings?.followRedirects === true) args.push('-L');
+  const args = methodArgs(method, bodyArgs);
+  if (request.settings?.followRedirects !== false) args.push('-L');
   if (
     request.settings?.timeoutMs !== undefined &&
     Number.isFinite(request.settings.timeoutMs) &&
@@ -298,11 +311,14 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
     if (hasControlChar(header.value, true)) {
       return { ok: false, message: `Header "${name}" contains control characters.` };
     }
+    // cURL picks the boundary between the parts, and a typed content type would name another one.
+    if (request.body?.kind === 'multipart' && name.toLowerCase() === 'content-type') continue;
     const line = header.value === '' ? `${name};` : `${name}: ${header.value}`;
     args.push(`-H ${quotePosix(line)}`);
   }
 
-  appendBodyArgs(request.body, request.headers, args, notes);
+  args.push(...bodyArgs);
+  notes.push(...bodyNotes);
 
   const fullUrl = appendQueryParams(request.url, request.params, extraQuery);
   if (GLOB_CHARS.test(fullUrl)) args.push('--globoff');

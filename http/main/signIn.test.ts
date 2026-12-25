@@ -6,6 +6,7 @@ import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
 import type { OAuthToken } from '../shared/oauth';
 import type { HttpSignInOutcome, HttpSignInTarget } from '../shared/send.types';
 import { closeServers, serve, startEngine } from './engine/testing/engineHarness';
+import { CapturedValues } from './capturedValues';
 import { createExchange, createOriginMemory } from './exchange';
 import { createRequestRunner } from './requestRunner';
 import { createSignIns } from './signIn';
@@ -113,13 +114,16 @@ function start({ allowsProvider = true } = {}) {
   const openPage = vi.fn((page: string) => provider.visit(page));
   const rememberOrigin = createOriginMemory(allowOrigin, { debug() {} });
   const openEnvironment = async () => environment;
+  const captured = new CapturedValues(() => {});
   const sendThroughEngine = createExchange({
     engine: client,
     rememberOrigin,
-    userAgent: 'Darang/test'
+    userAgent: 'Darang/test',
+    captured
   });
   const signIns = createSignIns({
-    tokens: createTokens({ engine: client, sendThroughEngine, store }),
+    tokens: createTokens({ engine: client, sendThroughEngine, store, captured }),
+    captured,
     openEnvironment,
     problemsOf: () => [],
     rememberOrigin,
@@ -131,6 +135,7 @@ function start({ allowsProvider = true } = {}) {
     signIns,
     openEnvironment,
     history: { start: () => async () => {} },
+    captured,
     grantedFiles: { ofRequest: () => [], ofEnvironment: () => [] }
   });
   return { environment, store, allowOrigin, openPage, signIns, runner };
@@ -234,7 +239,12 @@ describe('signing in with the browser', () => {
     const signIn = () => signIns.start({ signInId: 'a', ...target() });
     const question = {
       kind: 'ask',
-      ask: { origin: provider.url, secrets: ['clientSecret', 'sign-in code'], canRemember: true }
+      ask: {
+        origin: provider.url,
+        secrets: ['clientSecret', 'sign-in code'],
+        isSignIn: true,
+        canRemember: true
+      }
     };
     expect(await signIn()).toMatchObject(question);
     expect(message(await signIns.answer({ sendId: 'a', isAllowed: false }))).toContain('Stopped');
@@ -337,6 +347,22 @@ describe('a request that signs in with OAuth 2.0', () => {
     );
     expect(JSON.stringify(outcomes)).not.toContain('token-1');
     expect(provider.asked).toHaveLength(1);
+  });
+
+  it('says that the server refused the token, and that a client has none before it asks', async () => {
+    const { runner, signIns } = start();
+    const url = await serve((_request, response) => {
+      response.statusCode = 401;
+      response.end();
+    });
+    const client = byClient();
+    expect(await signIns.status(client)).toMatchObject({ isSignedIn: false, renewsItself: true });
+    const { sending } = await echo();
+    const refused = sending('a', client);
+    await runner.send({ ...refused, request: { ...refused.request, url } });
+    const outcome = await runner.answer({ sendId: 'a', isAllowed: true });
+    expect(outcome).toMatchObject({ reply: { status: 401, isSignInRefused: true } });
+    expect(await signIns.status(client)).toMatchObject({ isSignedIn: true });
   });
 
   it('says that the user must sign in, and sends nothing', async () => {

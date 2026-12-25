@@ -11,6 +11,7 @@ describe('finding secrets in text we did not build', () => {
     ['raw', secret],
     ['percent-encoded', encodeURIComponent(secret)],
     ['percent-encoded in lower case', encodeURIComponent(secret).toLowerCase()],
+    ['percent-encoded twice', encodeURIComponent(encodeURIComponent(secret))],
     ['form-encoded', new URLSearchParams({ a: secret }).toString().slice(2)],
     ['in JSON', JSON.stringify(secret).slice(1, -1)],
     ['in JSON, ASCII only', JSON.stringify(secret).slice(1, -1).replace('ö', '\\u00F6')],
@@ -24,6 +25,16 @@ describe('finding secrets in text we did not build', () => {
     const value = 'a"🔑/b';
     expect(mask(JSON.stringify({ k: value }), value)).toBe('{"k":"••••"}');
     expect(mask('{"k":"a\\"\\ud83d\\uDD11\\/b"}', value)).toBe('{"k":"••••"}');
+  });
+
+  it('finds Base64 with a slash that JSON escapes', () => {
+    const value = '???>>>~~~';
+    const text = JSON.stringify({ k: Buffer.from(value).toString('base64') }).replaceAll(
+      '/',
+      '\\/'
+    );
+    expect(text).toContain('\\/');
+    expect(mask(text, value)).toBe('{"k":"••••"}');
   });
 
   it.each(['', 'u', 'us', 'usr'])('finds it in Base64 after %j', before => {

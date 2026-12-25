@@ -32,8 +32,8 @@ export function CredentialNote({ place, field, isInCollection }: CredentialNoteP
         {isInCollection
           ? 'This is saved in the collection as plain text, for everyone who has it.'
           : environment
-            ? 'Kept out of the collection. It becomes a secret when you send, or now:'
-            : 'Kept out of the collection. Choose an environment to save it in as a secret.'}
+            ? 'Kept out of the collection, and forgotten when Darang closes. It becomes a secret when you send, or now:'
+            : 'Kept out of the collection, and forgotten when Darang closes. Choose an environment to save it in as a secret.'}
       </span>
       {environment && (
         <Button size="sm" variant="secondary" onClick={() => void save(environment.id)}>

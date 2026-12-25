@@ -34,7 +34,8 @@ export function proxyRequestOptions(
     ...(url.protocol === 'https:' && {
       // Without it, Node takes the name from the `Host` header, which is the server's.
       ...identityOptions(dialledHost(url)),
-      rejectUnauthorized: network.verifiesCertificates,
+      // Whatever the environment says of its servers: this one gets the proxy's password.
+      rejectUnauthorized: true,
       // Never the client certificate: that is for the server behind it.
       secureContext: network.secureContext(false)
     })

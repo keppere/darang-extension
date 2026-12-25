@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterJson } from './jsonPath';
+import { filterJson, JsonPathError } from './jsonPath';
 
 const shop = JSON.stringify({
   store: {
@@ -71,5 +71,41 @@ describe('filterJson', () => {
   it('gives up on a path that multiplies', () => {
     const nested = '['.repeat(3000) + ']'.repeat(3000);
     expect(() => filterJson(nested, '$..*..*..*')).toThrow('Make it more specific');
+  });
+
+  it.each([
+    [
+      'the same place many times',
+      '['.repeat(8) + '0' + ']'.repeat(8),
+      '[0,0,0,0,0,0,0,0,0,0]'.repeat(7)
+    ],
+    [
+      'many places in values that have none',
+      `[${'0,'.repeat(20_000)}0]`,
+      `[*][${'0,'.repeat(400)}0]`
+    ],
+    ['many slices of empty lists', `[${'[],'.repeat(20_000)}[]]`, `[*][${':,'.repeat(400)}:]`]
+  ])('gives up on a path that asks for %s', (_, text, path) => {
+    expect(() => filterJson(text, `$${path}`)).toThrow('looks at too many values');
+  });
+
+  it('finds the whole of several texts, one after another', () => {
+    expect(filterJson('{"a":1}\n{"a":2}', '$')).toMatchObject({ count: 2 });
+    expect(find('$', '{"a":1}\n{"a":2}')).toEqual([{ a: 1 }, { a: 2 }]);
+  });
+
+  it('says that a number with a leading zero cannot be read', () => {
+    for (const value of ['01', '-00']) {
+      expect(() => filterJson(shop, `$..book[?(@.price == ${value})]`)).toThrow(JsonPathError);
+    }
+    expect(find('$[?(@ == -0.5e1)]', '[-5]')).toEqual([-5]);
+  });
+
+  it('reads the escapes of JSON in a quoted name or text', () => {
+    const text = JSON.stringify([{ 'a\tb': 'one\ntwo' }, { é: "it's" }, { 'c\\d': '/' }]);
+    expect(find('$[?(@["a\\tb"] == "one\\ntwo")]["a\\tb"]', text)).toEqual(['one\ntwo']);
+    expect(find("$[*]['\\u00e9']", text)).toEqual(["it's"]);
+    expect(find("$[?(@.é == 'it\\'s')].é", text)).toEqual(["it's"]);
+    expect(find("$[*]['c\\\\d']", text)).toEqual(['/']);
   });
 });

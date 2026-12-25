@@ -91,10 +91,12 @@ export function fillSignIn(
       };
     }
     case 'bearer':
+      if (auth.token.trim() === '') return failed({ kind: 'sign-in-incomplete', missing: 'token' });
       return withHeader({ name: 'Authorization', value: `Bearer ${auth.token.trim()}` }, scope);
     case 'api-key': {
       const { name, value, placement } = auth;
       if (name.trim() === '') return failed({ kind: 'sign-in-incomplete', missing: 'key-name' });
+      if (value.trim() === '') return failed({ kind: 'sign-in-incomplete', missing: 'key-value' });
       if (placement === 'header') return withHeader({ name, value }, scope);
       return { ok: true, value: { headers: [], params: [{ id: SIGN_IN_PARAM, name, value }] } };
     }

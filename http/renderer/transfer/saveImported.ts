@@ -11,7 +11,14 @@ import {
   parseCollection,
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
-import { addRequest, editRequest, findRequest, freeName } from '@ext/http/shared/collectionEdits';
+import {
+  addRequest,
+  capturedNames,
+  editRequest,
+  findRequest,
+  freeName
+} from '@ext/http/shared/collectionEdits';
+import type { ImportPreview } from '@ext/http/shared/transfer/import.types';
 import {
   chooseEnvironment,
   getCollectionView,
@@ -21,7 +28,13 @@ import { editCollection, getOpenCollection, isScratch } from '../collections/col
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { openScratch } from '../request/scratch';
 import type { RequestRef } from '../request/sends.store';
-import { NO_COLLECTION, type ImportContext, type ImportForm, type ImportSteps } from './importPlan';
+import {
+  needsEnvironment,
+  NO_COLLECTION,
+  type ImportContext,
+  type ImportForm,
+  type ImportSteps
+} from './importPlan';
 
 const documentOf = (collectionId: string) =>
   getCloudSyncState().documents.find(({ id }) => id === collectionId);
@@ -52,7 +65,9 @@ const targetCollection = ({ ref }: ImportContext, form: ImportForm): string =>
 export function reservedNamesIn(context: ImportContext, form: ImportForm): string[] {
   const collectionId = targetCollection(context, form);
   if (collectionId === NO_COLLECTION) return [];
-  return (collectionOf(collectionId)?.variables ?? []).map(({ name }) => name.trim());
+  const collection = collectionOf(collectionId);
+  if (!collection) return [];
+  return [...collection.variables.map(({ name }) => name.trim()), ...capturedNames(collection)];
 }
 
 /** A collection that has an environment keeps it: its other requests are sent with it. */
@@ -122,9 +137,11 @@ async function addCollection(
 
 /** Saves an import where the form says, and shows it. */
 export const saveImported =
-  (context: ImportContext, form: ImportForm): ImportSteps['save'] =>
+  (context: ImportContext, form: ImportForm, preview: ImportPreview): ImportSteps['save'] =>
   async (content, storedIn) => {
-    const environmentId = storedIn ?? context.environmentId;
+    // Where the form asked for an environment, none is an answer too.
+    const environmentId =
+      storedIn ?? (needsEnvironment(preview) ? undefined : context.environmentId);
     const name = form.name.trim();
     if (content.kind === 'collection') return addCollection(name, content.content, environmentId);
     const { request } = content;

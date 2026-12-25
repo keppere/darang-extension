@@ -756,7 +756,11 @@ describe('importing and exporting', () => {
     const request = { content: '{}', name: '../Shop' };
     expect(await call('http:export-save', request)).toBe(false);
     expect(saveDialogMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ defaultPath: '.._Shop.json' })
+      expect.objectContaining({ defaultPath: '_Shop.json' })
+    );
+    await call('http:export-save', { ...request, name: '..' });
+    expect(saveDialogMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ defaultPath: 'collection.json' })
     );
     saveDialogMock.mockResolvedValueOnce({ canceled: false, filePath: '/out.json' });
     expect(await call('http:export-save', request)).toBe(true);

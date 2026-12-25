@@ -1,7 +1,6 @@
 import { errorMessage } from '@shared/utils/errors';
 import { maskHeader, type OutgoingHeader } from '@ext/http/shared/headers';
-import { maskMarked, secretNamesIn, type MarkedText } from '@ext/http/shared/markedText';
-import type { SecretValue } from '@ext/http/shared/environment';
+import { maskMarked, secretNamesIn } from '@ext/http/shared/markedText';
 import {
   originOf,
   secretsToApprove,
@@ -16,19 +15,21 @@ import {
   type RedirectDecision,
   type RedirectStop
 } from '@ext/http/shared/redirects';
-import { createSecretFinder, maskSecrets, type SecretFinder } from '@ext/http/shared/secretFinder';
-import type {
-  HttpAsk,
-  HttpHop,
-  HttpTlsInfo,
-  HttpSendOutcome,
-  ShownHeader
+import { maskSecrets, type SecretFinder } from '@ext/http/shared/secretFinder';
+import {
+  totalTimeOf,
+  type HttpAsk,
+  type HttpHop,
+  type HttpTlsInfo,
+  type ShownHeader
 } from '@ext/http/shared/send.types';
 import type { BodyStore } from './bodyStore';
 import { ACCEPTED_ENCODINGS } from './decodeBody';
 import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
 import { openNetwork } from './network';
-import type { EngineRequest } from './protocol';
+import { inspectReply } from './inspectReply';
+import { KnownSecrets } from './knownSecrets';
+import type { EngineOutcome, EngineRequest } from './protocol';
 import { keepBody, type KeptBody } from './replyBody';
 import { openBody, type OpenedBody } from './requestBody';
 import type { CookieJar } from '@ext/http/shared/cookieJar';
@@ -95,6 +96,12 @@ function shownHeaders(rawHeaders: readonly string[], findSecrets: SecretFinder):
   return headers;
 }
 
+const hideInHop = (hop: HttpHop, { hide }: KnownSecrets): HttpHop => ({
+  ...hop,
+  url: hide(hop.url),
+  headers: hop.headers.map(({ name, value }) => ({ name, value: hide(value) }))
+});
+
 /** A server can choose the name in its certificate too. */
 const shownTls = (tls: HttpTlsInfo, findSecrets: SecretFinder): HttpTlsInfo => ({
   ...tls,
@@ -102,44 +109,12 @@ const shownTls = (tls: HttpTlsInfo, findSecrets: SecretFinder): HttpTlsInfo => (
   issuer: maskSecrets(tls.issuer, findSecrets)
 });
 
-/**
- * The secrets of one send in all the forms it meets. A redirect can put one in a host, which parsing lower-cases: from
- * then on that form counts as the secret too, in every header, error and body.
- */
-class KnownSecrets {
-  readonly values: SecretValue[];
-  find: SecretFinder;
-
-  constructor(secrets: readonly SecretValue[]) {
-    this.values = [...secrets];
-    this.find = createSecretFinder(this.values);
-  }
-
-  readonly hide = (text: string): string => maskSecrets(text, this.find);
-
-  learnHost({ text, secrets }: MarkedText): void {
-    const host = hostOf(text);
-    const hostStart = text.indexOf(host);
-    const hostEnd = hostStart + host.length;
-    const forms = secrets
-      .filter(({ start, end }) => start < hostEnd && end > hostStart)
-      .map(({ start, end, names }) => ({
-        name: names[0],
-        value: text.slice(Math.max(start, hostStart), Math.min(end, hostEnd))
-      }))
-      .filter(({ value }) => !this.values.some(known => known.value === value));
-    if (forms.length === 0) return;
-    this.values.push(...forms);
-    this.find = createSecretFinder(this.values);
-  }
-}
-
 /** Sends a request, follows its redirects, and keeps the body of the reply. */
 export async function sendRequest(
   sending: EngineRequest,
   deps: SendDeps,
   control: SendControl
-): Promise<HttpSendOutcome> {
+): Promise<EngineOutcome> {
   const secrets = new KnownSecrets(sending.secrets);
   const hops: HttpHop[] = [];
   try {
@@ -156,11 +131,11 @@ async function exchange(
   { signal, ask }: SendControl,
   secrets: KnownSecrets,
   hops: HttpHop[]
-): Promise<HttpSendOutcome> {
+): Promise<EngineOutcome> {
   const { request, connection, allowedOrigins, cookieJarId, userAgent } = sending;
   const approvals: OriginApproval[] = [];
   const trust: OriginTrust = { allowedOrigins: new Set(allowedOrigins), approvals };
-  const failed = (message: string): HttpSendOutcome => ({
+  const failed = (message: string): EngineOutcome => ({
     kind: 'failed',
     message: secrets.hide(message),
     hops
@@ -175,7 +150,7 @@ async function exchange(
     return true;
   }
 
-  const declined = ({ origin }: Pick<HttpAsk, 'origin'>): HttpSendOutcome =>
+  const declined = ({ origin }: Pick<HttpAsk, 'origin'>): EngineOutcome =>
     failed(`Stopped: nothing was sent to ${origin}.`);
 
   const { route } = connection.network;
@@ -213,11 +188,13 @@ async function exchange(
     if (!(await approve(question))) return declined(question);
   }
 
-  const jar = cookieJarId === undefined ? undefined : jarOf(cookieJarId);
+  const inspection = inspectReply(sending, secrets);
   const visited: string[] = [];
   let droppedHeaders: string[] = [];
   for (;;) {
     const current = hop;
+    // For each hop anew: the user can clear the cookies while a question waits.
+    const jar = cookieJarId === undefined ? undefined : jarOf(cookieJarId);
     const body = current.body && request.body && (await openBody(request.body));
     const cookies = jar?.headerFor({
       url: current.url.text,
@@ -244,6 +221,7 @@ async function exchange(
             redirectCount: hops.length - 1,
             trust,
             allowsInsecureRedirect: connection.network.allowsInsecureRedirect,
+            staysAtOrigin: sending.staysAtOrigin,
             findSecrets: secrets.find
           })
         : { kind: 'final' };
@@ -280,8 +258,8 @@ async function exchange(
               maxBodyBytes: sending.maxBodyBytes,
               isInMemory: sending.keepsBodyInMemory ?? false,
               downloadTo: head.status >= 200 && head.status < 300 ? sending.downloadTo : undefined,
-              secrets: secrets.values,
-              findSecrets: secrets.find,
+              secrets,
+              onReceived: received => inspection.look(head, received),
               signal,
               hop
             })
@@ -301,16 +279,20 @@ async function exchange(
     shown.status = head.status;
     shown.timings = { ...timings, queued };
     if (value.decision === undefined) {
+      const { capturedValues, ...inspected } = inspection.end(head, totalTimeOf(hops));
       return {
         kind: 'reply',
+        capturedValues,
         reply: {
+          ...inspected,
           ...value.kept,
           status: head.status,
           statusText: secrets.hide(head.statusText),
           httpVersion: head.httpVersion,
           headers: shownHeaders(head.rawHeaders, secrets.find),
           tls: head.tls && shownTls(head.tls, secrets.find),
-          hops,
+          // What was captured from the reply can be in what was sent, too.
+          hops: capturedValues ? hops.map(sent => hideInHop(sent, secrets)) : hops,
           timings: shown.timings,
           stoppedRedirect: value.stopped
         }

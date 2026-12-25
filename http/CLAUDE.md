@@ -23,6 +23,9 @@ their tabs.
 - `renderer/response/` is the reply: `ResponsePane.tsx` (its states), `ReplyView.tsx` (its parts), `body/` (the text of any size, search,
   filter), `preview/`, `replyTexts.ts` (what it says). `renderer/history/` lists and opens earlier requests, and `renderer/launcher/`
   finds saved ones by name, method and URL.
+- `shared/replyTable.ts` finds the lists in a JSON reply and reads one as rows (in the engine's process), `shared/tableValues.ts` says what
+  a cell holds, and `shared/insertPlan.ts` which column of a database table gets it. `renderer/response/table/` is the view, the export
+  and the insert dialog.
 - `shared/index.ts` is the document kind and its sync policy, `shared/collectionEdits.ts` every edit of a collection (pure),
   `shared/collectionTree.ts` the rows of its tree and where a drop goes.
 - `renderer/collections/` is the collection in the window: `collections.store.ts` (the open ones, by document id), `collectionSync.ts`
@@ -37,6 +40,11 @@ their tabs.
   window sees of an import and what is saved of it, `templates.ts` every place that may hold `{{name}}`. `main/engine/transferDesk.ts`
   does it in the engine's process, so that a file of 20 MB holds up nothing; `main/transfers.ts` stores the secrets.
   `renderer/transfer/` is the dialogs: `importPlan.ts` (what goes where, in which order), `import.store.ts`, `saveImported.ts`.
+- `shared/checks/` is what a reply is checked for: `prepareChecks.ts` (fills in what is expected, and says which variables may take a
+  captured value), `evaluateChecks.ts` (pure, for the engine now and a runner later), `captureValues.ts`, `replyJson.ts`.
+  `main/engine/inspectReply.ts` runs them on the unmasked body, `main/capturedValues.ts` keeps what was captured.
+  `renderer/request/checks/` edits them, `renderer/response/ChecksPanel.tsx` shows the results.
+- `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -83,20 +91,45 @@ their tabs.
   body with the same `eachRow` and the same page ends, so a position means the same place in all three. A body can be 100 MB: a step of the
   engine ends after about 100 ms or 1 000 matches, and cancelling is not asking for the next one.
 - A view of a body is made from its masked text. Only `http:save-body` and a download write the bytes as the server sent them, to a file
-  the user picked in the dialog that main opens; the window only suggests a name.
+  the user picked in the dialog that main opens; the window only suggests a name, and main cleans it (`shared/fileName.ts`).
+- **A cell of a table is JSON as the server wrote it**, masked, until it is shown or stored: never `JSON.parse` a number out of it.
+  JSON is exported from those texts; the other formats go through the host's export.
+- **Rows go into a database only through `@host/renderer/tableImport`**, which offers the connections, asks on production and writes the
+  file. The columns named are the table's own, never a key of the reply. Numbers go as text, for the column's type to read. A masked value
+  is never inserted before the user chose what to do with it.
 - **A preview loads, runs and follows nothing.** Three things see to it, each on its own: `previewDocument` strips the page, its policy
   allows no address, and the frame has an empty `sandbox`. `e2e/http-response.spec.ts` in the host counts hits on a server.
 - The history has no reply, no cookie and no credential: main masks what was typed into a request as well as secrets. A new place for
-  a credential in a request needs its line in `historyTemplate`. Writing it never fails a send.
+  a credential in a request needs its line in `historyTemplate`. A text body that is no JSON and names a credential is left out whole.
+  Writing it never fails a send.
+- **An earlier request is sent again only as its row shows it:** in that environment, and only when the history has all of it. Otherwise it
+  is opened and the user is told why (`openHistoryEntry.ts`).
 - **An import shows itself before it saves anything, and stores secrets first.** The window gets names, counts and sentences
   (`ImportPreview`), never a value. References follow the names the secrets were given (`contentOf`), all at once. When the collection
   cannot be saved after that, the dialog says where the secrets are and does not store them again.
 - A name an import refers to and does not define is the reader's: no secret moved out of it takes that name.
 - Main reads a file for an import only from its own dialog; the window sends text, never a path. A cURL command with values is filled in
   and copied by main.
+- **The assistant sends only what the user could predict.** Its tools (`main/ai/`) go through `sendUnattended`, which shows the filled-in
+  request, secrets masked, to the host's gate before a token is asked for. `assistantPolicy.ts` rates it: another origin than the
+  environment's is `destructive` whatever the method. A redirect to any other origin is not followed, and a question of the engine is answered with
+  what the user approved, never with more. The model gets facts of a reply always, headers and body only when the user shares content.
+  What it drafts opens in a tab unsent, and is refused when it holds a credential.
 - **A credential typed into a collection is not in it.** `heldCredentials.store.ts` keeps it in memory until it is a secret of the
   environment and the field a reference; Send does that first, and sends nothing without an environment. Change a sign-in or a header only
   through `changeSignIn`, `changeCredential` and `changeHeaders`. A credential that is in the document already is left there, with a warning,
   until the user makes it a secret.
 - The URL field shows the URL and `params` as one (`shared/urlParams.ts`). A pair that would not be sent as it is written stays in the URL.
+- **Checks run in the engine, on the body as it came, and their results are for the window:** masked, then cut, never with the length of a
+  secret. What could not be looked at has failed: an unknown kind, a body that is cut, a variable without a value. A pattern comes from
+  the collection, so it runs under `node:vm` with a time limit (`matchPattern.ts`).
+- **A captured value is treated like a secret.** Its kind in the scope is `captured`, and what is made from it is a `MarkedText`. The engine
+  learns it before the body can be read, so the reply it came with is masked too. `exchange.ts` is the one place that takes the values out
+  of an outcome. Every scope in main gets them (`CapturedValues.valuesOf`), and everything that masks (`secretsOf`).
+- A captured value never stands for a secret, `baseUrl` or a variable the base URL is made of. Both `captureProblem` and
+  `createVariableScope` see to it: a secret of that name can be added later. It is at most 4 KB: a pattern for much more does not compile.
+- **An example is in a document that syncs.** `makeExample` drops cookies and credential headers, masks the credentials a body names, and leaves
+  out a body where that is not certain, or that was not read whole. Every way in goes through it, an import too, and through a size limit.
+- A new list on a request is optional in the reader, and `emptyLists` starts it for new requests: two devices that each add a first entry
+  then merge. An entry of an unknown kind, or whose operator is not one of its kind, stays `unsupported` as it was written.
 - No other API client's product name in code, UI text, tests or fixtures.

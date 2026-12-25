@@ -35,6 +35,9 @@ export const httpApi = {
   cancel: (sendId: string) => extensionInvoke('http:cancel', { sendId }),
   openBodyView: (replyId: string, view: HttpBodyView) =>
     extensionInvoke('http:open-body-view', { replyId, view }),
+  /** Of the first list without a `path`. */
+  readTable: (replyId: string, path?: string) =>
+    extensionInvoke('http:read-table', { replyId, path }),
   /** `bodyId` is a reply's id or that of a view opened on it, here and in the next two. */
   indexBody: (bodyId: string, from: number) =>
     extensionInvoke('http:index-body', { replyId: bodyId, from }),
@@ -51,6 +54,12 @@ export const httpApi = {
   /** All of them without a `cookieId`. */
   removeCookies: (environmentId: string, cookieId?: string) =>
     extensionInvoke('http:cookies-remove', { environmentId, cookieId }),
+  listCaptured: (environmentId: string) => extensionInvoke('http:captured-list', { environmentId }),
+  revealCaptured: (environmentId: string, name: string) =>
+    extensionInvoke('http:captured-reveal', { environmentId, name }),
+  /** All of them without a `name`. */
+  removeCaptured: (environmentId: string, name?: string) =>
+    extensionInvoke('http:captured-remove', { environmentId, name }),
   listHistory: (filter: HttpHistoryFilter) => extensionInvoke('http:history-list', filter),
   readHistory: (id: string) => extensionInvoke('http:history-get', { id }),
   clearHistory: (collectionId?: string) => extensionInvoke('http:history-clear', { collectionId }),

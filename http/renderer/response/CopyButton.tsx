@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Button } from '@host/renderer/ui';
 import { errorMessage } from '@shared/utils/errors';
 import { hostDialogs } from '@host/renderer/uiState';
 import { copyText } from './copyText';
-
-const DONE_MS = 1500;
+import { useBriefly } from './useBriefly';
+import { useIsMounted } from './useIsMounted';
 
 interface CopyButtonProps {
   label: string;
@@ -14,17 +14,20 @@ interface CopyButtonProps {
 }
 
 export function CopyButton({ label, read }: CopyButtonProps) {
-  const [isDone, setIsDone] = useState(false);
-  useEffect(() => {
-    if (!isDone) return;
-    const timer = setTimeout(() => setIsDone(false), DONE_MS);
-    return () => clearTimeout(timer);
-  }, [isDone]);
+  const [isDone, showDone] = useBriefly();
+  const [isReading, setIsReading] = useState(false);
+  const isMounted = useIsMounted();
   const copy = async () => {
+    if (isReading) return;
+    setIsReading(true);
     try {
-      setIsDone(await copyText(await read()));
+      const text = await read();
+      if (isMounted()) showDone(await copyText(text));
     } catch (err) {
+      if (!isMounted()) return;
       await hostDialogs.alert({ title: 'Nothing was copied', message: errorMessage(err) });
+    } finally {
+      setIsReading(false);
     }
   };
   const title = isDone ? 'Copied' : label;

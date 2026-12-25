@@ -2,7 +2,7 @@ import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { Logger } from '@shared/utils/logger';
 import { CookieJar } from '@ext/http/shared/cookieJar';
-import type { HttpAsk, HttpSendOutcome } from '@ext/http/shared/send.types';
+import type { HttpAsk } from '@ext/http/shared/send.types';
 import { Conversations } from '../conversations';
 import { BodyStore } from './bodyStore';
 import type {
@@ -10,6 +10,7 @@ import type {
   EngineCalls,
   EngineCommand,
   EngineMessage,
+  EngineOutcome,
   EngineRequest
 } from './protocol';
 import { RequestQueue } from './requestQueue';
@@ -28,7 +29,7 @@ export interface EngineDeps {
 export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const queue = new RequestQueue();
   const tunnels = createTunnelClient(post);
-  const sends = new Conversations<HttpSendOutcome>();
+  const sends = new Conversations<EngineOutcome>();
   const transfers = new TransferDesk();
   let bodies: BodyStore | undefined;
 
@@ -45,9 +46,9 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
     return bodies;
   };
 
-  function start(sendId: string, request: EngineRequest): Promise<HttpSendOutcome> {
+  function start(sendId: string, request: EngineRequest): Promise<EngineOutcome> {
     const deps = { bodies: store(), queue, trust, tunnels, jarOf };
-    return sends.start(sendId, async ({ signal, ask }): Promise<HttpSendOutcome> => {
+    return sends.start(sendId, async ({ signal, ask }): Promise<EngineOutcome> => {
       try {
         const isAllowed = async (question: HttpAsk) => (await ask(question)).isAllowed;
         return await sendRequest(request, deps, { signal, ask: isAllowed });
@@ -68,6 +69,8 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return store().readText(call.params.replyId, call.params.start, call.params.length);
       case 'open-view':
         return store().openView(call.params.replyId, call.params.view);
+      case 'read-table':
+        return store().readTable(call.params.replyId, call.params.path);
       case 'index':
         return store().index(call.params.id, call.params.from);
       case 'search':
@@ -102,7 +105,9 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
   return async function handle(command: EngineCommand): Promise<void> {
     switch (command.type) {
       case 'start':
-        bodies = new BodyStore(command.bodyFolder);
+        bodies = new BodyStore(command.bodyFolder, log, (path, isDone) =>
+          post({ type: 'partial-file', path, isDone })
+        );
         return;
       case 'cancel':
         sends.cancel(command.sendId);

@@ -5,15 +5,19 @@ import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import { prepareCaptures, prepareChecks } from '@ext/http/shared/checks/prepareChecks';
+import type {
+  HttpCapture,
+  HttpCheck,
+  HttpRequestTemplate
+} from '@ext/http/shared/collection.types';
 import { connectionOptions, parseEnvironment } from '@ext/http/shared/environment';
 import { allowedOriginsOf } from '@ext/http/shared/origins';
 import { prepareRequest } from '@ext/http/shared/prepareRequest';
-import type { HttpSendOutcome } from '@ext/http/shared/send.types';
 import { createVariableScope } from '@ext/http/shared/variables';
 import { createHttpEngine } from '../engine';
 import { createTunnelDesk, type TunnelDeskDeps } from '@ext/http/main/tunnelDesk';
-import type { EngineAnswer, EngineCalls } from '../protocol';
+import type { EngineAnswer, EngineCalls, EngineOutcome } from '../protocol';
 import { createTrust } from '../secureContext';
 import { TEST_CA } from './certificates';
 
@@ -40,8 +44,8 @@ export async function startEngine({
   });
   const handle = createHttpEngine({
     post: message => {
-      if ('type' in message) desk.onRequest(message);
-      else waiting.get(message.id)?.(message);
+      if (!('type' in message)) waiting.get(message.id)?.(message);
+      else if (message.type !== 'partial-file') desk.onRequest(message);
     },
     trust: createTrust(() => roots),
     log: silent
@@ -74,19 +78,24 @@ export async function startEngine({
         sendId = `send-${nextId}`,
         maxBodyBytes = MAX_TEST_BODY,
         cookieJarId,
-        downloadTo
+        downloadTo,
+        checks,
+        captures
       }: {
         sendId?: string;
         maxBodyBytes?: number;
         cookieJarId?: string;
         downloadTo?: string;
+        checks?: readonly HttpCheck[];
+        captures?: readonly HttpCapture[];
       } = {}
-    ): Promise<HttpSendOutcome> {
+    ): Promise<EngineOutcome> {
       const parsed = parseEnvironment(environmentFields);
       if (!parsed.ok) throw new Error(parsed.reason);
       const { environment } = parsed;
       const request = { method: 'GET', params: [], headers: [], ...template };
-      const prepared = prepareRequest(request, createVariableScope({ environment }));
+      const scope = createVariableScope({ environment });
+      const prepared = prepareRequest(request, scope);
       if (!prepared.ok) throw new Error(JSON.stringify(prepared.problems));
       return call('send', {
         sendId,
@@ -98,6 +107,8 @@ export async function startEngine({
           secrets: environment.secrets,
           maxBodyBytes,
           downloadTo,
+          checks: checks && prepareChecks(checks, scope),
+          captures: captures && prepareCaptures(captures, { environment, collectionVariables: [] }),
           userAgent: 'Darang/test'
         }
       });

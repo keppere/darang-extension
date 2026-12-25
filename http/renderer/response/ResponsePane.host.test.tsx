@@ -12,7 +12,9 @@ vi.hoisted(() => {
   Object.assign(window, { electron: new Proxy(() => undefined, handler) });
 });
 
-const { api, copy } = vi.hoisted(() => ({
+const { api, copy, alert, confirm } = vi.hoisted(() => ({
+  confirm: vi.fn(async () => true),
+  alert: vi.fn(async () => undefined),
   copy: vi.fn(async (_text: string) => ({ success: true })),
   api: {
     send: vi.fn(),
@@ -31,7 +33,7 @@ const { api, copy } = vi.hoisted(() => ({
 }));
 vi.mock('../http.api', () => ({ httpApi: api }));
 vi.mock('@host/renderer/uiState', () => ({
-  hostDialogs: { alert: vi.fn() },
+  hostDialogs: { alert, confirm },
   writeHostClipboardText: copy
 }));
 
@@ -161,6 +163,41 @@ describe('the response pane', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('No end.'));
   });
 
+  it('gives no count of a filter that is still being read, and says that it formats', async () => {
+    await show(replyWith('{"id":7}'));
+    const field = screen.getByLabelText('Filter by JSONPath');
+    fireEvent.change(field, { target: { value: '$.id' } });
+    await screen.findByText('1 value');
+    fireEvent.change(field, { target: { value: '$.other' } });
+    expect(screen.queryByText('1 value')).toBeNull();
+    cleanup();
+    api.openBodyView.mockReturnValue(new Promise(() => undefined));
+    await show(replyWith('{"id":7}'));
+    expect(screen.getByText('Formatting the body…')).toBeDefined();
+  });
+
+  it('asks for no view of a body that is not there', async () => {
+    await show(replyWith('{}', { savedTo: '/home/me/users.json' }));
+    cleanup();
+    await show(replyWith('', {}));
+    await act(() => new Promise(resolve => setTimeout(resolve, 5)));
+    expect(api.openBodyView).not.toHaveBeenCalled();
+  });
+
+  it('finds with Ctrl+F, and leaves other shortcuts with F alone', async () => {
+    await show(replyWith('{"id":7}'));
+    await waitFor(() => expect(bodyRows()).toHaveLength(3));
+    const field = screen.getByLabelText('Search the body');
+    const text = screen.getByTestId('http-body-text');
+    // The mark of a Mac is in its user agent, which this environment does not have.
+    for (const extra of [{ shiftKey: true }, { altKey: true }, { metaKey: true }]) {
+      expect(fireEvent.keyDown(text, { key: 'f', ctrlKey: true, ...extra })).toBe(true);
+    }
+    expect(document.activeElement).not.toBe(field);
+    expect(fireEvent.keyDown(text, { key: 'f', ctrlKey: true })).toBe(false);
+    expect(document.activeElement).toBe(field);
+  });
+
   it('counts what it finds, and goes from one to the next', async () => {
     const found = (row: number) => ({ pageStart: 0, row, column: 2, length: 1 });
     api.searchBody.mockResolvedValueOnce({ matches: [found(0)], next: 5 });
@@ -204,7 +241,7 @@ describe('the response pane', () => {
     await show({ kind: 'failed', message, hops: [hop({ status: undefined })] });
     const alert = screen.getByRole('alert').textContent;
     expect(alert).toContain(message);
-    expect(alert).toContain('Check that the server is running');
+    expect(alert).toContain('Check that it is running');
     expect(screen.getByText('https://api.test/users')).toBeDefined();
   });
 
@@ -223,6 +260,7 @@ describe('the response pane', () => {
         { problem: { kind: 'too-large', limit: 1024 * 1024 } },
         {
           stoppedRedirect: 'https-to-http',
+          isSignInRefused: true,
           tls: {
             protocol: 'TLSv1.3',
             cipher: 'x',
@@ -237,7 +275,8 @@ describe('the response pane', () => {
     const notes = screen.getAllByRole('note').map(({ textContent }) => textContent);
     expect(notes[0]).toContain('it has expired');
     expect(notes[1]).toContain('was not followed');
-    expect(notes[2]).toContain('longer than 1 MB');
+    expect(notes[2]).toContain('Sign in again');
+    expect(notes[3]).toContain('longer than 1 MB');
   });
 
   it('shows the start as it came when it cannot be formatted', async () => {
@@ -255,6 +294,8 @@ describe('the response pane', () => {
     expect(table.textContent).not.toContain('session=abc');
     press('Show Set-Cookie');
     expect(table.textContent).toContain('session=abc');
+    press('Hide Set-Cookie');
+    expect(table.textContent).not.toContain('session=abc');
   });
 
   it('shows the value of a cookie when asked, and removes one or all', async () => {
@@ -287,6 +328,18 @@ describe('the response pane', () => {
     expect(api.removeCookies).toHaveBeenCalledWith('e1', undefined);
   });
 
+  it('says when a cookie is gone', async () => {
+    const cookie = { id: 'one', name: 'one', domain: 'api.test', path: '/' };
+    api.listCookies.mockResolvedValue([cookie]);
+    api.revealCookie.mockResolvedValue(undefined);
+    await show(replyWith('{}'), 'e1');
+    choose(/Cookies/);
+    const list = await screen.findByTestId('http-cookies');
+    press('Show the value of one');
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(list.textContent).toContain('••••');
+  });
+
   it('tells how the reply came about', async () => {
     const hops = [
       hop({ status: 302, proxy: 'http://proxy.test' }),
@@ -308,10 +361,37 @@ describe('the response pane', () => {
     await show(replyWith('PK', zip));
     expect(screen.getByTestId('http-body-binary').textContent).toContain('application/zip');
     press('Save the body to a file');
-    expect(api.saveBody).toHaveBeenCalledWith('raw', 'users');
+    await waitFor(() => expect(api.saveBody).toHaveBeenCalledWith('raw', 'users'));
     cleanup();
     await show(replyWith('PK', { ...zip, savedTo: '/home/me/users.zip' }));
     expect(screen.getByTestId('http-body-saved').textContent).toBe('Saved to /home/me/users.zip');
+  });
+
+  it('asks before it writes a secret it hides to a file', async () => {
+    await show(replyWith('{"you_sent":"Bearer ••••"}'));
+    confirm.mockResolvedValueOnce(false);
+    press('Save the body to a file');
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(api.saveBody).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    press('Save the body to a file');
+    await waitFor(() => expect(api.saveBody).toHaveBeenCalledOnce());
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeTruthy();
+  });
+
+  it('looks for a hidden secret past the start of a long body', async () => {
+    const firstPart = { text: 'the start', start: 0, end: 9 };
+    await show(replyWith('the start', { size: 5_000_000, firstPart }));
+    api.searchBody.mockResolvedValueOnce({ matches: [], next: 1_000_000 });
+    api.searchBody.mockResolvedValueOnce({ matches: [{ start: 1, end: 5 }] as never });
+    confirm.mockResolvedValueOnce(false);
+    press('Save the body to a file');
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(api.searchBody.mock.calls).toEqual([
+      ['raw', 0, '••••'],
+      ['raw', 1_000_000, '••••']
+    ]);
+    expect(api.saveBody).not.toHaveBeenCalled();
   });
 
   it('leaves a download to the request it belongs to', () => {
@@ -328,5 +408,35 @@ describe('the response pane', () => {
     expect(frame.getAttribute('sandbox')).toBe('');
     expect(frame.getAttribute('srcdoc')).toContain('<p>Hi</p>');
     expect(frame.getAttribute('srcdoc')).not.toContain('x()');
+  });
+
+  it('counts the checks, and says what was expected and what came', async () => {
+    await show(
+      replyWith(
+        '{}',
+        {},
+        {
+          checks: [
+            { id: 'a', subject: 'Status', demand: 'is 200', isPassed: true, actual: '200' },
+            { id: 'b', subject: '$.id', demand: 'is 7', isPassed: false, actual: '8' },
+            {
+              id: 'c',
+              subject: '$.x',
+              demand: 'exists',
+              isPassed: false,
+              problem: 'Nothing there.'
+            }
+          ],
+          captured: [
+            { id: 'd', variable: 'session' },
+            { id: 'e', variable: 'other', problem: 'The value is empty.' }
+          ]
+        }
+      )
+    );
+    choose('Checks (2 of 3 failed)');
+    const results = screen.getAllByTestId('http-check-result').map(row => row.textContent);
+    expect(results).toEqual(['Status is 200', '$.id is 7It was 8', '$.x existsNothing there.']);
+    expect(screen.getAllByTestId('http-capture-result')[1].textContent).toContain('is empty');
   });
 });

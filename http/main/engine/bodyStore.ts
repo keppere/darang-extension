@@ -15,7 +15,10 @@ import { pipeline } from 'node:stream/promises';
 import { formatBody, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
 import type { BodyIndexStep, BodySearchStep } from '@ext/http/shared/bodyRows';
 import { filterJson, JsonPathError } from '@ext/http/shared/jsonPath';
+import { tableOf, type HttpReplyTable } from '@ext/http/shared/replyTable';
 import { plainText } from '@ext/http/shared/markedText';
+import { bestEffort } from '@shared/utils/async';
+import type { Logger } from '@shared/utils/logger';
 import type { HttpBodyPart, HttpBodyView, HttpOpenedBodyView } from '@ext/http/shared/send.types';
 import { indexPages, searchPages } from './bodyPages';
 import { readMaskedPart, type TextFile } from './maskedPart';
@@ -47,6 +50,13 @@ interface KeptBody extends StoredBody {
   views: Map<string, { key: string; count?: number; text: TextFile }>;
 }
 
+/** With its copy in UTF-8 and its views: they are files too. */
+function sizeWithCopies({ size, charset, text, views }: KeptBody): number {
+  let total = text.charset === charset ? size : size + text.size;
+  for (const view of views.values()) total += view.text.size;
+  return total;
+}
+
 export interface BodyWriter {
   write(chunk: Uint8Array): Promise<void>;
   close(): Promise<void>;
@@ -57,7 +67,19 @@ export class BodyStore {
   private readonly bodies = new Map<string, KeptBody>();
   private readonly inMemory = new Map<string, Uint8Array[]>();
 
-  constructor(private readonly folder: string) {}
+  constructor(
+    private readonly folder: string,
+    private readonly log: Pick<Logger, 'debug'>,
+    /** Before a download gets its unfinished file, and once that is gone. */
+    private readonly onPartialFile: (path: string, isDone: boolean) => void
+  ) {}
+
+  /** Each on its own: one file that something still has open must not leave the others behind. */
+  private async remove(paths: Iterable<string>): Promise<void> {
+    for (const path of new Set(paths)) {
+      await bestEffort(rm(path, { force: true }), 'remove a file of a reply', this.log);
+    }
+  }
 
   private readonly pathOf = (replyId: string): string => join(this.folder, `${replyId}.body`);
 
@@ -87,42 +109,55 @@ export class BodyStore {
     destination: string
   ): Promise<{ writer: BodyWriter; undo(): Promise<void> }> {
     const partial = `${destination}.${randomUUID().slice(0, 8)}.part`;
-    const file = await open(partial, 'wx');
+    this.onPartialFile(partial, false);
+    const file = await open(partial, 'wx').catch((err: unknown) => {
+      this.onPartialFile(partial, true);
+      throw err;
+    });
     let isOpen = true;
     const close = async (): Promise<void> => {
-      if (isOpen) await file.close();
+      if (!isOpen) return;
       isOpen = false;
+      await file.close();
     };
     return {
       writer: {
         write: chunk => file.writeFile(chunk),
-        async close() {
+        close: async () => {
           await close();
           await rename(partial, destination);
+          this.onPartialFile(partial, true);
         }
       },
-      async undo() {
-        try {
-          await close();
-        } finally {
-          await rm(partial, { force: true });
-        }
+      // What went wrong before this matters more than what goes wrong here.
+      undo: async () => {
+        await bestEffort(close, 'close a stopped download', this.log);
+        await this.remove([partial]);
+        this.onPartialFile(partial, true);
       }
     };
   }
 
   async keep(replyId: string, body: StoredBody): Promise<void> {
     const { size, charset, findSecrets, longestSecret } = body;
-    let text: TextFile = { path: this.pathOf(replyId), size, charset, findSecrets, longestSecret };
-    if (body.isText && NEEDS_START.has(new TextDecoder(charset).encoding)) {
-      text = await this.asUtf8(text);
+    const text: TextFile = {
+      path: this.pathOf(replyId),
+      size,
+      charset,
+      findSecrets,
+      longestSecret
+    };
+    const kept: KeptBody = { ...body, text, views: new Map() };
+    // Before the copy: if that fails, `discard` has to know the body.
+    this.bodies.set(replyId, kept);
+    if (body.isText && NEEDS_START.has(charset) && !this.inMemory.has(replyId)) {
+      kept.text = await this.asUtf8(text);
     }
-    this.bodies.set(replyId, { ...body, text, views: new Map() });
     let total = 0;
-    for (const { size } of this.bodies.values()) total += size;
-    for (const [id, { size }] of [...this.bodies]) {
+    for (const body of this.bodies.values()) total += sizeWithCopies(body);
+    for (const [id, body] of [...this.bodies]) {
       if (id === replyId || (this.bodies.size <= MAX_REPLIES && total <= MAX_TOTAL_BYTES)) break;
-      total -= size;
+      total -= sizeWithCopies(body);
       await this.discard([id]);
     }
   }
@@ -132,19 +167,24 @@ export class BodyStore {
     const decoder = new TextDecoder(text.charset);
     const encoder = new TextEncoder();
     let size = 0;
-    await pipeline(
-      createReadStream(text.path),
-      async function* (chunks: AsyncIterable<Buffer>) {
-        const encode = (decoded: string): Uint8Array => {
-          const bytes = encoder.encode(decoded);
-          size += bytes.length;
-          return bytes;
-        };
-        for await (const chunk of chunks) yield encode(decoder.decode(chunk, { stream: true }));
-        yield encode(decoder.decode());
-      },
-      createWriteStream(path, { mode: 0o600 })
-    );
+    try {
+      await pipeline(
+        createReadStream(text.path),
+        async function* (chunks: AsyncIterable<Buffer>) {
+          const encode = (decoded: string): Uint8Array => {
+            const bytes = encoder.encode(decoded);
+            size += bytes.length;
+            return bytes;
+          };
+          for await (const chunk of chunks) yield encode(decoder.decode(chunk, { stream: true }));
+          yield encode(decoder.decode());
+        },
+        createWriteStream(path, { mode: 0o600 })
+      );
+    } catch (err) {
+      await this.remove([path]);
+      throw err;
+    }
     return { ...text, path, size, charset: 'utf-8' };
   }
 
@@ -194,7 +234,7 @@ export class BodyStore {
     await writeFile(path, shown, { mode: 0o600 });
     const { views } = this.bodies.get(replyId) ?? {};
     if (!views) {
-      await rm(path, { force: true });
+      await this.remove([path]);
       return { ok: false, reason: 'not-formattable' };
     }
     views.set(viewId, {
@@ -211,9 +251,17 @@ export class BodyStore {
     for (const [id, { text: old }] of views) {
       if (views.size <= MAX_VIEWS) break;
       views.delete(id);
-      await rm(old.path, { force: true });
+      await this.remove([old.path]);
     }
     return { ok: true, viewId, count };
+  }
+
+  /** Made from the masked text, like a view. */
+  async readTable(replyId: string, path: string | undefined): Promise<HttpReplyTable> {
+    const { size } = this.textOf(replyId);
+    if (size > MAX_FORMATTED_BYTES) return { ok: false, reason: 'too-large' };
+    const { text } = await this.readText(replyId, 0, size);
+    return tableOf(text, path);
   }
 
   async readText(id: string, start: number, length: number): Promise<HttpBodyPart> {
@@ -238,6 +286,11 @@ export class BodyStore {
 
   async readRaw(replyId: string): Promise<Uint8Array> {
     this.find(replyId);
+    return this.readWritten(replyId);
+  }
+
+  /** As `readRaw`, for a body `create` made that is not kept yet. */
+  async readWritten(replyId: string): Promise<Uint8Array> {
     const chunks = this.inMemory.get(replyId);
     return chunks ? Buffer.concat(chunks) : readFile(this.pathOf(replyId));
   }
@@ -256,16 +309,13 @@ export class BodyStore {
       if (this.inMemory.delete(replyId)) continue;
       const paths = [this.pathOf(replyId), body.text.path];
       for (const { text } of body.views.values()) paths.push(text.path);
-      for (const path of paths) await rm(path, { force: true });
+      await this.remove(paths);
     }
   }
 
   /** Removes a body that was never kept. */
   async abandon(replyId: string, writer: BodyWriter): Promise<void> {
-    try {
-      await writer.close();
-    } finally {
-      if (!this.inMemory.delete(replyId)) await rm(this.pathOf(replyId), { force: true });
-    }
+    await bestEffort(() => writer.close(), 'close a stopped reply', this.log);
+    if (!this.inMemory.delete(replyId)) await this.remove([this.pathOf(replyId)]);
   }
 }

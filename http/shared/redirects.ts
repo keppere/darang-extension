@@ -29,6 +29,8 @@ export interface RedirectInput {
   redirectCount: number;
   trust: OriginTrust;
   allowsInsecureRedirect: boolean;
+  /** Only to the origins the environment trusts: nobody is there who could be shown another one. */
+  staysAtOrigin?: boolean;
   /** The server wrote the address, so a secret it repeats has no mark yet. */
   findSecrets: SecretFinder;
 }
@@ -38,7 +40,8 @@ export type RedirectStop =
   | 'invalid-location'
   | 'unsupported-scheme'
   | 'credentials-in-url'
-  | 'https-to-http';
+  | 'https-to-http'
+  | 'other-origin';
 
 export type RedirectDecision =
   /** Not a redirect: this is the reply. */
@@ -63,12 +66,17 @@ const BODY_HEADERS = new Set([
   'content-location'
 ]);
 
-/** Browsers read the raw bytes of `Location` as UTF-8; encoding each byte does the same. */
+/**
+ * Browsers read the raw bytes of `Location` as UTF-8; encoding each byte does the same. Parsing drops tabs, so one within
+ * a secret would hide it from whoever looks for it before.
+ */
 const encodeBytes = (location: string): string =>
-  location.replace(
-    /[\x80-\xff]/g,
-    byte => `%${byte.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
-  );
+  location
+    .replaceAll('\t', '')
+    .replace(
+      /[\x80-\xff]/g,
+      byte => `%${byte.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+    );
 
 /** What to do with a reply that may be a redirect. */
 export function decideRedirect(input: RedirectInput): RedirectDecision {
@@ -90,6 +98,9 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
     return { kind: 'stop', reason: 'https-to-http' };
 
   const isNewOrigin = origin !== originOf(request.url.text);
+  if (input.staysAtOrigin && isNewOrigin) {
+    return { kind: 'stop', reason: 'other-origin' };
+  }
   const method = request.method.toUpperCase();
   const isPostRewrite = (status === 301 || status === 302) && method === 'POST';
   const dropsBody = status === 303 || isPostRewrite;

@@ -9,10 +9,13 @@ import {
   type WebContents
 } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
+import { broadcast } from '@host/main/ipcEvents';
 import { log as rootLog } from '@host/main/log';
 import { clamp } from '@shared/utils/math';
 // The `http:` channels this file registers, merged into IpcChannels.
+import { safeFileName } from '../shared/fileName';
 import type {} from '../shared/ipc';
+import { CapturedValues } from './capturedValues';
 import type { EngineClient } from './engineClient';
 import {
   addSecrets,
@@ -28,7 +31,7 @@ import { certificateProblems } from '../shared/fileGrants';
 import { createExchange, createOriginMemory } from './exchange';
 import { FileGrants } from './fileGrants';
 import { clearHistory, createRequestHistory, listHistory, readHistory } from './requestHistory';
-import { createRequestRunner } from './requestRunner';
+import { createRequestRunner, type RequestRunner } from './requestRunner';
 import { createSignIns } from './signIn';
 import { createTokens } from './tokens';
 import { createTokenStore } from './tokenStore';
@@ -38,6 +41,9 @@ const log = rootLog.child('http');
 
 const MAX_PART_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+
+/** A place in a file, whatever the window sent. */
+const offsetOf = (from: number): number => clamp(Math.trunc(from) || 0, 0, Number.MAX_SAFE_INTEGER);
 
 /** Asks for one file. `undefined` when none was picked. */
 async function askForFile(sender: WebContents): Promise<string | undefined> {
@@ -56,7 +62,7 @@ async function askWhereToSave(
   options: SaveDialogOptions = {}
 ): Promise<string | undefined> {
   // A path in the name would choose the folder for the user.
-  const defaultPath = suggestedName.replace(/[/\\:*?"<>|\0]/g, '_');
+  const defaultPath = safeFileName(suggestedName, 'reply');
   const window = BrowserWindow.fromWebContents(sender);
   const { canceled, filePath } = await (window
     ? dialog.showSaveDialog(window, { ...options, defaultPath })
@@ -64,17 +70,19 @@ async function askWhereToSave(
   return canceled || !filePath ? undefined : filePath;
 }
 
-/** Answers with what stops everything these handlers have running. */
+/** Answers with what stops everything these handlers have running, and forgets what they hold. */
 export function registerHttpHandlers(
   { handle }: ExtensionIpc,
   engine: EngineClient
-): { cancelAll(): void } {
+): { cancelAll(): void; runner: RequestRunner } {
+  const captured = new CapturedValues(() => broadcast('http:captured-changed'));
   handle('http:env-list', () => listEnvironments());
   handle('http:env-save', change => saveEnvironment(change));
   handle('http:env-set-projects', ({ id, projects }) => setEnvironmentProjects(id, projects));
   handle('http:env-delete', async ({ id }) => {
     await removeEnvironment(id);
     engine.forgetCookies(id);
+    captured.remove(id);
   });
 
   handle('http:env-add-secrets', request => addSecrets(request));
@@ -83,10 +91,12 @@ export function registerHttpHandlers(
   const sendThroughEngine = createExchange({
     engine,
     rememberOrigin,
-    userAgent: `Darang/${app.getVersion()}`
+    userAgent: `Darang/${app.getVersion()}`,
+    captured
   });
   const signIns = createSignIns({
-    tokens: createTokens({ engine, sendThroughEngine, store: createTokenStore() }),
+    tokens: createTokens({ engine, sendThroughEngine, store: createTokenStore(), captured }),
+    captured,
     openEnvironment: openForSending,
     problemsOf: ({ id, environment }) =>
       certificateProblems(environment.network, FileGrants.ofEnvironment(id)),
@@ -102,6 +112,7 @@ export function registerHttpHandlers(
     signIns,
     openEnvironment: openForSending,
     history: createRequestHistory(log),
+    captured,
     grantedFiles: FileGrants
   });
   handle('http:env-test', async change =>
@@ -135,17 +146,26 @@ export function registerHttpHandlers(
     engine.forgetCookies(environmentId, cookieId)
   );
 
+  handle('http:captured-list', async ({ environmentId }) => captured.list(environmentId));
+  handle('http:captured-reveal', async ({ environmentId, name }) =>
+    captured.reveal(environmentId, name)
+  );
+  handle('http:captured-remove', async ({ environmentId, name }) =>
+    captured.remove(environmentId, name)
+  );
+
   handle('http:open-body-view', ({ replyId, view }) => engine.call('open-view', { replyId, view }));
+  handle('http:read-table', ({ replyId, path }) => engine.call('read-table', { replyId, path }));
   handle('http:index-body', ({ replyId, from }) =>
-    engine.call('index', { id: replyId, from: from || 0 })
+    engine.call('index', { id: replyId, from: offsetOf(from) })
   );
   handle('http:search-body', ({ replyId, from, query }) =>
-    engine.call('search', { id: replyId, from: from || 0, query })
+    engine.call('search', { id: replyId, from: offsetOf(from), query })
   );
   handle('http:read-body', ({ replyId, start, length }) =>
     engine.call('read', {
       replyId,
-      start: start || 0,
+      start: offsetOf(start),
       length: clamp(length || 0, 1, MAX_PART_BYTES)
     })
   );
@@ -173,7 +193,8 @@ export function registerHttpHandlers(
     saveEnvironment,
     addSecrets,
     openEnvironment: openForSending,
-    copyText: text => clipboard.writeText(text)
+    copyText: text => clipboard.writeText(text),
+    captured
   });
   handle('http:import-read', async ({ text }, event) => {
     if (text !== undefined) return transfers.read(text);
@@ -185,7 +206,7 @@ export function registerHttpHandlers(
   handle('http:import-forget', request => engine.call('import-forget', request));
   handle('http:export-check', request => engine.call('export-check', request));
   handle('http:export-save', async ({ content, name }, event) => {
-    const path = await askWhereToSave(event.sender, `${name}.json`, {
+    const path = await askWhereToSave(event.sender, `${safeFileName(name, 'collection')}.json`, {
       filters: [{ name: 'JSON', extensions: ['json'] }]
     });
     if (path === undefined) return false;
@@ -195,9 +216,11 @@ export function registerHttpHandlers(
   handle('http:copy-curl', request => transfers.copyCurl(request));
 
   return {
+    runner,
     cancelAll() {
       runner.cancelAll();
       signIns.cancelAll();
+      captured.clear();
     }
   };
 }

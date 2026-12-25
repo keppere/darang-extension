@@ -20,7 +20,7 @@ function toItem(environment: HttpEnvironmentSummary): KindItem {
     detail: environment.baseUrl,
     projects: environment.projects,
     environment: environment.environment,
-    locked: environment.problem !== undefined,
+    locked: environment.problem === 'locked',
     route: environment.network.route,
     matches: query => environmentMatches(environment, query)
   };

@@ -1,50 +1,74 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { Download } from 'lucide-react';
+import { Check, Download } from 'lucide-react';
 import { Button, Input, SegmentedControl } from '@host/renderer/ui';
 import { formatBytesKB, isMac } from '@host/renderer/platform';
 import { hostDialogs } from '@host/renderer/uiState';
 import { bodyFormatOf, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
+import { SECRET_MASK } from '@ext/http/shared/markedText';
 import type { HttpBodyView, HttpReply } from '@ext/http/shared/send.types';
 import { errorMessage } from '@shared/utils/errors';
 import { httpApi } from '@ext/http/renderer/http.api';
 import { CopyButton } from '../CopyButton';
+import { useBriefly } from '../useBriefly';
 import { BodyPreview } from '../preview/BodyPreview';
 import { previewKindOf } from '../preview/previewKind';
 import { suggestedFileName } from '../replyTexts';
+import { ReplyTable } from '../table/ReplyTable';
 import { BodySearchBar } from './BodySearchBar';
 import { BodyText } from './BodyText';
 import { readWholeBody } from './readWholeBody';
 import { useBodySearch } from './useBodySearch';
 import { useBodyView } from './useBodyView';
 
-type Mode = 'pretty' | 'raw' | 'preview';
+type Mode = 'pretty' | 'raw' | 'table' | 'preview';
+
+const HOLDS_SECRET = {
+  title: 'Save a body that holds a secret?',
+  message:
+    'The server repeats a secret of the environment in this body. It is hidden here, but the file gets the body as it came, with the secret in plain text.',
+  confirmText: 'Save'
+};
+
+/** Read to its end: only the start of a long body is here. */
+async function holdsSecret({ replyId, body }: HttpReply): Promise<boolean> {
+  if (!body.isText || body.firstPart === undefined) return false;
+  if (body.firstPart.text.includes(SECRET_MASK)) return true;
+  let from = body.firstPart.end < body.size ? 0 : undefined;
+  while (from !== undefined) {
+    const { matches, next } = await httpApi.searchBody(replyId, from, SECRET_MASK);
+    if (matches.length > 0) return true;
+    from = next;
+  }
+  return false;
+}
 
 function SaveButton({ reply }: { reply: HttpReply }) {
+  const [isSaved, markSaved] = useBriefly();
   const save = async () => {
     const { replyId, body, headers, hops } = reply;
     const disposition = headers.find(({ name }) => /^content-disposition$/i.test(name))?.value;
     const url = hops.at(-1)?.url ?? '';
     try {
       const { contentType } = body;
-      await httpApi.saveBody(replyId, suggestedFileName({ url, disposition, contentType }));
+      if ((await holdsSecret(reply)) && !(await hostDialogs.confirm(HOLDS_SECRET))) return;
+      const isWritten = await httpApi.saveBody(
+        replyId,
+        suggestedFileName({ url, disposition, contentType })
+      );
+      if (isWritten) markSaved();
     } catch (err) {
       await hostDialogs.alert({ title: 'The body was not saved', message: errorMessage(err) });
     }
   };
+  const title = isSaved ? 'Saved' : 'Save the body to a file';
   return (
-    <Button
-      variant="icon"
-      size="sm"
-      title="Save the body to a file"
-      aria-label="Save the body to a file"
-      onClick={() => void save()}
-    >
-      <Download size={13} />
+    <Button variant="icon" size="sm" title={title} aria-label={title} onClick={() => void save()}>
+      {isSaved ? <Check size={13} /> : <Download size={13} />}
     </Button>
   );
 }
 
-function modesOf(reply: HttpReply, canFormat: boolean) {
+function modesOf(reply: HttpReply, canFormat: boolean, isJson: boolean) {
   const { body } = reply;
   const isTooLong = body.size > MAX_FORMATTED_BYTES;
   return [
@@ -60,7 +84,19 @@ function modesOf(reply: HttpReply, canFormat: boolean) {
                 ? `Only bodies up to ${formatBytesKB(MAX_FORMATTED_BYTES)} are formatted`
                 : 'Only JSON, XML and HTML are formatted'
           },
-          { value: 'raw' as const, label: 'Raw', title: 'As it came' }
+          { value: 'raw' as const, label: 'Raw', title: 'As it came' },
+          ...(isJson
+            ? [
+                {
+                  value: 'table' as const,
+                  label: 'Table',
+                  disabled: isTooLong,
+                  title: isTooLong
+                    ? `Only bodies up to ${formatBytesKB(MAX_FORMATTED_BYTES)} are shown as a table`
+                    : undefined
+                }
+              ]
+            : [])
         ]
       : []),
     ...(previewKindOf(body) ? [{ value: 'preview' as const, label: 'Preview' }] : [])
@@ -78,7 +114,7 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
 
   const format = bodyFormatOf(body.contentType, body.firstPart?.text ?? '');
   const canFormat = format !== undefined && body.size <= MAX_FORMATTED_BYTES;
-  const modes = modesOf(reply, canFormat);
+  const modes = modesOf(reply, canFormat, format === 'json');
   const mode =
     modes.find(({ value, disabled }) => value === chosen && !disabled)?.value ??
     modes.find(({ disabled }) => !disabled)?.value;
@@ -88,14 +124,16 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
   let view: HttpBodyView | undefined;
   if (path !== '') view = { kind: 'filter', path };
   else if (mode === 'pretty' && format) view = { kind: 'formatted', format };
-  const opened = useBodyView(replyId, view);
+  const hasBody = body.savedTo === undefined && body.size > 0;
+  const opened = useBodyView(replyId, hasBody ? view : undefined);
   const isText = mode === 'pretty' || mode === 'raw';
   const isFallback = opened.kind === 'failed' && path === '';
   const bodyId = opened.kind === 'ready' ? opened.bodyId : isFallback ? replyId : undefined;
 
-  const search = useBodySearch(isText ? bodyId : undefined, query);
+  const search = useBodySearch(isText && hasBody ? bodyId : undefined, query);
   const searchKey = JSON.stringify([bodyId, query]);
-  const at = position.key === searchKey ? Math.min(position.at, search.matches.length - 1) : 0;
+  const lastMatch = Math.max(0, search.matches.length - 1);
+  const at = position.key === searchKey ? Math.min(position.at, lastMatch) : 0;
   const move = (step: 1 | -1) => {
     const count = search.matches.length;
     if (count > 0) setPosition({ key: searchKey, at: (at + step + count) % count });
@@ -113,8 +151,11 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    const isFind = event.key.toLowerCase() === 'f' && (isMac ? event.metaKey : event.ctrlKey);
-    if (!isFind || !isText) return;
+    const [isWanted, isOther] = isMac
+      ? [event.metaKey, event.ctrlKey]
+      : [event.ctrlKey, event.metaKey];
+    const isPlain = isWanted && !isOther && !event.shiftKey && !event.altKey;
+    if (event.key.toLowerCase() !== 'f' || !isPlain || !isText) return;
     event.preventDefault();
     event.stopPropagation();
     searchField.current?.focus();
@@ -148,11 +189,14 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
             />
           </div>
         )}
-        {path !== '' && opened.kind === 'ready' && opened.count !== undefined && (
-          <span role="status" className="text-text-muted text-xs whitespace-nowrap">
-            {opened.count === 1 ? '1 value' : `${opened.count.toLocaleString()} values`}
-          </span>
-        )}
+        {path !== '' &&
+          opened.kind === 'ready' &&
+          !opened.isPending &&
+          opened.count !== undefined && (
+            <span role="status" className="text-text-muted text-xs whitespace-nowrap">
+              {opened.count === 1 ? '1 value' : `${opened.count.toLocaleString()} values`}
+            </span>
+          )}
         <div className="ml-auto flex items-center gap-1">
           {isText && (
             <BodySearchBar
@@ -175,6 +219,9 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
           {opened.message}
         </p>
       )}
+      {isText && opened.kind === 'loading' && (
+        <p className="text-text-muted p-4 text-xs">Formatting the body…</p>
+      )}
       {isText && bodyId !== undefined && (
         <BodyText
           key={bodyId}
@@ -185,6 +232,7 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
           current={search.matches[at]}
         />
       )}
+      {mode === 'table' && <ReplyTable key={replyId} replyId={replyId} />}
       {mode === 'preview' && kind && <BodyPreview key={replyId} reply={reply} kind={kind} />}
       {mode === undefined && (
         <p className="text-text-secondary p-4 text-xs" data-testid="http-body-binary">

@@ -24,7 +24,9 @@ describe('environmentToSave', () => {
         variable('a{b')
       ],
       secrets: [
-        { name: 'token', value: 's1' },
+        { name: 'token', value: 's0' },
+        { name: ' token ', value: 's1' },
+        { name: '$x', value: 's3' },
         { name: 'empty', value: '' },
         { name: 'baseUrl', value: 's2' }
       ]
@@ -38,6 +40,7 @@ describe('environmentToSave', () => {
     expect(saved.secrets).toEqual([{ name: 'token', value: 's1' }]);
     expect(saved.notes).toEqual([
       'Left out the secret "baseUrl": Darang uses that name itself.',
+      'Left out 1 secret without a name that can be used in {{…}}.',
       'Left out 2 variables without a name that can be used in {{…}}.',
       'Turned off 2 variables whose name is used more than once.'
     ]);

@@ -6,8 +6,8 @@ import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
 import { fillProblemText } from '../shared/fillProblemText';
 import { maskHeader } from '../shared/headers';
 import { maskMarked, secretNamesIn, secretText, type MarkedText } from '../shared/markedText';
-import { allowedOriginsOf, secretsToApprove } from '../shared/origins';
-import { prepareRequest } from '../shared/prepareRequest';
+import { allowedOriginsOf } from '../shared/origins';
+import { prepareRequest, type PreparedRequest } from '../shared/prepareRequest';
 import { shownBody, textsOf } from '../shared/requestBody';
 import { DEFAULT_REPLY_BYTES, MAX_REPLY_BYTES, MIN_REPLY_BYTES } from '../shared/replyLimit';
 import type {
@@ -15,10 +15,13 @@ import type {
   HttpPreview,
   HttpSendOutcome,
   HttpSendRequest,
-  RequestProblem
+  RequestProblem,
+  ShownHeader
 } from '../shared/send.types';
 import { tokenSignInOf } from '../shared/signIn';
 import { createVariableScope } from '../shared/variables';
+import { prepareCaptures, prepareChecks } from '../shared/checks/prepareChecks';
+import type { CapturedValues } from './capturedValues';
 import { Conversations, type Turn } from './conversations';
 import type { EngineClient } from './engineClient';
 import type { FinalOutcome, OpenEnvironment, SendThroughEngine } from './exchange';
@@ -43,11 +46,32 @@ export interface RequestRunnerDeps {
   signIns: Pick<SignIns, 'accessToken'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
   history: RequestHistory;
+  captured: Pick<CapturedValues, 'valuesOf'>;
   /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
   grantedFiles: {
     ofRequest(requestId: string): string[];
     ofEnvironment(environmentId: string): string[];
   };
+}
+
+/** A request as it is about to leave, with its secrets masked. */
+export interface ShownRequest {
+  method: string;
+  url: string;
+  origin: string;
+  headers: ShownHeader[];
+  body?: string;
+  /** Names of the secrets in it. */
+  secrets: string[];
+  /** The environment's base URL or an address the user allowed for it. */
+  goesToKnownOrigin: boolean;
+}
+
+/** For a send with nobody to answer questions. */
+export interface UnattendedSend {
+  signal: AbortSignal;
+  /** Decides about exactly what is sent then. */
+  approve(request: ShownRequest): Promise<boolean>;
 }
 
 /** Resolves to a path the user picked in the system's dialog. */
@@ -57,6 +81,11 @@ export interface RequestRunner {
   /** `chooseFile` asks where a download goes. */
   send(request: HttpSendRequest, chooseFile?: ChooseFile): Promise<HttpSendOutcome>;
   answer(answer: HttpAnswer): Promise<HttpSendOutcome>;
+  /** Sends what `approve` agrees to, and nothing to anyone else: a question on the way is a no. */
+  sendUnattended(
+    request: Omit<HttpSendRequest, 'sendId' | 'download'>,
+    options: UnattendedSend
+  ): Promise<FinalOutcome>;
   cancel(sendId: string): void;
   cancelAll(): void;
   preview(request: Omit<HttpSendRequest, 'sendId'>): Promise<HttpPreview>;
@@ -66,6 +95,18 @@ export interface RequestRunner {
     grantedFiles: readonly string[]
   ): Promise<ConnectionTestResult>;
 }
+
+/** The names that stand for a captured value: a secret of the same name comes before one. */
+const capturedAmong = (
+  names: readonly string[],
+  opened: OpenEnvironment | undefined,
+  captured: ReadonlyMap<string, string> | undefined
+): string[] =>
+  names.filter(
+    name =>
+      captured?.has(name) &&
+      !opened?.environment.secrets.some(secret => secret.name.trim() === name)
+  );
 
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
@@ -79,12 +120,15 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     const environment = environmentId ? await deps.openEnvironment(environmentId) : undefined;
     const opened: OpenEnvironment | undefined =
       environmentId && environment ? { id: environmentId, environment } : undefined;
+    const captured = opened && deps.captured.valuesOf(opened.id);
     const scope = createVariableScope({
+      captured,
       environment,
       collection: { variables: collectionVariables }
     });
     return {
       opened,
+      captured,
       scope,
       request: { ...request, auth: effectiveAuth(request.auth, environment) }
     };
@@ -107,10 +151,25 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     return [...ofBody, ...certificateProblems(opened.environment.network, picked)];
   }
 
+  function shownRequest(
+    { method, url, origin, headers, body }: PreparedRequest,
+    opened: OpenEnvironment | undefined
+  ): ShownRequest {
+    return {
+      method,
+      url: maskMarked(url),
+      origin,
+      headers: headers.map(maskHeader),
+      body: body && shownBody(body),
+      secrets: secretNamesIn(url, ...headers.map(({ value }) => value), ...textsOf(body ?? [])),
+      goesToKnownOrigin: opened !== undefined && allowedOriginsOf(opened.environment).has(origin)
+    };
+  }
+
   async function run(
-    sending: HttpSendRequest,
+    sending: Omit<HttpSendRequest, 'sendId'>,
     turn: Turn,
-    chooseFile?: ChooseFile
+    { chooseFile, approve }: { chooseFile?: ChooseFile; approve?: UnattendedSend['approve'] } = {}
   ): Promise<FinalOutcome> {
     const { requestId } = sending;
     const { opened, scope, request } = await open(sending);
@@ -119,8 +178,11 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     const signIn = tokenSignInOf(request);
     // Everything else must be right before a token is asked for.
     const checked = prepareRequest(request, scope, signIn && PLACEHOLDER_TOKEN);
-    if (!checked.ok) problems.unshift(...checked.problems);
+    if (!checked.ok) return { kind: 'problems', problems: [...checked.problems, ...problems] };
     if (problems.length > 0) return { kind: 'problems', problems };
+    const shown = approve && shownRequest(checked.request, opened);
+    if (shown && !(await approve(shown))) return { kind: 'cancelled' };
+    turn.signal.throwIfAborted();
 
     const downloadTo = await chooseFile?.();
     turn.signal.throwIfAborted();
@@ -144,18 +206,31 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         request: prepared.request,
         settings: request.settings,
         opened,
-        usesCookies: true,
+        // Only where the user knows that they go: the card for another server does not name them.
+        usesCookies: shown?.goesToKnownOrigin !== false,
+        staysAtOrigin: approve !== undefined,
         maxBodyBytes: clamp(
           sending.maxBodyBytes ?? DEFAULT_REPLY_BYTES,
           MIN_REPLY_BYTES,
           MAX_REPLY_BYTES
         ),
         downloadTo,
-        moreSecrets
+        moreSecrets,
+        checks: sending.checks && prepareChecks(sending.checks, scope),
+        captures:
+          sending.captures &&
+          prepareCaptures(sending.captures, {
+            environment: opened?.environment,
+            collectionVariables: sending.collectionVariables
+          }),
+        name: sending.name
       },
       turn
     );
     await recordEnd(outcome);
+    if (signIn && outcome.kind === 'reply' && outcome.reply.status === 401) {
+      return { ...outcome, reply: { ...outcome.reply, isSignInRefused: true } };
+    }
     return outcome;
   }
 
@@ -163,13 +238,34 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     send: async (sending, chooseFile) =>
       sends.start(sending.sendId, async turn => {
         try {
-          return await run(sending, turn, chooseFile);
+          return await run(sending, turn, { chooseFile });
         } catch (err) {
           if (turn.signal.aborted) return { kind: 'cancelled' };
           throw err;
         }
       }),
     answer: async ({ sendId, ...answer }) => sends.answer(sendId, answer),
+    async sendUnattended(sending, { signal, approve }) {
+      let approvedOrigin: string | undefined;
+      const turn: Turn = {
+        signal,
+        ask: async ({ origin, isRedirect }) => ({
+          isAllowed: !isRedirect && origin === approvedOrigin
+        })
+      };
+      try {
+        return await run(sending, turn, {
+          async approve(request) {
+            if (!(await approve(request))) return false;
+            approvedOrigin = request.origin;
+            return true;
+          }
+        });
+      } catch (err) {
+        if (signal.aborted) return { kind: 'cancelled' };
+        throw err;
+      }
+    },
     cancel: sendId => sends.cancel(sendId),
     cancelAll: () => sends.cancelAll(),
 
@@ -204,27 +300,23 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     },
 
     async preview(previewed) {
-      const { opened, scope, request } = await open(previewed);
+      const { opened, captured, scope, request } = await open(previewed);
       const token = tokenSignInOf(request) && PLACEHOLDER_TOKEN;
       const prepared = prepareRequest(request, scope, token);
       const problems = fileProblems(previewed.requestId, request.body, opened);
       if (!prepared.ok) return { ok: false, problems: [...prepared.problems, ...problems] };
       if (problems.length > 0) return { ok: false, problems };
-      const { method, url, origin, headers, body } = prepared.request;
-      const names = secretNamesIn(
-        url,
-        ...headers.map(({ value }) => value),
-        ...textsOf(body ?? [])
-      );
+      const {
+        origin: _,
+        secrets,
+        goesToKnownOrigin,
+        ...shown
+      } = shownRequest(prepared.request, opened);
       return {
         ok: true,
-        method,
-        url: maskMarked(url),
-        headers: headers.map(maskHeader),
-        body: body && shownBody(body),
-        secretsToApprove: secretsToApprove(origin, names, {
-          allowedOrigins: opened ? allowedOriginsOf(opened.environment) : new Set()
-        })
+        ...shown,
+        secretsToApprove: goesToKnownOrigin ? [] : secrets,
+        captured: capturedAmong(secrets, opened, captured)
       };
     }
   };

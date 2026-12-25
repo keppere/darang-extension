@@ -33,6 +33,12 @@ vi.mock('@renderer/bridge/api', () => ({
   invoke: (answer: unknown) => Promise.resolve(answer)
 }));
 
+vi.mock('@host/renderer/textEditor', () => ({
+  TextBox: ({ label, value }: { label: string; value: string }) => (
+    <pre aria-label={label}>{value}</pre>
+  )
+}));
+
 import { resetDocuments, setStoredDocuments } from '@host/renderer/testing/documents';
 import { getCloudSyncState } from '@host/renderer/cloudDocuments';
 import { registerTabKind } from '@host/renderer/tabKinds';
@@ -50,9 +56,17 @@ import {
 } from '../collections/collections.store';
 import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
-import { openExport, useExportStore } from './export.store';
+import { closeExport, openExport, useExportStore } from './export.store';
 import { copyAsCurl } from './exportRequest';
-import { closeImport, openImport, readPastedText, useImportStore } from './import.store';
+import {
+  changeImportForm,
+  closeImport,
+  openImport,
+  readPastedText,
+  useImportStore
+} from './import.store';
+import { chooseCodeTarget, closeRequestCode, openRequestCode } from './requestCode.store';
+import { TransferButton } from './TransferButton';
 import { importCurlInto } from './importCurl';
 import { TransferDialogs } from './TransferDialogs';
 
@@ -140,6 +154,7 @@ beforeEach(() => {
   useEnvironmentsStore.setState({ environments: [] });
   useCollectionsStore.setState({ open: {}, problems: {} });
   chooseEnvironment(ID, undefined);
+  chooseEnvironment('doc-new', undefined);
   http.listEnvironments.mockResolvedValue([]);
   http.storeImportSecrets.mockResolvedValue({
     environmentId: 'e1',
@@ -155,6 +170,7 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+afterEach(closeRequestCode);
 
 describe('the import dialog', () => {
   it('reads once, shows what comes in, and saves the secrets before the collection', async () => {
@@ -247,6 +263,92 @@ describe('the import dialog', () => {
     expect(useImportStore.getState().session?.read).toBeUndefined();
     expect(http.forgetImport).toHaveBeenCalledWith('i1');
   });
+
+  it('lets go of what it cannot show because it is busy', () => {
+    http.readImport.mockReturnValue(new Promise(() => undefined));
+    openImport();
+    void readPastedText('x');
+    openImport({}, preview({ importId: 'i2' }));
+    expect(http.forgetImport).toHaveBeenCalledWith('i2');
+    useImportStore.setState({ session: undefined });
+  });
+
+  it('gives the collection no environment when the user said so', async () => {
+    useEnvironmentsStore.setState({ environments: [{ id: 'e1', name: 'Live' } as never] });
+    await openOn(preview(), { environmentId: 'e1' });
+    act(() => changeImportForm({ secretsGoTo: 'none' }));
+    await press('Import');
+    expect(getCollectionView('doc-new').environmentId).toBeUndefined();
+  });
+
+  it('gives the collection the environment it was opened from when there was nothing to ask', async () => {
+    useEnvironmentsStore.setState({ environments: [{ id: 'e1', name: 'Live' } as never] });
+    await openOn(preview({ secrets: [] }), { environmentId: 'e1' });
+    await press('Import');
+    expect(getCollectionView('doc-new').environmentId).toBe('e1');
+  });
+
+  it('forgets what was typed once it is stored, and names the environment that has it', async () => {
+    createDocument.mockRejectedValueOnce(new Error('Disk full.'));
+    useEnvironmentsStore.setState({ environments: [{ id: 'e1', name: 'Live' } as never] });
+    await openOn(preview({ secrets: [{ name: 'pin', hasValue: false }] }), { environmentId: 'e1' });
+    type('Value of pin', '1234');
+    await press('Import');
+    expect(JSON.stringify(useImportStore.getState())).not.toContain('1234');
+    expect(screen.queryByText(/left out/)).toBeNull();
+    expect(screen.getByText(/already in the environment “Live”/)).toBeDefined();
+    act(() => useEnvironmentsStore.setState({ environments: [] }));
+    expect(screen.getByText(/already in the environment you chose/)).toBeDefined();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Import' }).disabled).toBe(false);
+  });
+
+  it('does not import into an environment that is gone or locked', async () => {
+    const environment = { id: 'e1', name: 'Live' } as HttpEnvironmentSummary;
+    useEnvironmentsStore.setState({ environments: [environment] });
+    await openOn(preview(), { environmentId: 'e1' });
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Import' });
+    expect(button.disabled).toBe(false);
+    for (const environments of [[], [{ ...environment, problem: 'locked' as const }]]) {
+      act(() => useEnvironmentsStore.setState({ environments }));
+      expect(button.disabled).toBe(true);
+      expect(screen.getByText(/can no longer be used/)).toBeDefined();
+    }
+  });
+
+  it('says what is missing also where the request has no name to enter', async () => {
+    show();
+    await openOn(preview({ kind: 'request', name: '' }), { ref: REF });
+    expect(screen.getByText('Enter a name.')).toBeDefined();
+  });
+
+  it('says how many secrets it does not ask for', async () => {
+    const secrets = Array.from({ length: 35 }, (_, i) => ({ name: `s${i}`, hasValue: false }));
+    await openOn(preview({ secrets }));
+    expect(screen.getAllByLabelText(/^Value of/)).toHaveLength(30);
+    expect(screen.getByText(/5 more/)).toBeDefined();
+  });
+
+  it('reads a huge paste at once, also after something was typed', async () => {
+    http.readImport.mockReturnValue(new Promise(() => undefined));
+    renderDialogs();
+    act(() => openImport());
+    const field = await screen.findByLabelText<HTMLTextAreaElement>('Or paste it');
+    type('Or paste it', '[]');
+    field.setSelectionRange(1, 1);
+    const pasted = 'x'.repeat(100_000);
+    fireEvent.paste(field, { clipboardData: { getData: () => pasted } });
+    expect(http.readImport).toHaveBeenCalledWith(`[${pasted}]`);
+    expect(field.value).toBe('[]');
+    useImportStore.setState({ session: undefined });
+  });
+});
+
+it('says whether the menu of the button is open', () => {
+  render(<TransferButton label="More" items={() => [{ label: 'One', onClick: vi.fn() }]} />);
+  const button = screen.getByRole('button', { name: 'More' });
+  expect(button.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(button);
+  expect(button.getAttribute('aria-expanded')).toBe('true');
 });
 
 describe('importing one request', () => {
@@ -307,6 +409,14 @@ describe('importCurlInto', () => {
     expect(http.forgetImport).toHaveBeenCalledWith('i1');
   });
 
+  it('lets go of the command also when it could not be taken', async () => {
+    show();
+    http.takeImport.mockRejectedValue(new Error('Gone.'));
+    importCurlInto(REF, 'curl https://a.example');
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(http.forgetImport).toHaveBeenCalledWith('i1');
+  });
+
   it('asks before it replaces something', async () => {
     show(editRequest(blank, 'r1', r => ({ ...r, url: 'https://old.example' })));
     renderDialogs();
@@ -354,6 +464,36 @@ describe('export', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('takes no answer for an export that was closed, also of the same collection', async () => {
+    const answers: ((check: object) => void)[] = [];
+    http.checkExport.mockImplementation(() => new Promise(resolve => answers.push(resolve)));
+    show();
+    void openExport(ID);
+    closeExport();
+    void openExport(ID);
+    answers[0]({ notes: [], literalSecrets: [], literalSecretCount: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useExportStore.getState().session?.check).toBeUndefined();
+    closeExport();
+  });
+
+  it('lists two places of the same name', async () => {
+    const complain = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    http.checkExport.mockResolvedValue({
+      notes: [],
+      literalSecrets: ['List', 'List'],
+      literalSecretCount: 2
+    });
+    show();
+    renderDialogs();
+    await act(() => openExport(ID));
+    expect(await screen.findAllByText('List')).toHaveLength(2);
+    expect(complain).not.toHaveBeenCalled();
+    complain.mockRestore();
+    act(closeExport);
+  });
+
   it('copies a request with its inherited sign-in, secrets as references', async () => {
     writeText.mockResolvedValue({ success: true });
     show({
@@ -376,5 +516,44 @@ describe('export', () => {
       title: 'Nothing was copied',
       message: '{{x}} has no value.'
     });
+  });
+});
+
+describe('a request as code', () => {
+  const openCode = () => {
+    show({
+      ...editRequest(blank, 'r1', r => ({ ...r, url: '{{baseUrl}}/a' })),
+      auth: { kind: 'bearer', token: '{{apiToken}}' }
+    });
+    act(() => openRequestCode(REF));
+  };
+
+  it('is shown in the chosen language, with references in place of secrets', async () => {
+    openCode();
+    render(
+      <StrictMode>
+        <TransferDialogs />
+      </StrictMode>
+    );
+    const code = await screen.findByLabelText('The request as code');
+    expect(code.textContent).toContain('await fetch(');
+    expect(code.textContent).toContain('Bearer {{apiToken}}');
+    expect(screen.getByText(/Values of variables and secrets are not in it/)).toBeTruthy();
+    act(() => chooseCodeTarget('python'));
+    await waitFor(() =>
+      expect(screen.getByLabelText('The request as code').textContent).toContain('import requests')
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the code' }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('requests.request('))
+    );
+  });
+
+  it('says why a request cannot be written as code', async () => {
+    show(editRequest(blank, 'r1', request => ({ ...request, url: 'ftp://a.test' })));
+    act(() => openRequestCode(REF));
+    render(<TransferDialogs />);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/http/);
+    expect(screen.queryByRole('button', { name: 'Copy the code' })).toBeNull();
   });
 });

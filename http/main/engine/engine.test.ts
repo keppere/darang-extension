@@ -334,7 +334,8 @@ describe('redirects', () => {
   it('hides one that the address changed, through every step after it', async () => {
     const target = http.createServer((request, response) => {
       if (request.url === '/') response.writeHead(302, { Location: '/next' });
-      response.end(`you asked ${request.headers.host}`);
+      const { host = '' } = request.headers;
+      response.end(`you asked ${host}, by the name of ${host.split('.')[0]}`);
     });
     const port = await listen(target, {});
     const start = await serve(redirect(307, () => `http://HunTer2.localhost:${port}/`));
@@ -345,7 +346,7 @@ describe('redirects', () => {
     );
     expect(paused).toMatchObject({
       kind: 'ask',
-      ask: { origin: 'http://••••', canRemember: false }
+      ask: { origin: `http://••••:${port}`, canRemember: false }
     });
     // Not every system knows names below `localhost`: then it fails, and the message must hide it too.
     const outcome = await engine.call('answer', { sendId: 'changed', isAllowed: true });

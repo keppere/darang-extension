@@ -30,9 +30,12 @@ async function importInto(ref: RequestRef, text: string): Promise<void> {
       return;
     }
     const { importId } = preview;
-    const content = await httpApi.takeImport(importId, []);
-    await bestEffort(httpApi.forgetImport(importId), 'let go of an import', log);
-    if (content.kind === 'request') fillRequest(ref, content.request);
+    try {
+      const content = await httpApi.takeImport(importId, []);
+      if (content.kind === 'request') fillRequest(ref, content.request);
+    } finally {
+      await bestEffort(httpApi.forgetImport(importId), 'let go of an import', log);
+    }
   } catch (err) {
     await hostDialogs.alert({
       title: 'Could not read the cURL command',

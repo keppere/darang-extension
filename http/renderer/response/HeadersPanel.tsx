@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '@host/renderer/ui';
 import { isCredentialHeader } from '@ext/http/shared/headers';
 import { SECRET_MASK } from '@ext/http/shared/markedText';
@@ -32,7 +32,9 @@ export function HeadersPanel({ headers }: { headers: readonly ShownHeader[] }) {
         </thead>
         <tbody>
           {headers.map(({ name, value }, i) => {
-            const isMasked = isHidden(name) && !shown.includes(i);
+            const canHide = isHidden(name);
+            const isMasked = canHide && !shown.includes(i);
+            const toggleLabel = `${isMasked ? 'Show' : 'Hide'} ${name}`;
             return (
               <tr key={i} className="border-border-subtle border-b align-top">
                 <th scope="row" className="text-text-secondary px-3 py-1.5 font-medium break-words">
@@ -42,15 +44,17 @@ export function HeadersPanel({ headers }: { headers: readonly ShownHeader[] }) {
                   {isMasked ? SECRET_MASK : value}
                 </td>
                 <td className="px-2 py-0.5 text-right whitespace-nowrap">
-                  {isMasked && (
+                  {canHide && (
                     <Button
                       variant="icon"
                       size="sm"
-                      title={`Show ${name}`}
-                      aria-label={`Show ${name}`}
-                      onClick={() => setShown([...shown, i])}
+                      title={toggleLabel}
+                      aria-label={toggleLabel}
+                      onClick={() =>
+                        setShown(isMasked ? [...shown, i] : shown.filter(other => other !== i))
+                      }
                     >
-                      <Eye size={13} />
+                      {isMasked ? <Eye size={13} /> : <EyeOff size={13} />}
                     </Button>
                   )}
                   <CopyButton label={`Copy ${name}`} read={() => value} />

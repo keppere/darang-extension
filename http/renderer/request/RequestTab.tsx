@@ -4,7 +4,8 @@ import { CollectionGate } from '../collections/CollectionGate';
 import { isScratch } from '../collections/collections.store';
 import { showInCollection } from '../collections/collectionTabs';
 import { EnvironmentPicker } from '../collections/EnvironmentPicker';
-import { curlItems, TransferButton } from '../transfer/transferMenu';
+import { TransferButton } from '../transfer/TransferButton';
+import { requestCopyItems } from '../transfer/transferMenu';
 import { RequestPane } from './RequestPane';
 import { SaveToCollection } from './SaveToCollection';
 
@@ -33,7 +34,7 @@ export function RequestTab({
             <div className="flex shrink-0 items-center gap-2">
               <TransferButton
                 label="Copy request"
-                items={() => curlItems(collectionId, requestId)}
+                items={() => requestCopyItems(collectionId, requestId)}
               />
               <div className="w-48">
                 <EnvironmentPicker collectionId={collectionId} />

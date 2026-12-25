@@ -1,8 +1,12 @@
 import { Button, Dialog } from '@host/renderer/ui';
 import { closeExport, saveExport, type ExportSession } from './export.store';
 
+interface ExportDialogProps {
+  session: ExportSession;
+}
+
 /** Shown before a collection leaves Darang: what the file lacks, and which credentials it would hold. */
-export function ExportDialog({ session }: { session: ExportSession }) {
+export function ExportDialog({ session }: ExportDialogProps) {
   const { name, check, isSaving = false, error } = session;
   const more = check ? check.literalSecretCount - check.literalSecrets.length : 0;
   return (
@@ -29,8 +33,9 @@ export function ExportDialog({ session }: { session: ExportSession }) {
               Passwords or tokens are written out in this collection, and would be in the file:
             </p>
             <ul className="m-0 mt-1 max-h-40 list-disc overflow-y-auto pl-5">
-              {check.literalSecrets.map(place => (
-                <li key={place}>{place}</li>
+              {check.literalSecrets.map((place, index) => (
+                // As below: two requests can have the same name.
+                <li key={index}>{place}</li>
               ))}
               {more > 0 && <li>and {more} more</li>}
             </ul>

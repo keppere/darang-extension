@@ -6,6 +6,8 @@ const references = (names: readonly string[]): string => names.map(reference).jo
 
 const SIGN_IN_FIELDS: Record<SignInField, string> = {
   'key-name': 'the name of the API key',
+  'key-value': 'the API key',
+  token: 'the token',
   'sign-in-address': 'the sign-in address',
   'token-address': 'the token address',
   'client-id': 'the client ID'
@@ -17,7 +19,9 @@ export function fillProblemText(problem: FillProblem): string {
     case 'unknown-variable':
       return `${reference(problem.name)} has no value.`;
     case 'variable-loop':
-      return `These variables use each other: ${references(problem.names)}.`;
+      return new Set(problem.names).size === 1
+        ? `${reference(problem.names[0])} uses itself.`
+        : `These variables use each other: ${references(problem.names)}.`;
     case 'variable-too-deep':
       return `Too many variables inside variables: ${references(problem.names)}.`;
     case 'too-large':
@@ -47,9 +51,9 @@ export function fillProblemText(problem: FillProblem): string {
         ? `${references(problem.names)} holds characters that a host cannot have.`
         : 'The host holds characters it cannot have.';
     case 'secret-in-host':
-      return `${references(problem.names)} is a secret, and a host is visible on the network.`;
+      return `${references(problem.names)} is a secret or a captured value, and a host is visible on the network.`;
     case 'secret-in-name':
-      return `${references(problem.names)} is a secret, and header names are not hidden.`;
+      return `${references(problem.names)} is a secret or a captured value, and header names are not hidden.`;
     case 'dot-segment':
       return 'A variable turns part of the path into "." or "..", which would lead to another address.';
     case 'unsupported-sign-in':
@@ -62,6 +66,8 @@ export function fillProblemText(problem: FillProblem): string {
       return 'Sign in first.';
     case 'unsafe-sign-in-address':
       return 'The sign-in address must start with https://. Only one on this device may use http://.';
+    case 'sign-in-field-in-address':
+      return `Leave "${problem.name}" out of the sign-in address: Darang sets what the provider is asked for.`;
     case 'invalid-redirect-address':
       return 'The redirect address must be on this device and name a port, such as http://127.0.0.1:8080/callback.';
     default:

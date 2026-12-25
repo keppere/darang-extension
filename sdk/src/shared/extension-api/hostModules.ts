@@ -62,6 +62,7 @@ export const RENDERER_HOST_MODULES = [
   // Monaco, like SqlEditor below.
   { id: '@host/renderer/sqlEditor', kind: 'async' },
   { id: '@host/renderer/sqlKeywords', kind: 'sync' },
+  { id: '@host/renderer/tableImport', kind: 'sync' },
   { id: '@host/renderer/tabs', kind: 'sync' },
   { id: '@host/renderer/telemetry', kind: 'sync' },
   { id: '@host/renderer/terminal', kind: 'sync' },

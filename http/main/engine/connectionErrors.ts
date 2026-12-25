@@ -72,7 +72,7 @@ function explain(err: unknown, host: string): string {
     case 'ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE':
       return `${host} refused the client certificate.`;
     case 'HPE_HEADER_OVERFLOW':
-      return `The reply of ${host} has more headers than Darang reads.`;
+      return `The reply of ${host} has longer headers than Darang reads.`;
     default:
       return code?.startsWith('HPE_')
         ? `${host} sent something that is not a valid HTTP reply.`

@@ -1,5 +1,5 @@
 import { baseNameOf } from '@ext/http/shared/fileGrants';
-import type { RedirectStop } from '@ext/http/shared/redirects';
+import { safeFileName } from '@ext/http/shared/fileName';
 import type { HttpBodyProblem, HttpTimings, RequestProblem } from '@ext/http/shared/send.types';
 import { formatBytesKB } from '@host/renderer/platform';
 
@@ -15,23 +15,6 @@ export function statusColor(status: number): string {
   if (status >= 400) return 'text-status-error';
   if (status >= 300) return 'text-status-warning';
   return status >= 200 ? 'text-status-success' : 'text-text-secondary';
-}
-
-export function redirectStopText(stop: RedirectStop): string {
-  switch (stop) {
-    case 'too-many-redirects':
-      return 'There were too many redirects, so Darang stopped at this one. The server may be sending requests in a circle.';
-    case 'invalid-location':
-      return 'This redirect was not followed: it does not lead to a valid address.';
-    case 'unsupported-scheme':
-      return 'This redirect was not followed: it does not lead to an http:// or https:// address.';
-    case 'credentials-in-url':
-      return 'This redirect was not followed: its address holds a user name or a password.';
-    case 'https-to-http':
-      return 'This redirect was not followed: it leads from https:// to http://, where others on the network can read what is sent.';
-    default:
-      return stop satisfies never;
-  }
 }
 
 export function bodyProblemText(problem: HttpBodyProblem): string {
@@ -83,11 +66,17 @@ export const PROBLEM_PLACES: Record<RequestProblem['place'], string> = {
 
 /** What to try after a failure, when its message does not say so itself. */
 export function failureHint(message: string): string | undefined {
+  if (/asks for a client certificate/.test(message)) {
+    return 'Add one to the environment, under Network.';
+  }
+  if (/client certificate/i.test(message)) {
+    return 'Check the client certificate, its key and its passphrase in the environment, under Network.';
+  }
   if (/certificate/i.test(message)) {
     return 'If you trust this server, add its authority to the environment, or turn off certificate checks there.';
   }
   if (/accepts connections/.test(message)) {
-    return 'Check that the server is running, and the port in the URL.';
+    return 'Check that it is running, and its port.';
   }
   if (/did not answer|could not be reached|cannot be reached|within \d+ ms/.test(message)) {
     return 'Check the address and your network. A proxy or a saved host may be needed to get there.';
@@ -95,8 +84,20 @@ export function failureHint(message: string): string | undefined {
   return undefined;
 }
 
+/** `filename*=UTF-8''…`, for a name that is not plain ASCII. */
+function encodedNameIn(disposition: string): string | undefined {
+  const encoded = /(?:^|[;\s])filename\*\s*=\s*utf-8'[^']*'([^;\s]+)/i.exec(disposition)?.[1];
+  try {
+    return encoded && decodeURIComponent(encoded);
+  } catch {
+    // Not UTF-8 after all: there is mostly a plain name beside it.
+    return undefined;
+  }
+}
+
 const fileNameIn = (disposition: string): string | undefined =>
-  /filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]+))/i
+  encodedNameIn(disposition) ??
+  /(?:^|[;\s])filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]+))/i
     .exec(disposition)
     ?.slice(1)
     .find(name => name !== undefined && name !== '');
@@ -127,14 +128,14 @@ export function suggestedFileName({
   disposition?: string;
   contentType?: string;
 }): string {
-  const named = fileNameIn(disposition);
-  if (named !== undefined) return baseNameOf(named);
+  const named = safeFileName(baseNameOf(fileNameIn(disposition) ?? ''), '');
+  if (named !== '') return named;
   const last = url
     .replace(/^[a-z]+:\/\/[^/]*/i, '')
     .replace(/[?#].*$/s, '')
     .split('/')
     .at(-1);
   // A variable's name or a mask is no name for a file.
-  const name = last && !/[{}•]/.test(last) ? last : 'reply';
+  const name = safeFileName(last && !/[{}•]/.test(last) ? baseNameOf(last) : '', 'reply');
   return name.includes('.') ? name : name + extensionFor(contentType);
 }

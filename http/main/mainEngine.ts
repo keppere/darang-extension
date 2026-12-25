@@ -15,19 +15,20 @@ export function createMainEngine({
   log
 }: Pick<MainContext, 'workers' | 'tunnels' | 'log'>): EngineClient {
   const root = join(app.getPath('userData'), 'http-replies');
-  const removeFolder = (folder: string) =>
+  const remove = (path: string) =>
     void bestEffortSync(
-      () => rmSync(folder, { recursive: true, force: true }),
+      // Windows keeps the files of a process that was just killed for a moment.
+      () => rmSync(path, { recursive: true, force: true, maxRetries: 5 }),
       'remove replies',
       log
     );
   mkdirSync(root, { recursive: true, mode: 0o700 });
   // What the last run left behind, when it did not end cleanly.
-  for (const name of readdirSync(root)) removeFolder(join(root, name));
+  for (const name of readdirSync(root)) remove(join(root, name));
   return createEngineClient({
     fork: () => workers.fork('http-worker'),
     newBodyFolder: () => join(root, randomUUID()),
-    removeFolder,
+    remove,
     openDesk: post =>
       createTunnelDesk({ lease: tunnels.lease, nameOf: savedConnectionName, log }, post),
     log

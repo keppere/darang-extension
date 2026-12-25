@@ -11,19 +11,24 @@ import { getCollectionView } from '../collections/collectionViews.store';
 import { httpApi } from '../http.api';
 import type { RequestRef } from '../request/sends.store';
 
-/** A request with the sign-in it gets from the folders and the collection around it: a command stands alone. */
-function standalone({
+/** A request with the sign-in it gets from the folders and the collection around it: a command or a program stands alone. */
+export function standaloneRequest({
   collectionId,
   requestId
-}: RequestRef): { collection: HttpCollection; request: HttpRequestTemplate } | undefined {
+}: RequestRef):
+  { name: string; collection: HttpCollection; request: HttpRequestTemplate } | undefined {
   const collection = getOpenCollection(collectionId)?.collection;
   const item = collection && findRequest(collection, requestId);
   if (!item) return undefined;
-  return { collection, request: { ...item.request, auth: signInOf(collection, requestId) } };
+  return {
+    name: item.name,
+    collection,
+    request: { ...item.request, auth: signInOf(collection, requestId) }
+  };
 }
 
 async function copyWithReferences(ref: RequestRef): Promise<CopiedCurl | undefined> {
-  const found = standalone(ref);
+  const found = standaloneRequest(ref);
   if (!found) return undefined;
   const result = writeCurl(found.request);
   if (!result.ok) return result;
@@ -33,7 +38,7 @@ async function copyWithReferences(ref: RequestRef): Promise<CopiedCurl | undefin
 }
 
 async function copyWithValues(ref: RequestRef): Promise<CopiedCurl | undefined> {
-  const found = standalone(ref);
+  const found = standaloneRequest(ref);
   if (!found) return undefined;
   return httpApi.copyCurlWithValues({
     environmentId: getCollectionView(ref.collectionId).environmentId,

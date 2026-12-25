@@ -13,7 +13,9 @@ export function rowMarks(
     while (length > 0 && row < rows.length) {
       const end = Math.min(start + length, rows[row].text.length);
       const mark = { start, end, isCurrent: match === current };
-      marks.set(row, [...(marks.get(row) ?? []), mark]);
+      const onRow = marks.get(row);
+      if (onRow) onRow.push(mark);
+      else marks.set(row, [mark]);
       length -= end - start;
       start = 0;
       row++;

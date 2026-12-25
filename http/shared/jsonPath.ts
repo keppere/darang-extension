@@ -7,13 +7,15 @@ const MAX_RESULT_CHARS = 20_000_000;
 const MAX_PATH_LENGTH = 1000;
 
 /** A value by where it is written. */
-interface JsonNode {
+export interface JsonNode {
   start: number;
   end: number;
   /** Where each key is written, for an object. */
   keys?: [start: number, end: number][];
   /** For an object or an array. */
   children?: JsonNode[];
+  /** Several texts, one after another: no value of its own. */
+  isSequence?: true;
 }
 
 type Scalar = string | number | boolean | null;
@@ -37,8 +39,16 @@ export class JsonPathError extends Error {}
 
 const NAME = /[\p{L}\p{N}_$-]+/uy;
 const INTEGER = /-?\d{1,15}/y;
-const NUMBER = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const WORD = /(?:true|false|null)\b/y;
+const UNICODE_ESCAPE = /u([\da-fA-F]{4})/y;
+const ESCAPES: Readonly<Record<string, string>> = {
+  b: '\b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t'
+};
 const COMPARISON = /==|!=|<=|>=|<|>/y;
 
 class PathParser {
@@ -139,8 +149,20 @@ class PathParser {
         this.position = at + 1;
         return value;
       }
-      if (character === '\\') at++;
-      value += this.text[at] ?? '';
+      if (character !== '\\') {
+        value += character;
+        continue;
+      }
+      at++;
+      UNICODE_ESCAPE.lastIndex = at;
+      const code = UNICODE_ESCAPE.exec(this.text)?.[1];
+      if (code !== undefined) {
+        value += String.fromCharCode(parseInt(code, 16));
+        at += code.length;
+      } else {
+        const escaped = this.text[at] ?? '';
+        value += ESCAPES[escaped] ?? escaped;
+      }
     }
     throw new JsonPathError('A quote in the filter is not closed.');
   }
@@ -172,7 +194,7 @@ class PathParser {
   }
 }
 
-function readTree(text: string): JsonNode {
+export function readTree(text: string): JsonNode {
   const roots: JsonNode[] = [];
   const open: JsonNode[] = [];
   const add = (node: JsonNode): void => {
@@ -196,7 +218,9 @@ function readTree(text: string): JsonNode {
     throw new JsonPathError('This reply is not complete JSON, so it cannot be filtered.');
   }
   // One text per line is searched like a list of them.
-  return roots.length === 1 ? roots[0] : { start: 0, end: text.length, children: roots };
+  return roots.length === 1
+    ? roots[0]
+    : { start: 0, end: text.length, children: roots, isSequence: true };
 }
 
 class Evaluation {
@@ -218,7 +242,7 @@ class Evaluation {
     return nodes;
   }
 
-  private visit(count = 1): void {
+  visit(count = 1): void {
     this.visits += count;
     if (this.visits > MAX_VISITS) {
       throw new JsonPathError('This filter looks at too many values. Make it more specific.');
@@ -229,7 +253,6 @@ class Evaluation {
   private *withDescendants(root: JsonNode): Generator<JsonNode> {
     const pending = [root];
     for (let node = pending.pop(); node; node = pending.pop()) {
-      this.visit();
       yield node;
       const { children = [] } = node;
       for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
@@ -237,11 +260,13 @@ class Evaluation {
   }
 
   private select(node: JsonNode, selector: Selector, found: JsonNode[]): void {
+    // Also where there is nothing to select: a path can ask for that millions of times.
+    this.visit();
     const { children, keys } = node;
     if (!children) return;
     switch (selector.kind) {
       case 'name':
-        this.visit(keys?.length);
+        this.visit(keys?.length ?? 0);
         keys?.forEach(([start, end], index) => {
           if (this.textAt(start, end) === selector.name) found.push(children[index]);
         });
@@ -316,7 +341,7 @@ class Evaluation {
     return children ? undefined : this.scalarAt(start, end);
   }
 
-  private textAt(start: number, end: number): string {
+  textAt(start: number, end: number): string {
     // Most keys have nothing to undo.
     const inner = this.text.slice(start + 1, end - 1);
     return inner.includes('\\') ? String(this.scalarAt(start, end)) : inner;
@@ -343,7 +368,9 @@ export interface JsonPathResult {
 export function filterJson(text: string, path: string): JsonPathResult {
   if (path.length > MAX_PATH_LENGTH) throw new JsonPathError('The filter is too long.');
   const steps = new PathParser(path.trim()).parse();
-  const found = new Evaluation(text).run(readTree(text), steps);
+  const found = new Evaluation(text)
+    .run(readTree(text), steps)
+    .flatMap(node => (node.isSequence && node.children) || [node]);
   let length = 0;
   for (const { start, end } of found) length += end - start + 1;
   const tooMuch = 'The filter finds too much to show. Make it more specific.';
@@ -352,4 +379,71 @@ export function filterJson(text: string, path: string): JsonPathResult {
   const formatted = formatJson(list);
   if (formatted === undefined) throw new JsonPathError(tooMuch);
   return { text: formatted, count: found.length };
+}
+
+export type JsonType = 'string' | 'number' | 'boolean' | 'null' | 'object' | 'array';
+
+const typeOf = (text: string, { start, children, keys }: JsonNode): JsonType => {
+  if (children) return keys ? 'object' : 'array';
+  const first = text[start];
+  if (first === '"') return 'string';
+  if (first === 't' || first === 'f') return 'boolean';
+  return first === 'n' ? 'null' : 'number';
+};
+
+/** A value of a JSON text. */
+export interface JsonValue {
+  type: JsonType;
+  /** As it is written: a number with all its digits, a string in its quotes. */
+  written: string;
+  /** What a string says, and any other single value as it is written. Not for an object or a list. */
+  text?: string;
+  /** What a list holds. */
+  items?: Iterable<JsonValue> & { count: number };
+}
+
+/** Looks up paths in one text, which is read once. All of them together look at a limited number of values. */
+export class JsonQuery {
+  private readonly root: JsonNode;
+  private readonly evaluation: Evaluation;
+
+  /** Throws a `JsonPathError` for a text that is not JSON. */
+  constructor(private readonly text: string) {
+    this.root = readTree(text);
+    this.evaluation = new Evaluation(text);
+  }
+
+  /** Every value a path leads to. Throws a `JsonPathError` for a path that cannot be used. */
+  find(path: string): JsonValue[] {
+    if (path.length > MAX_PATH_LENGTH) throw new JsonPathError('The filter is too long.');
+    const steps = new PathParser(path.trim()).parse();
+    return this.evaluation
+      .run(this.root, steps)
+      .flatMap(node => (node.isSequence && node.children) || [node])
+      .map(node => this.valueOf(node));
+  }
+
+  private valueOf(node: JsonNode): JsonValue {
+    const { text, evaluation } = this;
+    const type = typeOf(text, node);
+    const written = text.slice(node.start, node.end);
+    if (type === 'string') return { type, written, text: evaluation.textAt(node.start, node.end) };
+    if (type !== 'array' && type !== 'object') return { type, written, text: written };
+    if (type === 'object') return { type, written };
+    const { children = [] } = node;
+    const valueOf = (child: JsonNode): JsonValue => this.valueOf(child);
+    return {
+      type,
+      written,
+      items: {
+        count: children.length,
+        *[Symbol.iterator]() {
+          for (const child of children) {
+            evaluation.visit();
+            yield valueOf(child);
+          }
+        }
+      }
+    };
+  }
 }

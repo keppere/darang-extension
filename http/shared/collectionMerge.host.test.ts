@@ -1,8 +1,9 @@
 import { readDocument, writeDocument } from '@core/documents/documentCrdt';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import type { HttpCollection, HttpItem } from './collection.types';
+import type { HttpCollection, HttpItem, HttpRequestItem } from './collection.types';
 import { parseCollection, serializeCollection } from './collectionDocument';
+import { addRequest, findRequest } from './collectionEdits';
 
 function read(content: string): HttpCollection {
   const parsed = parseCollection(content);
@@ -71,6 +72,11 @@ function requestIn(source: HttpCollection, id: string) {
   if (item?.kind !== 'request') throw new Error(`no request ${id}`);
   return item.request;
 }
+function itemIn(source: HttpCollection, id: string): HttpRequestItem {
+  const item = findRequest(source, id);
+  if (!item) throw new Error(`no request ${id}`);
+  return item;
+}
 const move = (source: HttpCollection, id: string, parentId: string): void => {
   source.items = source.items.map(item => (item.id === id ? { ...item, parentId } : item));
 };
@@ -116,6 +122,81 @@ describe('merging two devices', () => {
       }
     );
     expect(merged.items.map(item => [item.id, item.parentId])).toEqual([['new', undefined]]);
+  });
+
+  it('keeps the first check, value and example that each device adds to a new request', () => {
+    const add = (name: string) => (source: HttpCollection) => {
+      const item = itemIn(source, 'r');
+      item.checks?.push({ kind: 'time', id: `check-${name}`, expected: '100' });
+      item.captures?.push({ kind: 'header', id: `capture-${name}`, variable: name, name: 'X-Id' });
+      item.examples?.push({
+        id: `example-${name}`,
+        name,
+        status: 200,
+        statusText: 'OK',
+        headers: [],
+        body: name
+      });
+    };
+    const start = addRequest(collection(), { id: 'r', name: 'r' });
+    const merged = itemIn(merge(start, add('a'), add('b')), 'r');
+    for (const list of [merged.checks, merged.captures, merged.examples]) {
+      expect(list?.map(({ id }) => id.split('-')[1]).sort()).toEqual(['a', 'b']);
+    }
+  });
+
+  it('merges two edits of one check and one example field by field, a body never', () => {
+    const start = addRequest(collection(), { id: 'r', name: 'r' });
+    itemIn(start, 'r').checks = [
+      { kind: 'header', id: 'c', name: 'A', operator: 'equals', expected: '1' }
+    ];
+    itemIn(start, 'r').examples = [
+      { id: 'e', name: 'old', status: 200, statusText: '', headers: [], body: '{"a":1}' }
+    ];
+    const merged = itemIn(
+      merge(
+        start,
+        a => {
+          itemIn(a, 'r').checks = [
+            { kind: 'header', id: 'c', name: 'B', operator: 'equals', expected: '1' }
+          ];
+          itemIn(a, 'r').examples![0].body = '{"b":1}';
+        },
+        b => {
+          itemIn(b, 'r').checks = [
+            { kind: 'header', id: 'c', name: 'A', operator: 'equals', expected: '2' }
+          ];
+          itemIn(b, 'r').examples![0].body = '{"a":2}';
+          itemIn(b, 'r').examples![0].name = 'new';
+        }
+      ),
+      'r'
+    );
+    expect(merged.checks).toMatchObject([{ name: 'B', expected: '2' }]);
+    expect(merged.examples).toMatchObject([{ name: 'new' }]);
+    expect(['{"b":1}', '{"a":2}']).toContain(merged.examples![0].body);
+  });
+
+  it('keeps a check whose kind changed on one device and whose operator changed on the other', () => {
+    const start = addRequest(collection(), { id: 'r', name: 'r' });
+    itemIn(start, 'r').checks = [
+      { kind: 'header', id: 'c', name: 'A', operator: 'equals', expected: '1' }
+    ];
+    const merged = merge(
+      start,
+      a => {
+        itemIn(a, 'r').checks = [
+          { kind: 'body', id: 'c', path: '$.a', operator: 'equals', expected: '1' }
+        ];
+      },
+      b => {
+        itemIn(b, 'r').checks = [
+          { kind: 'header', id: 'c', name: 'A', operator: 'matches', expected: '1' }
+        ];
+      }
+    );
+    // `matches` is no operator for a value of the body, and is not guessed to be another.
+    expect(itemIn(merged, 'r').checks).toMatchObject([{ id: 'c', kind: 'unsupported' }]);
   });
 
   it('reads a body whose kind changed on both devices', () => {

@@ -11,7 +11,7 @@ import { failureHint, formatDuration, PROBLEM_PLACES } from './replyTexts';
 const TICK_MS = 100;
 
 function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(since);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS);
     return () => clearInterval(timer);
@@ -59,10 +59,17 @@ function Problems({ problems }: { problems: readonly RequestProblem[] }) {
   );
 }
 
-function Ended({ result, environmentId }: NonNullable<RequestSend['ended']>) {
+interface EndedProps {
+  requestRef: RequestRef;
+  ended: NonNullable<RequestSend['ended']>;
+}
+
+function Ended({ requestRef, ended: { result, environmentId } }: EndedProps) {
   switch (result.kind) {
     case 'reply':
-      return <ReplyView reply={result.reply} environmentId={environmentId} />;
+      return (
+        <ReplyView reply={result.reply} environmentId={environmentId} requestRef={requestRef} />
+      );
     case 'failed':
       return <Failure message={result.message} hops={result.hops} />;
     case 'problems':
@@ -113,7 +120,7 @@ export function ResponsePane({ requestRef, onDownload }: ResponsePaneProps) {
           className={`flex min-h-0 flex-1 flex-col ${running ? 'opacity-50' : ''}`}
           data-testid="http-response-last"
         >
-          <Ended {...ended} />
+          <Ended requestRef={requestRef} ended={ended} />
         </div>
       ) : (
         !running && (

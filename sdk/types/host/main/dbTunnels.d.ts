@@ -46,6 +46,10 @@ interface DbTunnelProvider {
     /** The connection test's step label (e.g. "Tunnel"). */
     label: string;
     appliesTo(config: ConnectionConfig): boolean;
+    /**
+     * With `via: 'worker'` it only looks up what the worker needs: it is asked again before each reuse of a leased tunnel,
+     * which is replaced when the answer changed.
+     */
     open(config: ConnectionConfig): Promise<OpenedDbTunnel>;
     /** Whether a failed connect is this tunnel's doing (its error code, or its message prefix), for the test steps. */
     ownsError(code: string | undefined, message: string): boolean;

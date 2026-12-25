@@ -1,6 +1,6 @@
 import * as React from 'react';
 
-type TextBoxLanguage = 'plaintext' | 'json' | 'xml' | 'html' | 'css' | 'javascript' | 'yaml' | 'markdown';
+type TextBoxLanguage = 'plaintext' | 'json' | 'xml' | 'html' | 'css' | 'javascript' | 'yaml' | 'markdown' | 'python' | 'go' | 'java' | 'csharp';
 /** A stretch of the text drawn as a chip, such as a `{{variable}}`. `end` is past its last character. */
 interface TextMark {
     start: number;

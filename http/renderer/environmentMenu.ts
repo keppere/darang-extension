@@ -29,7 +29,8 @@ export async function deleteEnvironment(id: string): Promise<void> {
   if (!environment) return;
   const isConfirmed = await hostDialogs.confirm({
     title: `Delete ${environment.name}?`,
-    message: 'The environment and its secrets are removed from this device and your other devices.',
+    message:
+      'The environment and its secrets are removed from this device and your other devices, and the requests sent with it from the history.',
     confirmText: 'Delete',
     isDangerous: true
   });

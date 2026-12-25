@@ -51,6 +51,30 @@ describe('cookies of a send', () => {
     expect(received.at(-1)).toBe('mine=1');
   });
 
+  it('are not sent on once the user cleared them while a question waits', async () => {
+    const received: (string | undefined)[] = [];
+    const other = await serve((request, response) => {
+      received.push(request.headers.cookie);
+      response.end();
+    });
+    const start: string = await serve((request, response) => {
+      if (request.url === '/login') response.setHeader('Set-Cookie', 'sid=hunter2; Path=/');
+      else response.writeHead(307, { Location: `${other}/` });
+      response.end();
+    });
+    const cookieJarId = 'dev';
+    await engine.send({ url: `${start}/login` }, {}, { cookieJarId });
+    const paused = await engine.send(
+      { method: 'POST', url: start, body: { kind: 'text', text: '{{key}}' } },
+      { baseUrl: start, secrets: [{ id: 's', name: 'key', value: 'a-secret' }] },
+      { sendId: 'waits', cookieJarId }
+    );
+    expect(paused.kind).toBe('ask');
+    await engine.handle({ type: 'forget-cookies', jarId: cookieJarId });
+    await engine.call('answer', { sendId: 'waits', isAllowed: true });
+    expect(received).toEqual([undefined]);
+  });
+
   it('are listed without values, shown one at a time, and forgotten', async () => {
     const { url } = await site();
     const jarId = 'dev';

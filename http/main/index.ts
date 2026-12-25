@@ -11,12 +11,25 @@ export const httpMain = defineMainExtension({
   // handlers reach the sealed store, which needs Electron.
   async activate(ctx) {
     ctx.shared.register(httpShared);
-    const [{ registerHttpHandlers }, { createMainEngine }] = await Promise.all([
+    const [
+      { registerHttpHandlers },
+      { createMainEngine },
+      { listEnvironments },
+      { openHttpAccess },
+      { httpTools, HTTP_PROMPT_HINT }
+    ] = await Promise.all([
       import('./handlers'),
-      import('./mainEngine')
+      import('./mainEngine'),
+      import('./environmentStore'),
+      import('./ai/httpAccess'),
+      import('./ai/httpTools')
     ]);
     const engine = createMainEngine(ctx);
-    const { cancelAll } = registerHttpHandlers(ctx.ipc, engine);
+    const { cancelAll, runner } = registerHttpHandlers(ctx.ipc, engine);
+    ctx.ai.registerAccess('http', id =>
+      openHttpAccess({ listEnvironments, runner, discard: engine.discard }, id)
+    );
+    ctx.ai.registerTools(httpTools, HTTP_PROMPT_HINT);
     ctx.sessions.onCloseAll(() => {
       cancelAll();
       engine.close();

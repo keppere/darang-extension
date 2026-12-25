@@ -28,6 +28,9 @@ const useRequestIndexStore = create<{ collections: ReadonlyMap<string, IndexedCo
   () => ({ collections: new Map() })
 );
 
+export const requestIndex = (): ReadonlyMap<string, IndexedCollection> =>
+  useRequestIndexStore.getState().collections;
+
 export const useRequestIndex = (): ReadonlyMap<string, IndexedCollection> =>
   useRequestIndexStore(s => s.collections);
 
@@ -48,20 +51,20 @@ let latestRun = 0;
 /** Reads the collections that are new or changed, one at a time, so that typing goes on. A newer call takes over. */
 export async function indexRequests(documents: readonly IndexedDocument[]): Promise<void> {
   const run = ++latestRun;
+  // Another account's collections, or deleted ones, are let go of.
+  const wanted = new Set(documents.map(({ id }) => id));
+  const kept = [...requestIndex()].filter(([id]) => wanted.has(id));
+  if (kept.length < requestIndex().size) {
+    useRequestIndexStore.setState({ collections: new Map(kept) });
+  }
   for (const document of documents) {
-    const { collections } = useRequestIndexStore.getState();
     const content = document.content ?? '';
-    if (collections.get(document.id)?.content === content) continue;
+    if (requestIndex().get(document.id)?.content === content) continue;
     await yieldToEventLoop();
     if (run !== latestRun) return;
     const indexed = { content, requests: requestsOf(document) };
-    // Of the ones asked for only: another account's or a deleted one's are let go of.
-    const kept = documents.flatMap(({ id }) => {
-      const known = collections.get(id);
-      return known ? [[id, known] as const] : [];
-    });
     useRequestIndexStore.setState({
-      collections: new Map([...kept, [document.id, indexed]])
+      collections: new Map([...requestIndex(), [document.id, indexed]])
     });
   }
 }

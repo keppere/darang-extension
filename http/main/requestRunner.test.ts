@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
 import type { HttpSendRequest } from '../shared/send.types';
+import { CapturedValues } from './capturedValues';
 import { createExchange, createOriginMemory } from './exchange';
 import { createRequestRunner } from './requestRunner';
+import type { EngineRequest } from './engine/protocol';
 import type { TokenOutcome } from './tokens';
 
 function environment(): HttpEnvironment {
@@ -35,13 +37,16 @@ function runner(openEnvironment = async () => environment()) {
   };
   const recordEnd = vi.fn(async () => {});
   const accessToken = vi.fn(async (): Promise<TokenOutcome> => ({ kind: 'cancelled' }));
+  const captured = new CapturedValues(() => {});
   const sendThroughEngine = createExchange({
     engine,
     rememberOrigin: createOriginMemory(allowOrigin, { debug() {} }),
-    userAgent: 'Darang/1'
+    userAgent: 'Darang/1',
+    captured
   });
   return {
     engine,
+    captured,
     allowOrigin,
     accessToken,
     recordEnd,
@@ -51,6 +56,7 @@ function runner(openEnvironment = async () => environment()) {
       signIns: { accessToken },
       openEnvironment,
       history: { start: () => recordEnd },
+      captured,
       grantedFiles
     })
   };
@@ -281,9 +287,90 @@ describe('createRequestRunner', () => {
         { name: 'Content-Type', value: 'application/json' }
       ],
       body: '{"k":"••••"}',
-      secretsToApprove: ['key']
+      secretsToApprove: ['key'],
+      captured: []
     });
     expect(engine.call).not.toHaveBeenCalled();
+  });
+
+  it('uses a captured value like a secret, and says where', async () => {
+    const { preview, send, engine, captured } = runner();
+    captured.keep('e1', [
+      { name: 'session', value: 'tok-123' },
+      { name: 'path', value: 'from-reply' },
+      { name: 'key', value: 'not-the-secret' }
+    ]);
+    const url = 'https://other.example/{{path}}?k={{key}}&s={{session}}';
+    expect(await preview(sending(url))).toMatchObject({
+      url: 'https://other.example/••••?k=••••&s=••••',
+      secretsToApprove: ['path', 'key', 'session'],
+      captured: ['path', 'session']
+    });
+    await send(sending(url));
+    const [[, { request }]] = engine.call.mock.calls as unknown as [
+      [string, { request: EngineRequest }]
+    ];
+    expect(request.request.url.text).toBe(
+      'https://other.example/from-reply?k=hidden-value&s=tok-123'
+    );
+    expect(request.secrets).toContainEqual({ name: 'session', value: 'tok-123' });
+  });
+
+  it('keeps captured values and gives the window only their names', async () => {
+    const { send, engine, captured } = runner();
+    const capture = { kind: 'body', id: 'c', variable: 'session', path: '$.t' } as const;
+    engine.call.mockResolvedValueOnce({
+      kind: 'reply',
+      reply: { replyId: 'r', status: 200, captured: [{ id: 'c', variable: 'session' }] },
+      capturedValues: [{ name: 'session', value: 'tok-123' }]
+    } as never);
+    const outcome = await send(sending('{{baseUrl}}', { captures: [capture], name: 'Log in' }));
+    expect(JSON.stringify(outcome)).not.toContain('tok-123');
+    expect(captured.reveal('e1', 'session')).toBe('tok-123');
+    expect(captured.list('e1')).toEqual([
+      { name: 'session', capturedAt: expect.any(Number), from: 'Log in' }
+    ]);
+
+    captured.remove('e1');
+    captured.keep(
+      'e1',
+      Array.from({ length: 50 }, (_, index) => ({ name: `v${index}`, value: 'x' }))
+    );
+    engine.call.mockResolvedValueOnce({
+      kind: 'reply',
+      reply: { replyId: 'r', status: 200, captured: [{ id: 'c', variable: 'session' }] },
+      capturedValues: [{ name: 'session', value: 'tok-123' }]
+    } as never);
+    expect(await send(sending('{{baseUrl}}', { captures: [capture] }))).toMatchObject({
+      reply: { captured: [{ problem: expect.stringContaining('50 values at most') }] }
+    });
+    expect(captured.reveal('e1', 'session')).toBeUndefined();
+  });
+
+  it('says which of the values it asks about were captured', async () => {
+    const { send, cancel, engine, captured } = runner();
+    captured.keep('e1', [
+      { name: 'session', value: 'tok-123' },
+      { name: 'key', value: 'x-value' }
+    ]);
+    const ask = { origin: 'https://other.example', secrets: ['key', 'session'] };
+    engine.call.mockResolvedValueOnce({ kind: 'ask', ask } as never);
+    expect(await send(sending('https://other.example'))).toMatchObject({
+      ask: { secrets: ['key', 'session'], captured: ['session'] }
+    });
+    cancel('a');
+  });
+
+  it('sends a request whose check cannot be filled in', async () => {
+    const { send, engine } = runner();
+    const check = { kind: 'status', id: 'k', operator: 'equals', expected: '{{typo}}' } as const;
+    await send(sending('{{baseUrl}}', { checks: [check] }));
+    expect(engine.call).toHaveBeenCalledWith('send', {
+      sendId: expect.any(String),
+      request: expect.objectContaining({
+        checks: [{ id: 'k', check, problem: expect.stringContaining('typo') }]
+      })
+    });
   });
 
   it('previews what is wrong with a request, a file nobody picked included', async () => {
@@ -301,5 +388,74 @@ describe('createRequestRunner', () => {
     };
     expect(await problemsFor()).toEqual(['unknown-variable', 'file-not-picked']);
     expect(await problemsFor('r1')).toEqual(['unknown-variable']);
+  });
+});
+
+describe('a send with nobody to answer questions', () => {
+  const { signal } = new AbortController();
+  const ask = (origin: string, isRedirect: boolean) =>
+    ({ kind: 'ask', ask: { origin, isRedirect, secrets: ['key'], canRemember: true } }) as never;
+
+  it('shows what leaves, and sends nothing without a yes', async () => {
+    const { sendUnattended, engine } = runner();
+    const approve = vi.fn(async () => false);
+    const headers = [{ id: 'h', name: 'X-Key', value: '{{key}}' }];
+    const request = { method: 'GET', url: '{{baseUrl}}/a', params: [], headers };
+    expect(await sendUnattended(sending('', { request }), { signal, approve })).toEqual({
+      kind: 'cancelled'
+    });
+    expect(approve).toHaveBeenCalledWith({
+      method: 'GET',
+      url: 'https://api.example.com/a',
+      origin: 'https://api.example.com',
+      headers: [{ name: 'X-Key', value: '••••' }],
+      body: undefined,
+      secrets: ['key'],
+      goesToKnownOrigin: true
+    });
+    expect(engine.call).not.toHaveBeenCalled();
+  });
+
+  it('answers questions only as the user did: for that server, and for no redirect', async () => {
+    const { sendUnattended, engine, allowOrigin } = runner();
+    const answers = async (origin: string, isRedirect: boolean) => {
+      engine.call.mockReset();
+      engine.call.mockResolvedValueOnce(ask(origin, isRedirect));
+      engine.call.mockResolvedValueOnce({ kind: 'cancelled' } as never);
+      const url = 'https://other.test/?k={{key}}';
+      await sendUnattended(sending(url), { signal, approve: async () => true });
+      return (engine.call.mock.calls as unknown as [string, unknown][])[1][1];
+    };
+    expect(await answers('https://other.test', false)).toMatchObject({ isAllowed: true });
+    expect(await answers('https://other.test', true)).toMatchObject({ isAllowed: false });
+    expect(await answers('https://token.test', false)).toMatchObject({ isAllowed: false });
+    expect(allowOrigin).not.toHaveBeenCalled();
+  });
+
+  it('stays at the server the user approved', async () => {
+    const { sendUnattended, send, engine } = runner();
+    await sendUnattended(sending('{{baseUrl}}'), { signal, approve: async () => true });
+    await send(sending('{{baseUrl}}'));
+    const [first, second] = engine.call.mock.calls as unknown as [
+      string,
+      { request: { staysAtOrigin: boolean } }
+    ][];
+    expect(first[1].request.staysAtOrigin).toBe(true);
+    expect(second[1].request.staysAtOrigin).toBe(false);
+  });
+
+  it('uses the cookies only at the servers the environment names', async () => {
+    const { sendUnattended, engine } = runner();
+    const approve = async () => true;
+    await sendUnattended(sending('{{baseUrl}}'), { signal, approve });
+    await sendUnattended(sending('https://other.test'), { signal, approve });
+    const calls = engine.call.mock.calls as unknown as [
+      string,
+      { request: { cookieJarId?: string } }
+    ][];
+    expect(calls.map(([, { request }]) => request.cookieJarId !== undefined)).toEqual([
+      true,
+      false
+    ]);
   });
 });

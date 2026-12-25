@@ -21,6 +21,7 @@ import {
   type CollectionReadContext
 } from './collectionJsonParts';
 import { readV2Url } from './collectionJsonUrl';
+import { addExamples } from './collectionJsonExamples';
 import { isCredentialName } from './credentialNames';
 import type { CollectionImportResult, ImportedScript, ImportNote } from './importResult';
 import { moveSecrets } from './moveSecrets';
@@ -144,7 +145,6 @@ function flattenItems(
       const childError = pushChildren(entry.item, id, frame.depth + 1);
       if (childError) return { ok: false, message: childError };
     } else if (entry.request !== undefined) {
-      if (Array.isArray(entry.response)) ctx.examplesCount += entry.response.length;
       const scripts = readScripts(entry.event, ctx);
       const { request, docs: reqDocs } = readRequestTemplate(entry.request, ctx);
       if (ctx.fatalError) return { ok: false, message: ctx.fatalError };
@@ -159,6 +159,9 @@ function flattenItems(
         ...(scripts ? { importedScripts: scripts } : {})
       };
       items.push(reqItem);
+      if (Array.isArray(entry.response) && entry.response.length > 0) {
+        ctx.responses.set(reqItem.id, entry.response);
+      }
     }
   }
   return { ok: true, items };
@@ -182,7 +185,6 @@ function buildNotes(
     notes.push({ kind: 'file-path-cleared', count: ctx.filePathsCleared });
   }
   if (ctx.scriptsCount > 0) notes.push({ kind: 'scripts-kept', count: ctx.scriptsCount });
-  if (ctx.examplesCount > 0) notes.push({ kind: 'examples-omitted', count: ctx.examplesCount });
   if (ctx.graphqlCount > 0) notes.push({ kind: 'graphql-converted', count: ctx.graphqlCount });
   for (const [name, count] of ctx.unsupportedAuth) {
     notes.push(
@@ -200,8 +202,11 @@ function buildNotes(
 /** Reads a collection JSON v2.1 document into a flat Darang collection with secrets moved out. */
 export function readCollectionJson(text: unknown): CollectionImportResult {
   const parsed = parseBoundedJson(text);
-  if (!parsed.ok) return parsed;
-  const root = parsed.value;
+  return parsed.ok ? readCollectionRoot(parsed.value) : parsed;
+}
+
+/** The same, for a text that was parsed already: one of 20 MB takes a while. */
+export function readCollectionRoot(root: unknown): CollectionImportResult {
   if (!isRecord(root) || !isRecord(root.info)) {
     return { ok: false, message: 'The JSON is not a collection v2.1 document.' };
   }
@@ -216,7 +221,7 @@ export function readCollectionJson(text: unknown): CollectionImportResult {
   const ctx: CollectionReadContext = {
     nextId: 1,
     scriptsCount: 0,
-    examplesCount: 0,
+    responses: new Map(),
     graphqlCount: 0,
     filePathsCleared: 0,
     unsupportedAuth: new Map(),
@@ -272,11 +277,16 @@ export function readCollectionJson(text: unknown): CollectionImportResult {
     rawCollection,
     { secretVariableIds }
   );
+  // After the secrets were moved: a saved reply can repeat them.
+  const withExamples = addExamples(collection, ctx, secrets);
   return {
     ok: true,
     name: readScalarText(root.info.name).trim(),
-    collection,
+    collection: withExamples.collection,
     secrets,
-    notes: buildNotes(ctx, secrets.length, disabledSecretsSkipped, credentialsInBody)
+    notes: [
+      ...buildNotes(ctx, secrets.length, disabledSecretsSkipped, credentialsInBody),
+      ...withExamples.notes
+    ]
   };
 }

@@ -1,5 +1,7 @@
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { collectionSize, serializeCollection } from '@ext/http/shared/collectionDocument';
+import { emptyLists } from '@ext/http/shared/collectionEdits';
+import { isReferenceable } from '@ext/http/shared/environmentRules';
 import { renameReferences } from '@ext/http/shared/variables';
 import { environmentToSave } from './environmentToSave';
 import type { ImportedContent, ImportPreview } from './import.types';
@@ -58,6 +60,7 @@ export function previewOf(importId: string, draft: ImportDraft): ImportPreview {
     case 'environment': {
       const saved = environmentToSave({ ...draft.environment, secrets: draft.secrets });
       preview.variableCount = saved.variables.length;
+      preview.secrets = preview.secrets.filter(({ name }) => isReferenceable(name.trim()));
       notes.push(...saved.notes);
       break;
     }
@@ -93,6 +96,7 @@ function withNewIds(collection: HttpCollection, newId: () => string): HttpCollec
   return {
     ...collection,
     items: collection.items.map(item => ({
+      ...(item.kind === 'request' ? emptyLists() : {}),
       ...item,
       id: ids.get(item.id) ?? item.id,
       ...(item.parentId === undefined ? {} : { parentId: ids.get(item.parentId) })

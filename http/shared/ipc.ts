@@ -8,10 +8,12 @@ import type {
   ProjectLink
 } from './environmentSummary';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
+import type { HttpReplyTable } from './replyTable';
 import type {
   HttpAnswer,
   HttpBodyPart,
   HttpBodyView,
+  HttpCapturedValue,
   HttpOpenedBodyView,
   HttpPreview,
   HttpSendOutcome,
@@ -69,6 +71,15 @@ declare module '@shared/types/ipc.types' {
     };
     /** Removes one cookie, or all of them without a `cookieId`. */
     'http:cookies-remove': { req: { environmentId: string; cookieId?: string }; res: void };
+    /** The values captured from replies for an environment, without the values. They last until Darang closes. */
+    'http:captured-list': { req: { environmentId: string }; res: HttpCapturedValue[] };
+    /** One of them, for the user who asked to see it. */
+    'http:captured-reveal': {
+      req: { environmentId: string; name: string };
+      res: string | undefined;
+    };
+    /** Removes one of them, or all without a `name`. */
+    'http:captured-remove': { req: { environmentId: string; name?: string }; res: void };
     /**
      * Opens a text body formatted or filtered. The view's id works like a `replyId` in `http:read-body`,
      * `http:index-body` and `http:search-body`, until the reply is discarded or several newer views of it are opened.
@@ -77,6 +88,11 @@ declare module '@shared/types/ipc.types' {
       req: { replyId: string; view: HttpBodyView };
       res: HttpOpenedBodyView;
     };
+    /**
+     * The lists in a JSON body, and the rows of the one at `path`, or else of the first. Secrets are masked. Values are
+     * JSON as the server wrote it, so numbers keep every digit.
+     */
+    'http:read-table': { req: { replyId: string; path?: string }; res: HttpReplyTable };
     /** The pages of a text body from byte `from`: some of them, and where to go on. */
     'http:index-body': { req: { replyId: string; from: number }; res: BodyIndexStep };
     /** The next matches from the page at `from`, and where to go on. */
@@ -127,5 +143,6 @@ declare module '@shared/types/ipc.types' {
 declare module '@shared/types/ipc.events' {
   interface IpcEvents {
     'http:history-changed': undefined;
+    'http:captured-changed': undefined;
   }
 }

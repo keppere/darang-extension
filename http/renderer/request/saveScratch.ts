@@ -11,11 +11,11 @@ import {
 } from '@ext/http/shared/collectionDocument';
 import {
   addRequest,
-  editDocs,
-  editRequest,
+  editRequestItem,
   findRequest,
   freeName
 } from '@ext/http/shared/collectionEdits';
+import { addExamples } from '@ext/http/shared/examples';
 import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
 import {
   editCollection,
@@ -66,15 +66,17 @@ export async function saveScratchTo(from: RequestRef, collectionId: string): Pro
   if (!item) return;
   // Under the same id: the files that were picked for it are remembered by that.
   const { requestId } = from;
+  const { request, docs, checks = [], captures = [], examples = [] } = item;
+  // Throws when the collection has no room for the examples: the request then stays where it is.
   editCollection(collectionId, collection =>
-    editDocs(
-      editRequest(
+    addExamples(
+      editRequestItem(
         addRequest(collection, { id: requestId, name: freeName(collection, undefined, item.name) }),
         requestId,
-        () => item.request
+        added => ({ ...added, request, docs, checks, captures })
       ),
       requestId,
-      item.docs
+      examples
     )
   );
   moveHeldCredentials(

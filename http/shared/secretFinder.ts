@@ -19,13 +19,16 @@ const escapeRegExp = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-
 const anyCaseHex = (hex: string): string =>
   hex.replace(/[a-f]/gi, digit => `[${digit.toLowerCase()}${digit.toUpperCase()}]`);
 
+/** `%2F`, also as `%252F` in an address that is a parameter of another one. */
+const percentByte = (hex: string): string => `%(?:25)*${anyCaseHex(hex)}`;
+
 /** Raw or percent-encoded, decided per character, since encoders differ in what they leave alone. */
 function percentPattern(value: string): string {
   const encoder = new TextEncoder();
   return [...value]
     .map(character => {
       const bytes = [...encoder.encode(character)]
-        .map(byte => `%${anyCaseHex(byte.toString(16).padStart(2, '0'))}`)
+        .map(byte => percentByte(byte.toString(16).padStart(2, '0')))
         .join('');
       return `(?:${bytes}|${escapeRegExp(character)}${character === ' ' ? '|\\+' : ''})`;
     })
@@ -52,9 +55,9 @@ const base64Pattern = (core: string): string =>
   core
     .split('')
     .map(character => {
-      if (character === '+') return '(?:[+-]|%2[bB])';
-      if (character === '/') return '(?:[/_]|%2[fF])';
-      return character === '=' ? '(?:=|%3[dD])' : character;
+      if (character === '+') return `(?:[+-]|${percentByte('2b')})`;
+      if (character === '/') return `(?:[/_]|\\\\/|${percentByte('2f')})`;
+      return character === '=' ? `(?:=|${percentByte('3d')})` : character;
     })
     .join('');
 

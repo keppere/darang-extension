@@ -27,8 +27,8 @@ export interface EngineClientDeps {
   fork(): UtilityProcess;
   /** A folder for the bodies of one process. It is removed when that process is closed or ends. */
   newBodyFolder(): string;
-  /** At once: the app may be quitting, and what is left for later would not happen. */
-  removeFolder(folder: string): void;
+  /** Removes a file or a folder at once: the app may be quitting, and what is left for later would not happen. */
+  remove(path: string): void;
   /** Lends the tunnels one process asks for. */
   openDesk(post: (answer: TunnelAnswer) => void): TunnelDesk;
   log: Logger;
@@ -43,16 +43,22 @@ interface Waiting {
 class EngineProcess {
   private readonly waiting = new Map<number, Waiting>();
   private readonly desk: TunnelDesk;
+  private readonly partialFiles = new Set<string>();
   private nextId = 0;
 
   constructor(
     private readonly child: UtilityProcess,
-    readonly bodyFolder: string,
-    openDesk: EngineClientDeps['openDesk'],
+    private readonly bodyFolder: string,
+    private readonly deps: Pick<EngineClientDeps, 'openDesk' | 'remove'>,
     onExit: (code: number) => void
   ) {
-    this.desk = openDesk(answer => this.post({ type: 'tunnel', ...answer }));
+    this.desk = deps.openDesk(answer => this.post({ type: 'tunnel', ...answer }));
     child.on('message', (message: EngineMessage) => {
+      if ('type' in message && message.type === 'partial-file') {
+        if (message.isDone) this.partialFiles.delete(message.path);
+        else this.partialFiles.add(message.path);
+        return;
+      }
       if ('type' in message) {
         this.desk.onRequest(message);
         return;
@@ -66,6 +72,7 @@ class EngineProcess {
     child.once('exit', code => {
       this.desk.closeAll();
       this.fail('The process that sends requests ended. Try again.');
+      this.removeFiles();
       onExit(code);
     });
   }
@@ -91,13 +98,19 @@ class EngineProcess {
     this.fail('The request was stopped.');
     this.desk.closeAll();
     this.child.kill();
+    this.removeFiles();
+  }
+
+  /** Also after a kill has done it: the process can have held them until it ended. */
+  private removeFiles(): void {
+    for (const path of [this.bodyFolder, ...this.partialFiles]) this.deps.remove(path);
   }
 }
 
 export function createEngineClient({
   fork,
   newBodyFolder,
-  removeFolder,
+  remove,
   openDesk,
   log
 }: EngineClientDeps): EngineClient {
@@ -106,12 +119,16 @@ export function createEngineClient({
   function running(): EngineProcess {
     if (engine) return engine;
     const bodyFolder = newBodyFolder();
-    const started: EngineProcess = new EngineProcess(fork(), bodyFolder, openDesk, code => {
-      removeFolder(bodyFolder);
-      if (engine !== started) return;
-      engine = undefined;
-      log.warn('the http worker ended', { code });
-    });
+    const started: EngineProcess = new EngineProcess(
+      fork(),
+      bodyFolder,
+      { openDesk, remove },
+      code => {
+        if (engine !== started) return;
+        engine = undefined;
+        log.warn('the http worker ended', { code });
+      }
+    );
     started.post({ type: 'start', bodyFolder });
     engine = started;
     return started;
@@ -128,9 +145,7 @@ export function createEngineClient({
     close() {
       const closing = engine;
       engine = undefined;
-      if (!closing) return;
-      closing.kill();
-      removeFolder(closing.bodyFolder);
+      closing?.kill();
     }
   };
 }

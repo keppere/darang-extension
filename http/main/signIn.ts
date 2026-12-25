@@ -21,6 +21,7 @@ import type {
   RequestProblem
 } from '../shared/send.types';
 import { createVariableScope } from '../shared/variables';
+import type { CapturedValues } from './capturedValues';
 import { Conversations, type Turn } from './conversations';
 import type { OpenEnvironment, RememberOrigin } from './exchange';
 import { listenForCallback, readCallbackAddress } from './oauthCallback';
@@ -37,6 +38,7 @@ export const ACCESS_TOKEN = 'access token';
 
 export interface SignInDeps {
   tokens: Tokens;
+  captured: Pick<CapturedValues, 'valuesOf' | 'secretsOf'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
   /** What keeps an environment from connecting on this device. */
   problemsOf(opened: OpenEnvironment): RequestProblem[];
@@ -90,7 +92,10 @@ export function createSignIns(deps: SignInDeps): SignIns {
       const result = await callback.wait();
       if (!result.ok) {
         // The provider can quote what was in the address.
-        const findSecrets = createSecretFinder(environmentSecretValues(opened.environment));
+        const findSecrets = createSecretFinder([
+          ...environmentSecretValues(opened.environment),
+          ...deps.captured.secretsOf(opened.id)
+        ]);
         return { kind: 'failed', message: maskSecrets(result.message, findSecrets) };
       }
       return await tokens.ask(
@@ -125,6 +130,7 @@ export function createSignIns(deps: SignInDeps): SignIns {
       secrets,
       sendsFiles: false,
       isRedirect: false,
+      isSignIn: true,
       canRemember
     });
     if (isAllowed && shouldRemember && canRemember) await deps.rememberOrigin(opened, origin);
@@ -136,6 +142,7 @@ export function createSignIns(deps: SignInDeps): SignIns {
     const used = effectiveAuth(auth, environment);
     if (used?.kind !== 'oauth2') throw new Error('This sign-in is not OAuth 2.0.');
     const scope = createVariableScope({
+      captured: environmentId ? deps.captured.valuesOf(environmentId) : undefined,
       environment,
       collection: { variables: collectionVariables }
     });
@@ -145,8 +152,8 @@ export function createSignIns(deps: SignInDeps): SignIns {
 
   const statusOf = (auth: HttpOAuth2, token: OAuthToken | undefined): HttpSignInStatus => {
     const renewsItself = auth.grant === 'client-credentials' || token?.refreshToken !== undefined;
-    const isUsable = token !== undefined && !isExpired(token, Date.now());
-    return { isSignedIn: renewsItself || isUsable, expiresAt: token?.expiresAt, renewsItself };
+    const isSignedIn = token !== undefined && (renewsItself || !isExpired(token, Date.now()));
+    return { isSignedIn, expiresAt: token?.expiresAt, renewsItself };
   };
 
   async function signIn(request: HttpSignInRequest, turn: Turn): Promise<HttpSignInOutcome> {
