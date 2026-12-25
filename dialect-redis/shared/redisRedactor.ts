@@ -6,7 +6,7 @@
 // - AUTH [user] <password>
 // - HELLO … AUTH <user> <password>
 // - ACL SETUSER <user> … >pw | <pw | #hash | !hash
-// - CONFIG SET requirepass|masterauth|tls-key-file-pass|sentinel-auth-pass <value>
+// - CONFIG SET requirepass|masterauth|… <value> (`isSecretConfigParam`)
 // - MIGRATE … AUTH <password> | AUTH2 <user> <password>
 // ──────────────────────────────────────────────
 
@@ -18,9 +18,17 @@ export const REDIS_REDACTED = '[REDACTED]';
 const SECRET_CONFIG_PARAMS = new Set([
   'requirepass',
   'masterauth',
+  'primaryauth',
   'tls-key-file-pass',
+  'tls-client-key-file-pass',
   'sentinel-auth-pass'
 ]);
+
+/** Whether a config parameter holds a password. A module names its own, so the usual endings count as well. */
+export function isSecretConfigParam(name: string): boolean {
+  const param = name.toLowerCase();
+  return SECRET_CONFIG_PARAMS.has(param) || /(?:pass|passwd|password|secret)$/.test(param);
+}
 
 interface SecretPosition {
   readonly index: number;
@@ -72,8 +80,7 @@ export function findRedisSecretPositions(args: readonly string[]): SecretPositio
   if (key === 'CONFIG|SET') {
     // CONFIG SET param value [param value ...]
     for (let i = 2; i + 1 < args.length; i += 2) {
-      const param = args[i]?.toLowerCase() ?? '';
-      if (SECRET_CONFIG_PARAMS.has(param)) {
+      if (isSecretConfigParam(args[i] ?? '')) {
         positions.push({ index: i + 1 });
       }
     }

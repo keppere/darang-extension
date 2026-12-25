@@ -1,6 +1,7 @@
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
-import { D as DatabaseAdapter } from '../../chunks/types-BA5YAZz7.js';
-import { EventDefinition } from '@shared/types/query.types';
+import { DialectJobTable } from '@host/shared/dialects';
+import { D as DatabaseAdapter } from '../../chunks/types-etRnCQ2M.js';
+import { EventDefinition, QueryResult } from '@shared/types/query.types';
 import { BackupDialect } from './backup.js';
 import '@host/shared/dialects/queryExecution';
 import '@shared/types/export.types';
@@ -34,6 +35,7 @@ declare function formatSqlValue(val: unknown, dialect?: DialectId, columnType?: 
  * Respects SQL Server's hard 1000-row limit and driver bind-parameter capacity.
  */
 declare function calculateInsertChunkSize(columnsCount: number, maxBindParameters?: number, maxRowsPerInsert?: number): number;
+declare function escapeCsvCell(val: unknown, delimiter: string): string;
 /**
  * Strips trailing `GO` batch separator (and any trailing comments/whitespace) from a T-SQL batch statement.
  */
@@ -285,9 +287,33 @@ interface RunFileDbOps {
     sendsUse: boolean;
 }
 
+/** How the assistant reads a dialect that has no SQL. Reads also need the core's `readOnlyGuard`. */
+interface DialectReads {
+    /** What one read is, as the model is told it: "one … command, such as …". */
+    statement: string;
+    /**
+     * Why the assistant may not run a query the guard allows, or undefined. For a read that waits (nobody may be
+     * there to stop it) and for one a person would be asked to confirm.
+     */
+    refuse?: (query: string) => string | undefined;
+    /**
+     * The results of `query` as the model may see them, one for each it got. Mask the values that are the server's
+     * own credentials here, whatever the data policy: they are not the user's rows. Records that a reply wraps in one
+     * cell become rows, so that a cut is counted and shown.
+     */
+    results?: (query: string, results: QueryResult[]) => QueryResult[];
+    /**
+     * A query that reads about `limit` records of `name`. `name` can come from the model, so the pack must quote it:
+     * the result has to stay one read of that name whatever the text holds.
+     */
+    sample?: (name: string, limit: number) => string;
+    /** What `sample_rows` takes when it is not a listed table ("a key pattern such as user:*"). Unset: only listed tables. */
+    sampleTarget?: string;
+}
 interface DialectProfile {
     label: string;
     rules: string[];
+    reads?: DialectReads;
 }
 
 /**
@@ -329,10 +355,12 @@ interface DialectMain {
     /** Database backup (a mirror between two servers of this engine), for the dialects that support it. */
     readonly backup?: BackupDialect;
     readonly validateBeforeTest?: (config: ConnectionConfig, fileExists: (path: string) => boolean) => void;
+    /** Imports and exports in the pack's own formats. They run in the job worker (`ctx.dialects.startJob`). */
+    readonly jobs?: DialectJobTable;
 }
 
 /** The server version string a connection reported when it connected, or undefined while it is not connected. */
 declare function connectionServerVersion(connectionId: string): string | undefined;
 
-export { CREATE_PROCEDURE_RE, DatabaseAdapter, calculateInsertChunkSize, chunkRowsByByteBudget, commonStrategy as commonExportStrategy, connectionServerVersion, defaultRunFileDbOps, estimateRowBytes, fkKey, formatSqlValue, quoteBacktick, quoteBracket, quoteDouble, selectAllExportRows, sequenceKey, stripGo, topoSortTables };
+export { CREATE_PROCEDURE_RE, DatabaseAdapter, calculateInsertChunkSize, chunkRowsByByteBudget, commonStrategy as commonExportStrategy, connectionServerVersion, defaultRunFileDbOps, escapeCsvCell, estimateRowBytes, fkKey, formatSqlValue, quoteBacktick, quoteBracket, quoteDouble, selectAllExportRows, sequenceKey, stripGo, topoSortTables };
 export type { DialectMain, DialectProfile, ExportCustomType, ExportDialectStrategy, ExportObjectRef, ExportRoutine, ExportSelectContext, ExportSelectPlan, ExportSelectStrategy, ExportSequence, ExportView, FileInsertStyle, RunFileDbOps, SequencePositionStatement, TableDdlBuilder, WarnFn };

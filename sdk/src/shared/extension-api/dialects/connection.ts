@@ -45,6 +45,8 @@ export interface ConnectionCapabilities {
   defaultDatabasePlaceholder: string;
   /** Which sign-in the connection needs, from its saved or drafted fields (SQL Server's auth type changes it). */
   credentials: (input: CredentialsInput) => CredentialRequirement;
+  /** How the connection finds its servers, from its saved or drafted fields. */
+  addressing: (input: Partial<ConnectionConfig>) => NetworkAddressing;
   /** Whether a "connect timeout" is saved and applied to this dialect's connection. */
   supportsConnectTimeout: boolean;
   /** The `ConnectionConfig` field holding this dialect's session options bag (`null` when it has none). */
@@ -81,7 +83,16 @@ interface CredentialRequirement {
   passwordless: boolean;
 }
 
-/** The part of a saved connection or a dialog draft that decides its credential requirements. */
-type CredentialsInput = Pick<ConnectionConfig, 'mssqlOptions'>;
+/** A saved connection or a dialog draft, read for its credential requirements. */
+type CredentialsInput = Partial<ConnectionConfig>;
+
+/**
+ * - `host`: one host and its port.
+ * - `hosts`: Host and Port, and more servers the dialect keeps in its own options. One that answers is enough.
+ * - `lookup`: Host is a DNS name that lists the servers (SRV), so there is no port.
+ *
+ * Only `host` can go through a tunnel, which leads to one address.
+ */
+export type NetworkAddressing = 'host' | 'hosts' | 'lookup';
 
 export type NativeReadOnlyMode = ConnectionCapabilities['nativeReadOnlyMode'];

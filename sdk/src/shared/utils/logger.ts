@@ -1,4 +1,4 @@
-import { errorCode, errorMessage } from './errors';
+import { errorCode, errorLogMessage, errorMessage } from './errors';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -61,10 +61,14 @@ export function safeJson(value: unknown): string {
 }
 
 function describeError(err: unknown, withStack: boolean): LogEntry['error'] {
-  const described: NonNullable<LogEntry['error']> = { message: errorMessage(err) };
+  const logMessage = errorLogMessage(err);
+  const described: NonNullable<LogEntry['error']> = { message: logMessage ?? errorMessage(err) };
   const code = errorCode(err);
   if (code !== undefined) described.code = code;
-  if (withStack && err instanceof Error && err.stack) described.stack = err.stack;
+  // A stack begins with the message.
+  if (withStack && logMessage === undefined && err instanceof Error && err.stack) {
+    described.stack = err.stack;
+  }
   return described;
 }
 

@@ -75,6 +75,12 @@ export interface BackupCheckJobRequest {
   database: string;
 }
 
+/** One of the jobs in `DialectMain.jobs` of the source connection's dialect; the pack checked the request in main. */
+export interface DialectJobStart {
+  job: string;
+  request: unknown;
+}
+
 /** Metadata main passes alongside each direct DB-worker MessagePort transferred to the job worker. */
 export interface DbPortDescriptor {
   role: 'source' | 'target';
@@ -93,7 +99,8 @@ export type JobStartSpec =
   | { kind: 'scan-sql-file'; request: ScanSqlFileJobRequest }
   | { kind: 'export'; request: ExportRunRequest }
   | { kind: 'backup'; request: BackupJobWorkerRequest }
-  | { kind: 'backup-check'; request: BackupCheckJobRequest };
+  | { kind: 'backup-check'; request: BackupCheckJobRequest }
+  | { kind: 'dialect'; request: DialectJobStart };
 
 export type JobDonePayload =
   | { kind: 'import-tabular'; result: TabularImportResult }
@@ -101,7 +108,8 @@ export type JobDonePayload =
   | { kind: 'scan-sql-file'; result: RunFileScan }
   | { kind: 'export'; result: ExportResult; clipboardText?: string }
   | { kind: 'backup'; result: BackupRunResult }
-  | { kind: 'backup-check'; result: BackupPreflight };
+  | { kind: 'backup-check'; result: BackupPreflight }
+  | { kind: 'dialect'; result: unknown };
 
 export type JobCancelReason = 'cancelled' | 'quit';
 

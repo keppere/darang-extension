@@ -12,6 +12,7 @@ export const defaultConnectionCapabilities: ConnectionCapabilities = {
   hasDatabases: false,
   defaultDatabasePlaceholder: '',
   credentials: () => ({ user: 'none', passwordless: true }),
+  addressing: () => 'host',
   supportsConnectTimeout: false,
   optionsKey: null,
   fileOptionsKey: null,

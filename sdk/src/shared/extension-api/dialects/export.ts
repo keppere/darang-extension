@@ -47,6 +47,12 @@ export interface ExportCapabilities {
   supportsDatabaseCreate: boolean;
 
   /**
+   * Dropping a database is offered although none can be created on its own (a server that makes a database with its
+   * first collection). `supportsDatabaseCreate` implies it.
+   */
+  supportsDatabaseDrop: boolean;
+
+  /**
    * SQL that brackets the structure+data section to relax referential-integrity enforcement
    * while objects are created and rows inserted in an order that does not respect foreign keys
    * — engines that keep FK clauses inline in `SHOW CREATE TABLE` need one. `null` when the dialect needs no

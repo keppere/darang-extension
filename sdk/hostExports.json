@@ -74,6 +74,7 @@
       "offersQueryModeChoice"
     ],
     "@host/renderer/dialogs": [
+      "confirmByName",
       "hostDialogs"
     ],
     "@host/renderer/explorerMenus": [
@@ -206,6 +207,10 @@
       "onExtensionEvent",
       "onExtensionPort"
     ],
+    "@host/renderer/jobs": [
+      "cancelJob",
+      "runDialectJob"
+    ],
     "@host/renderer/launcherApps": [
       "LauncherRowView",
       "ScopeChip",
@@ -251,6 +256,7 @@
       "isHostConnectionConnected",
       "listHostDatabases",
       "loadHostDatabaseSchema",
+      "refreshHostDatabaseSchema",
       "useConnectionsTunnelledThrough",
       "useHostConnectionStatuses",
       "useHostConnections",
@@ -424,6 +430,7 @@
       "commonExportStrategy",
       "connectionServerVersion",
       "defaultRunFileDbOps",
+      "escapeCsvCell",
       "estimateRowBytes",
       "fkKey",
       "formatSqlValue",

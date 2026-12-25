@@ -233,6 +233,33 @@ const CLAUSE_NAMES = new Set([
   'on clause'
 ]);
 
+/** The end of the object that opens at `start`, or of the text when the message was cut off inside it. */
+function objectEnd(text: string, start: number): number {
+  let depth = 0;
+  let quote = '';
+  for (let at = start; at < text.length; at++) {
+    const char = text[at];
+    if (quote) {
+      if (char === '\\') at++;
+      else if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '{') depth++;
+    else if (char === '}' && --depth === 0) return at + 1;
+  }
+  return text.length;
+}
+
+/** `dup key: { email: "a@b.com" }`: a server that stores objects repeats them whole. */
+function withoutObjects(text: string): string {
+  let out = '';
+  let from = 0;
+  for (let open = text.indexOf('{'); open >= 0; open = text.indexOf('{', from)) {
+    out += `${text.slice(from, open)}{<values>}`;
+    from = objectEnd(text, open);
+  }
+  return out + text.slice(from);
+}
+
 /**
  * Remove values from a database error before it goes to a model. Errors repeat row data:
  * e.g. `DETAIL: Key (email)=(a@b.com) already exists` and `Failing row contains (7, null,
@@ -242,7 +269,11 @@ const CLAUSE_NAMES = new Set([
  * model can call returns rows.
  */
 export function sanitizeErrorText(text: string): string {
-  return text
+  return withoutObjects(text)
+    .replace(
+      /(\bpars(?:e|ing) (?:number|date|date string|objectid)\s+)(['"]).*?\2/gi,
+      "$1'<value>'"
+    )
     .replace(/Failing row contains \([^)]*\)/gi, 'Failing row contains (<values>)')
     .replace(/(duplicate key value is) \([^)]*\)/gi, '$1 (<value>)')
     .replace(/\(([^()]*)\)=\(([^)]*)\)/g, '($1)=(<value>)')

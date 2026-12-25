@@ -37,6 +37,8 @@ export interface DialectTerminology {
 
   /** Consequence warning when dropping/deleting table/index */
   deleteTableConsequence: string;
+  /** What a production connection asks to confirm by name, as in "Production: … here asks you to type …". */
+  destructiveExamples: string;
   /** Warning when insert is disabled due to missing PK / _id */
   tableReadOnlyInsertWarning: string;
 
@@ -89,6 +91,7 @@ export const defaultTerminology: DialectTerminology = {
   viewRowDetailsLabel: 'View Row Details',
   readOnlyColumnLabel: 'Read-only column',
   deleteTableConsequence: 'Every row in it is deleted along with the table.',
+  destructiveExamples: 'dropping a table or running an unqualified UPDATE',
   tableReadOnlyInsertWarning: 'Table is read-only — primary key not in result set',
   generatedStatementSeparator: '\n',
   previewActionLabel: 'Preview SQL Queries',

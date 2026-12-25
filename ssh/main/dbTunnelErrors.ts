@@ -11,7 +11,7 @@ function isDroppedConnection(err: Error): boolean {
  * The driver's error for a database connection whose SSH tunnel is gone, in words the user can act on.
  *
  * Once the SSH session ends the tunnel removes its socket, so the pool's next connect fails with
- * `connect ENOENT /tmp/darang-tunnel-…/s`, and the sockets already open fail with a bare "Connection
+ * `connect ENOENT /tmp/darang-tunnel-…/s.sock`, and the sockets already open fail with a bare "Connection
  * terminated unexpectedly". Neither says what happened. Any other error (a syntax error, a cancelled
  * query, a missing CA file) comes back as it was. The message must keep matching `isConnectionLostError`
  * (`shared/utils/connectionLost.ts`): that is what turns the connection's dot from green.

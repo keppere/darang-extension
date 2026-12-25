@@ -1,7 +1,7 @@
 # darang-extension
 
 The extensions of Darang, a desktop database app: database dialects (D1, DuckDB,
-Elasticsearch, SQL Server, MySQL, PostgreSQL, Redis, SQLite), Kubernetes, SSH, dashboards, notebooks, whiteboards and
+Elasticsearch, MongoDB, SQL Server, MySQL, PostgreSQL, Redis, SQLite), Kubernetes, SSH, dashboards, notebooks, whiteboards and
 universes. Each folder is one extension. The app installs them as signed `.dxt` packages from its extension catalog.
 
 The app itself is closed source. `sdk/` is the part of it extensions build against: the types of the host modules

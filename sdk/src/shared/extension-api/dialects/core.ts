@@ -34,14 +34,19 @@ export interface ParsedConnectionInfo {
   filePath?: string;
   connectTimeoutSec?: number;
   mssqlOptions?: MssqlOptions;
+  /** Why a URI of this dialect cannot be read, to show the user. Nothing else is filled in then. */
+  problem?: string;
 }
 
 /** Pure connection-input parsing, description and draft-normalization rules contributed by a dialect pack. */
 export interface DialectConnectionInput {
-  /** Parses a pasted URI whose scheme this dialect owns; returns null otherwise. */
+  /** Parses a pasted URI whose scheme this dialect owns; returns null otherwise, and `problem` for one it cannot read. */
   readonly parseUri?: (raw: string) => ParsedConnectionInfo | null;
   /** Parses a bare path by its extension. Asked only after every dialect's `parseUri`, because a scheme wins over an extension. */
   readonly parsePath?: (raw: string) => ParsedConnectionInfo | null;
+  /** Writes the connection as a URI, for a dialect whose URIs the host's `user:password@host:port/database` cannot express.
+   *  `password` is there only when the user asked for it. */
+  readonly formatUri?: (config: Partial<ConnectionConfig>) => string;
   /** Prefixes of the `host:port/database` URI schemes that mean this dialect (`mariadb` covers `mariadb+srv://`). */
   readonly uriSchemes?: readonly string[];
   /** Recognises a pasted value no URI scheme claims (a plain `http(s)://` address), before the connection-string parser runs.
@@ -64,7 +69,10 @@ export interface DialectConnectionInput {
   /** Returns the dialect's own option fields to save for a network draft (the form saves only the fields it knows
    *  otherwise). Every key it returns is owned by the form, so returning `undefined` clears a saved value. */
   readonly sanitizeNetworkOptions?: (draft: Partial<ConnectionConfig>) => Partial<ConnectionConfig>;
-  /** Merges dialect-specific prefill fields onto a carried connection draft. */
+  /** What the dialect finds wrong with a network draft: messages by field of the Connection section (`host`, `port`,
+   *  `user`, or a field of the dialect's own). They block saving and testing. */
+  readonly validateNetwork?: (draft: Partial<ConnectionConfig>) => Record<string, string>;
+  /** Merges dialect-specific prefill fields (a pasted URI's) onto the draft they are pasted into. */
   readonly mergePrefill?: (
     carried: Record<string, unknown>,
     prefill: Record<string, unknown>
@@ -126,7 +134,8 @@ export interface DialectCore<D extends string = DialectId> {
   readonly nativeImportEmptyFileErrorCode?: string;
   /**
    * Mode-specific read-only guard for non-SQL query modes in read-only contexts (widgets, AI).
-   * Returns undefined to fall back to the host's SQL read-only guard.
+   * Undefined means no verdict: a dialect that has an `sql` query mode is then judged by the host's SQL read-only
+   * guard, and one that has none is refused.
    */
   readonly readOnlyGuard?: (query: string, mode: QueryMode) => ReadOnlyGuardVerdict | undefined;
   /** Redacts secret arguments from a query string before history, logs or assistant context. */

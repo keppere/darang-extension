@@ -64,6 +64,11 @@ export interface FieldInfo {
   /** Reason why the column data is lossy */
   lossyReason?: string;
   /**
+   * Values of the column have several types. The grid puts text that reads as a number, true, false or null in quotes;
+   * copies and exports keep it as it is.
+   */
+  isMixed?: boolean;
+  /**
    * How a read-only grid draws the column (set by an extension's object lists; database results leave it unset):
    * `link` is clickable text that opens something, `status` is coloured by what it says, and `age` holds an
    * ISO timestamp the grid shows as an elapsed time that keeps counting.
@@ -74,6 +79,11 @@ export interface FieldInfo {
    * cluster object tables) can be one without being a column on screen.
    */
   hidden?: boolean;
+  /**
+   * A record may lack the field: its cell is `undefined`, drawn empty and left out of JSON, unlike a stored null. An adapter
+   * that names its fields (`onFields`) before the rows may leave the key out of such a row.
+   */
+  sparse?: boolean;
 }
 
 // ── Editability context ───────────────────────────────────────
@@ -990,6 +1000,8 @@ export interface DashboardWidgetOutput {
   truncated?: boolean;
   /** Rows the server produced when the result was capped (chart widgets) */
   totalRows?: number;
+  /** The query this came from. The widget's own text may have changed since. */
+  sql?: string;
 }
 
 export interface DashboardVariable {

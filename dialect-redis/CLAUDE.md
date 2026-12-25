@@ -185,6 +185,20 @@
   `WITHPAYLOADS`, `WITHSORTKEYS`, `WITHCURSOR`; RESP3 maps) into rows; the console grid uses it too
   (`mapRedisReply`), with the total and any aggregate cursor as messages.
 
+## Assistant reads
+
+- The host's `run_select` runs what `core.readOnlyGuard` allows, in `redis` mode, in a console session of its own that it
+  releases. `redisMain.aiProfile.reads` (`shared/redisAssistant.ts`) has the words the model is told and the sample query: one
+  `SCAN` whose key names the host cuts to its sample size (names only, never values). The pattern can come from the model, so
+  it always goes through `quoteRedisArgument`.
+- `refuse` (`refuseRedisRead`) turns down reads the guard allows but nobody may be there to stop or confirm: `WAIT`,
+  `WAITAOF`, `XREAD … BLOCK`, script reads (`EVAL_RO`…), transaction frames and the confirmation list, whatever the
+  connection's `confirmDangerous` says. A new command that can wait goes there.
+- `results` (`redisReadResults`) masks the server's own credentials at every data policy (`CONFIG GET` by
+  `isSecretConfigParam`, ACL password hashes, old slow logs) and gives `*SCAN` pages and stream entries one row per
+  record, since the host cuts a cell at 200 characters. It pairs commands with replies by position and shows nothing
+  when they do not match. A command whose reply can hold a credential goes there.
+
 ## Driver rules (`node-redis` v5 / `redis@5.12.5`)
 
 Verified in the R1 driver spike against Redis 8 (`8.12.2`) and Valkey 8 (`8.1.13`). Every adapter module must

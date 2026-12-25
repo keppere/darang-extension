@@ -64,6 +64,8 @@ export const postgresqlCore: DialectCore<'postgresql'> = defineDialectCore<'post
   isPrimaryIndex: index => index.name.endsWith('_pkey'),
   classifyConnectError: ({ code, message }) => {
     if (code === '3D000' || /database "[^"]*" does not exist/i.test(message)) return 'database';
+    // `28000` too: the server wants a certificate, not another password.
+    if (/client certificate/i.test(message)) return 'tls';
     if (code === '28P01' || code === '28000' || /password authentication failed/i.test(message)) {
       return 'login';
     }
