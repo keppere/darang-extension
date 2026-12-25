@@ -217,6 +217,17 @@ function appendBodyArgs(
 }
 
 /**
+ * Names the method only where cURL would choose another: `-X` also holds for the request after a redirect, so a POST would be
+ * posted again to the page it leads to, and `-X HEAD` waits for a body that never comes.
+ */
+function methodArgs(method: string, bodyArgs: readonly string[]): string[] {
+  const sendsData = bodyArgs.some(arg => arg.startsWith('--data') || arg.startsWith('-F '));
+  if (method === (sendsData ? 'POST' : 'GET')) return [];
+  if (method === 'HEAD' && !sendsData) return ['--head'];
+  return [`-X ${quotePosix(method)}`];
+}
+
+/**
  * Exports one Darang request as a POSIX-quoted cURL command, keeping secrets as `{{references}}`.
  * Does not refuse literal credentials: the caller prompts the user before exporting.
  */
@@ -232,14 +243,13 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
   const authError = validateAuth(request.auth);
   if (authError) return { ok: false, message: authError };
 
-  const args: string[] = [];
   const notes: ExportNote[] = [];
-  const hasBody = request.body !== undefined && request.body.kind !== 'unsupported';
-  if (method !== 'GET' || hasBody) {
-    args.push(`-X ${quotePosix(method)}`);
-  }
+  const bodyNotes: ExportNote[] = [];
+  const bodyArgs: string[] = [];
+  appendBodyArgs(request.body, request.headers, bodyArgs, bodyNotes);
 
-  if (request.settings?.followRedirects === true) args.push('-L');
+  const args = methodArgs(method, bodyArgs);
+  if (request.settings?.followRedirects !== false) args.push('-L');
   if (
     request.settings?.timeoutMs !== undefined &&
     Number.isFinite(request.settings.timeoutMs) &&
@@ -298,11 +308,14 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
     if (hasControlChar(header.value, true)) {
       return { ok: false, message: `Header "${name}" contains control characters.` };
     }
+    // cURL picks the boundary between the parts, and a typed content type would name another one.
+    if (request.body?.kind === 'multipart' && name.toLowerCase() === 'content-type') continue;
     const line = header.value === '' ? `${name};` : `${name}: ${header.value}`;
     args.push(`-H ${quotePosix(line)}`);
   }
 
-  appendBodyArgs(request.body, request.headers, args, notes);
+  args.push(...bodyArgs);
+  notes.push(...bodyNotes);
 
   const fullUrl = appendQueryParams(request.url, request.params, extraQuery);
   if (GLOB_CHARS.test(fullUrl)) args.push('--globoff');
