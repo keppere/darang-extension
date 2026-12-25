@@ -1,11 +1,18 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
 import { clamp } from '@shared/utils/math';
+import { placeOfSignature } from '../shared/signing';
 import type { HttpRequestTemplate } from '../shared/collection.types';
 import type { HttpEnvironment, SecretValue } from '../shared/environment';
 import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
 import { fillProblemText } from '../shared/fillProblemText';
 import { maskHeader } from '../shared/headers';
-import { maskMarked, secretNamesIn, secretText, type MarkedText } from '../shared/markedText';
+import {
+  maskMarked,
+  SECRET_MASK,
+  secretNamesIn,
+  secretText,
+  type MarkedText
+} from '../shared/markedText';
 import { allowedOriginsOf } from '../shared/origins';
 import { prepareRequest, type PreparedRequest } from '../shared/prepareRequest';
 import { shownBody, textsOf } from '../shared/requestBody';
@@ -108,6 +115,27 @@ const capturedAmong = (
       !opened?.environment.secrets.some(secret => secret.name.trim() === name)
   );
 
+function shownRequest(
+  { method, url, origin, headers, body, signing }: PreparedRequest,
+  opened: OpenEnvironment | undefined
+): ShownRequest {
+  const names = secretNamesIn(url, ...headers.map(({ value }) => value), ...textsOf(body ?? []));
+  return {
+    method,
+    url: maskMarked(url),
+    origin,
+    headers: [
+      ...headers.map(maskHeader),
+      ...(signing && placeOfSignature(signing.signer) === 'header'
+        ? [{ name: 'Authorization', value: SECRET_MASK }]
+        : [])
+    ],
+    body: body && shownBody(body),
+    secrets: [...new Set([...names, ...(signing?.secrets ?? [])])],
+    goesToKnownOrigin: opened !== undefined && allowedOriginsOf(opened.environment).has(origin)
+  };
+}
+
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   const sends = new Conversations<FinalOutcome>();
@@ -149,21 +177,6 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     if (!opened) return ofBody;
     const picked = deps.grantedFiles.ofEnvironment(opened.id);
     return [...ofBody, ...certificateProblems(opened.environment.network, picked)];
-  }
-
-  function shownRequest(
-    { method, url, origin, headers, body }: PreparedRequest,
-    opened: OpenEnvironment | undefined
-  ): ShownRequest {
-    return {
-      method,
-      url: maskMarked(url),
-      origin,
-      headers: headers.map(maskHeader),
-      body: body && shownBody(body),
-      secrets: secretNamesIn(url, ...headers.map(({ value }) => value), ...textsOf(body ?? [])),
-      goesToKnownOrigin: opened !== undefined && allowedOriginsOf(opened.environment).has(origin)
-    };
   }
 
   async function run(

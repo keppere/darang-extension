@@ -10,6 +10,7 @@ import type {
 } from './collection.types';
 import { assignIds, readFields, readOptionalText, readRecords, readText } from './fieldReader';
 import { readCaptures, readChecks, readExamples } from './replyEntries';
+import { JWT_ALGORITHMS, OAUTH1_SIGNATURE_METHODS } from './signing';
 
 const UNTITLED = 'Untitled';
 
@@ -106,6 +107,60 @@ export function readAuth(value: unknown): HttpAuth | undefined {
             : undefined,
         redirectUrl: readOptionalText(value.redirectUrl)
       };
+    case 'digest':
+      return {
+        ...value,
+        kind: 'digest',
+        username: readText(value.username),
+        password: readText(value.password)
+      };
+    case 'jwt': {
+      const algorithm = JWT_ALGORITHMS.find(known => known === value.algorithm);
+      if (!algorithm) break;
+      const { lifetimeSeconds } = value;
+      return {
+        ...value,
+        kind: 'jwt',
+        algorithm,
+        key: readText(value.key),
+        isKeyBase64: value.isKeyBase64 === true ? true : undefined,
+        claims: readText(value.claims),
+        header: readOptionalText(value.header),
+        lifetimeSeconds:
+          typeof lifetimeSeconds === 'number' &&
+          lifetimeSeconds > 0 &&
+          Number.isFinite(lifetimeSeconds)
+            ? lifetimeSeconds
+            : undefined
+      };
+    }
+    case 'aws':
+      return {
+        ...value,
+        kind: 'aws',
+        accessKeyId: readText(value.accessKeyId),
+        secretAccessKey: readText(value.secretAccessKey),
+        sessionToken: readText(value.sessionToken),
+        region: readText(value.region),
+        service: readText(value.service)
+      };
+    case 'oauth1': {
+      const signatureMethod = OAUTH1_SIGNATURE_METHODS.find(
+        known => known === value.signatureMethod
+      );
+      if (!signatureMethod || (value.placement !== 'header' && value.placement !== 'query')) break;
+      return {
+        ...value,
+        kind: 'oauth1',
+        signatureMethod,
+        placement: value.placement,
+        consumerKey: readText(value.consumerKey),
+        consumerSecret: readText(value.consumerSecret),
+        token: readText(value.token),
+        tokenSecret: readText(value.tokenSecret),
+        realm: readOptionalText(value.realm)
+      };
+    }
   }
   return { kind: 'unsupported', original: value };
 }

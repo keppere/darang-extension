@@ -65,6 +65,12 @@ function prepareAuth(
     case 'oauth2':
       notes.push({ kind: 'oauth2-omitted' });
       return result;
+    case 'digest':
+    case 'jwt':
+    case 'aws':
+    case 'oauth1':
+      notes.push({ kind: 'signed-sign-in-omitted' });
+      return result;
     case 'unsupported':
       notes.push({ kind: 'unsupported-auth-omitted' });
       return result;

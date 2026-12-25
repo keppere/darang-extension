@@ -1,69 +1,7 @@
-import type { ReactNode } from 'react';
-import type { HttpAuth, HttpOAuth2 } from '@ext/http/shared/collection.types';
-import { credentialOf } from '@ext/http/shared/credentialFields';
-import { hasLiteralText } from '@ext/http/shared/variables';
-import { Input, SegmentedControl, Select } from '@host/renderer/ui';
-
-export interface SignInFieldsProps {
-  auth: HttpAuth;
-  /** What was typed for the password, token or key, while it is not a secret yet. */
-  typedCredential?: string;
-  onChange: (auth: HttpAuth) => void;
-  /** Takes every change of the password, token or key: it may not go into `auth` as it is. */
-  onCredentialChange: (text: string) => void;
-  /** What becomes of a typed credential, shown under its field. */
-  credentialNote?: ReactNode;
-}
-
-interface CredentialInputProps extends Omit<SignInFieldsProps, 'onChange'> {
-  label: string;
-}
-
-/** A reference is shown as it is, and what is typed out is not. */
-function CredentialInput({
-  label,
-  auth,
-  typedCredential,
-  onCredentialChange,
-  credentialNote
-}: CredentialInputProps) {
-  const text = typedCredential ?? credentialOf(auth) ?? '';
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Input
-        label={label}
-        type={hasLiteralText(text) ? 'password' : 'text'}
-        autoComplete="off"
-        spellCheck={false}
-        className="font-mono text-xs"
-        placeholder="{{secret}}"
-        value={text}
-        onChange={event => onCredentialChange(event.target.value)}
-      />
-      {credentialNote}
-    </div>
-  );
-}
-
-interface TextFieldProps {
-  label: string;
-  value: string;
-  placeholder?: string;
-  hint?: string;
-  onChange: (value: string) => void;
-}
-
-function TextField({ onChange, ...props }: TextFieldProps) {
-  return (
-    <Input
-      {...props}
-      autoComplete="off"
-      spellCheck={false}
-      className="font-mono text-xs"
-      onChange={event => onChange(event.target.value)}
-    />
-  );
-}
+import type { HttpOAuth2 } from '@ext/http/shared/collection.types';
+import { SegmentedControl, Select } from '@host/renderer/ui';
+import { AwsFields, JwtFields, OAuth1Fields } from './SigningFields';
+import { CredentialInput, TextField, type SignInFieldsProps } from './signInInputs';
 
 function OAuthFields({ auth, ...credential }: SignInFieldsProps & { auth: HttpOAuth2 }) {
   const change = (patch: Partial<HttpOAuth2>) => credential.onChange({ ...auth, ...patch });
@@ -141,6 +79,7 @@ export function SignInFields(props: SignInFieldsProps) {
     case 'inherit':
       return null;
     case 'basic':
+    case 'digest':
       return (
         <>
           <TextField
@@ -175,6 +114,12 @@ export function SignInFields(props: SignInFieldsProps) {
       );
     case 'oauth2':
       return <OAuthFields {...props} auth={auth} />;
+    case 'jwt':
+      return <JwtFields {...props} auth={auth} />;
+    case 'aws':
+      return <AwsFields {...props} auth={auth} />;
+    case 'oauth1':
+      return <OAuth1Fields {...props} auth={auth} />;
     case 'unsupported':
       return (
         <p className="text-text-muted text-xs">

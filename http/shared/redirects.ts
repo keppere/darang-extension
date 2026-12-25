@@ -18,6 +18,8 @@ export interface HopRequest {
   headers: readonly OutgoingHeader[];
   body?: BodySummary;
   usesClientCertificate: boolean;
+  /** A signature proves the key it was made with, so it goes no further than the origin that was approved for it. */
+  signature?: 'header' | 'query';
 }
 
 export interface RedirectInput {
@@ -127,10 +129,14 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
       url,
       headers,
       body,
-      usesClientCertificate: request.usesClientCertificate && !isNewOrigin
+      usesClientCertificate: request.usesClientCertificate && !isNewOrigin,
+      signature: isNewOrigin ? undefined : request.signature
     },
     isNewOrigin,
-    droppedHeaders: request.headers.filter(isDropped).map(header => header.name)
+    droppedHeaders: [
+      ...request.headers.filter(isDropped).map(header => header.name),
+      ...(request.signature === 'header' && isNewOrigin ? ['Authorization'] : [])
+    ]
   };
 }
 

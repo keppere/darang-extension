@@ -13,6 +13,10 @@ their tabs.
   (`main/conversations.ts`, on both sides of the process); `main/engineClient.ts` runs the engine's process.
 - `main/signIn.ts` is OAuth 2.0: `oauthCallback.ts` waits for the browser on this device, `tokens.ts` asks for tokens and renews them,
   `tokenStore.ts` keeps them sealed. The formats are in `shared/oauth.ts`, the other sign-ins in `shared/signIn.ts`.
+- Digest, a JWT, AWS Signature v4 and OAuth 1.0 are computed from what is really sent: `shared/signing.ts` fills them in, and
+  `main/engine/hopSigner.ts` signs each hop anew with the functions of `main/signing/`. A signature is asked about like the key it was made
+  with, never follows a redirect to another origin, and is learned as a secret. Send the URL `sign` returns, not the one it was given.
+  A sign-in can have two credentials (`SIGN_IN_CREDENTIALS`): whatever holds, gates or saves one does it for both.
 - `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands), `sendRequest.ts`
   (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`
   (the body: decoded, kept as a file, read in masked parts). `network.ts` reads an environment's proxy and certificates once per send,

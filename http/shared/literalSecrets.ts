@@ -6,7 +6,7 @@ import { hasLiteralText } from './variables';
 export interface LiteralSecret {
   /** The folder or request it is in; `undefined` for the collection's own sign-in. */
   itemId?: string;
-  field: 'password' | 'token' | 'api-key' | 'client-secret' | 'header' | 'url';
+  field: 'password' | 'token' | 'api-key' | 'client-secret' | 'signing-key' | 'header' | 'url';
   /** The header's id, for `header`. */
   fieldId?: string;
 }
@@ -15,6 +15,7 @@ function inAuth(auth: HttpAuth | undefined): LiteralSecret['field'] | undefined 
   if (!auth) return undefined;
   switch (auth.kind) {
     case 'basic':
+    case 'digest':
       return hasLiteralText(auth.password) ? 'password' : undefined;
     case 'bearer':
       return hasLiteralText(auth.token) ? 'token' : undefined;
@@ -22,6 +23,16 @@ function inAuth(auth: HttpAuth | undefined): LiteralSecret['field'] | undefined 
       return hasLiteralText(auth.value) ? 'api-key' : undefined;
     case 'oauth2':
       return hasLiteralText(auth.clientSecret) ? 'client-secret' : undefined;
+    case 'jwt':
+      return hasLiteralText(auth.key) ? 'signing-key' : undefined;
+    case 'aws':
+      return hasLiteralText(auth.secretAccessKey) || hasLiteralText(auth.sessionToken)
+        ? 'signing-key'
+        : undefined;
+    case 'oauth1':
+      return hasLiteralText(auth.consumerSecret) || hasLiteralText(auth.tokenSecret)
+        ? 'signing-key'
+        : undefined;
     case 'none':
     case 'inherit':
     case 'unsupported':

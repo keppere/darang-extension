@@ -10,7 +10,14 @@ const SIGN_IN_FIELDS: Record<SignInField, string> = {
   token: 'the token',
   'sign-in-address': 'the sign-in address',
   'token-address': 'the token address',
-  'client-id': 'the client ID'
+  'client-id': 'the client ID',
+  'user-name': 'the user name',
+  'signing-key': 'the key',
+  'access-key-id': 'the access key ID',
+  'secret-access-key': 'the secret access key',
+  region: 'the region',
+  service: 'the service',
+  'consumer-key': 'the consumer key'
 };
 
 /** What to tell the user about a template that cannot be filled in. */

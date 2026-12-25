@@ -54,6 +54,8 @@ export type ImportNote =
 export type ExportNote =
   | { kind: 'oauth2-omitted' }
   | { kind: 'unsupported-auth-omitted' }
+  /** Its credential is computed for each request. */
+  | { kind: 'signed-sign-in-omitted' }
   | { kind: 'unsupported-body-omitted' }
   | { kind: 'unsupported-parts-omitted'; count: number }
   | { kind: 'basic-username-colon' }
@@ -188,6 +190,8 @@ export function exportNoteText(note: ExportNote): string {
   switch (note.kind) {
     case 'oauth2-omitted':
       return 'Omitted OAuth 2.0 sign-in because a cURL command cannot perform an OAuth 2.0 flow.';
+    case 'signed-sign-in-omitted':
+      return 'Left out the sign-in: Darang signs each request anew, which this command or code does not do.';
     case 'unsupported-auth-omitted':
       return 'Omitted unsupported sign-in settings from the exported command.';
     case 'unsupported-body-omitted':

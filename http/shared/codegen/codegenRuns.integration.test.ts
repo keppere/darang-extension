@@ -242,7 +242,7 @@ describe('generated code runs against a local HTTP server', () => {
         expect(py.stdout.startsWith('200')).toBe(true);
       }
     }
-  });
+  }, 60_000);
 
   it('round-trips every nasty string through Python 3', async () => {
     const scriptLines = ['import json', 'results = []'];

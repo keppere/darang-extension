@@ -81,7 +81,7 @@ describe('readCollectionJson', () => {
               request: {
                 method: 'POST',
                 url: 'https://api.example.com/upload',
-                auth: { type: 'digest', digest: [{ key: 'realm', value: 'test' }] },
+                auth: { type: 'hawk', hawk: [{ key: 'realm', value: 'test' }] },
                 body: {
                   mode: 'formdata',
                   formdata: [
@@ -148,7 +148,7 @@ describe('readCollectionJson', () => {
 
     expect(upload.request.auth).toEqual({
       kind: 'unsupported',
-      original: { type: 'digest', digest: [{ key: 'realm', value: 'test' }] }
+      original: { type: 'hawk', hawk: [{ key: 'realm', value: 'test' }] }
     });
     expect(upload.request.body?.kind).toBe('multipart');
     if (upload.request.body?.kind === 'multipart') {
@@ -167,7 +167,7 @@ describe('readCollectionJson', () => {
         { kind: 'file-path-cleared', count: 1 },
         { kind: 'scripts-kept', count: 2 },
         { kind: 'graphql-converted', count: 1 },
-        { kind: 'unsupported-auth', name: 'digest' }
+        { kind: 'unsupported-auth', name: 'hawk' }
       ])
     );
   });

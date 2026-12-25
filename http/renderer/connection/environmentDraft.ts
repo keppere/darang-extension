@@ -1,6 +1,10 @@
 import type { Identity } from '@host/renderer/connectionDialog';
 import type { HttpAuth, HttpVariable } from '@ext/http/shared/collection.types';
-import { signInToSave, withCredential } from '@ext/http/shared/credentialFields';
+import {
+  SIGN_IN_CREDENTIALS,
+  signInToSave,
+  withCredential
+} from '@ext/http/shared/credentialFields';
 import { SecretAllocator } from '@ext/http/shared/transfer/secretAllocator';
 import { environmentProblems, type EnvironmentProblem } from '@ext/http/shared/environmentRules';
 import type {
@@ -10,6 +14,7 @@ import type {
   ProjectLink
 } from '@ext/http/shared/environmentSummary';
 
+import type { TypedCredentials } from '../signIn/signInInputs';
 import {
   emptyNetworkDraft,
   networkDraftOf,
@@ -31,8 +36,8 @@ export interface EnvironmentDraft {
   /** One address per line. */
   allowedOrigins: string;
   auth: HttpAuth;
-  /** What was typed for the sign-in's password, token or key. It becomes a secret when the form is saved. */
-  typedCredential?: string;
+  /** What was typed for the sign-in's credentials. It becomes secrets when the form is saved. */
+  typedCredentials: TypedCredentials;
   asksBeforeChanges: boolean;
   network: NetworkDraft;
   /** Files of the saved environment to choose again on this device. */
@@ -47,6 +52,7 @@ export function emptyEnvironmentDraft(): EnvironmentDraft {
     removedSecretIds: [],
     allowedOrigins: '',
     auth: { kind: 'none' },
+    typedCredentials: {},
     asksBeforeChanges: true,
     network: emptyNetworkDraft(),
     unpickedFiles: []
@@ -65,6 +71,7 @@ export function draftFromEnvironment(environment: HttpEnvironmentSummary): {
       removedSecretIds: [],
       allowedOrigins: environment.allowedOrigins.join('\n'),
       auth: environment.auth ?? { kind: 'none' },
+      typedCredentials: {},
       asksBeforeChanges: environment.asksBeforeChanges,
       network: networkDraftOf(environment.network),
       unpickedFiles: environment.unpickedFiles
@@ -106,23 +113,30 @@ export function draftProblems(draft: EnvironmentDraft): EnvironmentProblem[] {
   ];
 }
 
-/** The sign-in of the form, with a credential that was typed into it as one more secret. */
+/** The sign-in of the form, with the credentials that were typed into it as more secrets. */
 function signInFromDraft({
   auth,
-  typedCredential,
+  typedCredentials,
   variables,
   secrets
 }: EnvironmentDraft): Pick<HttpEnvironmentChange, 'auth' | 'secrets'> {
-  if (!typedCredential) return { auth, secrets: [] };
-  const { secrets: added, template } = signInToSave(auth, typedCredential);
   const taken = [...variables, ...secrets].map(({ name }) => name.trim());
   const names = new SecretAllocator(['baseUrl', ...taken]);
-  const named = added.map(({ name, value }) => ({
-    id: crypto.randomUUID(),
-    name: names.allocate(name, value, true),
-    value
-  }));
-  return { auth: withCredential(auth, template(named.map(({ name }) => name))), secrets: named };
+  let signIn = auth;
+  const added: { id: string; name: string; value: string }[] = [];
+  for (const field of SIGN_IN_CREDENTIALS) {
+    const typed = typedCredentials[field];
+    if (!typed) continue;
+    const { secrets: found, template } = signInToSave(auth, typed, field);
+    const named = found.map(({ name, value }) => ({
+      id: crypto.randomUUID(),
+      name: names.allocate(name, value, true),
+      value
+    }));
+    signIn = withCredential(signIn, template(named.map(({ name }) => name)), field);
+    added.push(...named);
+  }
+  return { auth: signIn, secrets: added };
 }
 
 /** What to send to main. `id` and `projects` say whether it is a new environment. */

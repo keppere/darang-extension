@@ -15,6 +15,7 @@ import {
   type RedirectDecision,
   type RedirectStop
 } from '@ext/http/shared/redirects';
+import { placeOfSignature } from '@ext/http/shared/signing';
 import { maskSecrets, type SecretFinder } from '@ext/http/shared/secretFinder';
 import {
   totalTimeOf,
@@ -26,6 +27,7 @@ import {
 } from '@ext/http/shared/send.types';
 import type { BodyStore } from './bodyStore';
 import { ACCEPTED_ENCODINGS } from './decodeBody';
+import { HopSigner } from './hopSigner';
 import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
 import { openNetwork } from './network';
 import { inspectReply } from './inspectReply';
@@ -54,7 +56,15 @@ export interface SendControl {
 
 type HopEnd =
   | { decision: Extract<RedirectDecision, { kind: 'follow' | 'ask' }> }
+  /** The server wants another answer first: the hop is sent again. */
+  | { decision: undefined; isChallenged: true }
   | { decision: undefined; stopped?: RedirectStop; kept: KeptBody };
+
+/** Every `WWW-Authenticate` of a reply. A server can send one for each algorithm it knows. */
+const challengesOf = ({ rawHeaders }: ReplyHead): string[] =>
+  rawHeaders.filter(
+    (_, index) => index % 2 === 1 && rawHeaders[index - 1].toLowerCase() === 'www-authenticate'
+  );
 
 const hostOf = (url: string): string => new URL(url).host;
 
@@ -184,11 +194,13 @@ async function exchange(
     },
     // It tells who the user is, so it goes only where the environment's secrets may.
     usesClientCertificate:
-      connection.network.clientCertificate !== undefined && allowedOrigins.includes(request.origin)
+      connection.network.clientCertificate !== undefined && allowedOrigins.includes(request.origin),
+    signature: request.signing && placeOfSignature(request.signing.signer)
   };
   const names = [
     ...secretNamesIn(hop.url, ...hop.headers.map(({ value }) => value)),
-    ...(hop.body?.secrets ?? [])
+    ...(hop.body?.secrets ?? []),
+    ...(request.signing?.secrets ?? [])
   ];
   const unapproved = secretsToApprove(request.origin, [...new Set(names)], trust);
   if (unapproved.length > 0) {
@@ -202,6 +214,7 @@ async function exchange(
   }
 
   const inspection = inspectReply(sending, secrets);
+  const signer = request.signing && new HopSigner(request.signing, secrets);
   const visited: string[] = [];
   let droppedHeaders: string[] = [];
   for (;;) {
@@ -215,10 +228,14 @@ async function exchange(
       redirectedFrom: visited,
       now: Date.now()
     });
-    const headers = sentHeaders(current, body, cookies, userAgent, secrets.find);
+    const signed =
+      signer && current.signature
+        ? await signer.sign({ ...current, body, pieces: current.body && request.body }, signal)
+        : current;
+    const headers = sentHeaders({ ...current, ...signed }, body, cookies, userAgent, secrets.find);
     const shown: HttpHop = {
       method: current.method,
-      url: maskMarked(current.url),
+      url: maskMarked(signed.url),
       headers: headers.map(maskHeader),
       droppedHeaders,
       proxy: network.proxyFor(new URL(current.url.text))?.url.host,
@@ -231,7 +248,7 @@ async function exchange(
             request: current,
             status: head.status,
             location: head.headers.location,
-            redirectCount: hops.length - 1,
+            redirectCount: visited.length,
             trust,
             allowsInsecureRedirect: connection.network.allowsInsecureRedirect,
             staysAtOrigin: sending.staysAtOrigin,
@@ -249,7 +266,7 @@ async function exchange(
       result = await performHop<HopEnd>(
         {
           method: current.method,
-          url: current.url,
+          url: signed.url,
           headers,
           body,
           timeoutMs: connection.timeoutMs,
@@ -260,6 +277,9 @@ async function exchange(
         },
         async (head, source, hop) => {
           jar?.store(head.headers['set-cookie'] ?? [], current.url.text, Date.now());
+          if (current.signature && signer?.takesChallenge(head.status, challengesOf(head))) {
+            return { decision: undefined, isChallenged: true };
+          }
           const decision = decide(head);
           if (decision.kind === 'follow' || decision.kind === 'ask') return { decision };
           return {
@@ -291,6 +311,10 @@ async function exchange(
     const { head, timings, value } = result;
     shown.status = head.status;
     shown.timings = { ...timings, queued };
+    if ('isChallenged' in value) {
+      droppedHeaders = [];
+      continue;
+    }
     if (value.decision === undefined) {
       const { capturedValues, ...inspected } = inspection.end(head, totalTimeOf(hops));
       return {
@@ -328,5 +352,6 @@ async function exchange(
     visited.push(current.url.text);
     droppedHeaders = decision.droppedHeaders;
     hop = decision.request;
+    signer?.startHop();
   }
 }

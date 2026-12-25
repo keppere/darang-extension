@@ -8,6 +8,7 @@ import type {
 import { ancestorIds } from './collectionEdits';
 import { basicCredentials, bearerCredentials, fillHeader, type OutgoingHeader } from './headers';
 import type { MarkedText } from './markedText';
+import { fillSigning, type PreparedSigning } from './signing';
 import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
 
 export const inheritsSignIn = (auth: HttpAuth | undefined): boolean =>
@@ -57,6 +58,8 @@ export interface FilledSignIn {
   headers: OutgoingHeader[];
   /** Templates, filled in with the URL's own. */
   params: HttpField[];
+  /** For the engine to compute the credential with. */
+  signing?: PreparedSigning;
 }
 
 const failed = (problem: FillProblem): Filled<FilledSignIn> => ({
@@ -104,6 +107,15 @@ export function fillSignIn(
       return accessToken
         ? authorization(bearerCredentials(accessToken))
         : failed({ kind: 'not-signed-in' });
+    case 'digest':
+    case 'jwt':
+    case 'aws':
+    case 'oauth1': {
+      const signing = fillSigning(auth, scope);
+      return signing.ok
+        ? { ok: true, value: { headers: [], params: [], signing: signing.value } }
+        : signing;
+    }
     case 'unsupported':
       return failed({ kind: 'unsupported-sign-in' });
     default:
