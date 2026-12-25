@@ -5,7 +5,7 @@ import {
   parseCollection,
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
-import { addRequest, editRequest } from '@ext/http/shared/collectionEdits';
+import { addRequest, editDocs, editRequest } from '@ext/http/shared/collectionEdits';
 import { holdsSomething } from '@ext/http/shared/requestContent';
 import { errorMessage } from '@shared/utils/errors';
 import { chooseEnvironment, dropCollectionView } from '../collections/collectionViews.store';
@@ -55,24 +55,31 @@ export function openScratch({
   name = 'New request',
   request,
   environmentId,
-  variables
+  variables,
+  notes
 }: {
   name?: string;
   request?: Partial<HttpRequestTemplate>;
   environmentId?: string;
   /** Of the collection it was made in. */
   variables?: HttpVariable[];
+  /** In Markdown. */
+  notes?: string;
 } = {}): RequestRef {
   const collectionId = newScratchId();
   const requestId = crypto.randomUUID();
   const blankCollection = emptyCollection();
-  const collection = editRequest(
-    addRequest(
-      { ...blankCollection, variables: variables ?? blankCollection.variables },
-      { id: requestId, name }
+  const collection = editDocs(
+    editRequest(
+      addRequest(
+        { ...blankCollection, variables: variables ?? blankCollection.variables },
+        { id: requestId, name }
+      ),
+      requestId,
+      blank => ({ ...blank, ...request })
     ),
     requestId,
-    blank => ({ ...blank, ...request })
+    notes ? { markdown: notes } : undefined
   );
   const text = serializeCollection(collection);
   let saveError: string | undefined;

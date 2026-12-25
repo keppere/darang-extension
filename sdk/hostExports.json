@@ -11,6 +11,7 @@
       "getHostCloudDocuments",
       "getHostDocumentTab",
       "getHostTabs",
+      "getScopedCloudDocuments",
       "isCloudDocumentBeingDeleted",
       "isCloudDocumentDeletedHere",
       "isHostExtensionTabOpen",

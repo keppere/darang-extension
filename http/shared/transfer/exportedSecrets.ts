@@ -8,12 +8,14 @@ import { isCredentialName } from './credentialNames';
 const KNOWN_TOKEN =
   /(?<![A-Za-z0-9])(?:gh[opsur]_|github_pat_|glpat-|sk[-_]|rk_live_|xox[abeoprs]-|AKIA|AIza|eyJ[\w-]{5,}\.eyJ)[\w-]{10,}/;
 
+export const holdsKnownToken = (text: string): boolean => KNOWN_TOKEN.test(text);
+
 /** Where a collection holds a credential as plain text, in the user's words. Its file is given to other people. */
 export function placesOfSecrets(collection: HttpCollection): string[] {
   const literals = new Set(findLiteralSecrets(collection).map(({ itemId }) => itemId));
   const places = literals.has(undefined) ? ['The sign-in of the collection'] : [];
   for (const { name, value } of collection.variables) {
-    if (KNOWN_TOKEN.test(value) || (isCredentialName(name, value) && hasLiteralText(value))) {
+    if (holdsKnownToken(value) || (isCredentialName(name, value) && hasLiteralText(value))) {
       places.push(`The variable "${name}"`);
     }
   }
@@ -21,7 +23,7 @@ export function placesOfSecrets(collection: HttpCollection): string[] {
     const isFound =
       literals.has(item.id) ||
       (item.kind === 'request' && historyTemplate(item.request).hidden.length > 0) ||
-      KNOWN_TOKEN.test(JSON.stringify(item));
+      holdsKnownToken(JSON.stringify(item));
     if (isFound) places.push(item.name || 'Untitled');
   }
   return places;

@@ -29,7 +29,7 @@ import { certificateProblems } from '../shared/fileGrants';
 import { createExchange, createOriginMemory } from './exchange';
 import { FileGrants } from './fileGrants';
 import { clearHistory, createRequestHistory, listHistory, readHistory } from './requestHistory';
-import { createRequestRunner } from './requestRunner';
+import { createRequestRunner, type RequestRunner } from './requestRunner';
 import { createSignIns } from './signIn';
 import { createTokens } from './tokens';
 import { createTokenStore } from './tokenStore';
@@ -72,7 +72,7 @@ async function askWhereToSave(
 export function registerHttpHandlers(
   { handle }: ExtensionIpc,
   engine: EngineClient
-): { cancelAll(): void } {
+): { cancelAll(): void; runner: RequestRunner } {
   handle('http:env-list', () => listEnvironments());
   handle('http:env-save', change => saveEnvironment(change));
   handle('http:env-set-projects', ({ id, projects }) => setEnvironmentProjects(id, projects));
@@ -199,6 +199,7 @@ export function registerHttpHandlers(
   handle('http:copy-curl', request => transfers.copyCurl(request));
 
   return {
+    runner,
     cancelAll() {
       runner.cancelAll();
       signIns.cancelAll();

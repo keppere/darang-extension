@@ -72,6 +72,17 @@ describe('what follows a redirect', () => {
 });
 
 describe('a new origin', () => {
+  it('is not followed by a send that stays at its server, whatever the environment names', () => {
+    const staysAtOrigin = true;
+    expect(decide({ location: EVIL, staysAtOrigin })).toEqual({
+      kind: 'stop',
+      reason: 'other-origin'
+    });
+    const trust = { allowedOrigins: new Set(['https://evil.test']) };
+    expect(decide({ location: EVIL, staysAtOrigin, trust }).kind).toBe('stop');
+    expect(follow({ staysAtOrigin }).isNewOrigin).toBe(false);
+  });
+
   const headers = [
     { name: 'authorization', value: plainText('typed in') },
     { name: 'Cookie', value: plainText('a=b') },

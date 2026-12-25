@@ -1,6 +1,7 @@
 import { defineRendererExtension } from '@host/renderer/define';
 import type { KindRendererPack } from '@host/renderer/kindPacks';
 import { manifest } from '../manifest';
+import '../shared/ai';
 import { httpKindCore } from '../shared/kindCore';
 import { environmentConnectionKind } from './connection/environmentConnectionKind';
 import { registerCollections } from './collections/registerCollections';
@@ -32,5 +33,15 @@ export const httpRenderer = defineRendererExtension({
   activate(ctx) {
     registerCollections(ctx);
     registerTransfers(ctx);
+    ctx.aiActions.register('draft_http_request', {
+      describe: ({ name, method, url }) =>
+        `Write the request "${name}": ${method?.toUpperCase() ?? 'GET'} ${url}`,
+      // It reaches host stores, which do not load in plain Node.
+      run: async action => (await import('./httpAiActions')).runDraftHttpRequest(action)
+    });
+    ctx.aiActions.register('open_http_request', {
+      describe: ({ requestId }) => (requestId ? 'Open an HTTP request' : 'Open a collection'),
+      run: async action => (await import('./httpAiActions')).runOpenHttpRequest(action)
+    });
   }
 });

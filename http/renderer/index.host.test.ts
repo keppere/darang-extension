@@ -24,17 +24,23 @@ it('registers the connection kind, the collection document and the tabs that sho
   const documentKinds = vi.fn<(def: AnyDocumentKindUi) => void>();
   const appEffects = vi.fn();
   const launcherApps = vi.fn<(app: LauncherApp) => void>();
+  const aiActions = vi.fn();
   httpRenderer.activate({
     kinds: { register: kinds },
     shared: { register: shared },
     tabKinds: { register: tabKinds },
     documentKinds: { register: documentKinds },
     appEffects: { register: appEffects },
-    launcherApps: { register: launcherApps }
+    launcherApps: { register: launcherApps },
+    aiActions: { register: aiActions }
   } as unknown as RendererContext);
 
   expect(kinds).toHaveBeenCalledWith(httpRendererPack);
   expect(shared).toHaveBeenCalledWith(httpShared);
+  expect(aiActions.mock.calls.map(([type]) => type)).toEqual([
+    'draft_http_request',
+    'open_http_request'
+  ]);
   expect(tabKinds.mock.calls.map(([def]) => [def.id, def.persisted])).toEqual([
     ['http-collection', true],
     ['http-request', true],
