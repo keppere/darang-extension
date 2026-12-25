@@ -26,7 +26,10 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
   handle('http:env-list', () => listEnvironments());
   handle('http:env-save', change => saveEnvironment(change));
   handle('http:env-set-projects', ({ id, projects }) => setEnvironmentProjects(id, projects));
-  handle('http:env-delete', ({ id }) => removeEnvironment(id));
+  handle('http:env-delete', async ({ id }) => {
+    await removeEnvironment(id);
+    engine.forgetCookies(id);
+  });
 
   const runner = createRequestRunner({
     engine,
@@ -41,6 +44,16 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
   handle('http:answer', answer => runner.answer(answer));
   handle('http:cancel', async ({ sendId }) => runner.cancel(sendId));
   handle('http:preview', request => runner.preview(request));
+
+  handle('http:cookies-list', ({ environmentId }) =>
+    engine.call('cookies', { jarId: environmentId })
+  );
+  handle('http:cookie-reveal', ({ environmentId, cookieId }) =>
+    engine.call('cookie-value', { jarId: environmentId, cookieId })
+  );
+  handle('http:cookies-remove', async ({ environmentId, cookieId }) =>
+    engine.forgetCookies(environmentId, cookieId)
+  );
 
   handle('http:read-body', ({ replyId, start, length }) =>
     engine.call('read', {

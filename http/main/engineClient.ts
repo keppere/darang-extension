@@ -9,6 +9,8 @@ export interface EngineClient {
   ): Promise<EngineCalls[M]['result']>;
   cancel(sendId: string): void;
   discard(replyIds: string[]): void;
+  /** One cookie of an environment, or all of them. */
+  forgetCookies(jarId: string, cookieId?: string): void;
   /** Ends the process and everything it was doing. The next call starts a new one. */
   close(): void;
 }
@@ -100,6 +102,7 @@ export function createEngineClient({
       return answer.result as EngineCalls[M]['result'];
     },
     cancel: sendId => engine?.post({ type: 'cancel', sendId }),
+    forgetCookies: (jarId, cookieId) => engine?.post({ type: 'forget-cookies', jarId, cookieId }),
     discard: replyIds => engine?.post({ type: 'discard', replyIds }),
     close() {
       const closing = engine;

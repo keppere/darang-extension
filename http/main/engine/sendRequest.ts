@@ -30,6 +30,7 @@ import { openNetwork } from './network';
 import type { EngineRequest } from './protocol';
 import { keepBody, type KeptBody } from './replyBody';
 import { openBody, type OpenedBody } from './requestBody';
+import type { CookieJar } from '@ext/http/shared/cookieJar';
 import type { RequestQueue } from './requestQueue';
 import type { Trust } from './secureContext';
 
@@ -37,6 +38,7 @@ export interface SendDeps {
   bodies: BodyStore;
   queue: RequestQueue;
   trust: Trust;
+  jarOf(id: string): CookieJar;
 }
 
 export interface SendControl {
@@ -51,10 +53,11 @@ type HopEnd =
 
 const hostOf = (url: string): string => new URL(url).host;
 
-/** The headers of one hop: the request's own, then what the engine adds. */
+/** The headers of one hop: the request's own, then what the engine adds. A `Cookie` the user wrote replaces the jar's. */
 function sentHeaders(
   hop: HopRequest,
   body: OpenedBody | undefined,
+  cookies: string | undefined,
   userAgent: string,
   findSecrets: SecretFinder
 ): OutgoingHeader[] {
@@ -65,6 +68,7 @@ function sentHeaders(
     ['Accept', '*/*'],
     ['Accept-Encoding', ACCEPTED_ENCODINGS]
   ];
+  if (cookies !== undefined) added.push(['Cookie', cookies]);
   if (body !== undefined) added.push(['Content-Length', String(body.size)]);
   // Without a body, a server that waits for one is told there is none.
   else if (['POST', 'PUT', 'PATCH'].includes(hop.method.toUpperCase()))
@@ -144,8 +148,8 @@ export async function sendRequest(
 }
 
 async function exchange(
-  { request, connection, allowedOrigins, maxBodyBytes, userAgent }: EngineRequest,
-  { bodies, queue, trust: trustedRoots }: SendDeps,
+  { request, connection, allowedOrigins, cookieJarId, maxBodyBytes, userAgent }: EngineRequest,
+  { bodies, queue, trust: trustedRoots, jarOf }: SendDeps,
   { signal, ask }: SendControl,
   secrets: KnownSecrets,
   hops: HttpHop[]
@@ -198,11 +202,19 @@ async function exchange(
     if (!(await approve(question))) return declined(question);
   }
 
+  const jar = cookieJarId === undefined ? undefined : jarOf(cookieJarId);
+  const visited: string[] = [];
   let droppedHeaders: string[] = [];
   for (;;) {
     const current = hop;
     const body = current.body && request.body && (await openBody(request.body));
-    const headers = sentHeaders(current, body, userAgent, secrets.find);
+    const cookies = jar?.headerFor({
+      url: current.url.text,
+      method: current.method,
+      redirectedFrom: visited,
+      now: Date.now()
+    });
+    const headers = sentHeaders(current, body, cookies, userAgent, secrets.find);
     const shown: HttpHop = {
       method: current.method,
       url: maskMarked(current.url),
@@ -244,6 +256,7 @@ async function exchange(
           signal
         },
         async (head, source, hopSignal) => {
+          jar?.store(head.headers['set-cookie'] ?? [], current.url.text, Date.now());
           const decision = decide(head);
           if (decision.kind === 'follow' || decision.kind === 'ask') return { decision };
           return {
@@ -299,6 +312,7 @@ async function exchange(
       decision = decide(head);
     }
     if (decision.kind !== 'follow') return failed('The redirect could not be followed.');
+    visited.push(current.url.text);
     droppedHeaders = decision.droppedHeaders;
     hop = decision.request;
     secrets.learnHost(hop.url);

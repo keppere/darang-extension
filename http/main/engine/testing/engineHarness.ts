@@ -54,7 +54,11 @@ export async function startEngine({ roots = [TEST_CA] } = {}) {
     send(
       template: Partial<HttpRequestTemplate> & { url: string },
       environmentFields: object = {},
-      { sendId = `send-${nextId}`, maxBodyBytes = MAX_TEST_BODY } = {}
+      {
+        sendId = `send-${nextId}`,
+        maxBodyBytes = MAX_TEST_BODY,
+        cookieJarId
+      }: { sendId?: string; maxBodyBytes?: number; cookieJarId?: string } = {}
     ): Promise<HttpSendOutcome> {
       const parsed = parseEnvironment(environmentFields);
       if (!parsed.ok) throw new Error(parsed.reason);
@@ -67,6 +71,7 @@ export async function startEngine({ roots = [TEST_CA] } = {}) {
         request: {
           request: prepared.request,
           connection: connectionOptions(request.settings, environment),
+          cookieJarId,
           allowedOrigins: [...allowedOriginsOf(environment)],
           secrets: environment.secrets,
           maxBodyBytes,

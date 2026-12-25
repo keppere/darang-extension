@@ -66,5 +66,11 @@ describe('createEngineClient', () => {
     engine.cancel('x');
     expect(processes).toHaveLength(2);
     expect(processes[1].posted.at(-1)).toEqual({ type: 'cancel', sendId: 'x' });
+    engine.forgetCookies('e', 'c');
+    expect(processes[1].posted.at(-1)).toEqual({
+      type: 'forget-cookies',
+      jarId: 'e',
+      cookieId: 'c'
+    });
   });
 });

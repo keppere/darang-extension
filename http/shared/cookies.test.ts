@@ -1,19 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CookieJar } from './cookieJar';
-import { canonicalHost, parsePublicSuffixList, registrableDomain } from './publicSuffix';
+import { canonicalHost, registrableDomain } from './publicSuffix';
 import { parseCookieDate } from './setCookie';
 
-const publicSuffixOf = parsePublicSuffixList(`
-// ===BEGIN ICANN DOMAINS===
-com
-uk
-co.uk
-*.ck
-!www.ck
-公司.cn
-// ===BEGIN PRIVATE DOMAINS===
-pages.example.com  // comment
-`);
 const NOW = Date.UTC(2026, 0, 1);
 const DAY = 86_400_000;
 
@@ -23,7 +12,7 @@ describe('public suffixes', () => {
     ['co.uk', 'co.uk'],
     ['a.b.c.ck', 'b.c.ck'],
     ['x.www.ck', 'www.ck'],
-    ['me.pages.example.com', 'me.pages.example.com'],
+    ['me.github.io', 'me.github.io'],
     ['a.b.unlisted', 'b.unlisted'],
     ['a.shop.xn--55qx5d.cn', 'shop.xn--55qx5d.cn'],
     ['a.b.shop.co.uk.', 'shop.co.uk.'],
@@ -33,7 +22,7 @@ describe('public suffixes', () => {
     ['10.0.0.1', '10.0.0.1'],
     ['[::1]', '[::1]']
   ])('%s belongs to %s', (host, expected) => {
-    expect(registrableDomain(host, publicSuffixOf)).toBe(expected);
+    expect(registrableDomain(host)).toBe(expected);
   });
 
   it('writes hosts as URLs do', () => {
@@ -63,7 +52,7 @@ function sent(
   to: string,
   request: { method?: string; redirectedFrom?: string[]; now?: number } = {}
 ): string | undefined {
-  const jar = new CookieJar(publicSuffixOf);
+  const jar = new CookieJar();
   jar.store(headers, from, NOW);
   return jar.headerFor({ url: to, method: 'GET', now: NOW, ...request });
 }
@@ -82,15 +71,15 @@ describe('cookies', () => {
       sent(['a=1; Domain=evil.com'], 'https://shop.com/', 'https://evil.com/')
     ).toBeUndefined();
     expect(sent(['a=1; Domain=co.uk'], 'https://a.co.uk/', 'https://b.co.uk/')).toBeUndefined();
-    const page = 'https://me.pages.example.com/';
-    const other = 'https://you.pages.example.com/';
-    expect(sent(['a=1; Domain=pages.example.com'], page, other)).toBeUndefined();
+    const page = 'https://me.github.io/';
+    const other = 'https://you.github.io/';
+    expect(sent(['a=1; Domain=github.io'], page, other)).toBeUndefined();
     expect(sent(['a=1; Domain=0.0.1'], 'http://10.0.0.1/', 'http://10.0.0.1/')).toBeUndefined();
     expect(sent(['a=1; Domain=localhost'], 'http://localhost/', 'http://localhost/')).toBe('a=1');
   });
 
   it('treat a name that ends in a dot like any other', () => {
-    for (const domain of ['com.', 'pages.example.com.']) {
+    for (const domain of ['com.', 'github.io.']) {
       const [from, to] = [`https://a.${domain}/`, `https://b.${domain}/`];
       expect(sent([`a=1; Domain=${domain}`], from, to)).toBeUndefined();
       expect(sent(['a=1; SameSite=Strict'], to, to, { redirectedFrom: [from] })).toBeUndefined();
@@ -111,7 +100,7 @@ describe('cookies', () => {
     expect(sent(['a=1; Secure'], 'https://shop.com/', 'http://shop.com/')).toBeUndefined();
     expect(sent(['a=1; Secure'], 'http://shop.com/', 'https://shop.com/')).toBeUndefined();
     expect(sent(['a=1; Secure'], 'http://localhost/', 'https://localhost/')).toBeUndefined();
-    const jar = new CookieJar(publicSuffixOf);
+    const jar = new CookieJar();
     jar.store(['sid=good; Secure'], 'https://shop.com/', NOW);
     jar.store(['sid=evil', 'sid=evil; Path=/login'], 'http://shop.com/', NOW);
     jar.store(['sid=evil; Domain=shop.com'], 'http://api.shop.com/', NOW);
@@ -152,7 +141,7 @@ describe('cookies', () => {
     expect(
       sent(['a=1; Max-Age=99999999999'], shop, shop, { now: NOW + 401 * DAY })
     ).toBeUndefined();
-    const jar = new CookieJar(publicSuffixOf);
+    const jar = new CookieJar();
     jar.store(['a=1', `a=; ${past}`], shop, NOW);
     expect(jar.list(NOW)).toEqual([]);
   });
@@ -175,7 +164,7 @@ describe('cookies', () => {
   });
 
   it('list no values, and give one on request', () => {
-    const jar = new CookieJar(publicSuffixOf);
+    const jar = new CookieJar();
     jar.store(['a=hidden; HttpOnly'], 'https://shop.com/', NOW);
     const [summary] = jar.list(NOW);
     expect(JSON.stringify(summary)).not.toContain('hidden');
@@ -186,7 +175,7 @@ describe('cookies', () => {
   });
 
   it('make room by dropping the oldest', () => {
-    const jar = new CookieJar(publicSuffixOf);
+    const jar = new CookieJar();
     jar.store(
       Array.from({ length: 60 }, (_, index) => `c${index}=1`),
       'https://shop.com/',
@@ -208,7 +197,7 @@ describe('cookies', () => {
         .filter(cookie => cookie.domain === domain)
         .map(cookie => cookie.name);
 
-    const jar = new CookieJar(publicSuffixOf);
+    const jar = new CookieJar();
     jar.store(['sid=good; Secure'], 'https://shop.com/', NOW);
     jar.store([...many(60), 'sid=evil'], 'http://shop.com/', NOW);
     expect(names(jar, 'shop.com')).toHaveLength(50);
@@ -216,7 +205,7 @@ describe('cookies', () => {
     expect(jar.list(NOW)).toHaveLength(3000);
     expect(jar.headerFor({ url: 'https://shop.com/', method: 'GET', now: NOW })).toBe('sid=good');
 
-    const full = new CookieJar(publicSuffixOf);
+    const full = new CookieJar();
     full.store(many(50, '; Secure'), 'https://shop.com/', NOW);
     full.store(['late=1'], 'http://shop.com/', NOW);
     expect(names(full, 'shop.com')).toEqual(many(50).map(cookie => cookie.slice(0, -2)));

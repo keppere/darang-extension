@@ -46,7 +46,13 @@ import { decryptPayload, encryptPayload } from '@host/main/testing/crypto';
 import { manifest } from '../manifest';
 import { registerHttpHandlers } from './handlers';
 
-const engineMock = { call: vi.fn(), cancel: vi.fn(), discard: vi.fn(), close: vi.fn() };
+const engineMock = {
+  call: vi.fn(),
+  cancel: vi.fn(),
+  discard: vi.fn(),
+  forgetCookies: vi.fn(),
+  close: vi.fn()
+};
 const KEY = 'a-long-master-key';
 const SECRET = 'sk-live-4242';
 

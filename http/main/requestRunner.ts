@@ -154,7 +154,10 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         const { settings } = request;
         return engine.call('send', {
           sendId,
-          request: engineRequest(prepared.request, settings, environment, MAX_BODY_BYTES)
+          request: {
+            ...engineRequest(prepared.request, settings, environment, MAX_BODY_BYTES),
+            cookieJarId: sending.environmentId
+          }
         });
       });
     },
