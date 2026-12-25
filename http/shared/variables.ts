@@ -36,6 +36,8 @@ export type FillProblem = (
   /** Nobody signed in yet, or the sign-in has ended. */
   | { kind: 'not-signed-in' }
   | { kind: 'unsafe-sign-in-address' }
+  /** The sign-in address has a parameter that Darang sets. */
+  | { kind: 'sign-in-field-in-address'; name: string }
   | { kind: 'invalid-redirect-address' }
 ) & {
   /** The header, parameter or form field it is in. */

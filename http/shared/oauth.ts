@@ -82,6 +82,9 @@ export interface BrowserSignIn {
   redirectUrl: string;
 }
 
+/** Parameters that stand for all the others. */
+const WHOLE_REQUEST: ReadonlySet<string> = new Set(['request', 'request_uri']);
+
 /** The page the user signs in at. */
 export function authorizationUrl(
   auth: HttpOAuth2,
@@ -100,7 +103,19 @@ export function authorizationUrl(
   const fields = params
     .filter(([, value]) => value !== '')
     .map(([name, value]) => ({ id: name, name, value }));
-  return fillUrl(auth.authorizationUrl, fields, variables);
+  const page = fillUrl(auth.authorizationUrl, fields, variables);
+  if (!page.ok) return page;
+  // The provider may read the first of two: one the address brings along could send the code to someone else.
+  const names = [...new URL(page.value.url.text).searchParams.keys()].map(name =>
+    name.toLowerCase()
+  );
+  const isOurs = new Set(params.map(([name]) => name));
+  const taken = names.find(
+    (name, index) => WHOLE_REQUEST.has(name) || (isOurs.has(name) && names.indexOf(name) !== index)
+  );
+  return taken === undefined
+    ? page
+    : { ok: false, problems: [{ kind: 'sign-in-field-in-address', name: taken }] };
 }
 
 /** A request for a token. `fields` say what it is asked for with. */

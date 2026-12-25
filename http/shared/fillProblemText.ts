@@ -62,6 +62,8 @@ export function fillProblemText(problem: FillProblem): string {
       return 'Sign in first.';
     case 'unsafe-sign-in-address':
       return 'The sign-in address must start with https://. Only one on this device may use http://.';
+    case 'sign-in-field-in-address':
+      return `Leave "${problem.name}" out of the sign-in address: Darang sets what the provider is asked for.`;
     case 'invalid-redirect-address':
       return 'The redirect address must be on this device and name a port, such as http://127.0.0.1:8080/callback.';
     default:
