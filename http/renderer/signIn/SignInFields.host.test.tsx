@@ -40,6 +40,23 @@ describe('SignInFields', () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>('Claims').value).toBe('{}');
   });
 
+  it('keeps the password on the way from Digest to NTLM, and asks for a domain', () => {
+    const onAuth = vi.fn();
+    const digest = { kind: 'digest', username: 'ada', password: '{{key}}' } as const;
+    render(
+      <StrictMode>
+        <Editor initial={changeSignInKind(digest, 'ntlm')} onAuth={onAuth} />
+      </StrictMode>
+    );
+    fireEvent.change(screen.getByLabelText('Domain'), { target: { value: 'EXAMPLE' } });
+    expect(onAuth).toHaveBeenLastCalledWith({
+      kind: 'ntlm',
+      username: '',
+      password: '{{key}}',
+      domain: 'EXAMPLE'
+    });
+  });
+
   it('tells the two credentials of an AWS sign-in apart', () => {
     const onCredentialChange = vi.fn();
     render(

@@ -27,7 +27,7 @@ import {
 } from '@ext/http/shared/send.types';
 import type { BodyStore } from './bodyStore';
 import { ACCEPTED_ENCODINGS } from './decodeBody';
-import { HopSigner } from './hopSigner';
+import { HopSigner, type SignedHop } from './hopSigner';
 import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
 import { openNetwork } from './network';
 import { inspectReply } from './inspectReply';
@@ -132,6 +132,17 @@ const shownTls = (tls: HttpTlsInfo, findSecrets: SecretFinder): HttpTlsInfo => (
   issuer: maskSecrets(tls.issuer, findSecrets)
 });
 
+const MAX_READ_AWAY = 1024 * 1024;
+
+/** A connection can be used again once the reply on it was read. One without end is not worth it. */
+async function readAway(body: AsyncIterable<Buffer>): Promise<void> {
+  let size = 0;
+  for await (const chunk of body) {
+    size += chunk.length;
+    if (size > MAX_READ_AWAY) return;
+  }
+}
+
 /** Sends a request, follows its redirects, and keeps the body of the reply. */
 export async function sendRequest(
   sending: EngineRequest,
@@ -140,11 +151,15 @@ export async function sendRequest(
 ): Promise<EngineOutcome> {
   const secrets = new KnownSecrets(sending.secrets);
   const hops: HttpHop[] = [];
+  const { signing } = sending.request;
+  const signer = signing && new HopSigner(signing, secrets);
   try {
-    return await exchange(sending, deps, control, secrets, hops);
+    return await exchange(sending, deps, control, { secrets, hops, signer });
   } catch (err) {
     control.signal.throwIfAborted();
     return { kind: 'failed', message: secrets.hide(errorMessage(err)), hops };
+  } finally {
+    signer?.close();
   }
 }
 
@@ -152,8 +167,7 @@ async function exchange(
   sending: EngineRequest,
   { bodies, queue, trust: trustedRoots, tunnels, jarOf }: SendDeps,
   { signal, ask }: SendControl,
-  secrets: KnownSecrets,
-  hops: HttpHop[]
+  { secrets, hops, signer }: { secrets: KnownSecrets; hops: HttpHop[]; signer?: HopSigner }
 ): Promise<EngineOutcome> {
   const { request, connection, allowedOrigins, cookieJarId, userAgent } = sending;
   const approvals: OriginApproval[] = [];
@@ -214,24 +228,27 @@ async function exchange(
   }
 
   const inspection = inspectReply(sending, secrets);
-  const signer = request.signing && new HopSigner(request.signing, secrets);
   const visited: string[] = [];
   let droppedHeaders: string[] = [];
   for (;;) {
     const current = hop;
     // For each hop anew: the user can clear the cookies while a question waits.
     const jar = cookieJarId === undefined ? undefined : jarOf(cookieJarId);
-    const body = current.body && request.body && (await openBody(request.body));
+    const wholeBody = current.body && request.body && (await openBody(request.body));
     const cookies = jar?.headerFor({
       url: current.url.text,
       method: current.method,
       redirectedFrom: visited,
       now: Date.now()
     });
-    const signed =
+    const signed: SignedHop =
       signer && current.signature
-        ? await signer.sign({ ...current, body, pieces: current.body && request.body }, signal)
+        ? await signer.sign(
+            { ...current, body: wholeBody, pieces: current.body && request.body },
+            signal
+          )
         : current;
+    const body = signed.leavesOutBody ? undefined : wholeBody;
     const headers = sentHeaders({ ...current, ...signed }, body, cookies, userAgent, secrets.find);
     const shown: HttpHop = {
       method: current.method,
@@ -272,12 +289,14 @@ async function exchange(
           timeoutMs: connection.timeoutMs,
           network,
           usesClientCertificate: current.usesClientCertificate,
+          kept: current.signature && signer?.connection,
           signal,
           onRoute: name => (shown.route = name)
         },
         async (head, source, hop) => {
           jar?.store(head.headers['set-cookie'] ?? [], current.url.text, Date.now());
-          if (current.signature && signer?.takesChallenge(head.status, challengesOf(head))) {
+          if (current.signature && signer?.sendsAgain(head.status, challengesOf(head))) {
+            if (signer.connection) await readAway(source);
             return { decision: undefined, isChallenged: true };
           }
           const decision = decide(head);
@@ -337,6 +356,8 @@ async function exchange(
       };
     }
 
+    // Before a question that can wait for long: it would hold a connection nothing uses again.
+    signer?.startHop();
     let decision: RedirectDecision = value.decision;
     const nextUrl = decision.kind === 'ask' ? decision.url : decision.request.url;
     secrets.learnHost(nextUrl);
@@ -352,6 +373,5 @@ async function exchange(
     visited.push(current.url.text);
     droppedHeaders = decision.droppedHeaders;
     hop = decision.request;
-    signer?.startHop();
   }
 }

@@ -19,7 +19,14 @@ import {
   type DigestChallenge
 } from '../signing/digestAuth';
 import { signJwt } from '../signing/jwt';
+import {
+  ntlmAuthenticate,
+  ntlmNegotiate,
+  readNtlmChallenge,
+  type NtlmChallenge
+} from '../signing/ntlm';
 import { signOAuth1, type OAuth1Field } from '../signing/oauth1';
+import { KeptConnection } from './keptConnection';
 import type { KnownSecrets } from './knownSecrets';
 import type { OpenedBody } from './requestBody';
 
@@ -47,7 +54,10 @@ export interface HopToSign {
   pieces?: readonly BodyPiece[];
 }
 
-export type SignedHop = Pick<HopToSign, 'url' | 'headers'>;
+export interface SignedHop extends Pick<HopToSign, 'url' | 'headers'> {
+  /** The body stays here until the server let the connection in. */
+  leavesOutBody?: boolean;
+}
 
 type Signer<K extends SigningAuth['kind']> = Extract<SigningAuth, { kind: K }>;
 
@@ -57,6 +67,10 @@ interface DigestUse {
   cnonce: string;
   count: number;
 }
+
+/** Where the three messages of NTLM are. `open` is a server that asked for nothing. */
+type NtlmState =
+  { step: 'negotiate' } | { step: 'open' } | { step: 'authenticate'; challenge: NtlmChallenge };
 
 async function hashOf(
   algorithm: string,
@@ -111,6 +125,10 @@ function withHeaders(
 /** Signs the hops of one send. It goes by what is really sent, and answers a server that asks for Digest. */
 export class HopSigner {
   private digest?: DigestUse;
+  private ntlm: NtlmState = { step: 'negotiate' };
+  /** For a sign-in that belongs to its connection. */
+  private kept?: KeptConnection;
+  private leftOutBody = false;
   /** How many challenges were taken for the hop that is being sent. */
   private taken = 0;
 
@@ -122,18 +140,45 @@ export class HopSigner {
   /** A redirect starts over: another path can be behind another realm. */
   startHop(): void {
     this.taken = 0;
+    this.ntlm = { step: 'negotiate' };
+    this.close();
+  }
+
+  /** The connection that every message of the sign-in has to go through. */
+  get connection(): KeptConnection | undefined {
+    if (this.signing.signer.kind !== 'ntlm') return undefined;
+    return (this.kept ??= new KeptConnection());
+  }
+
+  close(): void {
+    this.kept?.close();
+    this.kept = undefined;
   }
 
   /**
    * Whether to send the hop again, with an answer to the challenge of this reply. A server that refuses an answer asks
    * again in the same way: only when its nonce was too old is there a point in another one.
    */
-  takesChallenge(status: number, challenges: readonly string[]): boolean {
+  sendsAgain(status: number, challenges: readonly string[]): boolean {
+    if (this.signing.signer.kind === 'ntlm') return this.takesNtlm(status, challenges);
     if (this.signing.signer.kind !== 'digest' || status !== 401 || this.taken >= 2) return false;
     const read = readDigestChallenge(challenges);
     if (!read.ok || (this.taken === 1 && !read.challenge.stale)) return false;
     this.taken += 1;
     this.digest = { challenge: read.challenge, cnonce: randomBytes(16).toString('hex'), count: 0 };
+    return true;
+  }
+
+  private takesNtlm(status: number, challenges: readonly string[]): boolean {
+    if (this.ntlm.step !== 'negotiate') return false;
+    // It took the request without its body for the real one.
+    if (status >= 200 && status < 300) {
+      this.ntlm = { step: 'open' };
+      return this.leftOutBody;
+    }
+    const read = status === 401 ? readNtlmChallenge(challenges) : undefined;
+    if (!read?.ok) return false;
+    this.ntlm = { step: 'authenticate', challenge: read.challenge };
     return true;
   }
 
@@ -143,6 +188,8 @@ export class HopSigner {
     switch (signer.kind) {
       case 'digest':
         return this.digest ? this.answer(signer, this.digest, hop, signal) : hop;
+      case 'ntlm':
+        return this.signNtlm(signer, hop);
       case 'jwt':
         return this.signJwt(signer, hop);
       case 'aws':
@@ -177,6 +224,28 @@ export class HopSigner {
     });
     if (!answered.ok) throw new Error(answered.message);
     return { url: hop.url, headers: withHeaders(hop.headers, [this.credential(answered.header)]) };
+  }
+
+  private signNtlm({ username, password, domain }: Signer<'ntlm'>, hop: HopToSign): SignedHop {
+    if (this.ntlm.step === 'open') return hop;
+    if (this.ntlm.step === 'negotiate') {
+      this.leftOutBody = hop.body !== undefined && hop.body.size > 0;
+      const header = this.credential({ name: 'Authorization', value: ntlmNegotiate() });
+      const headers = withHeaders(hop.headers, [header]);
+      return { url: hop.url, headers, leavesOutBody: true };
+    }
+    const answered = ntlmAuthenticate({
+      challenge: this.ntlm.challenge,
+      username,
+      password,
+      domain,
+      clientChallenge: randomBytes(8),
+      now: Date.now()
+    });
+    if (!answered.ok) throw new Error(answered.message);
+    this.secrets.learn([{ name: SIGNATURE, value: answered.header.slice('NTLM '.length) }]);
+    const header = this.credential({ name: 'Authorization', value: answered.header });
+    return { url: hop.url, headers: withHeaders(hop.headers, [header]) };
   }
 
   private signJwt(signer: Signer<'jwt'>, hop: HopToSign): SignedHop {

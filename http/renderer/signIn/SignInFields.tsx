@@ -80,6 +80,7 @@ export function SignInFields(props: SignInFieldsProps) {
       return null;
     case 'basic':
     case 'digest':
+    case 'ntlm':
       return (
         <>
           <TextField
@@ -88,6 +89,14 @@ export function SignInFields(props: SignInFieldsProps) {
             onChange={username => onChange({ ...auth, username })}
           />
           <CredentialInput label="Password" {...props} />
+          {auth.kind === 'ntlm' && (
+            <TextField
+              label="Domain"
+              value={auth.domain}
+              hint="Leave it empty when the user name holds it, or the server has none."
+              onChange={domain => onChange({ ...auth, domain })}
+            />
+          )}
         </>
       );
     case 'bearer':

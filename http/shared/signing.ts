@@ -1,4 +1,4 @@
-import type { HttpAuth } from './collection.types';
+import type { HttpAuth, HttpNtlm } from './collection.types';
 import { secretNamesIn, type MarkedText } from './markedText';
 import {
   fillText,
@@ -39,13 +39,21 @@ export const OAUTH1_SIGNATURE_METHODS = [
 export type OAuth1SignatureMethod = (typeof OAUTH1_SIGNATURE_METHODS)[number];
 
 /** The ways to sign in whose credential is computed for each hop, by the engine: it depends on what is sent. */
-export type SigningAuth = Extract<HttpAuth, { kind: 'digest' | 'jwt' | 'aws' | 'oauth1' }>;
+export type SigningAuth = Extract<HttpAuth, { kind: 'digest' | 'jwt' | 'aws' | 'oauth1' | 'ntlm' }>;
 
 /** A sign-in with its variables filled in, and what of it is secret. It goes to the engine and nowhere else. */
 export interface PreparedSigning {
   signer: SigningAuth;
   /** Names of the secrets in it: a server that gets the signature can try to guess them. */
   secrets: string[];
+}
+
+/** `EXAMPLE\\ada`, as Windows writes it, names the domain as well. */
+export function accountOf(written: string, domain: string): Pick<HttpNtlm, 'username' | 'domain'> {
+  const slash = written.indexOf('\\');
+  return domain === '' && slash > 0
+    ? { domain: written.slice(0, slash), username: written.slice(slash + 1) }
+    : { domain, username: written };
 }
 
 /** Where the signature goes: into the `Authorization` header, or into the URL. */
@@ -57,6 +65,7 @@ function missingField(auth: SigningAuth): SignInField | undefined {
   const required: [string, SignInField][] = [];
   switch (auth.kind) {
     case 'digest':
+    case 'ntlm':
       required.push([auth.username, 'user-name']);
       break;
     case 'jwt':
@@ -105,6 +114,12 @@ export function fillSigning(auth: SigningAuth, scope: VariableScope): Filled<Pre
     switch (auth.kind) {
       case 'digest':
         return { kind: 'digest', username: fill(auth.username), password: fill(auth.password) };
+      case 'ntlm':
+        return {
+          kind: 'ntlm',
+          password: fill(auth.password),
+          ...accountOf(fill(auth.username), fill(auth.domain))
+        };
       case 'jwt':
         return {
           kind: 'jwt',

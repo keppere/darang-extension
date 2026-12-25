@@ -168,12 +168,22 @@ export type HttpAuth =
   | HttpJwt
   | HttpAwsSignature
   | HttpOAuth1
+  | HttpNtlm
   | Unsupported;
 
 export interface HttpDigest {
   kind: 'digest';
   username: string;
   password: string;
+}
+
+/** It signs a connection in, not a request. */
+export interface HttpNtlm {
+  kind: 'ntlm';
+  username: string;
+  password: string;
+  /** Empty when the server has no domain, or the user name holds it. */
+  domain: string;
 }
 
 /** A token this device signs, sent as `Bearer`. */

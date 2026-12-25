@@ -39,8 +39,8 @@ function handleLongOption(
     state.settings.followRedirects = true;
     return index + 1;
   }
-  if (name === '--digest') {
-    state.authScheme = { kind: 'digest' };
+  if (name === '--digest' || name === '--ntlm') {
+    state.authScheme = { kind: name === '--ntlm' ? 'ntlm' : 'digest' };
     return index + 1;
   }
   if (Object.hasOwn(LONG_UNSUPPORTED_AUTH_FLAGS, name)) {

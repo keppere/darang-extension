@@ -16,6 +16,7 @@ their tabs.
 - Digest, a JWT, AWS Signature v4 and OAuth 1.0 are computed from what is really sent: `shared/signing.ts` fills them in, and
   `main/engine/hopSigner.ts` signs each hop anew with the functions of `main/signing/`. A signature is asked about like the key it was made
   with, never follows a redirect to another origin, and is learned as a secret. Send the URL `sign` returns, not the one it was given.
+  NTLM signs in a connection, not a request: `keptConnection.ts` keeps one for its messages, and the body goes only with the last.
   A sign-in can have two credentials (`SIGN_IN_CREDENTIALS`): whatever holds, gates or saves one does it for both.
 - `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands), `sendRequest.ts`
   (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`

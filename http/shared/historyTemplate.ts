@@ -71,6 +71,7 @@ class LiteralMask {
     switch (auth.kind) {
       case 'basic':
       case 'digest':
+      case 'ntlm':
         return {
           ...auth,
           username: isTokenAlone(auth.username, auth.password)

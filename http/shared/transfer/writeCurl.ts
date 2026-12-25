@@ -80,6 +80,10 @@ export function validateAuth(auth: HttpAuth | undefined): string | undefined {
         return 'Digest credentials cannot contain control characters.';
       }
       return undefined;
+    case 'ntlm':
+      return [auth.username, auth.password, auth.domain].some(value => hasControlChar(value))
+        ? 'NTLM credentials cannot contain control characters.'
+        : undefined;
     case 'aws':
       return [
         auth.accessKeyId,
@@ -284,13 +288,17 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
     switch (auth.kind) {
       case 'basic':
       case 'digest':
-        if (auth.username.includes(':')) {
+      case 'ntlm': {
+        const domain = auth.kind === 'ntlm' && auth.domain !== '' ? `${auth.domain}\\` : '';
+        const account = domain + auth.username;
+        if (account.includes(':')) {
           notes.push({ kind: 'basic-username-colon' });
         } else {
-          if (auth.kind === 'digest') args.push('--digest');
-          args.push(`-u ${quotePosix(`${auth.username}:${auth.password}`)}`);
+          if (auth.kind !== 'basic') args.push(`--${auth.kind}`);
+          args.push(`-u ${quotePosix(`${account}:${auth.password}`)}`);
         }
         break;
+      }
       case 'bearer':
         args.push(`--oauth2-bearer ${quotePosix(auth.token)}`);
         break;

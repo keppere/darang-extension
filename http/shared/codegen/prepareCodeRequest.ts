@@ -69,6 +69,7 @@ function prepareAuth(
     case 'jwt':
     case 'aws':
     case 'oauth1':
+    case 'ntlm':
       notes.push({ kind: 'signed-sign-in-omitted' });
       return result;
     case 'unsupported':

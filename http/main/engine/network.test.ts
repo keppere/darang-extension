@@ -16,6 +16,7 @@ import {
   TEST_CA
 } from './testing/certificates';
 import { closeServers, listen, serve, startEngine } from './testing/engineHarness';
+import { NTLM, NTLM_SECRETS, ntlmListener } from './testing/ntlmServer';
 
 let engine: Awaited<ReturnType<typeof startEngine>>;
 let folder: string;
@@ -136,6 +137,30 @@ describe('a proxy', () => {
     ]);
     expect(received[0].host).toBe(`localhost:${target.port}`);
     expect(target.connections()).toBe(0);
+  });
+
+  it('keeps one connection for the messages of NTLM', async () => {
+    const { listener, seen } = ntlmListener();
+    const proxy = await startProxy(await serveTls(LOCALHOST_CERTIFICATE, listener));
+    const outcome = await engine.send(
+      { url: 'https://localhost:4433/', auth: NTLM },
+      { ...through(proxy.url), baseUrl: 'https://localhost:4433', secrets: NTLM_SECRETS }
+    );
+    expect(outcome).toMatchObject({ kind: 'reply', reply: { status: 200 } });
+    expect(proxy.seen).toHaveLength(1);
+    expect(seen.map(({ step }) => step)).toEqual(['negotiate', 'authenticate']);
+  });
+
+  it('shows the refusal of an NTLM server that closes the connection behind it', async () => {
+    const { listener, seen } = ntlmListener({ closes: true });
+    const proxy = await startProxy(await serveTls(LOCALHOST_CERTIFICATE, listener));
+    const outcome = await engine.send(
+      { url: 'https://localhost:4433/', auth: NTLM },
+      { ...through(proxy.url), baseUrl: 'https://localhost:4433', secrets: NTLM_SECRETS }
+    );
+    expect(outcome).toMatchObject({ kind: 'reply', reply: { status: 401 } });
+    expect(proxy.seen).toHaveLength(2);
+    expect(seen).toHaveLength(2);
   });
 
   it.each(['http', 'https'])('carries TLS it cannot read, as an %s proxy', async scheme => {

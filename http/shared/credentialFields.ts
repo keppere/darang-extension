@@ -29,6 +29,7 @@ export function credentialOf(
   switch (auth?.kind) {
     case 'basic':
     case 'digest':
+    case 'ntlm':
       return auth.password;
     case 'bearer':
       return auth.token;
@@ -64,6 +65,7 @@ export function withCredential(
   switch (auth.kind) {
     case 'basic':
     case 'digest':
+    case 'ntlm':
       return { ...auth, password: credential };
     case 'bearer':
       return { ...auth, token: credential };
@@ -136,8 +138,7 @@ export const signInToSave = (
 ): SecretsToSave =>
   toSave(credential, allocator => {
     // The other fields are saved already, so only this credential is looked at.
-    let alone: HttpAuth =
-      auth.kind === 'basic' || auth.kind === 'digest' ? { ...auth, username: '' } : auth;
+    let alone: HttpAuth = 'username' in auth ? { ...auth, username: '' } : auth;
     for (const each of SIGN_IN_CREDENTIALS) {
       alone = withCredential(alone, each === field ? credential : '', each);
     }
