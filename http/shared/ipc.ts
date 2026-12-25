@@ -16,6 +16,7 @@ import type {
   HttpCapturedValue,
   HttpOpenedBodyView,
   HttpPreview,
+  HttpReply,
   HttpSendOutcome,
   HttpSendRequest,
   HttpSignInOutcome,
@@ -23,6 +24,13 @@ import type {
   HttpSignInStatus,
   HttpSignInTarget
 } from './send.types';
+import type {
+  HttpRunAnswer,
+  HttpRunData,
+  HttpRunExportFormat,
+  HttpRunPage,
+  HttpRunStart
+} from './run/run.types';
 import type { CopyCurlRequest, CopiedCurl } from './transfer/curlWithValues';
 import type {
   ExportCheck,
@@ -137,6 +145,29 @@ declare module '@shared/types/ipc.types' {
     'http:export-save': { req: { content: string; name: string }; res: boolean };
     /** Copies a request as a cURL command with every variable and secret filled in. */
     'http:copy-curl': { req: CopyCurlRequest; res: CopiedCurl };
+    /** Asks for a CSV or JSON file with a row for each iteration of a run, and keeps the rows. */
+    'http:run-pick-data': { req: void; res: HttpRunData | undefined };
+    'http:run-forget-data': { req: { dataId: string }; res: void };
+    /** Starts a run in main. `http:run-changed` says when there is more of its report to read. */
+    'http:run-start': { req: HttpRunStart; res: { runId: string } };
+    /** The report from the entry at `from`. Nothing when it is gone. */
+    'http:run-read': { req: { runId: string; from: number }; res: HttpRunPage | undefined };
+    'http:run-answer': { req: HttpRunAnswer; res: void };
+    'http:run-cancel': { req: { runId: string }; res: void };
+    /** Stops a run that still goes on, and forgets its report. */
+    'http:run-discard': { req: { runId: string }; res: void };
+    /**
+     * The last report of a folder or a collection, for a window that lost it, and the run of this collection that goes
+     * on now.
+     */
+    'http:run-find': {
+      req: { collectionId: string; folderId?: string };
+      res: { runId?: string; runningId?: string };
+    };
+    /** The reply of a failed request, when it was kept. */
+    'http:run-reply': { req: { runId: string; entry: number }; res: HttpReply | undefined };
+    /** Asks where to save the report of a run that ended. Answers whether it was saved. */
+    'http:run-export': { req: { runId: string; format: HttpRunExportFormat }; res: boolean };
   }
 }
 
@@ -144,5 +175,6 @@ declare module '@shared/types/ipc.events' {
   interface IpcEvents {
     'http:history-changed': undefined;
     'http:captured-changed': undefined;
+    'http:run-changed': { runId: string };
   }
 }

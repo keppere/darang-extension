@@ -1,0 +1,297 @@
+// @vitest-environment happy-dom
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  // The host's stores read the bridge when they load; nothing here calls it.
+  const handler: ProxyHandler<() => void> = {
+    get: (_target, name) => (name === 'then' ? undefined : new Proxy(() => undefined, handler)),
+    apply: () => Promise.resolve(null)
+  };
+  Object.assign(window, { electron: new Proxy(() => undefined, handler) });
+});
+
+const { api, dialogs } = vi.hoisted(() => ({
+  api: {
+    listEnvironments: vi.fn(),
+    pickRunData: vi.fn(),
+    forgetRunData: vi.fn(async () => {}),
+    startRun: vi.fn(),
+    readRun: vi.fn(),
+    answerRun: vi.fn(async () => {}),
+    cancelRun: vi.fn(async () => {}),
+    discardRun: vi.fn(async () => {}),
+    findRun: vi.fn(),
+    readRunReply: vi.fn(),
+    exportRun: vi.fn()
+  },
+  dialogs: { alert: vi.fn(), confirm: vi.fn() }
+}));
+vi.mock('../http.api', () => ({ httpApi: api }));
+vi.mock('@host/renderer/uiState', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  hostDialogs: dialogs
+}));
+// happy-dom has no layout, so the virtual list would draw no rows.
+vi.mock('@host/renderer/ui', async importOriginal => ({
+  ...(await importOriginal<typeof HostUi>()),
+  VirtualTree: ({ rows, renderRow, emptyState }: Parameters<typeof HostUi.VirtualTree>[0]) => (
+    <div>
+      {rows.length === 0
+        ? emptyState
+        : rows.map((row, i) => <div key={i}>{renderRow(row, i)}</div>)}
+    </div>
+  )
+}));
+
+import type * as HostUi from '@host/renderer/ui';
+import { emptyCollection } from '@ext/http/shared/collectionDocument';
+import { addFolder, addRequest, editRequest } from '@ext/http/shared/collectionEdits';
+import type { HttpRunPage } from '@ext/http/shared/run/run.types';
+import { showCollection, useCollectionsStore } from '../collections/collections.store';
+import { chooseEnvironment } from '../collections/collectionViews.store';
+import { useEnvironmentsStore } from '../environments.store';
+import { dropRun, followRun } from './runs.store';
+import { RunTab } from './RunTab';
+
+const tab = { collectionId: 'c1', folderId: 'f' };
+
+const page = (more: Partial<HttpRunPage> = {}): HttpRunPage => ({
+  info: {
+    ...tab,
+    name: 'API',
+    folderName: 'Users',
+    environmentId: 'e1',
+    requests: [
+      { id: 'one', name: 'One', path: [], method: 'GET' },
+      { id: 'two', name: 'Two', path: ['Deep'], method: 'POST' }
+    ],
+    iterations: 1,
+    startedAt: 1000
+  },
+  state: 'running',
+  totals: { planned: 2, passed: 0, failed: 0, checksPassed: 0, checksFailed: 0 },
+  entries: [],
+  hasMore: false,
+  ...more
+});
+
+function setEnvironment(environment: 'production' | 'staging'): void {
+  useEnvironmentsStore.setState({
+    environments: [
+      {
+        id: 'e1',
+        name: 'Live',
+        baseUrl: 'https://api.test',
+        environment,
+        secrets: [],
+        variables: []
+      }
+    ] as never
+  });
+}
+
+beforeEach(() => {
+  let collection = emptyCollection();
+  collection = addRequest(collection, { id: 'outside', name: 'Outside' });
+  collection = addFolder(collection, { id: 'f', name: 'Users' });
+  collection = addRequest(collection, { id: 'one', name: 'One', parentId: 'f' });
+  collection = addRequest(collection, { id: 'two', name: 'Two', parentId: 'f' });
+  collection = editRequest(collection, 'two', request => ({ ...request, method: 'POST' }));
+  showCollection('c1', { name: 'API', collection } as never);
+  setEnvironment('staging');
+  chooseEnvironment('c1', 'e1');
+  api.findRun.mockResolvedValue({});
+  api.startRun.mockResolvedValue({ runId: 'run-1' });
+  api.readRun.mockResolvedValue(page());
+});
+afterEach(() => {
+  cleanup();
+  dropRun(tab);
+  useCollectionsStore.setState({ open: {} });
+  vi.clearAllMocks();
+});
+
+const show = () =>
+  render(
+    <StrictMode>
+      <RunTab payload={tab} isActive />
+    </StrictMode>
+  );
+const start = () => fireEvent.click(screen.getByTestId('http-run-start'));
+
+it('runs the requests of the folder that were not left out', async () => {
+  show();
+  expect(screen.getAllByTestId('http-run-request')).toHaveLength(2);
+  expect(screen.queryByText('Outside')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Run One'));
+  fireEvent.change(screen.getByLabelText('Iterations'), { target: { value: '3' } });
+  expect(screen.getByTestId('http-run-start').textContent).toBe('Run 3 requests');
+  start();
+  await screen.findByTestId('http-run-report');
+  expect(api.startRun).toHaveBeenCalledTimes(1);
+  expect(api.startRun.mock.calls[0][0]).toMatchObject({
+    ...tab,
+    folderName: 'Users',
+    environmentId: 'e1',
+    requests: [{ id: 'two', request: { method: 'POST' } }],
+    options: { iterations: 3, pauseMs: 0, stopsAtFailure: false, failsOnErrorStatus: false }
+  });
+  expect(dialogs.confirm).not.toHaveBeenCalled();
+});
+
+it('asks once on production, with the counts, and starts nothing after a no', async () => {
+  setEnvironment('production');
+  dialogs.confirm.mockResolvedValue(false);
+  show();
+  start();
+  await waitFor(() => expect(dialogs.confirm).toHaveBeenCalledTimes(1));
+  expect(dialogs.confirm.mock.calls[0][0]).toMatchObject({
+    message:
+      'Live is a production environment, and this run sends 2 requests. 1 of them can change data there.'
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId<HTMLButtonElement>('http-run-start').disabled).toBe(false)
+  );
+  expect(api.startRun).not.toHaveBeenCalled();
+});
+
+it('shows the rows of a file, and lets go of them with the tab', async () => {
+  api.pickRunData.mockResolvedValue({
+    dataId: 'd1',
+    name: 'users.csv',
+    columns: ['user', 'baseUrl'],
+    rowCount: 2,
+    firstRows: [
+      ['ann', undefined],
+      ['bob', 'x']
+    ]
+  });
+  const { unmount } = show();
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a data file…' }));
+  const shown = await screen.findByTestId('http-run-data');
+  expect(shown.textContent).toContain('2 rows');
+  expect(shown.textContent).toContain('ann');
+  expect(shown.textContent).toContain('no value');
+  expect(shown.textContent).toContain('The column baseUrl is not used');
+  expect(screen.getByTestId('http-run-start').textContent).toBe('Run 4 requests');
+  expect(api.forgetRunData).not.toHaveBeenCalled();
+  unmount();
+  await waitFor(() => expect(api.forgetRunData).toHaveBeenCalledWith('d1'));
+});
+
+it('follows a run, filters what failed, and says why', async () => {
+  show();
+  start();
+  await screen.findByTestId('http-run-report');
+  expect(screen.getByTestId('http-run-state').textContent).toBe('Running, 0 of 2');
+  api.readRun.mockResolvedValue(
+    page({
+      info: undefined,
+      state: 'finished',
+      endedAt: 3000,
+      totals: { planned: 2, passed: 1, failed: 1, checksPassed: 0, checksFailed: 1 },
+      entries: [
+        { iteration: 1, request: 0, status: 200, timeMs: 5 },
+        {
+          iteration: 1,
+          request: 1,
+          status: 500,
+          timeMs: 7,
+          checksPassed: 0,
+          checksFailed: 1,
+          failure: {
+            kind: 'checks',
+            url: 'https://api.test/two',
+            checks: [{ id: 'k', subject: 'Status', demand: 'is 200', isPassed: false }]
+          }
+        }
+      ]
+    })
+  );
+  await act(() => followRun('run-1'));
+  expect(screen.getByTestId('http-run-state').textContent).toContain('Finished in');
+  expect(screen.getAllByTestId('http-run-entry')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('radio', { name: 'Failed (1)' }));
+  const [failed] = screen.getAllByTestId('http-run-entry');
+  expect(failed.textContent).toContain('Deep / Two');
+  expect(failed.textContent).toContain('Status is 200');
+  fireEvent.click(failed);
+  expect((await screen.findByTestId('http-run-detail')).textContent).toContain(
+    'https://api.test/two'
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Save as JUnit XML' }));
+  expect(api.exportRun).toHaveBeenCalledWith('run-1', 'junit');
+});
+
+it('asks what the run asks', async () => {
+  const ask = {
+    askId: 4,
+    origin: 'https://other.test',
+    secrets: ['key'],
+    sendsFiles: false,
+    isRedirect: false,
+    canRemember: true
+  };
+  api.readRun.mockResolvedValue(page({ ask }));
+  show();
+  start();
+  const report = await screen.findByTestId('http-run-report');
+  expect(report.textContent).toContain('https://other.test');
+  expect(screen.getByTestId('http-run-state').textContent).toContain('Waiting for your answer');
+  fireEvent.click(screen.getByRole('button', { name: /^(Send|Allow)/ }));
+  await waitFor(() =>
+    expect(api.answerRun).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'run-1', askId: 4, isAllowed: true })
+    )
+  );
+});
+
+it('shows its report again after the window was loaded again', async () => {
+  api.findRun.mockResolvedValue({ runId: 'run-0' });
+  show();
+  await screen.findByTestId('http-run-report');
+  expect(api.readRun).toHaveBeenCalledWith('run-0', 0);
+});
+
+it('ends a run whose tab was closed while it started', async () => {
+  const started = Promise.withResolvers<{ runId: string }>();
+  api.startRun.mockReturnValue(started.promise);
+  show();
+  start();
+  await waitFor(() => expect(api.startRun).toHaveBeenCalled());
+  cleanup();
+  dropRun(tab);
+  await act(async () => started.resolve({ runId: 'run-late' }));
+  expect(api.discardRun).toHaveBeenCalledWith('run-late');
+  expect(api.readRun).not.toHaveBeenCalled();
+});
+
+it('starts nothing once its tab was closed under the question', async () => {
+  setEnvironment('production');
+  const answered = Promise.withResolvers<boolean>();
+  dialogs.confirm.mockReturnValue(answered.promise);
+  show();
+  start();
+  await waitFor(() => expect(dialogs.confirm).toHaveBeenCalled());
+  cleanup();
+  await act(async () => answered.resolve(true));
+  expect(api.startRun).not.toHaveBeenCalled();
+});
+
+it('offers to end another run of the collection', async () => {
+  api.findRun.mockResolvedValue({ runningId: 'elsewhere' });
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel that run' }));
+  await waitFor(() => expect(api.cancelRun).toHaveBeenCalledWith('elsewhere'));
+});
+
+it('keeps the entries of a report that main no longer has', async () => {
+  show();
+  start();
+  await screen.findByTestId('http-run-report');
+  api.readRun.mockResolvedValue(undefined);
+  await act(() => followRun('run-1'));
+  expect(screen.getByTestId('http-run-report').textContent).toContain('ended from outside');
+});

@@ -7,6 +7,7 @@ import type {
   HttpSignInRequest,
   HttpSignInTarget
 } from '../shared/send.types';
+import type { HttpRunAnswer, HttpRunExportFormat, HttpRunStart } from '../shared/run/run.types';
 import type { CopyCurlRequest } from '../shared/transfer/curlWithValues';
 import type { StoredSecrets, StoreSecretsRequest } from '../shared/transfer/import.types';
 import { extensionInvoke } from '@host/renderer/ipc';
@@ -74,5 +75,19 @@ export const httpApi = {
   checkExport: (content: string) => extensionInvoke('http:export-check', { content }),
   saveExport: (content: string, name: string) =>
     extensionInvoke('http:export-save', { content, name }),
-  copyCurlWithValues: (request: CopyCurlRequest) => extensionInvoke('http:copy-curl', request)
+  copyCurlWithValues: (request: CopyCurlRequest) => extensionInvoke('http:copy-curl', request),
+  pickRunData: () => extensionInvoke('http:run-pick-data'),
+  forgetRunData: (dataId: string) => extensionInvoke('http:run-forget-data', { dataId }),
+  startRun: (start: HttpRunStart) => extensionInvoke('http:run-start', start),
+  /** The report from the entry at `from`, or nothing when it is gone. */
+  readRun: (runId: string, from: number) => extensionInvoke('http:run-read', { runId, from }),
+  answerRun: (answer: HttpRunAnswer) => extensionInvoke('http:run-answer', answer),
+  cancelRun: (runId: string) => extensionInvoke('http:run-cancel', { runId }),
+  discardRun: (runId: string) => extensionInvoke('http:run-discard', { runId }),
+  findRun: (collectionId: string, folderId?: string) =>
+    extensionInvoke('http:run-find', { collectionId, folderId }),
+  readRunReply: (runId: string, entry: number) =>
+    extensionInvoke('http:run-reply', { runId, entry }),
+  exportRun: (runId: string, format: HttpRunExportFormat) =>
+    extensionInvoke('http:run-export', { runId, format })
 };

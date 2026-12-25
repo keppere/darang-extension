@@ -81,6 +81,15 @@ export interface UnattendedSend {
   approve(request: ShownRequest): Promise<boolean>;
 }
 
+/** One request of a run. */
+export interface SendInRun {
+  turn: Turn;
+  /** As it was when the run began: what the user agreed to is what is sent. */
+  opened: OpenEnvironment | undefined;
+  /** The columns of the iteration's row. */
+  row: ReadonlyMap<string, string | undefined> | undefined;
+}
+
 /** Resolves to a path the user picked in the system's dialog. */
 export type ChooseFile = () => Promise<string | undefined>;
 
@@ -92,6 +101,11 @@ export interface RequestRunner {
   sendUnattended(
     request: Omit<HttpSendRequest, 'sendId' | 'download'>,
     options: UnattendedSend
+  ): Promise<FinalOutcome>;
+  /** Sends a request of a run. The history has nothing of it: a long run would push out what the user sent. */
+  sendInRun(
+    request: Omit<HttpSendRequest, 'sendId' | 'download' | 'environmentId'>,
+    options: SendInRun
   ): Promise<FinalOutcome>;
   cancel(sendId: string): void;
   cancelAll(): void;
@@ -140,16 +154,19 @@ function shownRequest(
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   const sends = new Conversations<FinalOutcome>();
 
-  async function open({
-    environmentId,
-    request,
-    collectionVariables
-  }: Omit<HttpSendRequest, 'sendId'>) {
-    const environment = environmentId ? await deps.openEnvironment(environmentId) : undefined;
-    const opened: OpenEnvironment | undefined =
-      environmentId && environment ? { id: environmentId, environment } : undefined;
+  async function openSaved(id: string | undefined): Promise<OpenEnvironment | undefined> {
+    return id ? { id, environment: await deps.openEnvironment(id) } : undefined;
+  }
+
+  async function open(
+    { environmentId, request, collectionVariables }: Omit<HttpSendRequest, 'sendId'>,
+    inRun?: SendInRun
+  ) {
+    const opened = inRun ? inRun.opened : await openSaved(environmentId);
+    const environment = opened?.environment;
     const captured = opened && deps.captured.valuesOf(opened.id);
     const scope = createVariableScope({
+      run: inRun?.row,
       captured,
       environment,
       collection: { variables: collectionVariables }
@@ -182,10 +199,18 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   async function run(
     sending: Omit<HttpSendRequest, 'sendId'>,
     turn: Turn,
-    { chooseFile, approve }: { chooseFile?: ChooseFile; approve?: UnattendedSend['approve'] } = {}
+    {
+      chooseFile,
+      approve,
+      inRun
+    }: {
+      chooseFile?: ChooseFile;
+      approve?: UnattendedSend['approve'];
+      inRun?: SendInRun;
+    } = {}
   ): Promise<FinalOutcome> {
     const { requestId } = sending;
-    const { opened, scope, request } = await open(sending);
+    const { opened, scope, request } = await open(sending, inRun);
     turn.signal.throwIfAborted();
     const problems = fileProblems(requestId, request.body, opened);
     const signIn = tokenSignInOf(request);
@@ -201,7 +226,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     turn.signal.throwIfAborted();
     if (chooseFile && downloadTo === undefined) return { kind: 'cancelled' };
 
-    const recordEnd = deps.history.start(sending);
+    const recordEnd = inRun ? undefined : deps.history.start(sending);
     let accessToken: MarkedText | undefined;
     const moreSecrets: SecretValue[] = [];
     if (signIn) {
@@ -240,7 +265,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       },
       turn
     );
-    await recordEnd(outcome);
+    await recordEnd?.(outcome);
     if (signIn && outcome.kind === 'reply' && outcome.reply.status === 401) {
       return { ...outcome, reply: { ...outcome.reply, isSignInRefused: true } };
     }
@@ -279,6 +304,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         throw err;
       }
     },
+    sendInRun: (sending, inRun) => run(sending, inRun.turn, { inRun }),
     cancel: sendId => sends.cancel(sendId),
     cancelAll: () => sends.cancelAll(),
 

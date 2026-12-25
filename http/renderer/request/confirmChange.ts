@@ -14,7 +14,9 @@ const listed = (environmentId: string): HttpEnvironmentSummary | undefined =>
   findEnvironment(useEnvironmentsStore.getState().environments, environmentId);
 
 /** Lists the environment of a request that is sent before the window has its list, or rejects when there is none. */
-export async function ensureListed({ environmentId }: Sending): Promise<void> {
+export async function ensureListed({
+  environmentId
+}: Pick<Sending, 'environmentId'>): Promise<void> {
   if (environmentId === undefined || listed(environmentId)) return;
   await useEnvironmentsStore.getState().load();
   if (!listed(environmentId)) {

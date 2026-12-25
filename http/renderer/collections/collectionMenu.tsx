@@ -1,9 +1,10 @@
-import { Copy, ExternalLink, FolderPlus, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
+import { Copy, ExternalLink, FolderPlus, Pencil, Play, Plus, Settings, Trash2 } from 'lucide-react';
 import type { MenuItem } from '@host/renderer/ui';
 import type { HttpItem } from '@ext/http/shared/collection.types';
 import { isRenamable } from '@ext/http/shared/collectionEdits';
 import { addItem, askToDelete, askToRename, duplicate, shift } from './collectionActions';
 import { openRequestTab } from './collectionTabs';
+import { openRunTab } from '../run/runTabs';
 import { collectionTransferItems, requestCopyItems } from '../transfer/transferMenu';
 import { showSettings } from './collectionViews.store';
 
@@ -28,8 +29,15 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
     icon: <Settings size={13} />,
     onClick: () => showSettings(collectionId, item?.id)
   };
+  const running: MenuItem = {
+    label: 'Run…',
+    icon: <Play size={13} />,
+    onClick: () => openRunTab(collectionId, item?.id)
+  };
   if (!item)
     return [
+      running,
+      { divider: true },
       ...adding,
       { divider: true },
       ...collectionTransferItems(collectionId),
@@ -48,7 +56,7 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
           { divider: true }
         ]
       : item.kind === 'folder'
-        ? [settings, { divider: true }]
+        ? [running, settings, { divider: true }]
         : [];
   return [
     ...opening,

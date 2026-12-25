@@ -94,6 +94,30 @@ describe('createRequestRunner', () => {
     expect(engine.call).not.toHaveBeenCalled();
   });
 
+  it('sends a request of a run with the values of its row, and leaves the history alone', async () => {
+    const openEnvironment = vi.fn(async () => environment());
+    const { sendInRun, engine, recordEnd } = runner(openEnvironment);
+    const { request, collectionVariables } = sending('{{baseUrl}}/{{path}}/{{key}}');
+    const outcome = await sendInRun(
+      { request, collectionVariables },
+      {
+        turn: { signal: new AbortController().signal, ask: async () => ({ isAllowed: false }) },
+        opened: { id: 'e1', environment: environment() },
+        row: new Map([
+          ['path', 'row'],
+          ['key', 'not-the-secret'],
+          ['baseUrl', 'https://elsewhere.example']
+        ])
+      }
+    );
+    expect(outcome).toEqual({ kind: 'cancelled' });
+    const [, params] = engine.call.mock.calls[0] as unknown as [string, { request: EngineRequest }];
+    expect(params.request.request.url.text).toBe('https://api.example.com/row/hidden-value');
+    // As it was when the run began.
+    expect(openEnvironment).not.toHaveBeenCalled();
+    expect(recordEnd).not.toHaveBeenCalled();
+  });
+
   it('asks where a download goes once nothing is wrong, and sends nothing without an answer', async () => {
     const { send, cancel, engine, recordEnd } = runner();
     const chooseFile = vi.fn(async (): Promise<string | undefined> => undefined);
