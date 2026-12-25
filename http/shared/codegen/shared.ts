@@ -1,3 +1,4 @@
+import { parseTemplate } from '@ext/http/shared/variables';
 import type { CodeHeader } from './types';
 
 export const PLACEHOLDER_FILE_PATH = 'path/to/file';
@@ -12,6 +13,10 @@ export const hasNonAscii = (text: string): boolean => {
   }
   return false;
 };
+
+/** A `{{name}}` stands for a text that is not known here. */
+export const mayHoldNonAscii = (text: string): boolean =>
+  hasNonAscii(text) || parseTemplate(text).some(({ kind }) => kind === 'variable');
 
 export const hasRepeatedHeader = (headers: readonly CodeHeader[]): boolean => {
   const seen = new Set<string>();

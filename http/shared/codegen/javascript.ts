@@ -1,9 +1,9 @@
 import {
   escapeQuotedString,
-  hasNonAscii,
   hasRepeatedHeader,
   isContentTypeHeader,
   isSafeMultilineBase,
+  mayHoldNonAscii,
   PLACEHOLDER_FILE_NAME,
   PLACEHOLDER_FILE_PATH,
   toHex
@@ -34,7 +34,7 @@ export function quoteJsBody(value: string): string {
 
 function basicAuthExpression(username: string, password: string): string {
   const pair = `${username}:${password}`;
-  if (!hasNonAscii(pair)) {
+  if (!mayHoldNonAscii(pair)) {
     return `\`Basic \${btoa(${quoteJs(pair)})}\``;
   }
   return `\`Basic \${btoa(Array.from(new TextEncoder().encode(${quoteJs(pair)}), (b) => String.fromCharCode(b)).join(""))}\``;

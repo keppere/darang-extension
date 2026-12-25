@@ -4,6 +4,7 @@ import {
   hasLoneSurrogate,
   hasNonAscii,
   isSafeMultilineBase,
+  mayHoldNonAscii,
   PLACEHOLDER_FILE_NAME,
   PLACEHOLDER_FILE_PATH,
   toHex
@@ -65,13 +66,14 @@ function buildPythonHeaders(request: CodeRequest): PythonHeaderEntry[] {
 }
 
 // requests encodes a str as Latin-1, in a body and in a sign-in.
-function encodedForPython(literal: string, text: string): string {
+function encodedForPython(literal: string, text: string, needsUtf8 = hasNonAscii(text)): string {
   if (hasLoneSurrogate(text)) return `${literal}.encode("utf-8", "replace")`;
-  if (hasNonAscii(text)) return `${literal}.encode("utf-8")`;
+  if (needsUtf8) return `${literal}.encode("utf-8")`;
   return literal;
 }
 
-const pythonCredential = (text: string): string => encodedForPython(quotePython(text), text);
+const pythonCredential = (text: string): string =>
+  encodedForPython(quotePython(text), text, mayHoldNonAscii(text));
 
 function buildPythonMultipart(
   parts: Extract<CodeRequest['body'], { kind: 'multipart' }>['parts']

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { log as rootLog } from '@host/renderer/log';
 import { errorMessage } from '@shared/utils/errors';
-import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import type { HttpRequestTemplate, HttpScripts } from '@ext/http/shared/collection.types';
 import { CODE_TARGETS, type CodeTarget } from '@ext/http/shared/codegen';
 import type { RequestRef } from '../request/sends.store';
 import { standaloneRequest } from './exportRequest';
@@ -13,6 +13,8 @@ export interface RequestCodeSession {
   readonly name: string;
   /** The request as it was when the window was opened. */
   readonly request: HttpRequestTemplate;
+  /** The code does not run them, and says so. */
+  readonly scripts?: HttpScripts;
 }
 
 interface RequestCodeState {
@@ -35,7 +37,8 @@ export const useRequestCodeStore = create<RequestCodeState>(() => ({ target: sto
 export function openRequestCode(ref: RequestRef): void {
   const found = standaloneRequest(ref);
   if (!found) return;
-  useRequestCodeStore.setState({ session: { name: found.name, request: found.request } });
+  const { name, request, scripts } = found;
+  useRequestCodeStore.setState({ session: { name, request, scripts } });
 }
 
 export const closeRequestCode = (): void => useRequestCodeStore.setState({ session: undefined });

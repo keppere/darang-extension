@@ -18,7 +18,10 @@ const hasReferences = (code: string): boolean =>
 /** A request as a program in the language the user picks. */
 export function RequestCodeDialog({ session }: { session: RequestCodeSession }) {
   const target = useRequestCodeStore(s => s.target);
-  const result = useMemo(() => generateCode(target, session.request), [target, session.request]);
+  const result = useMemo(
+    () => generateCode(target, session.request, session.scripts),
+    [target, session]
+  );
   const notes = result.ok ? [...new Set(result.notes.map(exportNoteText))] : [];
   return (
     <Dialog isOpen onClose={closeRequestCode} title={`“${session.name}” as code`} size="xl">
