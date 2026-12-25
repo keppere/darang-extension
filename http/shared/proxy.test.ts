@@ -17,7 +17,9 @@ it.each([
   ['http://[::1]:3000/', '[::1]:4000', false],
   ['http://127.0.0.1/', '127.0.0.1', true],
   ['http://anything.test/', '*', true],
-  ['http://anything.test/', '  ', false]
+  ['http://anything.test/', '  ', false],
+  ['http://anything.test./', '.', false],
+  ['http://anything.test./', '*.', false]
 ])('%s with "%s" in the list: %s', (url, entry, expected) => {
   expect(bypassesProxy(new URL(url), [entry])).toBe(expected);
 });

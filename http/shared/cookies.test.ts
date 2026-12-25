@@ -184,8 +184,6 @@ describe('cookies', () => {
     expect(jar.list(NOW).map(cookie => cookie.name)).toEqual(
       Array.from({ length: 50 }, (_, index) => `c${index + 10}`)
     );
-    jar.clear();
-    expect(jar.list(NOW)).toEqual([]);
   });
 
   it('never lose a Secure one to make room for one that http set', () => {

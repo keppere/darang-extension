@@ -1,8 +1,11 @@
 import { Note, SectionHeading, type SectionProps } from '@host/renderer/connectionDialog';
 import { Button, Input, Toggle } from '@host/renderer/ui';
+import { log as rootLog } from '@host/renderer/log';
 import { httpApi } from '../http.api';
 import type { EnvironmentDraft } from './environmentDraft';
-import type { NetworkDraft } from './networkDraft';
+import { hasSavedProxyPassword, type NetworkDraft } from './networkDraft';
+
+const log = rootLog.child('http-environment');
 
 interface FileFieldProps {
   label: string;
@@ -15,9 +18,13 @@ interface FileFieldProps {
 
 /** A file that is only ever chosen in the system's own dialog: a path written into the form gives no access. */
 function FileField({ label, path, hint, isUnpicked, onChange }: FileFieldProps) {
-  const pick = async () => {
-    const picked = await httpApi.pickFile();
-    if (picked !== undefined) onChange(picked);
+  const pick = () => {
+    httpApi.pickFile().then(
+      picked => {
+        if (picked !== undefined) onChange(picked);
+      },
+      err => log.error('Asking for a file failed', err)
+    );
   };
   return (
     <div className="flex items-end gap-2">
@@ -34,12 +41,7 @@ function FileField({ label, path, hint, isUnpicked, onChange }: FileFieldProps) 
           className="font-mono text-xs"
         />
       </div>
-      <Button
-        type="button"
-        size="sm"
-        aria-label={`Browse for ${label}`}
-        onClick={() => void pick()}
-      >
+      <Button type="button" size="sm" aria-label={`Browse for ${label}`} onClick={pick}>
         Browse…
       </Button>
       {path && (
@@ -71,7 +73,8 @@ export function EnvironmentNetworkSection({
       network: {
         ...network,
         [field]: path,
-        // The passphrase opened another file.
+        // The key and the passphrase belong to the file before.
+        ...(field === 'certificateFile' && { keyFile: undefined }),
         ...(field !== 'caFile' && { passphrase: undefined, hasPassphrase: false })
       },
       unpickedFiles: unpickedFiles.filter(file => file !== path)
@@ -111,7 +114,8 @@ export function EnvironmentNetworkSection({
                 autoComplete="off"
                 value={network.proxyPassword ?? ''}
                 onChange={e => change({ proxyPassword: e.target.value || undefined })}
-                placeholder={network.hasProxyPassword ? 'Saved. Type to replace it.' : ''}
+                disabled={network.proxyUsername.trim() === ''}
+                placeholder={hasSavedProxyPassword(network) ? 'Saved. Type to replace it.' : ''}
               />
             </div>
           </div>

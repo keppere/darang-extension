@@ -36,8 +36,11 @@ export const MAX_BODY_BYTES = 200 * 1024 * 1024;
 export interface RequestRunnerDeps {
   engine: Pick<EngineClient, 'call' | 'cancel' | 'discard'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
-  /** The files the user picked on this device for a request, or for an environment's certificates. */
-  grantedFiles(ownerId: string): string[];
+  /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
+  grantedFiles: {
+    ofRequest(requestId: string): string[];
+    ofEnvironment(environmentId: string): string[];
+  };
   allowOrigin(environmentId: string, origin: string): Promise<void>;
   userAgent: string;
   log: Pick<Logger, 'debug'>;
@@ -143,13 +146,15 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       sends.set(sendId, send);
       return nextOutcome(sendId, send, async () => {
         const { requestId, request } = sending;
-        const granted = requestId ? deps.grantedFiles(requestId) : [];
+        const granted = requestId ? deps.grantedFiles.ofRequest(requestId) : [];
         const files = ungrantedFiles(request.body, granted).map((path): RequestProblem => {
           return { kind: 'file-not-picked', path, place: 'body' };
         });
         const { environment, prepared } = await prepare(sending);
         const { environmentId } = sending;
-        const environmentGrants = environmentId ? deps.grantedFiles(environmentId) : [];
+        const environmentGrants = environmentId
+          ? deps.grantedFiles.ofEnvironment(environmentId)
+          : [];
         files.push(...certificateProblems(environment, environmentGrants));
         if (send.isCancelled) return { kind: 'cancelled' };
         if (!prepared.ok) return { kind: 'problems', problems: [...prepared.problems, ...files] };

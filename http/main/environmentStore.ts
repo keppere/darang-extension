@@ -80,7 +80,7 @@ function summaryOf(row: SealedConnectionRow, fields: SealedFields): HttpEnvironm
     secrets: secrets.map(({ id, name }) => ({ id, name })),
     allowedOrigins,
     network: networkFormOf(network),
-    unpickedFiles: ungrantedCertificates(network, FileGrants.pathsOf(row.id))
+    unpickedFiles: ungrantedCertificates(network, FileGrants.ofEnvironment(row.id))
   };
 }
 

@@ -35,7 +35,7 @@ export function fillProblemText(problem: FillProblem): string {
     case 'file-not-picked':
       return problem.path === ''
         ? 'Choose a file to send.'
-        : `Pick "${baseNameOf(problem.path)}" again: Darang only sends files you picked for this request on this device.`;
+        : `Pick "${baseNameOf(problem.path)}" again: Darang only uses files you picked on this device.`;
     case 'unsupported-body':
       return 'This version of Darang cannot send this kind of body.';
     case 'unsupported-scheme':

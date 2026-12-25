@@ -27,7 +27,10 @@ function runner(openEnvironment = async () => environment()) {
     discard: vi.fn()
   };
   const allowOrigin = vi.fn(async () => {});
-  const grantedFiles = (ownerId: string) => (ownerId === 'r1' ? ['/home/me/a.txt'] : []);
+  const grantedFiles = {
+    ofRequest: (requestId: string) => (requestId === 'r1' ? ['/home/me/a.txt'] : []),
+    ofEnvironment: () => []
+  };
   return {
     engine,
     allowOrigin,

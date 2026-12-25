@@ -150,6 +150,12 @@ describe('the environment form', () => {
     );
     fireEvent.click(screen.getByText('Save'));
     expect(lastSaved()[0]).toMatchObject({ network });
+    const address = screen.getByLabelText('Proxy address');
+    fireEvent.change(address, { target: { value: 'http://other.test:1' } });
+    expect(screen.getByLabelText<HTMLInputElement>('Proxy password').placeholder).toBe('');
+    fireEvent.click(screen.getByText('Save'));
+    expect(lastSaved()[0]).toMatchObject({ network: { proxy: { hasPassword: false } } });
+    fireEvent.change(address, { target: { value: 'http://p.test:1' } });
     fireEvent.change(screen.getByLabelText('Proxy password'), { target: { value: 'new' } });
     fireEvent.click(screen.getByText('Save'));
     expect(lastSaved()[0]).toMatchObject({ network: { proxy: { password: 'new' } } });
@@ -166,12 +172,16 @@ describe('the environment form', () => {
   it('takes certificate files from the file dialog, and asks for a synced one again', async () => {
     const network = {
       ...saved.network,
-      clientCertificate: { certificateFile: '/old/c.p12', hasPassphrase: true }
+      clientCertificate: {
+        certificateFile: '/old/c.pem',
+        keyFile: '/old/c.key',
+        hasPassphrase: true
+      }
     };
     const { draft } = draftFromEnvironment({
       ...saved,
       network,
-      unpickedFiles: ['/old/c.p12']
+      unpickedFiles: ['/old/c.pem']
     });
     render(<Form Section={EnvironmentNetworkSection} initial={draft} />);
     expect(screen.getByText(/Choose this file again/)).toBeDefined();
@@ -183,7 +193,13 @@ describe('the environment form', () => {
     expect(screen.queryByText(/Choose this file again/)).toBeNull();
     fireEvent.click(screen.getByText('Save'));
     expect(lastSaved()[0]).toMatchObject({
-      network: { clientCertificate: { certificateFile: '/new/c.p12', hasPassphrase: false } }
+      network: {
+        clientCertificate: {
+          certificateFile: '/new/c.p12',
+          keyFile: undefined,
+          hasPassphrase: false
+        }
+      }
     });
   });
 

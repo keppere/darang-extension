@@ -54,13 +54,22 @@ export function changedNetwork(
 ): HttpNetworkSettings {
   const storedProxy = stored.proxy.kind === 'manual' ? stored.proxy : undefined;
   const { proxy: proxyForm, clientCertificate: certificateForm } = form;
+  // A password goes to the proxy it was entered for, and to no other.
+  const isSameProxy =
+    storedProxy?.url === proxyForm?.url.trim() && storedProxy?.username === proxyForm?.username;
+  const storedCertificate = stored.clientCertificate;
+  const isSameCertificate =
+    storedCertificate?.certificateFile === certificateForm?.certificateFile &&
+    storedCertificate?.keyFile === certificateForm?.keyFile;
   const proxy: HttpProxy = proxyForm
     ? {
         ...storedProxy,
         kind: 'manual',
         url: proxyForm.url.trim(),
         username: proxyForm.username,
-        password: proxyForm.password ?? (proxyForm.hasPassword ? storedProxy?.password : undefined),
+        password:
+          proxyForm.password ??
+          (proxyForm.hasPassword && isSameProxy ? storedProxy?.password : undefined),
         bypass: proxyForm.bypass
       }
     : { kind: 'none' };
@@ -70,12 +79,14 @@ export function changedNetwork(
     verifiesCertificates: form.verifiesCertificates,
     caFile: form.caFile,
     clientCertificate: certificateForm && {
-      ...stored.clientCertificate,
+      ...storedCertificate,
       certificateFile: certificateForm.certificateFile,
       keyFile: certificateForm.keyFile,
       passphrase:
         certificateForm.passphrase ??
-        (certificateForm.hasPassphrase ? stored.clientCertificate?.passphrase : undefined)
+        (certificateForm.hasPassphrase && isSameCertificate
+          ? storedCertificate?.passphrase
+          : undefined)
     },
     allowsInsecureRedirect: form.allowsInsecureRedirect
   };
