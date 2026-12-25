@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpAuth, HttpOAuth2 } from '../shared/collection.types';
-import type { HttpEnvironment } from '../shared/environment';
+import { environmentSecretValues, type HttpEnvironment } from '../shared/environment';
 import {
   maskMarked,
   plainText,
@@ -11,6 +11,7 @@ import {
 } from '../shared/markedText';
 import { authorizationUrl, isExpired, type OAuthToken } from '../shared/oauth';
 import { allowedOriginsOf, isSafeSignInAddress, secretsToApprove } from '../shared/origins';
+import { createSecretFinder, maskSecrets } from '../shared/secretFinder';
 import type {
   HttpAnswer,
   HttpSignInOutcome,
@@ -21,7 +22,7 @@ import type {
 } from '../shared/send.types';
 import { createVariableScope } from '../shared/variables';
 import { Conversations, type Turn } from './conversations';
-import type { OpenEnvironment } from './exchange';
+import type { OpenEnvironment, RememberOrigin } from './exchange';
 import { listenForCallback, readCallbackAddress } from './oauthCallback';
 import {
   problemsAt,
@@ -39,8 +40,8 @@ export interface SignInDeps {
   openEnvironment(id: string): Promise<HttpEnvironment>;
   /** What keeps an environment from connecting on this device. */
   problemsOf(opened: OpenEnvironment): RequestProblem[];
-  allowOrigin(environmentId: string, origin: string): Promise<void>;
-  /** Opens a web page in the system's browser. */
+  rememberOrigin: RememberOrigin;
+  /** Opens a web page in the system's browser. The address can hold secrets: an error must not quote it. */
   openPage(url: string): Promise<void>;
 }
 
@@ -86,8 +87,12 @@ export function createSignIns(deps: SignInDeps): SignIns {
         return { kind: 'failed', message: 'Stopped: the sign-in page was not opened.' };
       }
       await deps.openPage(url.text);
-      const result = await callback.result;
-      if (!result.ok) return { kind: 'failed', message: result.message };
+      const result = await callback.wait();
+      if (!result.ok) {
+        // The provider can quote what was in the address.
+        const findSecrets = createSecretFinder(environmentSecretValues(opened.environment));
+        return { kind: 'failed', message: maskSecrets(result.message, findSecrets) };
+      }
       return await tokens.ask(
         use,
         [
@@ -107,10 +112,10 @@ export function createSignIns(deps: SignInDeps): SignIns {
   async function mayOpen(
     url: MarkedText,
     origin: string,
-    { id, environment }: OpenEnvironment,
+    opened: OpenEnvironment,
     turn: Turn
   ): Promise<boolean> {
-    const allowedOrigins = allowedOriginsOf(environment);
+    const allowedOrigins = allowedOriginsOf(opened.environment);
     const secrets = secretsToApprove(origin, secretNamesIn(url), { allowedOrigins });
     if (secrets.length === 0) return true;
     const canRemember = url.secrets.every(({ start }) => start >= origin.length);
@@ -122,11 +127,11 @@ export function createSignIns(deps: SignInDeps): SignIns {
       isRedirect: false,
       canRemember
     });
-    if (isAllowed && shouldRemember && canRemember) await deps.allowOrigin(id, origin);
+    if (isAllowed && shouldRemember && canRemember) await deps.rememberOrigin(opened, origin);
     return isAllowed;
   }
 
-  async function open({ environmentId, auth, collectionVariables }: HttpSignInTarget, id: string) {
+  async function open({ environmentId, auth, collectionVariables }: HttpSignInTarget) {
     const environment = environmentId ? await deps.openEnvironment(environmentId) : undefined;
     const used = effectiveAuth(auth, environment);
     if (used?.kind !== 'oauth2') throw new Error('This sign-in is not OAuth 2.0.');
@@ -135,7 +140,7 @@ export function createSignIns(deps: SignInDeps): SignIns {
       collection: { variables: collectionVariables }
     });
     const opened = environmentId && environment ? { id: environmentId, environment } : undefined;
-    return { id, auth: used, opened, scope };
+    return { auth: used, opened, scope };
   }
 
   const statusOf = (auth: HttpOAuth2, token: OAuthToken | undefined): HttpSignInStatus => {
@@ -145,7 +150,7 @@ export function createSignIns(deps: SignInDeps): SignIns {
   };
 
   async function signIn(request: HttpSignInRequest, turn: Turn): Promise<HttpSignInOutcome> {
-    const checked = readyUse(await open(request, request.signInId));
+    const checked = readyUse(await open(request));
     if (!checked.ok) return problemsAt(checked.problems);
     const { use } = checked;
     const problems = deps.problemsOf(use.opened);
@@ -183,13 +188,13 @@ export function createSignIns(deps: SignInDeps): SignIns {
     cancelAll: () => signIns.cancelAll(),
 
     async status(target) {
-      const checked = readyUse(await open(target, 'status'));
+      const checked = readyUse(await open(target));
       if (!checked.ok) return { isSignedIn: false, renewsItself: false };
       return statusOf(checked.use.auth, await tokens.stored(checked.use));
     },
 
     async forget(target) {
-      const checked = readyUse(await open(target, 'forget'));
+      const checked = readyUse(await open(target));
       if (checked.ok) await tokens.forget(checked.use);
     }
   };

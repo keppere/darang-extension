@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HttpOAuth2 } from '../shared/collection.types';
 import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
 import type { OAuthToken } from '../shared/oauth';
 import type { HttpSignInOutcome, HttpSignInTarget } from '../shared/send.types';
 import { closeServers, serve, startEngine } from './engine/testing/engineHarness';
-import { createExchange } from './exchange';
+import { createExchange, createOriginMemory } from './exchange';
 import { createRequestRunner } from './requestRunner';
 import { createSignIns } from './signIn';
 import { createTokens } from './tokens';
@@ -88,6 +89,9 @@ afterEach(async () => {
   await engine.stop();
 });
 
+/** Runs before a reply is discarded, while its file would still be there. */
+const beforeDiscard = vi.fn();
+
 function start({ allowsProvider = true } = {}) {
   const parsed = parseEnvironment({
     baseUrl: 'https://api.example.com',
@@ -99,23 +103,26 @@ function start({ allowsProvider = true } = {}) {
   const client = {
     call: engine.call,
     cancel: (sendId: string) => void engine.handle({ type: 'cancel', sendId }),
-    discard: (replyIds: string[]) => void engine.handle({ type: 'discard', replyIds })
+    discard: (replyIds: string[]) => {
+      beforeDiscard();
+      void engine.handle({ type: 'discard', replyIds });
+    }
   };
   const store = memoryStore();
   const allowOrigin = vi.fn(async () => {});
   const openPage = vi.fn((page: string) => provider.visit(page));
+  const rememberOrigin = createOriginMemory(allowOrigin, { debug() {} });
   const openEnvironment = async () => environment;
   const sendThroughEngine = createExchange({
     engine: client,
-    allowOrigin,
-    userAgent: 'Darang/test',
-    log: { debug() {} }
+    rememberOrigin,
+    userAgent: 'Darang/test'
   });
   const signIns = createSignIns({
     tokens: createTokens({ engine: client, sendThroughEngine, store }),
     openEnvironment,
     problemsOf: () => [],
-    allowOrigin,
+    rememberOrigin,
     openPage
   });
   const runner = createRequestRunner({
@@ -249,6 +256,45 @@ describe('signing in with the browser', () => {
     expect(openPage).not.toHaveBeenCalled();
     expect(message(await signIns.answer({ sendId: 'a', isAllowed: false }))).toContain('Stopped');
     expect(openPage).not.toHaveBeenCalled();
+  });
+
+  it('hides a secret the provider quotes when it comes back', async () => {
+    const { signIns, openPage } = start();
+    openPage.mockImplementation(async page => {
+      const { searchParams } = new URL(page);
+      const back = new URL(searchParams.get('redirect_uri') ?? '');
+      back.searchParams.set('error', 'denied');
+      back.searchParams.set('error_description', `no client ${searchParams.get('client_id')}`);
+      back.searchParams.set('state', searchParams.get('state') ?? '');
+      await fetch(back);
+    });
+    const withSecret = target({ clientId: '{{clientSecret}}' });
+    expect(message(await signIns.start({ signInId: 'a', ...withSecret }))).toBe(
+      'The provider refused the sign-in: no client ••••'
+    );
+  });
+
+  it('asks once about an address it is told to remember', async () => {
+    const { signIns, allowOrigin } = start({ allowsProvider: false });
+    await signIns.start({ signInId: 'a', ...target({ clientId: '{{clientSecret}}' }) });
+    const outcome = await signIns.answer({ sendId: 'a', isAllowed: true, shouldRemember: true });
+    expect(outcome.kind).toBe('signed-in');
+    expect(allowOrigin).toHaveBeenCalledOnce();
+  });
+
+  it('keeps no token on the disk outside its store', async () => {
+    const { signIns } = start();
+    const seen: string[] = [];
+    provider.answer = () => ({ access_token: 'token', expires_in: 3600 });
+    beforeDiscard.mockImplementationOnce(() => {
+      seen.push(
+        existsSync(engine.bodyFolder)
+          ? `files: ${readdirSync(engine.bodyFolder).length}`
+          : 'files: 0'
+      );
+    });
+    expect((await signIns.start({ signInId: 'a', ...target() })).kind).toBe('signed-in');
+    expect(seen).toEqual(['files: 0']);
   });
 
   it('can be cancelled while the page is open', async () => {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { bestEffort } from '@shared/utils/async';
 import type { Logger } from '@shared/utils/logger';
 import type { HttpRequestSettings } from '../shared/collection.types';
@@ -15,9 +16,8 @@ import type { EngineClient } from './engineClient';
 
 export interface ExchangeDeps {
   engine: Pick<EngineClient, 'call' | 'cancel' | 'discard'>;
-  allowOrigin(environmentId: string, origin: string): Promise<void>;
+  rememberOrigin: RememberOrigin;
   userAgent: string;
-  log: Pick<Logger, 'debug'>;
 }
 
 /** An environment with the id it is saved under. */
@@ -26,14 +26,31 @@ export interface OpenEnvironment {
   environment: HttpEnvironment;
 }
 
+/** Adds an origin to the ones an environment's secrets may go to. */
+export type RememberOrigin = (opened: OpenEnvironment, origin: string) => Promise<void>;
+
+export function createOriginMemory(
+  allowOrigin: (environmentId: string, origin: string) => Promise<void>,
+  log: Pick<Logger, 'debug'>
+): RememberOrigin {
+  return async (opened, origin) => {
+    const { environment } = opened;
+    // What is still running with this environment must not ask again.
+    opened.environment = {
+      ...environment,
+      allowedOrigins: [...environment.allowedOrigins, origin]
+    };
+    await bestEffort(allowOrigin(opened.id, origin), 'remember an allowed origin', log);
+  };
+}
+
 export interface Exchange {
-  /** Unique among what runs at the same time. */
-  id: string;
   request: PreparedRequest;
   settings?: HttpRequestSettings;
   opened?: OpenEnvironment;
   usesCookies: boolean;
   maxBodyBytes: number;
+  keepsBodyInMemory?: boolean;
   /** Secrets the environment does not hold, such as a token. */
   moreSecrets?: readonly SecretValue[];
 }
@@ -45,15 +62,15 @@ export type SendThroughEngine = (exchange: Exchange, turn: Turn) => Promise<Fina
 
 export function createExchange({
   engine,
-  allowOrigin,
-  userAgent,
-  log
+  rememberOrigin,
+  userAgent
 }: ExchangeDeps): SendThroughEngine {
   return async (
-    { id, request, settings, opened, usesCookies, maxBodyBytes, moreSecrets = [] },
+    { request, settings, opened, usesCookies, moreSecrets = [], ...limits },
     { signal, ask }
   ) => {
     signal.throwIfAborted();
+    const id = randomUUID();
     const environment = opened?.environment;
     const stop = (): void => engine.cancel(id);
     signal.addEventListener('abort', stop, { once: true });
@@ -66,7 +83,7 @@ export function createExchange({
           allowedOrigins: environment ? [...allowedOriginsOf(environment)] : [],
           cookieJarId: usesCookies ? opened?.id : undefined,
           secrets: [...(environment ? environmentSecretValues(environment) : []), ...moreSecrets],
-          maxBodyBytes,
+          ...limits,
           userAgent
         }
       });
@@ -76,7 +93,7 @@ export function createExchange({
         outcome = await engine.call('answer', { sendId: id, isAllowed });
         // Only now: the call fails when the question was no longer open.
         if (isAllowed && shouldRemember && canRemember && opened) {
-          await bestEffort(allowOrigin(opened.id, origin), 'remember an allowed origin', log);
+          await rememberOrigin(opened, origin);
         }
       }
       if (!signal.aborted) return outcome;

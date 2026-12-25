@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
 import type { HttpEnvironment, SecretValue } from '../shared/environment';
 import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
@@ -85,7 +84,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   }
 
   async function run(sending: HttpSendRequest, turn: Turn): Promise<FinalOutcome> {
-    const { sendId, requestId } = sending;
+    const { requestId } = sending;
     const { opened, scope, request } = await open(sending);
     turn.signal.throwIfAborted();
     const granted = requestId ? deps.grantedFiles.ofRequest(requestId) : [];
@@ -107,10 +106,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     let accessToken: MarkedText | undefined;
     const moreSecrets: SecretValue[] = [];
     if (signIn) {
-      const outcome = await deps.signIns.accessToken(
-        { id: sendId, auth: signIn, opened, scope },
-        turn
-      );
+      const outcome = await deps.signIns.accessToken({ auth: signIn, opened, scope }, turn);
       if (outcome.kind === 'failed') return { kind: 'failed', message: outcome.message, hops: [] };
       if (outcome.kind !== 'token') return outcome;
       const value = outcome.token.accessToken;
@@ -121,7 +117,6 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
     return deps.sendThroughEngine(
       {
-        id: sendId,
         request: prepared.request,
         settings: request.settings,
         opened,
@@ -158,7 +153,6 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       if (!prepared.ok) return { success: false, error: 'This environment cannot be tested.' };
       const outcome = await deps.sendThroughEngine(
         {
-          id: randomUUID(),
           request: prepared.request,
           settings: { timeoutMs: TEST_TIMEOUT_MS, followRedirects: false },
           opened: { id: '', environment },

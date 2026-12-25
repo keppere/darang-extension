@@ -18,14 +18,14 @@ export interface CallbackAddress {
   redirectUrl?: string;
 }
 
-/** `undefined` for an address that is not on this device or names no port. */
+/** `undefined` for an address that is not on this device or names no port, and for one with a variable in it. */
 export function readCallbackAddress(redirectUrl: string | undefined): CallbackAddress | undefined {
   const text = redirectUrl?.trim();
   if (!text) return { host: '127.0.0.1', port: 0, path: DEFAULT_PATH };
-  if (!URL.canParse(text)) return undefined;
+  if (/[{}]/.test(text) || !URL.canParse(text)) return undefined;
   const { protocol, hostname, port, pathname, username, password, search, hash } = new URL(text);
   const isPlain = username === '' && password === '' && search === '' && hash === '';
-  if (protocol !== 'http:' || !isLoopbackHost(hostname) || port === '' || !isPlain) {
+  if (protocol !== 'http:' || !isLoopbackHost(hostname) || !Number(port) || !isPlain) {
     return undefined;
   }
   const host = hostname === '[::1]' ? '::1' : /^127\./.test(hostname) ? hostname : '127.0.0.1';
@@ -37,8 +37,8 @@ export type CallbackResult = { ok: true; code: string } | { ok: false; message: 
 export interface OAuthCallback {
   /** What the provider is told to come back to. */
   redirectUrl: string;
-  /** Rejects when it is cancelled. */
-  result: Promise<CallbackResult>;
+  /** For the browser, which has 5 minutes from now. Rejects when it is cancelled. */
+  wait(): Promise<CallbackResult>;
   close(): void;
 }
 
@@ -123,21 +123,30 @@ export async function listenForCallback(
         : 'The sign-in failed. Darang says why.';
       answer(response, 200, message);
       resolve(result);
+      close();
     }
   });
   const onAbort = (): void => {
     close();
     reject(signal.reason as Error);
   };
-  const timer = setTimeout(() => {
-    resolve({ ok: false, message: 'Nobody signed in within 5 minutes. Start again.' });
-    close();
-  }, TIME_LIMIT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = (): Promise<CallbackResult> => {
+    if (!isDone) {
+      timer = setTimeout(() => {
+        resolve({ ok: false, message: 'Nobody signed in within 5 minutes. Start again.' });
+        close();
+      }, TIME_LIMIT_MS);
+    }
+    return promise;
+  };
   function close(): void {
     clearTimeout(timer);
     signal.removeEventListener('abort', onAbort);
     server.close();
-    server.closeIdleConnections();
+    // The browser may still be reading its answer.
+    if (isDone) server.closeIdleConnections();
+    else server.closeAllConnections();
   }
   signal.addEventListener('abort', onAbort, { once: true });
   try {
@@ -148,7 +157,7 @@ export async function listenForCallback(
     const host = address.host === '::1' ? '[::1]' : address.host;
     return {
       redirectUrl: address.redirectUrl ?? `http://${host}:${port}${address.path}`,
-      result: promise,
+      wait,
       close
     };
   } catch (err) {

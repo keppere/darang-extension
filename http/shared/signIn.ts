@@ -29,6 +29,9 @@ export function signInOf(collection: HttpCollection, itemId: string): HttpAuth |
   return inherits(collection.auth) ? undefined : collection.auth;
 }
 
+/** The id of the parameter a sign-in adds to the URL. */
+export const SIGN_IN_PARAM = 'sign-in';
+
 /** What a sign-in adds to a request. */
 export interface FilledSignIn {
   headers: OutgoingHeader[];
@@ -73,7 +76,7 @@ export function fillSignIn(
       const { name, value, placement } = auth;
       if (name.trim() === '') return failed({ kind: 'sign-in-incomplete', missing: 'key-name' });
       if (placement === 'header') return withHeader({ name, value }, scope);
-      return { ok: true, value: { headers: [], params: [{ id: 'sign-in', name, value }] } };
+      return { ok: true, value: { headers: [], params: [{ id: SIGN_IN_PARAM, name, value }] } };
     }
     case 'oauth2':
       return accessToken

@@ -13,6 +13,8 @@ export interface EngineRequest {
   /** To find them in what a server writes. */
   secrets: readonly SecretValue[];
   maxBodyBytes: number;
+  /** For a reply that is a secret itself, such as a token: it never reaches the disk. */
+  keepsBodyInMemory?: boolean;
   /** The `User-Agent` of a request that sets none. */
   userAgent: string;
 }

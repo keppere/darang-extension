@@ -15,7 +15,7 @@ import {
   setEnvironmentProjects
 } from './environmentStore';
 import { certificateProblems } from '../shared/fileGrants';
-import { createExchange } from './exchange';
+import { createExchange, createOriginMemory } from './exchange';
 import { FileGrants } from './fileGrants';
 import { createRequestRunner } from './requestRunner';
 import { createSignIns } from './signIn';
@@ -40,10 +40,10 @@ export function registerHttpHandlers(
     engine.forgetCookies(id);
   });
 
+  const rememberOrigin = createOriginMemory(allowOrigin, log);
   const sendThroughEngine = createExchange({
     engine,
-    allowOrigin,
-    log,
+    rememberOrigin,
     userAgent: `Darang/${app.getVersion()}`
   });
   const signIns = createSignIns({
@@ -51,8 +51,11 @@ export function registerHttpHandlers(
     openEnvironment: openForSending,
     problemsOf: ({ id, environment }) =>
       certificateProblems(environment.network, FileGrants.ofEnvironment(id)),
-    allowOrigin,
-    openPage: url => shell.openExternal(url)
+    rememberOrigin,
+    openPage: url =>
+      shell.openExternal(url).catch(() => {
+        throw new Error('The sign-in page could not be opened in your browser.');
+      })
   });
   const runner = createRequestRunner({
     engine,
