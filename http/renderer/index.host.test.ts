@@ -60,6 +60,6 @@ it('registers the connection kind, the collection document and the tabs that sho
   // Saved in notebooks and dashboards.
   expect(notebookBlocks.mock.calls.map(([def]) => def.id)).toEqual(['request']);
   expect(widgetSources.mock.calls.map(([def]) => def.id)).toEqual(['request']);
-  expect(appEffects).toHaveBeenCalledTimes(6);
+  expect(appEffects).toHaveBeenCalledTimes(7);
   expect(launcherApps.mock.calls.map(([app]) => app.id)).toEqual(httpShared.launcherAppIds);
 });
