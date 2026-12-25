@@ -1,24 +1,20 @@
 import { isRecord } from '@shared/utils/guards';
 import { hasLiteralText } from '@ext/http/shared/variables';
-
-const SENSITIVE_AUTH_NAME = /(?:password|passphrase|secret|token|key|credential)$/i;
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+import { UNSAFE_KEYS } from './bounds';
+import { isUnsupportedAuthSecretName } from './credentialNames';
+import { replaceLiteralStretches, type SecretAllocator } from './secretAllocator';
 
 type WalkFrame =
   | { kind: 'record'; source: Record<string, unknown>; target: Record<string, unknown> }
-  | { kind: 'array'; source: unknown[]; target: unknown[] };
-
-function isSensitiveName(name: string): boolean {
-  return SENSITIVE_AUTH_NAME.test(name.trim());
-}
+  | { kind: 'array'; source: unknown[]; target: unknown[]; secretKey?: string };
 
 /**
  * Iteratively walks an unsupported auth `original` record, replacing literal secret values in
- * `{ key, value }` entries and sensitive plain properties with `{{name}}` references.
+ * `{ key, value }` entries, sensitive plain properties, and string arrays under sensitive keys.
  */
 export function moveUnsupportedAuthSecrets(
   original: Record<string, unknown>,
-  allocateSecret: (preferredName: string, value: string) => string
+  allocator: SecretAllocator
 ): Record<string, unknown> {
   const root: Record<string, unknown> = {};
   const stack: WalkFrame[] = [{ kind: 'record', source: original, target: root }];
@@ -30,11 +26,11 @@ export function moveUnsupportedAuthSecrets(
     secretKey?: string
   ): void => {
     if (typeof val === 'string' && secretKey && hasLiteralText(val)) {
-      assign(`{{${allocateSecret(secretKey, val)}}}`);
+      assign(replaceLiteralStretches(val, secretKey, allocator));
     } else if (Array.isArray(val)) {
       const next: unknown[] = [];
       assign(next);
-      pending.push({ kind: 'array', source: val, target: next });
+      pending.push({ kind: 'array', source: val, target: next, secretKey });
     } else if (isRecord(val)) {
       const next: Record<string, unknown> = {};
       assign(next);
@@ -55,22 +51,27 @@ export function moveUnsupportedAuthSecrets(
           next => {
             frame.target.push(next);
           },
-          pending
+          pending,
+          frame.secretKey
         );
       }
     } else {
       const { source, target } = frame;
-      const isKvPair = typeof source.key === 'string' && Object.hasOwn(source, 'value');
-      const kvSecretName =
-        isKvPair && isSensitiveName(source.key as string) ? (source.key as string) : undefined;
+      const rawKey = source.key;
+      const isKvPair = typeof rawKey === 'string' && Object.hasOwn(source, 'value');
+      const kvSecretName = isKvPair && isUnsupportedAuthSecretName(rawKey) ? rawKey : undefined;
       for (const prop of Object.keys(source)) {
         if (UNSAFE_KEYS.has(prop) || !Object.hasOwn(source, prop)) continue;
         if (isKvPair && prop === 'key') {
-          target.key = source.key;
+          target.key = rawKey;
           continue;
         }
         const secretKey =
-          isKvPair && prop === 'value' ? kvSecretName : isSensitiveName(prop) ? prop : undefined;
+          isKvPair && prop === 'value'
+            ? kvSecretName
+            : isUnsupportedAuthSecretName(prop)
+              ? prop
+              : undefined;
         copyValue(
           source[prop],
           next => {

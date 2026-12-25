@@ -9,12 +9,11 @@ import type {
   HttpVariable
 } from '@ext/http/shared/collection.types';
 import { COLLECTION_TYPE, COLLECTION_VERSION } from '@ext/http/shared/collectionDocument';
+import { hasLiteralText } from '@ext/http/shared/variables';
 import { MAX_IMPORT_DEPTH, MAX_IMPORT_ITEMS, parseBoundedJson } from './bounds';
 import {
   makeCollectionId,
-  readDescription,
   readDocs,
-  readJsonText,
   readKvFields,
   readScripts,
   readV2Auth,
@@ -22,8 +21,10 @@ import {
   type CollectionReadContext
 } from './collectionJsonParts';
 import { readV2Url } from './collectionJsonUrl';
+import { isCredentialName } from './credentialNames';
 import type { CollectionImportResult, ImportedScript, ImportNote } from './importResult';
 import { moveSecrets } from './moveSecrets';
+import { readDescription, readScalarText } from './textHelpers';
 
 export interface ImportedCollection extends HttpCollection {
   importedScripts?: ImportedScript[];
@@ -52,7 +53,7 @@ function readRequestTemplate(
   const { url, params } = readV2Url(record.url, ctx);
   const body = readV2Body(record.body, headers, ctx);
   const auth = readV2Auth(record.auth, ctx, true);
-  const method = readJsonText(record.method).trim() || 'GET';
+  const method = readScalarText(record.method).trim() || 'GET';
   return {
     request: {
       method,
@@ -80,8 +81,8 @@ function readVariables(
     if (entry.type === 'secret') secretVariableIds.add(id);
     variables.push({
       id,
-      name: readJsonText(entry.key ?? entry.name),
-      value: readJsonText(entry.value),
+      name: readScalarText(entry.key ?? entry.name),
+      value: readScalarText(entry.value),
       ...(entry.disabled === true ? { enabled: false } : {}),
       ...(description !== undefined ? { description } : {})
     });
@@ -89,33 +90,47 @@ function readVariables(
   return { variables, secretVariableIds };
 }
 
+function isValidItemEntry(entry: unknown): entry is Record<string, unknown> {
+  return isRecord(entry) && (Array.isArray(entry.item) || entry.request !== undefined);
+}
+
 function flattenItems(
   rootItems: readonly unknown[],
   ctx: CollectionReadContext
 ): { ok: true; items: HttpItem[] } | { ok: false; message: string } {
   const items: HttpItem[] = [];
-  const stack: Array<{ entry: unknown; parentId?: string; depth: number }> = [];
-  for (let i = rootItems.length - 1; i >= 0; i--) {
-    stack.push({ entry: rootItems[i], parentId: undefined, depth: 1 });
-  }
+  const stack: Array<{ entry: Record<string, unknown>; parentId?: string; depth: number }> = [];
+  let queued = 0;
+
+  const pushChildren = (
+    children: readonly unknown[],
+    parentId: string | undefined,
+    depth: number
+  ): string | undefined => {
+    for (let i = children.length - 1; i >= 0; i--) {
+      const child = children[i];
+      if (!isValidItemEntry(child)) continue;
+      if (depth > MAX_IMPORT_DEPTH) return 'The collection folders are nested too deeply.';
+      queued++;
+      if (queued > MAX_IMPORT_ITEMS) return 'The collection exceeds the 20,000 item limit.';
+      stack.push({ entry: child, parentId, depth });
+    }
+    return undefined;
+  };
+
+  const rootError = pushChildren(rootItems, undefined, 1);
+  if (rootError) return { ok: false, message: rootError };
 
   while (stack.length > 0) {
     const frame = stack.pop();
     if (!frame) break;
-    if (frame.depth > MAX_IMPORT_DEPTH) {
-      return { ok: false, message: 'The collection folders are nested too deeply.' };
-    }
-    if (!isRecord(frame.entry)) continue;
-    const entry = frame.entry;
-    if (items.length >= MAX_IMPORT_ITEMS) {
-      return { ok: false, message: 'The collection exceeds the 20,000 item limit.' };
-    }
-    const scripts = readScripts(entry.event, ctx);
-    const name = readJsonText(entry.name).trim() || 'Untitled';
+    const { entry } = frame;
+    const name = readScalarText(entry.name).trim() || 'Untitled';
     if (Array.isArray(entry.item)) {
       const id = makeCollectionId(ctx, 'folder');
       const docs = readDocs(entry.description);
       const auth = readV2Auth(entry.auth, ctx, true);
+      const scripts = readScripts(entry.event, ctx);
       const folder: ImportedFolder = {
         kind: 'folder',
         id,
@@ -126,12 +141,13 @@ function flattenItems(
         ...(scripts ? { importedScripts: scripts } : {})
       };
       items.push(folder);
-      for (let i = entry.item.length - 1; i >= 0; i--) {
-        stack.push({ entry: entry.item[i], parentId: id, depth: frame.depth + 1 });
-      }
+      const childError = pushChildren(entry.item, id, frame.depth + 1);
+      if (childError) return { ok: false, message: childError };
     } else if (entry.request !== undefined) {
       if (Array.isArray(entry.response)) ctx.examplesCount += entry.response.length;
+      const scripts = readScripts(entry.event, ctx);
       const { request, docs: reqDocs } = readRequestTemplate(entry.request, ctx);
+      if (ctx.fatalError) return { ok: false, message: ctx.fatalError };
       const docs = reqDocs ?? readDocs(entry.description);
       const reqItem: ImportedRequestItem = {
         kind: 'request',
@@ -151,15 +167,20 @@ function flattenItems(
 function buildNotes(
   ctx: CollectionReadContext,
   secretCount: number,
-  disabledSecretsSkipped: number
+  disabledSecretsSkipped: number,
+  credentialsInBody: number
 ): ImportNote[] {
   const notes: ImportNote[] = [];
   if (secretCount > 0) notes.push({ kind: 'secrets-moved', count: secretCount });
   if (disabledSecretsSkipped > 0) {
     notes.push({ kind: 'disabled-secrets-skipped', count: disabledSecretsSkipped });
   }
-  if (ctx.filePathsCleared > 0)
+  if (credentialsInBody > 0) {
+    notes.push({ kind: 'credentials-in-body', count: credentialsInBody });
+  }
+  if (ctx.filePathsCleared > 0) {
     notes.push({ kind: 'file-path-cleared', count: ctx.filePathsCleared });
+  }
   if (ctx.scriptsCount > 0) notes.push({ kind: 'scripts-kept', count: ctx.scriptsCount });
   if (ctx.examplesCount > 0) notes.push({ kind: 'examples-omitted', count: ctx.examplesCount });
   if (ctx.graphqlCount > 0) notes.push({ kind: 'graphql-converted', count: ctx.graphqlCount });
@@ -204,6 +225,7 @@ export function readCollectionJson(text: unknown): CollectionImportResult {
     collectionVarValues: new Map(),
     pathVarFirst: new Map(),
     pathVarByValue: new Map(),
+    pathVarNextSuffix: new Map(),
     pathVars: new Map()
   };
 
@@ -212,13 +234,14 @@ export function readCollectionJson(text: unknown): CollectionImportResult {
     const trimmed = variable.name.trim();
     if (trimmed === '') continue;
     ctx.usedVarNames.add(trimmed);
-    if (!ctx.pathVarFirst.has(trimmed)) ctx.pathVarFirst.set(trimmed, trimmed);
-    if (
-      variable.enabled !== false &&
-      !secretVariableIds.has(variable.id) &&
-      !ctx.collectionVarValues.has(trimmed)
-    ) {
-      ctx.collectionVarValues.set(trimmed, variable.value);
+    const isSecretVar =
+      secretVariableIds.has(variable.id) ||
+      (isCredentialName(trimmed, variable.value) && hasLiteralText(variable.value));
+    if (variable.enabled !== false && !isSecretVar) {
+      if (!ctx.pathVarFirst.has(trimmed)) ctx.pathVarFirst.set(trimmed, trimmed);
+      if (!ctx.collectionVarValues.has(trimmed)) {
+        ctx.collectionVarValues.set(trimmed, variable.value);
+      }
     }
   }
 
@@ -245,13 +268,14 @@ export function readCollectionJson(text: unknown): CollectionImportResult {
     ...(rootScripts ? { importedScripts: rootScripts } : {})
   };
 
-  const { collection, secrets, disabledSecretsSkipped } = moveSecrets(rawCollection, {
-    secretVariableIds
-  });
+  const { collection, secrets, disabledSecretsSkipped, credentialsInBody } = moveSecrets(
+    rawCollection,
+    { secretVariableIds }
+  );
   return {
     ok: true,
     collection,
     secrets,
-    notes: buildNotes(ctx, secrets.length, disabledSecretsSkipped)
+    notes: buildNotes(ctx, secrets.length, disabledSecretsSkipped, credentialsInBody)
   };
 }

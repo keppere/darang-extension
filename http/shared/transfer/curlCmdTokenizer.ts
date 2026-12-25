@@ -1,9 +1,6 @@
+import { MAX_IMPORT_ITEMS } from './bounds';
 import type { TokenizeResult } from './curlTokenizer';
-
-const isSpace = (ch: string): boolean => ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n';
-const isVarStart = (ch: string): boolean =>
-  (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_';
-const isVarChar = (ch: string): boolean => isVarStart(ch) || (ch >= '0' && ch <= '9');
+import { isSpace, isVarChar, isVarStart } from './textHelpers';
 
 function scanCmdEnvVar(input: string, start: number): { text: string; next: number } | undefined {
   if (input[start] !== '%' || !isVarStart(input[start + 1] ?? '')) return undefined;
@@ -30,13 +27,34 @@ function readCmdCaretQuote(
   let i = start;
   while (i < input.length) {
     const ch = input[i];
-    if (ch === '^') {
-      // DevTools cmd format encodes an inner quote as `^\^"`.
-      if (input.slice(i, i + 4) === '^\\^"') {
-        out += '"';
-        i += 4;
-        continue;
+    if (ch === '\\' || (ch === '^' && input[i + 1] === '\\')) {
+      let slashes = 0;
+      let j = i;
+      while (j < input.length) {
+        if (input[j] === '\\') {
+          slashes++;
+          j++;
+        } else if (input[j] === '^' && input[j + 1] === '\\') {
+          slashes++;
+          j += 2;
+        } else {
+          break;
+        }
       }
+      if (input[j] === '^' && input[j + 1] === '"') {
+        out += '\\'.repeat(Math.floor(slashes / 2));
+        if (slashes % 2 === 1) {
+          out += '"';
+          i = j + 2;
+          continue;
+        }
+        return { ok: true, text: out, next: j + 2, expansions };
+      }
+      out += '\\'.repeat(slashes);
+      i = j;
+      continue;
+    }
+    if (ch === '^') {
       if (input[i + 1] === '"') return { ok: true, text: out, next: i + 2, expansions };
       const after = skipCaretContinuation(input, i);
       if (after !== undefined) {
@@ -108,6 +126,8 @@ function readCmdDoubleQuote(
   return { ok: false, message: 'Unclosed double quote in cURL command.' };
 }
 
+const isCommandSeparator = (ch: string): boolean => ch === '&' || ch === '|' || ch === ';';
+
 /** Splits a Windows cmd cURL command into tokens without executing or expanding variables. */
 export function tokenizeCmd(input: string): TokenizeResult {
   const tokens: string[] = [];
@@ -116,16 +136,29 @@ export function tokenizeCmd(input: string): TokenizeResult {
   let hasToken = false;
   let i = 0;
 
+  const pushCurrent = (): string | undefined => {
+    if (!hasToken) return undefined;
+    if (tokens.length >= MAX_IMPORT_ITEMS) {
+      return 'The cURL command exceeds the 20,000 token limit.';
+    }
+    tokens.push(current);
+    current = '';
+    hasToken = false;
+    return undefined;
+  };
+
   while (i < input.length) {
     const ch = input[i];
     if (isSpace(ch)) {
-      if (hasToken) {
-        tokens.push(current);
-        current = '';
-        hasToken = false;
-      }
+      const err = pushCurrent();
+      if (err) return { ok: false, message: err };
       i++;
       continue;
+    }
+    if (isCommandSeparator(ch)) {
+      const err = pushCurrent();
+      if (err) return { ok: false, message: err };
+      return { ok: true, tokens, shellExpansions, hasExtraCommands: true };
     }
     if (ch === '^') {
       const after = skipCaretContinuation(input, i);
@@ -175,6 +208,7 @@ export function tokenizeCmd(input: string): TokenizeResult {
     current += ch;
     i++;
   }
-  if (hasToken) tokens.push(current);
-  return { ok: true, tokens, shellExpansions };
+  const err = pushCurrent();
+  if (err) return { ok: false, message: err };
+  return { ok: true, tokens, shellExpansions, hasExtraCommands: false };
 }

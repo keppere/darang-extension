@@ -1,34 +1,57 @@
-import { checkByteLimit, MAX_IMPORT_DEPTH } from './bounds';
+import { checkByteLimit, MAX_IMPORT_DEPTH, MAX_IMPORT_ITEMS } from './bounds';
 import { tokenizeCmd } from './curlCmdTokenizer';
+import { isSpace, isVarChar, isVarStart } from './textHelpers';
 
 export type TokenizeResult =
-  { ok: true; tokens: string[]; shellExpansions: number } | { ok: false; message: string };
+  | { ok: true; tokens: string[]; shellExpansions: number; hasExtraCommands: boolean }
+  | { ok: false; message: string };
 
-const isSpace = (ch: string): boolean => ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n';
-const isVarStart = (ch: string): boolean =>
-  (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_';
-const isVarChar = (ch: string): boolean => isVarStart(ch) || (ch >= '0' && ch <= '9');
+type ScanResult = { ok: true; text: string; next: number } | { ok: false; message: string };
+
 const isSpecialVar = (ch: string): boolean => '*@#?$-!0123456789'.includes(ch);
+const isCommandSeparator = (ch: string): boolean => ch === '&' || ch === '|' || ch === ';';
+const CMD_CARET_ESCAPED = new Set(['&', '|', '<', '>', '%', '"', '!']);
 
 function isWindowsCmd(input: string): boolean {
   if (/^\s*curl\.exe(?:\s|$)/i.test(input)) return true;
   if (/^\s*curl\s+\^"/i.test(input)) return true;
-  // Caret before newline outside single quotes indicates cmd line continuation.
   let inSingle = false;
+  let inDouble = false;
+  let hasUnquotedCaretEscape = false;
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
-    if (ch === "'") {
-      inSingle = !inSingle;
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
       continue;
     }
-    if (inSingle) continue;
+    if (inDouble) {
+      if (ch === '\\' && i + 1 < input.length) {
+        i++;
+        continue;
+      }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < input.length) {
+      i++;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
     if (ch === '^') {
       let j = i + 1;
       while (j < input.length && (input[j] === ' ' || input[j] === '\t')) j++;
       if (input[j] === '\r' || input[j] === '\n') return true;
+      if (CMD_CARET_ESCAPED.has(input[i + 1] ?? '')) hasUnquotedCaretEscape = true;
     }
   }
-  return !input.includes("'") && !/\\\r?\n/.test(input) && /\^[&|<>%"!]/.test(input);
+  return hasUnquotedCaretEscape && !input.includes("'") && !/\\\r?\n/.test(input);
 }
 
 function readAnsiCEscape(input: string, start: number): { text: string; next: number } {
@@ -71,10 +94,7 @@ function readAnsiCEscape(input: string, start: number): { text: string; next: nu
   return { text: `\\${ch}`, next: start + 1 };
 }
 
-function readAnsiCQuote(
-  input: string,
-  start: number
-): { ok: true; text: string; next: number } | { ok: false; message: string } {
+function readAnsiCQuote(input: string, start: number): ScanResult {
   let out = '';
   let i = start;
   while (i < input.length) {
@@ -92,7 +112,7 @@ function readAnsiCQuote(
   return { ok: false, message: 'Unclosed ANSI-C quote in cURL command.' };
 }
 
-function scanCommandSub(input: string, start: number): { text: string; next: number } {
+function scanCommandSub(input: string, start: number): ScanResult {
   let depth = 1;
   let i = start + 2;
   let inSingle = false;
@@ -117,13 +137,15 @@ function scanCommandSub(input: string, start: number): { text: string; next: num
     else if (ch === '"') inDouble = true;
     else if (ch === '(') {
       depth++;
-      if (depth > MAX_IMPORT_DEPTH) break;
+      if (depth > MAX_IMPORT_DEPTH) {
+        return { ok: false, message: 'The cURL command is nested too deeply.' };
+      }
     } else if (ch === ')') {
       depth--;
     }
     i++;
   }
-  return { text: input.slice(start, i), next: i };
+  return { ok: true, text: input.slice(start, i), next: i };
 }
 
 function scanBacktick(input: string, start: number): { text: string; next: number } {
@@ -142,10 +164,7 @@ function scanBacktick(input: string, start: number): { text: string; next: numbe
   return { text: input.slice(start, i), next: i };
 }
 
-function scanDollarExpansion(
-  input: string,
-  start: number
-): { text: string; next: number } | undefined {
+function scanDollarExpansion(input: string, start: number): ScanResult | undefined {
   const next = input[start + 1];
   if (next === undefined) return undefined;
   if (next === '(') return scanCommandSub(input, start);
@@ -157,18 +176,24 @@ function scanDollarExpansion(
         i += 2;
         continue;
       }
-      if (input[i] === '{') depth++;
-      else if (input[i] === '}') depth--;
+      if (input[i] === '{') {
+        depth++;
+        if (depth > MAX_IMPORT_DEPTH) {
+          return { ok: false, message: 'The cURL command is nested too deeply.' };
+        }
+      } else if (input[i] === '}') {
+        depth--;
+      }
       i++;
     }
-    return { text: input.slice(start, i), next: i };
+    return { ok: true, text: input.slice(start, i), next: i };
   }
   if (isVarStart(next)) {
     let i = start + 2;
     while (i < input.length && isVarChar(input[i])) i++;
-    return { text: input.slice(start, i), next: i };
+    return { ok: true, text: input.slice(start, i), next: i };
   }
-  if (isSpecialVar(next)) return { text: input.slice(start, start + 2), next: start + 2 };
+  if (isSpecialVar(next)) return { ok: true, text: input.slice(start, start + 2), next: start + 2 };
   return undefined;
 }
 
@@ -204,6 +229,7 @@ function readDoubleQuote(
     if (ch === '$') {
       const sub = scanDollarExpansion(input, i);
       if (sub) {
+        if (!sub.ok) return sub;
         out += sub.text;
         i = sub.next;
         expansions++;
@@ -230,16 +256,29 @@ function tokenizePosix(input: string): TokenizeResult {
   let hasToken = false;
   let i = 0;
 
+  const pushCurrent = (): string | undefined => {
+    if (!hasToken) return undefined;
+    if (tokens.length >= MAX_IMPORT_ITEMS) {
+      return 'The cURL command exceeds the 20,000 token limit.';
+    }
+    tokens.push(current);
+    current = '';
+    hasToken = false;
+    return undefined;
+  };
+
   while (i < input.length) {
     const ch = input[i];
     if (isSpace(ch)) {
-      if (hasToken) {
-        tokens.push(current);
-        current = '';
-        hasToken = false;
-      }
+      const err = pushCurrent();
+      if (err) return { ok: false, message: err };
       i++;
       continue;
+    }
+    if (isCommandSeparator(ch)) {
+      const err = pushCurrent();
+      if (err) return { ok: false, message: err };
+      return { ok: true, tokens, shellExpansions, hasExtraCommands: true };
     }
     if (ch === '\\') {
       const next = input[i + 1];
@@ -284,6 +323,7 @@ function tokenizePosix(input: string): TokenizeResult {
     if (ch === '$') {
       const sub = scanDollarExpansion(input, i);
       if (sub) {
+        if (!sub.ok) return sub;
         hasToken = true;
         current += sub.text;
         i = sub.next;
@@ -303,8 +343,9 @@ function tokenizePosix(input: string): TokenizeResult {
     current += ch;
     i++;
   }
-  if (hasToken) tokens.push(current);
-  return { ok: true, tokens, shellExpansions };
+  const err = pushCurrent();
+  if (err) return { ok: false, message: err };
+  return { ok: true, tokens, shellExpansions, hasExtraCommands: false };
 }
 
 /** Splits a POSIX or Windows cmd cURL command into arguments without executing or expanding anything. */

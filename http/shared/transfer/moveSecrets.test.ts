@@ -103,7 +103,7 @@ describe('moveSecrets', () => {
   it('reuses the same name for identical values and allocates free names for distinct values', () => {
     const collection: HttpCollection = {
       ...emptyCollection(),
-      variables: [{ id: 'v1', name: 'bearerToken', value: 'already-a-variable' }],
+      variables: [{ id: 'v1', name: 'bearerToken', value: '{{existingRef}}' }],
       items: [
         {
           kind: 'request',

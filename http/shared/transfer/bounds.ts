@@ -64,7 +64,7 @@ export function parseBoundedJson(text: unknown): BoundedJsonResult {
   }
 }
 
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export const UNSAFE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * Iterative deep clone of a parsed JSON record that strips prototype-polluting keys.

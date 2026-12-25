@@ -9,131 +9,40 @@ import type {
 } from '@ext/http/shared/collection.types';
 import type { SecretValue } from '@ext/http/shared/environment';
 import { holdsLiteralCredential } from '@ext/http/shared/headers';
-import { hasLiteralText } from '@ext/http/shared/variables';
+import { hasLiteralText, parseTemplate } from '@ext/http/shared/variables';
+import { isCredentialName } from './credentialNames';
+import { moveBodySecrets } from './moveBodySecrets';
 import { moveUnsupportedAuthSecrets } from './moveUnsupportedAuth';
+import {
+  replaceLiteralStretches,
+  SecretAllocator,
+  secretRef,
+  toVariableName
+} from './secretAllocator';
+import { safeDecodePercent, splitUrlQueryAndFragment } from './textHelpers';
+
+export { isCredentialName as isCredentialQueryParam, toVariableName };
 
 export interface MovedCollectionSecrets {
   collection: HttpCollection;
   secrets: SecretValue[];
   disabledSecretsSkipped: number;
+  credentialsInBody: number;
 }
 
 export interface MovedRequestSecrets {
   request: HttpRequestTemplate;
   secrets: SecretValue[];
+  credentialsInBody: number;
 }
 
 export interface MoveSecretsOptions {
   secretVariableIds?: ReadonlySet<string>;
 }
 
-const CREDENTIAL_QUERY_PARAMS = new Set([
-  'apikey',
-  'xapikey',
-  'apitoken',
-  'apisecret',
-  'appsecret',
-  'accesstoken',
-  'authtoken',
-  'bearertoken',
-  'clientsecret',
-  'csrftoken',
-  'xsrftoken',
-  'idtoken',
-  'oauthtoken',
-  'passwd',
-  'password',
-  'passphrase',
-  'privatetoken',
-  'pwd',
-  'refreshtoken',
-  'secret',
-  'secretkey',
-  'sessiontoken',
-  'sharedsecret',
-  'signature',
-  'subscriptionkey',
-  'ocpapimsubscriptionkey',
-  'token',
-  'webhooksecret',
-  'xamzcredential',
-  'xamzsecuritytoken',
-  'xamzsignature',
-  'xgoogapikey',
-  'xgoogcredential',
-  'xgoogsignature',
-  'xfunctionskey',
-  'authorization'
-]);
-
-/** Matches `https://user:password@host` linearly, matching `literalSecrets.ts`. */
-const URL_PASSWORD = /^([^/?#\\]*:\/\/[^/?#\\:]*:)([^/?#\\]*)(@.*)$/;
+/** Matches `scheme://userinfo@rest` linearly, where userinfo ends at the last `@` in authority. */
+const URL_USERINFO = /^([^/?#\\]*:\/\/)([^/?#\\]+)@([\s\S]*)$/;
 const AUTH_SCHEME = /^([A-Za-z][\w-]*)(\s+)([\s\S]+)$/;
-
-export function isCredentialQueryParam(name: string): boolean {
-  const normalized = name.trim().toLowerCase().replace(/[-_]/g, '');
-  return CREDENTIAL_QUERY_PARAMS.has(normalized);
-}
-
-/** Converts an arbitrary label (header name, query key, etc.) to a safe variable identifier. */
-export function toVariableName(raw: string, fallback = 'secret'): string {
-  const parts = raw
-    .trim()
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean);
-  if (parts.length === 0) return fallback;
-  const camel = parts
-    .map((part, index) => {
-      const lower = part.toLowerCase();
-      return index === 0 ? lower : lower[0].toUpperCase() + lower.slice(1);
-    })
-    .join('');
-  // Leading digits or `$` (reserved for built-ins) are avoided by prefixing.
-  const safe = /^[A-Za-z_]/.test(camel) ? camel : `secret_${camel}`;
-  return safe.slice(0, 64);
-}
-
-class SecretAllocator {
-  private readonly reserved: Set<string>;
-  private readonly byName = new Map<string, string>();
-  private readonly byValue = new Map<string, string>();
-  readonly secrets: SecretValue[] = [];
-
-  constructor(reservedNames: Iterable<string>) {
-    this.reserved = new Set(reservedNames);
-  }
-
-  allocate(preferredName: string, value: string, preserveRawName = false): string {
-    const existing = this.byValue.get(value);
-    if (existing !== undefined) return existing;
-
-    const base = preserveRawName
-      ? sanitizeDirectName(preferredName)
-      : toVariableName(preferredName);
-    let candidate = base;
-    let suffix = 2;
-    while (
-      this.reserved.has(candidate) ||
-      (this.byName.has(candidate) && this.byName.get(candidate) !== value)
-    ) {
-      candidate = `${base}_${suffix}`;
-      suffix++;
-    }
-    this.byName.set(candidate, value);
-    this.byValue.set(value, candidate);
-    this.secrets.push({ name: candidate, value });
-    return candidate;
-  }
-}
-
-function sanitizeDirectName(raw: string): string {
-  const trimmed = raw.trim().replace(/[{} \t\r\n]/g, '');
-  if (trimmed === '' || trimmed.startsWith('$')) return toVariableName(raw);
-  return trimmed.slice(0, 100);
-}
-
-const ref = (name: string): string => `{{${name}}}`;
 
 function moveAuthSecrets(
   auth: HttpAuth | undefined,
@@ -143,29 +52,27 @@ function moveAuthSecrets(
   switch (auth.kind) {
     case 'basic':
       if (!hasLiteralText(auth.password)) return auth;
-      return { ...auth, password: ref(allocator.allocate('basicPassword', auth.password)) };
+      return {
+        ...auth,
+        password: replaceLiteralStretches(auth.password, 'basicPassword', allocator)
+      };
     case 'bearer':
       if (!hasLiteralText(auth.token)) return auth;
-      return { ...auth, token: ref(allocator.allocate('bearerToken', auth.token)) };
+      return { ...auth, token: replaceLiteralStretches(auth.token, 'bearerToken', allocator) };
     case 'api-key':
       if (!hasLiteralText(auth.value)) return auth;
       return {
         ...auth,
-        value: ref(allocator.allocate(auth.name || 'apiKey', auth.value))
+        value: replaceLiteralStretches(auth.value, auth.name || 'apiKey', allocator)
       };
     case 'oauth2':
       if (!hasLiteralText(auth.clientSecret)) return auth;
       return {
         ...auth,
-        clientSecret: ref(allocator.allocate('oauthClientSecret', auth.clientSecret))
+        clientSecret: replaceLiteralStretches(auth.clientSecret, 'oauthClientSecret', allocator)
       };
     case 'unsupported':
-      return {
-        ...auth,
-        original: moveUnsupportedAuthSecrets(auth.original, (name, value) =>
-          allocator.allocate(name, value)
-        )
-      };
+      return { ...auth, original: moveUnsupportedAuthSecrets(auth.original, allocator) };
     case 'none':
     case 'inherit':
       return auth;
@@ -182,13 +89,13 @@ function moveCookieHeaderValue(value: string, allocator: SecretAllocator): strin
       if (equals === -1) {
         if (!hasLiteralText(part)) return part;
         const lead = part.match(/^\s*/)?.[0] ?? '';
-        return `${lead}${ref(allocator.allocate('cookie', part.trim()))}`;
+        return `${lead}${replaceLiteralStretches(part.trim(), 'cookie', allocator)}`;
       }
       const keyPart = part.slice(0, equals);
       const valPart = part.slice(equals + 1);
       if (!hasLiteralText(valPart)) return part;
       const name = toVariableName(`cookie_${keyPart.trim()}`, 'cookie');
-      return `${keyPart}=${ref(allocator.allocate(name, valPart.trim()))}`;
+      return `${keyPart}=${replaceLiteralStretches(valPart.trim(), name, allocator)}`;
     })
     .join(';');
 }
@@ -206,75 +113,113 @@ function moveHeaderSecret(header: HttpField, allocator: SecretAllocator): HttpFi
       const baseName = `${scheme.toLowerCase()}Token`;
       return {
         ...header,
-        value: `${scheme}${space}${ref(allocator.allocate(baseName, credential))}`
+        value: `${scheme}${space}${replaceLiteralStretches(credential, baseName, allocator)}`
       };
     }
   }
-  return { ...header, value: ref(allocator.allocate(header.name, header.value.trim())) };
+  return {
+    ...header,
+    value: replaceLiteralStretches(header.value.trim(), header.name, allocator)
+  };
 }
 
-function safeDecode(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
+function moveUrlUserinfo(url: string, allocator: SecretAllocator): string {
+  const match = URL_USERINFO.exec(url.trim());
+  if (!match) return url;
+  const [, prefix, userinfo, rest] = match;
+  const colon = userinfo.indexOf(':');
+  if (colon !== -1) {
+    const user = userinfo.slice(0, colon);
+    const password = userinfo.slice(colon + 1);
+    if (!hasLiteralText(password)) return url;
+    const replaced = replaceLiteralStretches(password, 'urlPassword', allocator, safeDecodePercent);
+    return `${prefix}${user}:${replaced}@${rest}`;
   }
+  if (!hasLiteralText(userinfo)) return url;
+  const replaced = replaceLiteralStretches(userinfo, 'urlToken', allocator, safeDecodePercent);
+  return `${prefix}${replaced}@${rest}`;
 }
 
-function moveUrlSecrets(url: string, allocator: SecretAllocator): string {
-  let next = url;
-  const trimmed = next.trim();
-  const pwMatch = URL_PASSWORD.exec(trimmed);
-  if (pwMatch && hasLiteralText(pwMatch[2])) {
-    const secretName = allocator.allocate('urlPassword', safeDecode(pwMatch[2]));
-    next = `${pwMatch[1]}${ref(secretName)}${pwMatch[3]}`;
-  }
-
-  const queryStart = next.indexOf('?');
-  if (queryStart === -1) return next;
-  const hashStart = next.indexOf('#', queryStart);
-  const query =
-    hashStart === -1 ? next.slice(queryStart + 1) : next.slice(queryStart + 1, hashStart);
-  const tail = hashStart === -1 ? '' : next.slice(hashStart);
-  const updatedQuery = query
+function moveKvPairs(pairsText: string, allocator: SecretAllocator): string {
+  return pairsText
     .split('&')
     .map(pair => {
       const eq = pair.indexOf('=');
       if (eq === -1) return pair;
       const key = pair.slice(0, eq);
       const val = pair.slice(eq + 1);
-      if (!isCredentialQueryParam(safeDecode(key)) || !hasLiteralText(val)) return pair;
-      const secretName = allocator.allocate(safeDecode(key), safeDecode(val));
-      return `${key}=${ref(secretName)}`;
+      const decodedKey = safeDecodePercent(key);
+      const decodedVal = safeDecodePercent(val);
+      if (!isCredentialName(decodedKey, decodedVal) || !hasLiteralText(val)) return pair;
+      const replaced = replaceLiteralStretches(val, decodedKey, allocator, safeDecodePercent);
+      return `${key}=${replaced}`;
     })
     .join('&');
-  return `${next.slice(0, queryStart + 1)}${updatedQuery}${tail}`;
+}
+
+function moveFragmentSecrets(fragment: string, allocator: SecretAllocator): string {
+  if (fragment.length <= 1 || !fragment.includes('=')) return fragment;
+  const body = fragment.slice(1);
+  const qIdx = body.indexOf('?');
+  const eqIdx = body.indexOf('=');
+  if (qIdx !== -1 && (eqIdx === -1 || qIdx < eqIdx)) {
+    return `#${body.slice(0, qIdx + 1)}${moveKvPairs(body.slice(qIdx + 1), allocator)}`;
+  }
+  return `#${moveKvPairs(body, allocator)}`;
+}
+
+function moveUrlSecrets(url: string, allocator: SecretAllocator): string {
+  const withUserinfo = moveUrlUserinfo(url, allocator);
+  const { beforeQuery, query, fragment } = splitUrlQueryAndFragment(withUserinfo);
+  const nextQuery = query !== undefined ? `?${moveKvPairs(query, allocator)}` : '';
+  const nextFragment = moveFragmentSecrets(fragment, allocator);
+  return `${beforeQuery}${nextQuery}${nextFragment}`;
 }
 
 function moveParamSecret(param: HttpField, allocator: SecretAllocator): HttpField {
-  if (!isCredentialQueryParam(param.name) || !hasLiteralText(param.value)) return param;
-  return { ...param, value: ref(allocator.allocate(param.name, param.value)) };
+  if (!isCredentialName(param.name, param.value) || !hasLiteralText(param.value)) return param;
+  return { ...param, value: replaceLiteralStretches(param.value, param.name, allocator) };
 }
 
 function moveRequestWithAllocator(
   request: HttpRequestTemplate,
   allocator: SecretAllocator
-): HttpRequestTemplate {
+): { request: HttpRequestTemplate; credentialsInBody: number } {
+  const movedBody = moveBodySecrets(request.body, allocator);
   return {
-    ...request,
-    url: moveUrlSecrets(request.url, allocator),
-    params: request.params.map(param => moveParamSecret(param, allocator)),
-    headers: request.headers.map(header => moveHeaderSecret(header, allocator)),
-    auth: moveAuthSecrets(request.auth, allocator)
+    request: {
+      ...request,
+      url: moveUrlSecrets(request.url, allocator),
+      params: request.params.map(param => moveParamSecret(param, allocator)),
+      headers: request.headers.map(header => moveHeaderSecret(header, allocator)),
+      ...(movedBody.body !== undefined ? { body: movedBody.body } : {}),
+      auth: moveAuthSecrets(request.auth, allocator)
+    },
+    credentialsInBody: movedBody.credentialsInBody
   };
 }
 
-function isVariableMarkedSecret(
+function isVariableSecret(
   variable: HttpVariable,
   secretVariableIds?: ReadonlySet<string>
 ): boolean {
   if (secretVariableIds?.has(variable.id)) return true;
-  return isRecord(variable) && variable.type === 'secret';
+  if (isRecord(variable) && variable.type === 'secret') return true;
+  return isCredentialName(variable.name, variable.value);
+}
+
+function hasTemplateVariable(value: string): boolean {
+  return parseTemplate(value).some(part => part.kind === 'variable');
+}
+
+function stripSecretType(variable: HttpVariable, value: string): HttpVariable {
+  return {
+    id: variable.id,
+    name: variable.name,
+    value,
+    ...(variable.enabled === false ? { enabled: false } : {}),
+    ...(variable.description !== undefined ? { description: variable.description } : {})
+  };
 }
 
 function moveVariableSecrets(
@@ -285,18 +230,12 @@ function moveVariableSecrets(
   const kept: HttpVariable[] = [];
   let disabledSecretsSkipped = 0;
   for (const variable of variables) {
-    if (!isVariableMarkedSecret(variable, secretVariableIds)) {
+    if (!isVariableSecret(variable, secretVariableIds)) {
       kept.push(variable);
       continue;
     }
     if (!hasLiteralText(variable.value)) {
-      kept.push({
-        id: variable.id,
-        name: variable.name,
-        value: variable.value,
-        ...(variable.enabled === false ? { enabled: false } : {}),
-        ...(variable.description !== undefined ? { description: variable.description } : {})
-      });
+      kept.push(stripSecretType(variable, variable.value));
       continue;
     }
     // Disabled secret variables are dropped so their literal values are never stored in plain text.
@@ -304,14 +243,20 @@ function moveVariableSecrets(
       disabledSecretsSkipped++;
       continue;
     }
+    if (hasTemplateVariable(variable.value)) {
+      const replaced = replaceLiteralStretches(
+        variable.value,
+        variable.name,
+        allocator,
+        undefined,
+        true
+      );
+      kept.push(stripSecretType(variable, replaced));
+      continue;
+    }
     const allocated = allocator.allocate(variable.name, variable.value, true);
     if (allocated !== variable.name.trim()) {
-      kept.push({
-        id: variable.id,
-        name: variable.name,
-        value: ref(allocated),
-        ...(variable.description !== undefined ? { description: variable.description } : {})
-      });
+      kept.push(stripSecretType(variable, secretRef(allocated)));
     }
   }
   return { variables: kept, disabledSecretsSkipped };
@@ -320,8 +265,12 @@ function moveVariableSecrets(
 /** Moves literal credentials out of a single request into environment secrets. */
 export function moveRequestSecrets(request: HttpRequestTemplate): MovedRequestSecrets {
   const allocator = new SecretAllocator([]);
-  const cleaned = moveRequestWithAllocator(request, allocator);
-  return { request: cleaned, secrets: allocator.secrets };
+  const moved = moveRequestWithAllocator(request, allocator);
+  return {
+    request: moved.request,
+    secrets: allocator.secrets,
+    credentialsInBody: moved.credentialsInBody
+  };
 }
 
 /** Moves literal credentials out of an imported collection and replaces them with `{{name}}`. */
@@ -330,10 +279,13 @@ export function moveSecrets(
   options?: MoveSecretsOptions
 ): MovedCollectionSecrets {
   const secretVariableIds = options?.secretVariableIds;
+  // Reserve plain variable names and mixed-value secret variable names so new secrets never shadow them.
   const reservedNames = collection.variables
     .filter(
       variable =>
-        !isVariableMarkedSecret(variable, secretVariableIds) || !hasLiteralText(variable.value)
+        !isVariableSecret(variable, secretVariableIds) ||
+        !hasLiteralText(variable.value) ||
+        (variable.enabled !== false && hasTemplateVariable(variable.value))
     )
     .map(variable => variable.name.trim())
     .filter(Boolean);
@@ -345,12 +297,16 @@ export function moveSecrets(
     allocator
   );
   const auth = moveAuthSecrets(collection.auth, allocator);
+  let credentialsInBody = 0;
   const items: HttpItem[] = collection.items.map(item => {
     switch (item.kind) {
       case 'folder':
         return { ...item, auth: moveAuthSecrets(item.auth, allocator) };
-      case 'request':
-        return { ...item, request: moveRequestWithAllocator(item.request, allocator) };
+      case 'request': {
+        const moved = moveRequestWithAllocator(item.request, allocator);
+        credentialsInBody += moved.credentialsInBody;
+        return { ...item, request: moved.request };
+      }
       case 'unsupported':
         return item;
       default:
@@ -361,6 +317,7 @@ export function moveSecrets(
   return {
     collection: { ...collection, variables, auth, items },
     secrets: allocator.secrets,
-    disabledSecretsSkipped
+    disabledSecretsSkipped,
+    credentialsInBody
   };
 }

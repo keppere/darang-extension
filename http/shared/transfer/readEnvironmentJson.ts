@@ -1,31 +1,47 @@
 import { isRecord } from '@shared/utils/guards';
 import type { HttpVariable } from '@ext/http/shared/collection.types';
 import type { SecretValue } from '@ext/http/shared/environment';
+import { hasLiteralText } from '@ext/http/shared/variables';
 import { MAX_IMPORT_ITEMS, parseBoundedJson } from './bounds';
+import { isCredentialName } from './credentialNames';
 import type { EnvironmentImportResult, ImportNote } from './importResult';
+import { sanitizeDirectName } from './secretAllocator';
+import { readDescription, readScalarText } from './textHelpers';
 
-const readText = (value: unknown): string => {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return '';
-};
+interface EnvSecretAllocator {
+  byName: Map<string, string>;
+  byBaseAndValue: Map<string, Map<string, string>>;
+  nextSuffix: Map<string, number>;
+}
 
-function allocateSecretName(
+function allocateEnvSecret(
   desired: string,
   value: string,
-  byName: Map<string, string>
-): string | undefined {
-  const base = desired.trim() || 'secret';
-  if (byName.get(base) === value) return undefined;
+  state: EnvSecretAllocator
+): { name: string; renamedFrom?: string } | undefined {
+  const base = sanitizeDirectName(desired);
+  let valueMap = state.byBaseAndValue.get(base);
+  if (valueMap?.has(value)) return undefined;
+
   let candidate = base;
-  let suffix = 2;
-  while (byName.has(candidate) && byName.get(candidate) !== value) {
+  if (state.byName.has(candidate) && state.byName.get(candidate) !== value) {
+    let suffix = state.nextSuffix.get(base) ?? 2;
     candidate = `${base}_${suffix}`;
-    suffix++;
+    while (state.byName.has(candidate) && state.byName.get(candidate) !== value) {
+      suffix++;
+      candidate = `${base}_${suffix}`;
+    }
+    state.nextSuffix.set(base, suffix + 1);
   }
-  if (byName.get(candidate) === value) return undefined;
-  byName.set(candidate, value);
-  return candidate;
+  if (state.byName.get(candidate) === value) return undefined;
+
+  state.byName.set(candidate, value);
+  if (!valueMap) {
+    valueMap = new Map();
+    state.byBaseAndValue.set(base, valueMap);
+  }
+  valueMap.set(value, candidate);
+  return candidate === base ? { name: candidate } : { name: candidate, renamedFrom: base };
 }
 
 /** Reads an environment JSON file (`name`, `values`) into Darang variables and secrets. */
@@ -46,31 +62,39 @@ export function readEnvironmentJson(text: unknown): EnvironmentImportResult {
       : 'Imported environment';
   const variables: HttpVariable[] = [];
   const secrets: SecretValue[] = [];
-  const secretsByName = new Map<string, string>();
+  const notes: ImportNote[] = [];
+  const allocator: EnvSecretAllocator = {
+    byName: new Map(),
+    byBaseAndValue: new Map(),
+    nextSuffix: new Map()
+  };
   let disabledSecretsSkipped = 0;
   let nextId = 1;
 
   for (const entry of root.values) {
     if (!isRecord(entry)) continue;
-    const key = readText(entry.key ?? entry.name);
-    const value = readText(entry.value);
+    const key = readScalarText(entry.key ?? entry.name);
+    const value = readScalarText(entry.value);
     const isDisabled = entry.enabled === false;
-    const isSecret = entry.type === 'secret';
+    const isSecret =
+      entry.type === 'secret' || (isCredentialName(key, value) && hasLiteralText(value));
 
     if (isSecret) {
       if (isDisabled) {
         disabledSecretsSkipped++;
         continue;
       }
-      const secretName = allocateSecretName(key, value, secretsByName);
-      if (secretName !== undefined) secrets.push({ name: secretName, value });
+      const allocated = allocateEnvSecret(key, value, allocator);
+      if (allocated) {
+        secrets.push({ name: allocated.name, value });
+        if (allocated.renamedFrom !== undefined) {
+          notes.push({ kind: 'secret-renamed', from: allocated.renamedFrom, to: allocated.name });
+        }
+      }
       continue;
     }
 
-    const description =
-      typeof entry.description === 'string' && entry.description !== ''
-        ? entry.description
-        : undefined;
+    const description = readDescription(entry.description);
     variables.push({
       id: `var_${nextId++}`,
       name: key,
@@ -80,7 +104,6 @@ export function readEnvironmentJson(text: unknown): EnvironmentImportResult {
     });
   }
 
-  const notes: ImportNote[] = [];
   if (disabledSecretsSkipped > 0) {
     notes.push({ kind: 'disabled-secrets-skipped', count: disabledSecretsSkipped });
   }

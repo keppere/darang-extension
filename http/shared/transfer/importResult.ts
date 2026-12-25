@@ -21,12 +21,28 @@ export type ImportNote =
   | { kind: 'file-path-cleared'; count: number }
   | { kind: 'connection-option'; name: string }
   | { kind: 'unknown-option'; name: string }
+  | { kind: 'invalid-option-value'; name: string }
   | { kind: 'unsupported-auth'; name: string; count?: number }
   | { kind: 'unsupported-body'; name: string; count?: number }
   | { kind: 'scripts-kept'; count: number }
   | { kind: 'examples-omitted'; count: number }
   | { kind: 'graphql-converted'; count: number }
-  | { kind: 'disabled-secrets-skipped'; count: number };
+  | { kind: 'disabled-secrets-skipped'; count: number }
+  | { kind: 'credentials-in-body'; count: number }
+  | { kind: 'secret-renamed'; from: string; to: string }
+  | { kind: 'only-first-command' }
+  | { kind: 'data-dropped'; count: number };
+
+export type ExportNote =
+  | { kind: 'oauth2-omitted' }
+  | { kind: 'unsupported-auth-omitted' }
+  | { kind: 'unsupported-body-omitted' }
+  | { kind: 'basic-username-colon' }
+  | { kind: 'multipart-part-name-equals'; name: string }
+  | { kind: 'content-type-dropped'; name: string }
+  | { kind: 'header-dropped'; name: string }
+  | { kind: 'unsupported-items-skipped'; count: number }
+  | { kind: 'folders-flattened'; count: number };
 
 export type CollectionImportResult =
   | { ok: true; collection: HttpCollection; secrets: SecretValue[]; notes: ImportNote[] }
@@ -41,6 +57,14 @@ export type EnvironmentImportResult =
   | { ok: false; message: string };
 
 export type ImportResult = CollectionImportResult | RequestImportResult | EnvironmentImportResult;
+
+export type CurlExportResult =
+  { ok: true; command: string; notes: ExportNote[] } | { ok: false; message: string };
+
+export interface CollectionExportResult {
+  json: string;
+  notes: ExportNote[];
+}
 
 function plural(count: number, singular: string, pluralWord: string): string {
   return count === 1 ? `1 ${singular}` : `${count} ${pluralWord}`;
@@ -59,6 +83,8 @@ export function importNoteText(note: ImportNote): string {
       return `Skipped connection option ${note.name}; configure connection settings on the environment instead.`;
     case 'unknown-option':
       return `Skipped unrecognized option ${note.name}.`;
+    case 'invalid-option-value':
+      return `Ignored invalid value for option ${note.name}.`;
     case 'unsupported-auth':
       return note.count && note.count > 1
         ? `Kept ${note.count} unsupported "${note.name}" sign-in entries as-is.`
@@ -75,6 +101,40 @@ export function importNoteText(note: ImportNote): string {
       return `Converted ${plural(note.count, 'GraphQL body', 'GraphQL bodies')} to JSON.`;
     case 'disabled-secrets-skipped':
       return `Skipped ${plural(note.count, 'disabled secret', 'disabled secrets')}.`;
+    case 'credentials-in-body':
+      return `Left ${plural(note.count, 'credential', 'credentials')} in a request body that could not be edited safely; replace ${note.count === 1 ? 'it' : 'them'} with variable references before sharing.`;
+    case 'secret-renamed':
+      return `Renamed duplicate secret "${note.from}" to "${note.to}" because its value differed.`;
+    case 'only-first-command':
+      return 'Imported only the first command and ignored everything after the command separator.';
+    case 'data-dropped':
+      return `Dropped ${plural(note.count, 'extra data option', 'extra data options')} that could not be combined with a file or multipart body.`;
+    default:
+      return note satisfies never;
+  }
+}
+
+/** Turns a structured export note into a plain-language sentence for the user. */
+export function exportNoteText(note: ExportNote): string {
+  switch (note.kind) {
+    case 'oauth2-omitted':
+      return 'Omitted OAuth 2.0 sign-in because a cURL command cannot perform an OAuth 2.0 flow.';
+    case 'unsupported-auth-omitted':
+      return 'Omitted unsupported sign-in settings from the exported command.';
+    case 'unsupported-body-omitted':
+      return 'Omitted an unsupported request body from the exported command.';
+    case 'basic-username-colon':
+      return 'Omitted Basic authentication because cURL cannot represent a username containing a colon.';
+    case 'multipart-part-name-equals':
+      return `Multipart part "${note.name}" contains "=" and cannot be represented faithfully in cURL.`;
+    case 'content-type-dropped':
+      return `Dropped content type for "${note.name}" because it cannot be represented safely in cURL.`;
+    case 'header-dropped':
+      return `Dropped header "${note.name}" because its name is not a valid HTTP header token.`;
+    case 'unsupported-items-skipped':
+      return `Skipped ${plural(note.count, 'unsupported item', 'unsupported items')} during export.`;
+    case 'folders-flattened':
+      return `Flattened ${plural(note.count, 'deeply nested folder', 'deeply nested folders')} at the maximum nesting depth.`;
     default:
       return note satisfies never;
   }

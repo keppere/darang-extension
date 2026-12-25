@@ -11,6 +11,7 @@ import type {
   HttpRequestTemplate
 } from '@ext/http/shared/collection.types';
 import { COLLECTION_TYPE, COLLECTION_VERSION } from '@ext/http/shared/collectionDocument';
+import { MAX_IMPORT_DEPTH } from './bounds';
 import {
   readCollectionJson,
   type ImportedCollection,
@@ -271,7 +272,7 @@ function makeCases(): Array<{ label: string; collection: HttpCollection }> {
 describe('writeCollectionJson round-trip', () => {
   for (const { label, collection } of makeCases()) {
     it(`round-trips cleanly: ${label}`, () => {
-      const exported = writeCollectionJson(collection, label);
+      const { json: exported } = writeCollectionJson(collection, label);
       const reimported = readCollectionJson(exported);
       expect(reimported.ok).toBe(true);
       if (!reimported.ok) return;
@@ -328,7 +329,7 @@ describe('writeCollectionJson round-trip', () => {
           }
         ]
       };
-      const reimported = readCollectionJson(writeCollectionJson(collection));
+      const reimported = readCollectionJson(writeCollectionJson(collection).json);
       expect(reimported.ok).toBe(true);
       if (!reimported.ok) return;
       expect(reimported.secrets).toEqual([]);
@@ -357,8 +358,95 @@ describe('writeCollectionJson round-trip', () => {
         }
       ]
     };
-    const json = writeCollectionJson(collection);
+    const { json } = writeCollectionJson(collection);
     expect(json).toContain('{{apiToken}}');
     expect(json).not.toContain('/home/user/private.key');
+  });
+
+  it('percent-encodes exported query params while preserving {{refs}}, places query before #, and keeps inline query when all params disabled', () => {
+    const collection: HttpCollection = {
+      type: COLLECTION_TYPE,
+      version: COLLECTION_VERSION,
+      variables: [],
+      items: [
+        {
+          kind: 'request',
+          id: 'r1',
+          name: 'Encoded + fragment',
+          request: {
+            method: 'GET',
+            url: 'https://api.example.com/search#top',
+            params: [
+              { id: 'p1', name: 'q name', value: 'a&b {{var}}' },
+              { id: 'p2', name: 'off', value: '1', enabled: false }
+            ],
+            headers: [],
+            auth: { kind: 'inherit' }
+          }
+        },
+        {
+          kind: 'request',
+          id: 'r2',
+          name: 'Inline query + disabled params',
+          request: {
+            method: 'GET',
+            url: 'https://api.example.com/items?inline=1#sec',
+            params: [{ id: 'p3', name: 'draft', value: 'true', enabled: false }],
+            headers: [],
+            auth: { kind: 'inherit' }
+          }
+        }
+      ]
+    };
+
+    const { json } = writeCollectionJson(collection);
+    const parsed = JSON.parse(json) as {
+      item: Array<{ request: { url: { raw: string } } }>;
+    };
+    expect(parsed.item[0].request.url.raw).toBe(
+      'https://api.example.com/search?q%20name=a%26b%20{{var}}#top'
+    );
+    expect(parsed.item[1].request.url.raw).toBe('https://api.example.com/items?inline=1#sec');
+
+    const reimported = readCollectionJson(json);
+    expect(reimported.ok).toBe(true);
+    if (!reimported.ok) return;
+    expect(normalizeCollection(reimported.collection)).toEqual(normalizeCollection(collection));
+  });
+
+  it('cuts only the edge closing a folder cycle, flattens folders beyond MAX_IMPORT_DEPTH, and notes skipped unsupported items', () => {
+    const cyclic: HttpCollection = {
+      type: COLLECTION_TYPE,
+      version: COLLECTION_VERSION,
+      variables: [],
+      items: [
+        { kind: 'folder', id: 'a', parentId: 'b', name: 'A' },
+        { kind: 'folder', id: 'b', parentId: 'a', name: 'B' },
+        { kind: 'unsupported', id: 'u1', name: 'Future', original: { kind: 'future' } }
+      ]
+    };
+    const cyclicOut = writeCollectionJson(cyclic);
+    const cyclicDoc = JSON.parse(cyclicOut.json) as {
+      item: Array<{ name: string; item: Array<{ name: string }> }>;
+    };
+    expect(cyclicDoc.item).toHaveLength(1);
+    expect(cyclicDoc.item[0].name).toBe('B');
+    expect(cyclicDoc.item[0].item.map(c => c.name)).toEqual(['A']);
+    expect(cyclicOut.notes).toContainEqual({ kind: 'unsupported-items-skipped', count: 1 });
+
+    const deepItems: HttpItem[] = Array.from({ length: MAX_IMPORT_DEPTH + 15 }, (_, idx) => ({
+      kind: 'folder',
+      id: `f${idx + 1}`,
+      ...(idx > 0 ? { parentId: `f${idx}` } : {}),
+      name: `F${idx + 1}`
+    }));
+    const deepOut = writeCollectionJson({
+      type: COLLECTION_TYPE,
+      version: COLLECTION_VERSION,
+      variables: [],
+      items: deepItems
+    });
+    expect(deepOut.notes).toContainEqual({ kind: 'folders-flattened', count: 15 });
+    expect(() => JSON.parse(deepOut.json)).not.toThrow();
   });
 });

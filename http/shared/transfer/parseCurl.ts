@@ -1,196 +1,23 @@
-import type {
-  HttpAuth,
-  HttpField,
-  HttpPart,
-  HttpRequestSettings,
-  HttpRequestTemplate
-} from '@ext/http/shared/collection.types';
-import {
-  buildCurlBody,
-  dataEntriesToFields,
-  parseCurlFormPart,
-  splitUrlQuery,
-  type DataEntry
-} from './curlBody';
+import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import { applyCurlValueOption, makeCurlId, type ParsedCurlState } from './curlApplyOption';
+import { buildCurlBody, dataEntriesToFields, parseUrlQueryEntry, splitUrlQuery } from './curlBody';
 import {
   isExpandOption,
   LONG_CONNECTION_FLAGS,
   LONG_CONNECTION_VALUE_OPTIONS,
   LONG_NOOP_FLAGS,
   LONG_SKIP_VALUE_OPTIONS,
+  LONG_UNSUPPORTED_AUTH_FLAGS,
   LONG_VALUE_OPTIONS,
   SHORT_NOOP_FLAGS,
-  SHORT_SKIP_VALUE_OPTIONS,
   SHORT_VALUE_OPTIONS
 } from './curlOptions';
 import { tokenizeCurl } from './curlTokenizer';
-import type { ImportNote, RequestImportResult } from './importResult';
+import type { RequestImportResult } from './importResult';
 import { moveRequestSecrets } from './moveSecrets';
 
-interface ParsedState {
-  explicitMethod?: string;
-  useGet: boolean;
-  useHead: boolean;
-  url?: string;
-  headers: HttpField[];
-  data: DataEntry[];
-  parts: HttpPart[];
-  auth?: HttpAuth;
-  settings: HttpRequestSettings;
-  notes: ImportNote[];
-  filePathsCleared: number;
-  nextId: number;
-}
-
-const makeId = (state: ParsedState, prefix: string): string => `${prefix}_${state.nextId++}`;
-
-function addHeader(state: ParsedState, raw: string): void {
-  const colon = raw.indexOf(':');
-  if (colon !== -1) {
-    const name = raw.slice(0, colon).trim();
-    if (name === '') return;
-    state.headers.push({ id: makeId(state, 'hdr'), name, value: raw.slice(colon + 1).trimStart() });
-    return;
-  }
-  const semi = raw.indexOf(';');
-  if (semi !== -1) {
-    const name = raw.slice(0, semi).trim();
-    if (name !== '') state.headers.push({ id: makeId(state, 'hdr'), name, value: '' });
-  }
-}
-
-function addCookie(state: ParsedState, value: string): void {
-  if (!value.includes('=')) {
-    // `-b filename` reads a cookie file in cURL; never treat pasted paths as readable files.
-    state.filePathsCleared++;
-    return;
-  }
-  const existing = state.headers.find(h => h.name.toLowerCase() === 'cookie');
-  if (existing) {
-    existing.value = existing.value ? `${existing.value}; ${value}` : value;
-  } else {
-    state.headers.push({ id: makeId(state, 'hdr'), name: 'Cookie', value });
-  }
-}
-
-function applySpecialOption(state: ParsedState, opt: string, value: string): void {
-  switch (opt) {
-    case '-r':
-    case '--range': {
-      const range = value.trim();
-      if (range !== '') {
-        state.headers.push({
-          id: makeId(state, 'hdr'),
-          name: 'Range',
-          value: /^bytes=/i.test(range) ? range : `bytes=${range}`
-        });
-      }
-      return;
-    }
-    case '-T':
-    case '--upload-file':
-    case '-K':
-    case '--config':
-      state.filePathsCleared++;
-      return;
-    case '--aws-sigv4':
-      state.notes.push({ kind: 'unsupported-auth', name: 'aws-sigv4' });
-      return;
-    default:
-      if (LONG_CONNECTION_VALUE_OPTIONS.has(opt) || opt === '-x' || opt === '-U' || opt === '-E') {
-        state.notes.push({ kind: 'connection-option', name: opt });
-      } else if (
-        SHORT_SKIP_VALUE_OPTIONS.has(opt) ||
-        LONG_SKIP_VALUE_OPTIONS.has(opt) ||
-        isExpandOption(opt)
-      ) {
-        state.notes.push({ kind: 'unknown-option', name: opt });
-      }
-  }
-}
-
-function applyValueOption(state: ParsedState, opt: string, value: string): void {
-  switch (opt) {
-    case '-X':
-    case '--request':
-      state.explicitMethod = value.trim();
-      return;
-    case '-H':
-    case '--header':
-      addHeader(state, value);
-      return;
-    case '-d':
-    case '--data':
-    case '--data-ascii':
-      state.data.push({ kind: 'data', value });
-      return;
-    case '--data-raw':
-      state.data.push({ kind: 'raw', value });
-      return;
-    case '--data-binary':
-      state.data.push({ kind: 'binary', value });
-      return;
-    case '--data-urlencode':
-      state.data.push({ kind: 'urlencode', value });
-      return;
-    case '--json':
-      state.data.push({ kind: 'json', value });
-      return;
-    case '-F':
-    case '--form':
-    case '--form-string': {
-      const counters = {
-        filePathsCleared: state.filePathsCleared,
-        nextId: () => makeId(state, 'part')
-      };
-      const part = parseCurlFormPart(value, opt === '--form-string', counters);
-      state.filePathsCleared = counters.filePathsCleared;
-      if (part) state.parts.push(part);
-      return;
-    }
-    case '-u':
-    case '--user': {
-      const colon = value.indexOf(':');
-      state.auth = {
-        kind: 'basic',
-        username: colon === -1 ? value : value.slice(0, colon),
-        password: colon === -1 ? '' : value.slice(colon + 1)
-      };
-      return;
-    }
-    case '--oauth2-bearer':
-      state.auth = { kind: 'bearer', token: value };
-      return;
-    case '-b':
-    case '--cookie':
-      addCookie(state, value);
-      return;
-    case '-A':
-    case '--user-agent':
-      state.headers.push({ id: makeId(state, 'hdr'), name: 'User-Agent', value });
-      return;
-    case '-e':
-    case '--referer':
-      state.headers.push({ id: makeId(state, 'hdr'), name: 'Referer', value });
-      return;
-    case '-m':
-    case '--max-time': {
-      const seconds = Number(value);
-      if (Number.isFinite(seconds) && seconds >= 0) {
-        state.settings.timeoutMs = Math.round(seconds * 1000);
-      }
-      return;
-    }
-    case '--url':
-      state.url = value;
-      return;
-    default:
-      applySpecialOption(state, opt, value);
-  }
-}
-
 function handleLongOption(
-  state: ParsedState,
+  state: ParsedCurlState,
   token: string,
   tokens: readonly string[],
   index: number
@@ -207,8 +34,13 @@ function handleLongOption(
     state.useHead = true;
     return index + 1;
   }
-  if (name === '--location') {
+  if (name === '--location' || name === '--follow') {
     state.settings.followRedirects = true;
+    return index + 1;
+  }
+  if (Object.hasOwn(LONG_UNSUPPORTED_AUTH_FLAGS, name)) {
+    state.hasUnsupportedAuth = true;
+    state.notes.push({ kind: 'unsupported-auth', name: LONG_UNSUPPORTED_AUTH_FLAGS[name] });
     return index + 1;
   }
   if (LONG_NOOP_FLAGS.has(name)) return index + 1;
@@ -223,11 +55,11 @@ function handleLongOption(
     isExpandOption(name)
   ) {
     if (inlineVal !== undefined) {
-      applyValueOption(state, name, inlineVal);
+      applyCurlValueOption(state, name, inlineVal);
       return index + 1;
     }
     if (index + 1 < tokens.length) {
-      applyValueOption(state, name, tokens[index + 1]);
+      applyCurlValueOption(state, name, tokens[index + 1]);
       return index + 2;
     }
     return index + 1;
@@ -238,21 +70,25 @@ function handleLongOption(
 }
 
 function handleShortCluster(
-  state: ParsedState,
+  state: ParsedCurlState,
   token: string,
   tokens: readonly string[],
   index: number
 ): number {
   for (let pos = 1; pos < token.length; pos++) {
     const flag = token[pos];
+    if (flag === ':') {
+      state.onlyFirstCommand = true;
+      return tokens.length;
+    }
     if (SHORT_VALUE_OPTIONS.has(flag)) {
       const attached = token.slice(pos + 1);
       if (attached.length > 0) {
-        applyValueOption(state, `-${flag}`, attached);
+        applyCurlValueOption(state, `-${flag}`, attached);
         return index + 1;
       }
       if (index + 1 < tokens.length) {
-        applyValueOption(state, `-${flag}`, tokens[index + 1]);
+        applyCurlValueOption(state, `-${flag}`, tokens[index + 1]);
         return index + 2;
       }
       return index + 1;
@@ -268,7 +104,7 @@ function handleShortCluster(
   return index + 1;
 }
 
-function consumeTokens(tokens: readonly string[], state: ParsedState): void {
+function consumeTokens(tokens: readonly string[], state: ParsedCurlState): void {
   let positionalOnly = false;
   let i = 1;
   while (i < tokens.length) {
@@ -277,6 +113,10 @@ function consumeTokens(tokens: readonly string[], state: ParsedState): void {
       if (state.url === undefined) state.url = token;
       i++;
       continue;
+    }
+    if (token === '--next' || token === '-:') {
+      state.onlyFirstCommand = true;
+      break;
     }
     if (token === '--') {
       positionalOnly = true;
@@ -300,7 +140,7 @@ function consumeTokens(tokens: readonly string[], state: ParsedState): void {
 export function parseCurl(input: unknown): RequestImportResult {
   const tokenized = tokenizeCurl(input);
   if (!tokenized.ok) return tokenized;
-  const { tokens, shellExpansions } = tokenized;
+  const { tokens, shellExpansions, hasExtraCommands } = tokenized;
   if (tokens.length === 0) return { ok: false, message: 'The cURL command is empty.' };
 
   const command = tokens[0].toLowerCase();
@@ -308,9 +148,13 @@ export function parseCurl(input: unknown): RequestImportResult {
     return { ok: false, message: 'Input must start with a curl command.' };
   }
 
-  const state: ParsedState = {
+  const state: ParsedCurlState = {
     useGet: false,
     useHead: false,
+    hasUploadFile: false,
+    hasUnsupportedAuth: false,
+    onlyFirstCommand: hasExtraCommands,
+    urlQueries: [],
     headers: [],
     data: [],
     parts: [],
@@ -323,19 +167,44 @@ export function parseCurl(input: unknown): RequestImportResult {
 
   if (!state.url) return { ok: false, message: 'No URL was found in the cURL command.' };
 
-  const { url, params } = splitUrlQuery(state.url, prefix => makeId(state, prefix));
+  const { url, params } = splitUrlQuery(state.url, prefix => makeCurlId(state, prefix));
   const bodyCounters = {
     filePathsCleared: state.filePathsCleared,
-    nextId: () => makeId(state, 'field')
+    nextId: () => makeCurlId(state, 'field')
   };
+  const queryCounters = {
+    filePathsCleared: bodyCounters.filePathsCleared,
+    nextId: () => makeCurlId(state, 'param')
+  };
+  for (const rawQuery of state.urlQueries) {
+    const field = parseUrlQueryEntry(rawQuery, queryCounters);
+    if (field) params.push(field);
+  }
+  bodyCounters.filePathsCleared = queryCounters.filePathsCleared;
   if (state.useGet && state.data.length > 0) {
     params.push(...dataEntriesToFields(state.data, bodyCounters));
   }
-  const body = buildCurlBody(state.useGet, state.parts, state.data, state.headers, bodyCounters);
+  const { body, dataDropped } = buildCurlBody(
+    state.useGet,
+    state.parts,
+    state.data,
+    state.headers,
+    bodyCounters
+  );
   state.filePathsCleared = bodyCounters.filePathsCleared;
 
   const method =
-    state.explicitMethod || (state.useHead ? 'HEAD' : state.useGet ? 'GET' : body ? 'POST' : 'GET');
+    state.explicitMethod ||
+    (state.useHead
+      ? 'HEAD'
+      : state.useGet
+        ? 'GET'
+        : state.hasUploadFile
+          ? 'PUT'
+          : body
+            ? 'POST'
+            : 'GET');
+  const auth = state.hasUnsupportedAuth && state.auth?.kind === 'basic' ? undefined : state.auth;
   const hasSettings =
     state.settings.timeoutMs !== undefined || state.settings.followRedirects !== undefined;
 
@@ -345,16 +214,19 @@ export function parseCurl(input: unknown): RequestImportResult {
     params,
     headers: state.headers,
     ...(body ? { body } : {}),
-    ...(state.auth ? { auth: state.auth } : {}),
+    ...(auth ? { auth } : {}),
     ...(hasSettings ? { settings: state.settings } : {})
   };
 
-  const { request, secrets } = moveRequestSecrets(rawRequest);
+  const { request, secrets, credentialsInBody } = moveRequestSecrets(rawRequest);
   const notes = [...state.notes];
+  if (state.onlyFirstCommand) notes.push({ kind: 'only-first-command' });
   if (shellExpansions > 0) notes.push({ kind: 'shell-expansion', count: shellExpansions });
   if (state.filePathsCleared > 0) {
     notes.push({ kind: 'file-path-cleared', count: state.filePathsCleared });
   }
+  if (dataDropped > 0) notes.push({ kind: 'data-dropped', count: dataDropped });
+  if (credentialsInBody > 0) notes.push({ kind: 'credentials-in-body', count: credentialsInBody });
   if (secrets.length > 0) notes.push({ kind: 'secrets-moved', count: secrets.length });
 
   return { ok: true, request, secrets, notes };

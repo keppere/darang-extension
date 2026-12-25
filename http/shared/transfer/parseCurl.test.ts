@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findLiteralSecrets } from '@ext/http/shared/literalSecrets';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
-import { MAX_IMPORT_BYTES } from './bounds';
+import { MAX_IMPORT_BYTES, MAX_IMPORT_DEPTH, MAX_IMPORT_ITEMS } from './bounds';
 import { parseCurl } from './parseCurl';
 
 describe('parseCurl', () => {
@@ -236,5 +236,163 @@ describe('parseCurl', () => {
     expect(parseCurl("curl 'https://example.com").ok).toBe(false);
     expect(parseCurl('curl "https://example.com').ok).toBe(false);
     expect(parseCurl('curl ' + 'a'.repeat(MAX_IMPORT_BYTES + 1)).ok).toBe(false);
+  });
+
+  it('swallows extended connection/skip value options and parses --url-query', () => {
+    const cmd = [
+      'curl',
+      '--socks4 127.0.0.1:1080 --socks4a 127.0.0.1:1080 --socks5 127.0.0.1:1080 --socks5-hostname 127.0.0.1:1080',
+      '--preproxy http://p1:80 --proxy1.0 http://p2:80',
+      '--proxy-cacert /ca --proxy-capath /cadir --proxy-cert /c --proxy-key /k --proxy-pass pw',
+      '--proxy-header "X-P: 1" --proxy-ciphers AES --proxy-cert-type PEM --proxy-key-type PEM',
+      '--proxy-pinnedpubkey sha256//x --pinnedpubkey sha256//y --crlfile /crl',
+      '--tls-max 1.3 --proxy-tls-max 1.3 --tls13-ciphers TLS_AES --proxy-tls13-ciphers TLS_AES --curves X25519',
+      '--max-filesize 1024 --etag-compare /et1 --etag-save /et2 --hsts /hsts --alt-svc /alt',
+      '--url-query "q=hello world" --url-query "secret@/etc/passwd"',
+      'https://a.test/items'
+    ].join(' ');
+    const res = parseCurl(cmd);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.request.method).toBe('GET');
+    expect(res.request.url).toBe('https://a.test/items');
+    expect(res.request.params.map(({ name, value }) => ({ name, value }))).toEqual([
+      { name: 'q', value: 'hello world' }
+    ]);
+    expect(res.notes).toContainEqual({ kind: 'file-path-cleared', count: 1 });
+    expect(res.notes).toContainEqual({ kind: 'connection-option', name: '--socks5' });
+    expect(res.notes).toContainEqual({ kind: 'unknown-option', name: '--max-filesize' });
+  });
+
+  it('stops at command separators and --next/-: without letting later commands alter the first', () => {
+    for (const cmd of [
+      'curl https://first.test -H "X-One: 1" && curl -X DELETE https://second.test',
+      'curl https://first.test -H "X-One: 1" || echo fail',
+      'curl https://first.test -H "X-One: 1"; curl -X POST https://second.test',
+      'curl https://first.test -H "X-One: 1" | jq .',
+      'curl https://first.test -H "X-One: 1" & curl https://second.test',
+      'curl https://first.test -H "X-One: 1" --next -X DELETE https://second.test',
+      'curl https://first.test -H "X-One: 1" -: -X PUT https://second.test'
+    ]) {
+      const res = parseCurl(cmd);
+      expect(res.ok).toBe(true);
+      if (!res.ok) continue;
+      expect(res.request.method).toBe('GET');
+      expect(res.request.url).toBe('https://first.test');
+      expect(res.request.headers.map(h => h.name)).toEqual(['X-One']);
+      expect(res.notes).toContainEqual({ kind: 'only-first-command' });
+    }
+  });
+
+  it('makes -T PUT unless -X overrides it, and notes --digest/--ntlm/--negotiate without making -u Basic', () => {
+    const putUpload = parseCurl('curl -T /tmp/a.bin https://a.test/up');
+    expect(putUpload.ok).toBe(true);
+    if (putUpload.ok) expect(putUpload.request.method).toBe('PUT');
+
+    const postUpload = parseCurl('curl -X POST -T /tmp/a.bin https://a.test/up');
+    expect(postUpload.ok).toBe(true);
+    if (postUpload.ok) expect(postUpload.request.method).toBe('POST');
+
+    for (const flag of ['--digest', '--ntlm', '--negotiate']) {
+      const res = parseCurl(`curl -u alice:secret ${flag} https://a.test/auth`);
+      expect(res.ok).toBe(true);
+      if (!res.ok) continue;
+      expect(res.request.auth).toBeUndefined();
+      expect(res.notes).toContainEqual({ kind: 'unsupported-auth', name: flag.slice(2) });
+    }
+  });
+
+  it('counts -H @file and -H @C:\\... as cleared paths without creating headers', () => {
+    const res = parseCurl(
+      'curl -H @/etc/passwd -H \'@C:\\Users\\me\\headers.txt\' -H "Accept: */*" https://a.test'
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.request.headers.map(h => h.name)).toEqual(['Accept']);
+    expect(res.notes).toContainEqual({ kind: 'file-path-cleared', count: 2 });
+  });
+
+  it('enforces MAX_IMPORT_ITEMS token limit and fails on deeply nested $(', () => {
+    const tooManyTokens = `curl ${Array.from({ length: MAX_IMPORT_ITEMS + 2 }, () => '-s').join(' ')} https://a.test`;
+    expect(parseCurl(tooManyTokens).ok).toBe(false);
+
+    const deepSub = `curl "https://a.test/${'$('.repeat(MAX_IMPORT_DEPTH + 5)}x${')'.repeat(MAX_IMPORT_DEPTH + 5)}"`;
+    expect(parseCurl(deepSub).ok).toBe(false);
+  });
+
+  it('handles body edge cases, XML starting with <, -m validation, and -F without =', () => {
+    const mixedFiles = parseCurl('curl -d @/a.txt -d @/b.txt -d "extra=1" https://a.test/up');
+    expect(mixedFiles.ok).toBe(true);
+    if (mixedFiles.ok) {
+      expect(mixedFiles.request.body).toEqual({ kind: 'file', path: '' });
+      expect(mixedFiles.notes).toContainEqual({ kind: 'file-path-cleared', count: 2 });
+      expect(mixedFiles.notes).toContainEqual({ kind: 'data-dropped', count: 1 });
+    }
+
+    // Earlier -b cookiefile must not turn an empty -d '' form into a file body.
+    const cookieAndEmptyData = parseCurl('curl -b cookies.txt --data-urlencode "" https://a.test');
+    expect(cookieAndEmptyData.ok).toBe(true);
+    if (cookieAndEmptyData.ok) {
+      expect(cookieAndEmptyData.request.body?.kind).toBe('form');
+    }
+
+    const xmlBody = parseCurl('curl -d \'<item id="1"/>\' https://a.test/xml');
+    expect(xmlBody.ok).toBe(true);
+    if (xmlBody.ok) {
+      expect(xmlBody.request.body).toEqual({ kind: 'text', text: '<item id="1"/>' });
+    }
+
+    const emptyTimeout = parseCurl('curl -m "" https://a.test');
+    expect(emptyTimeout.ok).toBe(true);
+    if (emptyTimeout.ok) {
+      expect(emptyTimeout.request.settings).toBeUndefined();
+      expect(emptyTimeout.notes).toContainEqual({ kind: 'invalid-option-value', name: '-m' });
+    }
+
+    const badOpts = parseCurl('curl -m nope -F noequals https://a.test');
+    expect(badOpts.ok).toBe(true);
+    if (badOpts.ok) {
+      expect(badOpts.request.settings).toBeUndefined();
+      expect(badOpts.notes).toContainEqual({ kind: 'invalid-option-value', name: '-m' });
+      expect(badOpts.notes).toContainEqual({ kind: 'invalid-option-value', name: '-F' });
+    }
+  });
+
+  it('keeps URL fragments and treats # before ? as no query', () => {
+    const hashBeforeQuery = parseCurl('curl "https://a.test/page#sec?not=query"');
+    expect(hashBeforeQuery.ok).toBe(true);
+    if (hashBeforeQuery.ok) {
+      expect(hashBeforeQuery.request.url).toBe('https://a.test/page#sec?not=query');
+      expect(hashBeforeQuery.request.params).toEqual([]);
+    }
+
+    const queryAndHash = parseCurl('curl "https://a.test/page?a=1#top"');
+    expect(queryAndHash.ok).toBe(true);
+    if (queryAndHash.ok) {
+      expect(queryAndHash.request.url).toBe('https://a.test/page#top');
+      expect(queryAndHash.request.params.map(({ name, value }) => ({ name, value }))).toEqual([
+        { name: 'a', value: '1' }
+      ]);
+    }
+  });
+
+  it('does not misdetect POSIX double-quoted ^! as Windows cmd and handles backslash parity before ^"', () => {
+    const posix = parseCurl('curl -H "X-Note: a^!b" "https://a.test/x"');
+    expect(posix.ok).toBe(true);
+    if (posix.ok) {
+      expect(posix.request.headers[0].value).toBe('a^!b');
+    }
+
+    const cmdTrailingSlash = parseCurl('curl ^"https://a.test^" -H ^"X-Path: C:^\\^\\^"');
+    expect(cmdTrailingSlash.ok).toBe(true);
+    if (cmdTrailingSlash.ok) {
+      expect(cmdTrailingSlash.request.headers[0].value).toBe('C:\\');
+    }
+
+    const cmdEscapedQuote = parseCurl('curl ^"https://a.test^" -H ^"X-Val: a^\\^\\^\\^"b^"');
+    expect(cmdEscapedQuote.ok).toBe(true);
+    if (cmdEscapedQuote.ok) {
+      expect(cmdEscapedQuote.request.headers[0].value).toBe('a\\"b');
+    }
   });
 });

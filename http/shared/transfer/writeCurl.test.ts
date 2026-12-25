@@ -112,8 +112,10 @@ describe('writeCurl round-trip', () => {
 
   for (const { label, request } of cases) {
     it(`round-trips cleanly: ${label}`, () => {
-      const curl = writeCurl(request);
-      const parsed = parseCurl(curl);
+      const exported = writeCurl(request);
+      expect(exported.ok).toBe(true);
+      if (!exported.ok) return;
+      const parsed = parseCurl(exported.command);
       expect(parsed.ok).toBe(true);
       if (!parsed.ok) return;
 
@@ -158,7 +160,7 @@ describe('writeCurl round-trip', () => {
   }
 
   it('never exports local file paths or expands secret references', () => {
-    const curl = writeCurl({
+    const exported = writeCurl({
       method: 'POST',
       url: 'https://api.example.com/upload',
       params: [],
@@ -166,20 +168,24 @@ describe('writeCurl round-trip', () => {
       body: { kind: 'file', path: '/etc/shadow' },
       auth: { kind: 'bearer', token: '{{secretToken}}' }
     });
-    expect(curl).toContain('{{secretToken}}');
-    expect(curl).not.toContain('/etc/shadow');
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    expect(exported.command).toContain('{{secretToken}}');
+    expect(exported.command).not.toContain('/etc/shadow');
   });
 
   it('passes the URL with --url so a URL starting with - cannot become an option', () => {
     for (const badUrl of ['-K/tmp/x', '-o/home/me/.bashrc']) {
-      const curl = writeCurl({
+      const exported = writeCurl({
         method: 'GET',
         url: badUrl,
         params: [],
         headers: []
       });
-      expect(curl).toContain(`--url '${badUrl}'`);
-      const parsed = parseCurl(curl);
+      expect(exported.ok).toBe(true);
+      if (!exported.ok) continue;
+      expect(exported.command).toContain(`--url '${badUrl}'`);
+      const parsed = parseCurl(exported.command);
       expect(parsed.ok).toBe(true);
       if (parsed.ok) {
         expect(parsed.notes).toEqual([]);
@@ -187,8 +193,8 @@ describe('writeCurl round-trip', () => {
     }
   });
 
-  it('uses --form-string for hazardous text parts and validates multipart content types', () => {
-    const curl = writeCurl({
+  it('uses --form-string for hazardous text parts (including leading () and validates multipart content types', () => {
+    const exported = writeCurl({
       method: 'POST',
       url: 'https://api.example.com/upload',
       params: [],
@@ -227,11 +233,21 @@ describe('writeCurl round-trip', () => {
             name: 'doc',
             path: '/etc/shadow',
             contentType: 'text/plain;headers=X'
+          },
+          {
+            kind: 'text',
+            id: 'p9',
+            name: 'paren',
+            value: '(nested)',
+            contentType: 'text/plain'
           }
         ]
       }
     });
 
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    const curl = exported.command;
     expect(curl).toContain("--form-string 'a=@/etc/passwd'");
     expect(curl).toContain("--form-string 'b=</etc/hosts'");
     expect(curl).toContain("--form-string 'c=x;filename=y'");
@@ -240,13 +256,16 @@ describe('writeCurl round-trip', () => {
     expect(curl).toContain("--form-string 'f=safe2'");
     expect(curl).toContain("-F 'g=ok;type=application/json'");
     expect(curl).toContain("-F 'doc=@'");
+    expect(curl).toContain("--form-string 'paren=(nested)'");
     expect(curl).not.toContain('filename=evil');
     expect(curl).not.toContain('X-Inject');
     expect(curl).not.toContain('headers=X');
+    expect(exported.notes).toContainEqual({ kind: 'content-type-dropped', name: 'paren' });
+    expect(exported.notes).toContainEqual({ kind: 'content-type-dropped', name: 'doc' });
   });
 
   it('drops headers and api-key headers whose name is not a valid HTTP header token', () => {
-    const curl = writeCurl({
+    const exported = writeCurl({
       method: 'GET',
       url: 'https://api.example.com/items',
       params: [],
@@ -263,10 +282,13 @@ describe('writeCurl round-trip', () => {
       }
     });
 
-    expect(curl).not.toContain('/etc/passwd');
-    expect(curl).not.toContain('/etc/shadow');
-    expect(curl).not.toContain('Bad Name');
-    expect(curl).toContain("-H 'X-Good: ok'");
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    expect(exported.command).not.toContain('/etc/passwd');
+    expect(exported.command).not.toContain('/etc/shadow');
+    expect(exported.command).not.toContain('Bad Name');
+    expect(exported.command).toContain("-H 'X-Good: ok'");
+    expect(exported.notes).toContainEqual({ kind: 'header-dropped', name: '@/etc/passwd' });
   });
 
   it('percent-encodes the name part of --data-urlencode fields while keeping {{references}}', () => {
@@ -284,12 +306,14 @@ describe('writeCurl round-trip', () => {
         ]
       }
     };
-    const curl = writeCurl(request);
-    expect(curl).toContain("--data-urlencode 'user%5Bfirst%20name%5D=a & b'");
-    expect(curl).toContain("--data-urlencode 'a%3Db%40c=val'");
-    expect(curl).toContain("--data-urlencode '{{fieldName}}={{fieldVal}}'");
+    const exported = writeCurl(request);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    expect(exported.command).toContain("--data-urlencode 'user%5Bfirst%20name%5D=a & b'");
+    expect(exported.command).toContain("--data-urlencode 'a%3Db%40c=val'");
+    expect(exported.command).toContain("--data-urlencode '{{fieldName}}={{fieldVal}}'");
 
-    const parsed = parseCurl(curl);
+    const parsed = parseCurl(exported.command);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok || parsed.request.body?.kind !== 'form') return;
     expect(parsed.request.body.fields.map(({ name, value }) => ({ name, value }))).toEqual([
@@ -299,9 +323,9 @@ describe('writeCurl round-trip', () => {
     ]);
   });
 
-  it('does not let the name of a part name a file', () => {
+  it('does not let the name of a part name a file and notes the = in the name', () => {
     const name = 'x=@/etc/passwd;a';
-    const command = writeCurl({
+    const exported = writeCurl({
       method: 'POST',
       url: 'https://a.test',
       params: [],
@@ -314,7 +338,101 @@ describe('writeCurl round-trip', () => {
         ]
       }
     });
-    expect(command).toContain(`--form-string '${name}=v'`);
-    expect(command).not.toContain('-F ');
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    expect(exported.command).toContain(`--form-string '${name}=v'`);
+    expect(exported.command).not.toContain('-F ');
+    expect(exported.notes).toContainEqual({ kind: 'multipart-part-name-equals', name });
+  });
+
+  it('refuses non-http/https literal schemes and control characters in method, headers, and auth', () => {
+    for (const url of [
+      'file:///etc/passwd',
+      'ftp://files.example.com/a',
+      'gopher://127.0.0.1:70/',
+      'javascript:alert(1)'
+    ]) {
+      expect(writeCurl({ method: 'GET', url, params: [], headers: [] }).ok).toBe(false);
+    }
+
+    expect(
+      writeCurl({ method: 'GET\r\nX-Inject: 1', url: 'https://a.test', params: [], headers: [] }).ok
+    ).toBe(false);
+    expect(
+      writeCurl({
+        method: 'GET',
+        url: 'https://a.test',
+        params: [],
+        headers: [{ id: 'h1', name: 'X-Test', value: 'ok\r\nEvil: 1' }]
+      }).ok
+    ).toBe(false);
+    expect(
+      writeCurl({
+        method: 'GET',
+        url: 'https://a.test',
+        params: [],
+        headers: [],
+        auth: { kind: 'basic', username: 'a\nb', password: 'pw' }
+      }).ok
+    ).toBe(false);
+    expect(
+      writeCurl({
+        method: 'GET',
+        url: 'https://a.test',
+        params: [],
+        headers: [],
+        auth: { kind: 'basic', username: 'a', password: 'pw\0' }
+      }).ok
+    ).toBe(false);
+    expect(
+      writeCurl({
+        method: 'GET',
+        url: 'https://a.test',
+        params: [],
+        headers: [],
+        auth: { kind: 'bearer', token: 'tok\nline2' }
+      }).ok
+    ).toBe(false);
+  });
+
+  it('places query before #, adds --globoff for braces/brackets, formats decimal times and notes omissions', () => {
+    const exported = writeCurl({
+      method: 'GET',
+      url: 'https://[::1]/items/{{id}}#section',
+      params: [{ id: 'p1', name: 'a', value: '1' }],
+      headers: [],
+      settings: { timeoutMs: 0.001 },
+      auth: {
+        kind: 'oauth2',
+        grant: 'client-credentials',
+        authorizationUrl: '',
+        tokenUrl: 'https://auth.test/token',
+        clientId: 'c',
+        clientSecret: '{{s}}',
+        scope: ''
+      },
+      body: { kind: 'unsupported', original: { mode: 'custom' } }
+    });
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    expect(exported.command).toContain('--globoff');
+    expect(exported.command).toContain("--url 'https://[::1]/items/{{id}}?a=1#section'");
+    expect(exported.command).toContain('--max-time 0.000001');
+    expect(exported.command).not.toContain('e-');
+    expect(exported.notes).toContainEqual({ kind: 'oauth2-omitted' });
+    expect(exported.notes).toContainEqual({ kind: 'unsupported-body-omitted' });
+
+    const colonUser = writeCurl({
+      method: 'GET',
+      url: 'https://a.test',
+      params: [],
+      headers: [],
+      auth: { kind: 'basic', username: 'user:with:colon', password: '{{pw}}' }
+    });
+    expect(colonUser.ok).toBe(true);
+    if (colonUser.ok) {
+      expect(colonUser.command).not.toContain('-u ');
+      expect(colonUser.notes).toContainEqual({ kind: 'basic-username-colon' });
+    }
   });
 });

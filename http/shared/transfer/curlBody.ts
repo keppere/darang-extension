@@ -1,4 +1,5 @@
 import type { HttpBody, HttpField, HttpPart } from '@ext/http/shared/collection.types';
+import { safeDecodeForm, safeDecodePercent, splitUrlQueryAndFragment } from './textHelpers';
 
 export interface DataEntry {
   kind: 'data' | 'raw' | 'binary' | 'urlencode' | 'json';
@@ -10,22 +11,9 @@ export interface CurlBodyCounters {
   nextId: () => string;
 }
 
-function safeDecodePercent(text: string): string {
-  return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, run => {
-    try {
-      return decodeURIComponent(run);
-    } catch {
-      return run;
-    }
-  });
-}
-
-function safeDecodeForm(text: string): string {
-  try {
-    return decodeURIComponent(text.replaceAll('+', ' '));
-  } catch {
-    return text;
-  }
+export interface BuiltCurlBody {
+  body?: HttpBody;
+  dataDropped: number;
 }
 
 export function splitUrlQuery(
@@ -37,12 +25,8 @@ export function splitUrlQuery(
     /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) || trimmed.startsWith('{{')
       ? trimmed
       : `http://${trimmed}`;
-  const queryIdx = normalized.indexOf('?');
-  if (queryIdx === -1) return { url: normalized, params: [] };
-  const hashIdx = normalized.indexOf('#', queryIdx);
-  const query =
-    hashIdx === -1 ? normalized.slice(queryIdx + 1) : normalized.slice(queryIdx + 1, hashIdx);
-  const base = normalized.slice(0, queryIdx);
+  const { beforeQuery, query, fragment } = splitUrlQueryAndFragment(normalized);
+  if (query === undefined) return { url: normalized, params: [] };
   const params: HttpField[] = [];
   if (query !== '') {
     for (const pair of query.split('&')) {
@@ -55,7 +39,45 @@ export function splitUrlQuery(
       });
     }
   }
-  return { url: base, params };
+  return { url: `${beforeQuery}${fragment}`, params };
+}
+
+/** Parses one `--url-query` argument into a query parameter; clears `@file` references safely. */
+export function parseUrlQueryEntry(raw: string, counters: CurlBodyCounters): HttpField | undefined {
+  if (raw.startsWith('+')) {
+    const rest = raw.slice(1);
+    const eq = rest.indexOf('=');
+    return {
+      id: counters.nextId(),
+      name: safeDecodePercent(eq === -1 ? rest : rest.slice(0, eq)),
+      value: eq === -1 ? '' : safeDecodePercent(rest.slice(eq + 1))
+    };
+  }
+  if (raw.startsWith('@') || /^[^=]*@/.test(raw)) {
+    counters.filePathsCleared++;
+    return undefined;
+  }
+  const eq = raw.indexOf('=');
+  return {
+    id: counters.nextId(),
+    name: eq === -1 ? raw : safeDecodePercent(raw.slice(0, eq)),
+    value: eq === -1 ? '' : raw.slice(eq + 1)
+  };
+}
+
+function isFileDataEntry(entry: DataEntry): boolean {
+  if (entry.kind === 'urlencode') {
+    return entry.value.startsWith('@') || /^[^=]*@/.test(entry.value);
+  }
+  return entry.kind !== 'raw' && entry.value.startsWith('@');
+}
+
+function hasNonEmptyFilePath(entry: DataEntry): boolean {
+  if (entry.kind === 'urlencode') {
+    const at = entry.value.indexOf('@');
+    return at !== -1 && entry.value.length > at + 1;
+  }
+  return entry.value.startsWith('@') && entry.value.length > 1;
 }
 
 export function dataEntriesToFields(
@@ -65,8 +87,8 @@ export function dataEntriesToFields(
   const fields: HttpField[] = [];
   for (const entry of entries) {
     if (entry.kind === 'urlencode') {
-      if (entry.value.startsWith('@') || /^[^=]*@/.test(entry.value)) {
-        counters.filePathsCleared++;
+      if (isFileDataEntry(entry)) {
+        if (hasNonEmptyFilePath(entry)) counters.filePathsCleared++;
         continue;
       }
       const eq = entry.value.indexOf('=');
@@ -77,8 +99,8 @@ export function dataEntriesToFields(
       });
       continue;
     }
-    if (entry.kind !== 'raw' && entry.value.startsWith('@')) {
-      counters.filePathsCleared++;
+    if (isFileDataEntry(entry)) {
+      if (hasNonEmptyFilePath(entry)) counters.filePathsCleared++;
       continue;
     }
     for (const pair of entry.value.split('&')) {
@@ -138,45 +160,70 @@ export function buildCurlBody(
   data: readonly DataEntry[],
   headers: readonly HttpField[],
   counters: CurlBodyCounters
-): HttpBody | undefined {
-  if (useGet) return undefined;
-  if (parts.length > 0) return { kind: 'multipart', parts: [...parts] };
-  if (data.length === 0) return undefined;
+): BuiltCurlBody {
+  if (useGet) return { dataDropped: 0 };
+  if (parts.length > 0) {
+    for (const entry of data) {
+      if (isFileDataEntry(entry) && hasNonEmptyFilePath(entry)) counters.filePathsCleared++;
+    }
+    return { body: { kind: 'multipart', parts: [...parts] }, dataDropped: data.length };
+  }
+  if (data.length === 0) return { dataDropped: 0 };
 
   const contentType = headers.find(h => h.name.toLowerCase() === 'content-type')?.value.trim();
   const hasJsonFlag = data.some(entry => entry.kind === 'json');
-  const fileEntry = data.find(
+  const rawFileEntries = data.filter(
     entry =>
       (entry.kind === 'data' || entry.kind === 'binary' || entry.kind === 'json') &&
       entry.value.startsWith('@')
   );
-  if (fileEntry) {
-    if (fileEntry.value.length > 1) counters.filePathsCleared++;
+  if (rawFileEntries.length > 0) {
+    let nonFileCount = 0;
+    for (const entry of data) {
+      if (isFileDataEntry(entry)) {
+        if (hasNonEmptyFilePath(entry)) counters.filePathsCleared++;
+      } else {
+        nonFileCount++;
+      }
+    }
     const fileType = contentType || (hasJsonFlag ? 'application/json' : undefined);
-    return { kind: 'file', path: '', ...(fileType ? { contentType: fileType } : {}) };
+    return {
+      body: { kind: 'file', path: '', ...(fileType ? { contentType: fileType } : {}) },
+      dataDropped: nonFileCount
+    };
   }
   if (hasJsonFlag) {
-    return { kind: 'json', text: data.map(entry => entry.value).join('') };
+    return {
+      body: { kind: 'json', text: data.map(entry => entry.value).join('') },
+      dataDropped: 0
+    };
   }
   const lowerType = contentType?.toLowerCase() ?? '';
   const joined = data.map(entry => entry.value).join('&');
   if (lowerType.includes('application/json') || lowerType.includes('+json')) {
-    return { kind: 'json', text: joined };
+    return { body: { kind: 'json', text: joined }, dataDropped: 0 };
   }
   const allUrlEncode = data.every(entry => entry.kind === 'urlencode');
+  const trimmedStart = joined.trimStart();
   const looksLikeForm =
     lowerType.includes('application/x-www-form-urlencoded') ||
     allUrlEncode ||
     (lowerType === '' &&
-      !joined.trimStart().startsWith('{') &&
-      !joined.trimStart().startsWith('[') &&
+      !trimmedStart.startsWith('{') &&
+      !trimmedStart.startsWith('[') &&
+      !trimmedStart.startsWith('<') &&
       joined.includes('='));
   if (looksLikeForm) {
+    const before = counters.filePathsCleared;
     const fields = dataEntriesToFields(data, counters);
-    if (fields.length === 0 && counters.filePathsCleared > 0) {
-      return { kind: 'file', path: '' };
+    const clearedHere = counters.filePathsCleared - before;
+    if (fields.length === 0 && clearedHere > 0) {
+      return { body: { kind: 'file', path: '' }, dataDropped: 0 };
     }
-    return { kind: 'form', fields };
+    return { body: { kind: 'form', fields }, dataDropped: 0 };
   }
-  return { kind: 'text', text: joined, ...(contentType ? { contentType } : {}) };
+  return {
+    body: { kind: 'text', text: joined, ...(contentType ? { contentType } : {}) },
+    dataDropped: 0
+  };
 }

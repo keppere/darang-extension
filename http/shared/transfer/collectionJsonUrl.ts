@@ -1,22 +1,12 @@
 import { isRecord } from '@shared/utils/guards';
 import type { HttpField } from '@ext/http/shared/collection.types';
+import { makeCollectionId, readKvFields, type CollectionReadContext } from './collectionJsonParts';
 import {
-  makeCollectionId,
   readDescription,
-  readJsonText,
-  readKvFields,
-  type CollectionReadContext
-} from './collectionJsonParts';
-
-function safeDecodePercent(text: string): string {
-  return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, run => {
-    try {
-      return decodeURIComponent(run);
-    } catch {
-      return run;
-    }
-  });
-}
+  readScalarText,
+  safeDecodePercent,
+  splitUrlQueryAndFragment
+} from './textHelpers';
 
 function recordPathVarValue(
   ctx: CollectionReadContext,
@@ -32,6 +22,21 @@ function recordPathVarValue(
   byValue.set(value, allocated);
 }
 
+function allocateFreshPathVarName(ctx: CollectionReadContext, baseName: string): string {
+  let candidate = baseName;
+  if (ctx.usedVarNames.has(candidate)) {
+    let suffix = ctx.pathVarNextSuffix.get(baseName) ?? 2;
+    candidate = `${baseName}_${suffix}`;
+    while (ctx.usedVarNames.has(candidate)) {
+      suffix++;
+      candidate = `${baseName}_${suffix}`;
+    }
+    ctx.pathVarNextSuffix.set(baseName, suffix + 1);
+  }
+  ctx.usedVarNames.add(candidate);
+  return candidate;
+}
+
 function resolvePathVar(
   ctx: CollectionReadContext,
   baseName: string,
@@ -41,14 +46,10 @@ function resolvePathVar(
   if (value === '') {
     const existingFirst = ctx.pathVarFirst.get(baseName);
     if (existingFirst !== undefined) return existingFirst;
-    if (ctx.usedVarNames.has(baseName)) {
-      ctx.pathVarFirst.set(baseName, baseName);
-      return baseName;
-    }
-    ctx.usedVarNames.add(baseName);
-    ctx.pathVarFirst.set(baseName, baseName);
-    ctx.pathVars.set(baseName, { value: '', description });
-    return baseName;
+    const candidate = allocateFreshPathVarName(ctx, baseName);
+    ctx.pathVarFirst.set(baseName, candidate);
+    ctx.pathVars.set(candidate, { value: '', description });
+    return candidate;
   }
 
   const reused = ctx.pathVarByValue.get(baseName)?.get(value);
@@ -68,13 +69,7 @@ function resolvePathVar(
     return first;
   }
 
-  let candidate = baseName;
-  let suffix = 2;
-  while (ctx.usedVarNames.has(candidate)) {
-    candidate = `${baseName}_${suffix}`;
-    suffix++;
-  }
-  ctx.usedVarNames.add(candidate);
+  const candidate = allocateFreshPathVarName(ctx, baseName);
   ctx.pathVars.set(candidate, { value, description });
   recordPathVarValue(ctx, baseName, value, candidate);
   if (!ctx.pathVarFirst.has(baseName)) ctx.pathVarFirst.set(baseName, candidate);
@@ -116,10 +111,8 @@ function splitRawQuery(
   rawUrl: string,
   ctx: CollectionReadContext
 ): { url: string; params: HttpField[] } {
-  const queryIdx = rawUrl.indexOf('?');
-  if (queryIdx === -1) return { url: rawUrl, params: [] };
-  const hashIdx = rawUrl.indexOf('#', queryIdx);
-  const query = hashIdx === -1 ? rawUrl.slice(queryIdx + 1) : rawUrl.slice(queryIdx + 1, hashIdx);
+  const { beforeQuery, query, fragment } = splitUrlQueryAndFragment(rawUrl);
+  if (query === undefined) return { url: rawUrl, params: [] };
   const params: HttpField[] = [];
   if (query !== '') {
     for (const pair of query.split('&')) {
@@ -133,7 +126,23 @@ function splitRawQuery(
       });
     }
   }
-  return { url: rawUrl.slice(0, queryIdx), params };
+  return { url: `${beforeQuery}${fragment}`, params };
+}
+
+function readPort(value: unknown): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed !== '' ? `:${trimmed}` : '';
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) return `:${value}`;
+  return '';
+}
+
+function readFragment(value: Record<string, unknown>, raw: string): string {
+  if (typeof value.hash === 'string' && value.hash !== '') {
+    return value.hash.startsWith('#') ? value.hash : `#${value.hash}`;
+  }
+  return raw !== '' ? splitUrlQueryAndFragment(raw).fragment : '';
 }
 
 export function readV2Url(
@@ -150,14 +159,15 @@ export function readV2Url(
   if (Array.isArray(value.variable)) {
     for (const entry of value.variable) {
       if (!isRecord(entry)) continue;
-      const name = readJsonText(entry.key).trim();
+      const name = readScalarText(entry.key).trim();
       if (name === '') continue;
-      const val = readJsonText(entry.value);
+      const val = readScalarText(entry.value);
       const description = readDescription(entry.description);
       localAllocated.set(name, resolvePathVar(ctx, name, val, description));
     }
   }
 
+  const raw = typeof value.raw === 'string' ? value.raw : '';
   const hasExplicitQuery = Array.isArray(value.query);
   const explicitParams = hasExplicitQuery ? readKvFields(value.query, ctx, 'param') : [];
   const host = Array.isArray(value.host)
@@ -168,7 +178,7 @@ export function readV2Url(
   const protocol = typeof value.protocol === 'string' ? value.protocol.trim() : '';
 
   if (host !== '' || protocol !== '') {
-    const port = typeof value.port === 'string' && value.port !== '' ? `:${value.port}` : '';
+    const port = readPort(value.port);
     const rawPath = Array.isArray(value.path)
       ? value.path.filter((s): s is string => typeof s === 'string').join('/')
       : typeof value.path === 'string'
@@ -176,15 +186,18 @@ export function readV2Url(
         : '';
     const path = rawPath === '' ? '' : rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
     const prefix = protocol !== '' ? `${protocol}://` : '';
+    const fragment = readFragment(value, raw);
+    const params = hasExplicitQuery ? explicitParams : splitRawQuery(raw, ctx).params;
     return {
-      url: `${prefix}${host}${port}${replacePathVarsInPath(path, ctx, localAllocated)}`,
-      params: explicitParams
+      url: `${prefix}${host}${port}${replacePathVarsInPath(path, ctx, localAllocated)}${fragment}`,
+      params
     };
   }
 
-  const raw = typeof value.raw === 'string' ? value.raw : '';
   if (hasExplicitQuery) {
-    const base = explicitParams.length > 0 ? splitRawQuery(raw, ctx).url : raw;
+    // Keep any inline query in `raw` when no enabled explicit params were appended to it.
+    const hasEnabledExplicit = explicitParams.some(p => p.enabled !== false);
+    const base = hasEnabledExplicit ? splitRawQuery(raw, ctx).url : raw;
     return { url: replacePathVarsInUrl(base, ctx, localAllocated), params: explicitParams };
   }
   const split = splitRawQuery(raw, ctx);

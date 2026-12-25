@@ -6,8 +6,9 @@ import type {
   HttpField,
   HttpPart
 } from '@ext/http/shared/collection.types';
-import { parseBoundedJson, sanitizeRecord } from './bounds';
+import { checkByteLimit, checkJsonDepth, MAX_IMPORT_DEPTH, sanitizeRecord } from './bounds';
 import type { ImportedScript } from './importResult';
+import { readDescription, readScalarText } from './textHelpers';
 
 export interface CollectionReadContext {
   nextId: number;
@@ -15,12 +16,14 @@ export interface CollectionReadContext {
   examplesCount: number;
   graphqlCount: number;
   filePathsCleared: number;
+  fatalError?: string;
   unsupportedAuth: Map<string, number>;
   unsupportedBody: Map<string, number>;
   usedVarNames: Set<string>;
   collectionVarValues: Map<string, string>;
   pathVarFirst: Map<string, string>;
   pathVarByValue: Map<string, Map<string, string>>;
+  pathVarNextSuffix: Map<string, number>;
   pathVars: Map<string, { value: string; description?: string }>;
 }
 
@@ -31,22 +34,18 @@ const LANG_CONTENT_TYPES: Record<string, string> = {
   text: 'text/plain'
 };
 
+const AUTH_CODE_GRANTS = new Set([
+  '',
+  'authorization_code',
+  'authorization-code',
+  'authorization_code_with_pkce',
+  'authorization-code-with-pkce'
+]);
+
+const CLIENT_CRED_GRANTS = new Set(['client_credentials', 'client-credentials']);
+
 export const makeCollectionId = (ctx: CollectionReadContext, prefix: string): string =>
   `${prefix}_${ctx.nextId++}`;
-
-export const readJsonText = (value: unknown): string => {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return '';
-};
-
-export function readDescription(value: unknown): string | undefined {
-  if (typeof value === 'string') return value !== '' ? value : undefined;
-  if (isRecord(value) && typeof value.content === 'string' && value.content !== '') {
-    return value.content;
-  }
-  return undefined;
-}
 
 export const readDocs = (value: unknown): HttpDocs | undefined => {
   const markdown = readDescription(value);
@@ -62,12 +61,12 @@ function readAuthKv(raw: unknown): Map<string, string> {
   if (Array.isArray(raw)) {
     for (const entry of raw) {
       if (!isRecord(entry)) continue;
-      const key = readJsonText(entry.key);
-      if (key !== '') map.set(key, readJsonText(entry.value));
+      const key = readScalarText(entry.key);
+      if (key !== '') map.set(key, readScalarText(entry.value));
     }
   } else if (isRecord(raw)) {
     for (const key of Object.keys(raw)) {
-      if (Object.hasOwn(raw, key)) map.set(key, readJsonText(raw[key]));
+      if (Object.hasOwn(raw, key)) map.set(key, readScalarText(raw[key]));
     }
   }
   return map;
@@ -109,8 +108,15 @@ export function readV2Auth(
     }
     case 'oauth2': {
       const kv = readAuthKv(value.oauth2);
-      const rawGrant = kv.get('grant_type') ?? '';
-      const grant = rawGrant === 'client_credentials' ? 'client-credentials' : 'authorization-code';
+      const rawGrant = (kv.get('grant_type') ?? '').trim();
+      const lowerGrant = rawGrant.toLowerCase();
+      if (!AUTH_CODE_GRANTS.has(lowerGrant) && !CLIENT_CRED_GRANTS.has(lowerGrant)) {
+        bumpCount(ctx.unsupportedAuth, `oauth2 (${rawGrant})`);
+        return { kind: 'unsupported', original: sanitizeRecord(value) };
+      }
+      const grant = CLIENT_CRED_GRANTS.has(lowerGrant)
+        ? 'client-credentials'
+        : 'authorization-code';
       return {
         kind: 'oauth2',
         grant,
@@ -141,8 +147,8 @@ export function readKvFields(
     const description = readDescription(entry.description);
     fields.push({
       id: makeCollectionId(ctx, prefix),
-      name: readJsonText(entry.key ?? entry.name),
-      value: readJsonText(entry.value),
+      name: readScalarText(entry.key ?? entry.name),
+      value: readScalarText(entry.value),
       ...(entry.disabled === true ? { enabled: false } : {}),
       ...(description !== undefined ? { description } : {})
     });
@@ -158,7 +164,7 @@ export function readScripts(
   const scripts: ImportedScript[] = [];
   for (const entry of raw) {
     if (!isRecord(entry) || !isRecord(entry.script)) continue;
-    const listen = readJsonText(entry.listen) || 'script';
+    const listen = readScalarText(entry.listen) || 'script';
     const exec = entry.script.exec;
     const text = Array.isArray(exec)
       ? exec.filter((line): line is string => typeof line === 'string').join('\n')
@@ -174,15 +180,46 @@ export function readScripts(
 
 function readGraphqlBody(raw: unknown, ctx: CollectionReadContext): HttpBody {
   const record = isRecord(raw) ? raw : {};
-  const query = readJsonText(record.query);
-  const variablesText = typeof record.variables === 'string' ? record.variables.trim() : '';
+  const query = readScalarText(record.query);
+  const operationName =
+    typeof record.operationName === 'string' && record.operationName.trim() !== ''
+      ? record.operationName
+      : undefined;
+  const basePayload: Record<string, unknown> = operationName ? { query, operationName } : { query };
   ctx.graphqlCount++;
-  if (variablesText === '') return { kind: 'json', text: JSON.stringify({ query }) };
-  const parsed = parseBoundedJson(variablesText);
-  if (parsed.ok) {
-    return { kind: 'json', text: JSON.stringify({ query, variables: parsed.value }) };
+
+  if (isRecord(record.variables)) {
+    return {
+      kind: 'json',
+      text: JSON.stringify({ ...basePayload, variables: sanitizeRecord(record.variables) })
+    };
   }
-  return { kind: 'json', text: `{"query":${JSON.stringify(query)},"variables":${variablesText}}` };
+  const variablesText = typeof record.variables === 'string' ? record.variables.trim() : '';
+  if (variablesText === '') return { kind: 'json', text: JSON.stringify(basePayload) };
+
+  const sizeError = checkByteLimit(variablesText);
+  if (sizeError) {
+    ctx.fatalError = sizeError;
+    return { kind: 'json', text: '' };
+  }
+  if (!checkJsonDepth(variablesText, MAX_IMPORT_DEPTH)) {
+    ctx.fatalError = 'The GraphQL variables JSON is nested too deeply.';
+    return { kind: 'json', text: '' };
+  }
+  try {
+    const parsedVariables = JSON.parse(variablesText) as unknown;
+    return {
+      kind: 'json',
+      text: JSON.stringify({ ...basePayload, variables: parsedVariables })
+    };
+  } catch {
+    // Only fall back to raw interpolation when `variables` is templated non-JSON text.
+    const opPart = operationName ? `,"operationName":${JSON.stringify(operationName)}` : '';
+    return {
+      kind: 'json',
+      text: `{"query":${JSON.stringify(query)}${opPart},"variables":${variablesText}}`
+    };
+  }
 }
 
 function hasNonEmptySrc(src: unknown): boolean {
@@ -194,7 +231,7 @@ function hasNonEmptySrc(src: unknown): boolean {
 }
 
 function readRawBody(body: Record<string, unknown>, headers: readonly HttpField[]): HttpBody {
-  const text = readJsonText(body.raw);
+  const text = readScalarText(body.raw);
   const rawOptions =
     isRecord(body.options) && isRecord(body.options.raw) ? body.options.raw : undefined;
   const lang = typeof rawOptions?.language === 'string' ? rawOptions.language.toLowerCase() : '';
@@ -209,7 +246,9 @@ function readRawBody(body: Record<string, unknown>, headers: readonly HttpField[
     return { kind: 'text', text, contentType: LANG_CONTENT_TYPES[lang] };
   }
   const headerType =
-    headers.find(h => h.name.toLowerCase() === 'content-type')?.value.toLowerCase() ?? '';
+    headers
+      .find(h => h.enabled !== false && h.name.trim().toLowerCase() === 'content-type')
+      ?.value.toLowerCase() ?? '';
   if (headerType.includes('application/json') || headerType.includes('+json')) {
     return { kind: 'json', text };
   }
@@ -222,7 +261,7 @@ function readFormDataParts(raw: unknown, ctx: CollectionReadContext): HttpPart[]
   for (const entry of raw) {
     if (!isRecord(entry)) continue;
     const id = makeCollectionId(ctx, 'part');
-    const name = readJsonText(entry.key ?? entry.name);
+    const name = readScalarText(entry.key ?? entry.name);
     const contentType =
       typeof entry.contentType === 'string' && entry.contentType !== ''
         ? entry.contentType
@@ -243,7 +282,7 @@ function readFormDataParts(raw: unknown, ctx: CollectionReadContext): HttpPart[]
         kind: 'text',
         id,
         name,
-        value: readJsonText(entry.value),
+        value: readScalarText(entry.value),
         ...(contentType ? { contentType } : {}),
         ...(enabled === false ? { enabled: false } : {})
       });
@@ -268,8 +307,11 @@ export function readV2Body(
     case 'formdata':
       return { kind: 'multipart', parts: readFormDataParts(value.formdata, ctx) };
     case 'file': {
-      const fileRecord = isRecord(value.file) ? value.file : undefined;
-      if (fileRecord && hasNonEmptySrc(fileRecord.src)) ctx.filePathsCleared++;
+      const hasFilePath =
+        typeof value.file === 'string'
+          ? value.file.trim() !== ''
+          : isRecord(value.file) && hasNonEmptySrc(value.file.src);
+      if (hasFilePath) ctx.filePathsCleared++;
       const fileOptions =
         isRecord(value.options) && isRecord(value.options.file) ? value.options.file : undefined;
       const contentType =

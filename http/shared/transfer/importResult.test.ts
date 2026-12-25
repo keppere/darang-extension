@@ -7,7 +7,7 @@ import {
   parseBoundedJson,
   sanitizeRecord
 } from './bounds';
-import { importNoteText, type ImportNote } from './importResult';
+import { exportNoteText, importNoteText, type ExportNote, type ImportNote } from './importResult';
 
 describe('importNoteText', () => {
   it('renders every note kind as a readable sentence', () => {
@@ -20,6 +20,7 @@ describe('importNoteText', () => {
       { kind: 'file-path-cleared', count: 4 },
       { kind: 'connection-option', name: '-k' },
       { kind: 'unknown-option', name: '--mystery' },
+      { kind: 'invalid-option-value', name: '-m' },
       { kind: 'unsupported-auth', name: 'digest' },
       { kind: 'unsupported-auth', name: 'digest', count: 2 },
       { kind: 'unsupported-body', name: 'custom' },
@@ -31,7 +32,13 @@ describe('importNoteText', () => {
       { kind: 'graphql-converted', count: 1 },
       { kind: 'graphql-converted', count: 2 },
       { kind: 'disabled-secrets-skipped', count: 1 },
-      { kind: 'disabled-secrets-skipped', count: 2 }
+      { kind: 'disabled-secrets-skipped', count: 2 },
+      { kind: 'credentials-in-body', count: 1 },
+      { kind: 'credentials-in-body', count: 2 },
+      { kind: 'secret-renamed', from: 'tok', to: 'tok_2' },
+      { kind: 'only-first-command' },
+      { kind: 'data-dropped', count: 1 },
+      { kind: 'data-dropped', count: 2 }
     ];
     for (const note of notes) {
       const sentence = importNoteText(note);
@@ -41,6 +48,25 @@ describe('importNoteText', () => {
     expect(importNoteText({ kind: 'connection-option', name: '--cacert' })).toContain('--cacert');
     expect(importNoteText({ kind: 'unknown-option', name: '--foo' })).toContain('--foo');
     expect(importNoteText({ kind: 'unsupported-auth', name: 'awsv4', count: 2 })).toContain('2');
+
+    const exportNotes: ExportNote[] = [
+      { kind: 'oauth2-omitted' },
+      { kind: 'unsupported-auth-omitted' },
+      { kind: 'unsupported-body-omitted' },
+      { kind: 'basic-username-colon' },
+      { kind: 'multipart-part-name-equals', name: 'a=b' },
+      { kind: 'content-type-dropped', name: 'doc' },
+      { kind: 'header-dropped', name: 'Bad Name' },
+      { kind: 'unsupported-items-skipped', count: 1 },
+      { kind: 'unsupported-items-skipped', count: 3 },
+      { kind: 'folders-flattened', count: 1 },
+      { kind: 'folders-flattened', count: 4 }
+    ];
+    for (const note of exportNotes) {
+      const sentence = exportNoteText(note);
+      expect(sentence.length).toBeGreaterThan(10);
+      expect(sentence.endsWith('.')).toBe(true);
+    }
   });
 });
 
