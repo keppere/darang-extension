@@ -72,6 +72,13 @@ export function dropHeldCredentials(collectionId: string, itemIds?: ReadonlySet<
   }));
 }
 
+/** For a request that is put into another collection. */
+export function moveHeldCredentials(from: CredentialPlace, to: CredentialPlace): void {
+  const credentials = getHeld(from);
+  setHeld(from, NONE);
+  setHeld(to, credentials);
+}
+
 /** The headers as they were typed. */
 export const shownHeaders = (headers: readonly HttpField[], held: HeldCredentials): HttpField[] =>
   headers.map(header => {
