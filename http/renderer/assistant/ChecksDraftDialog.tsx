@@ -24,7 +24,10 @@ function CheckLine({ check }: { check: HttpCheck }) {
       {check.kind === 'database' && (
         <div className="mt-1 flex flex-col gap-1">
           <span className="text-text-secondary text-xs">
-            Asks {getHostConnection(check.connectionId)?.name ?? 'a connection that is not here'}
+            Asks{' '}
+            {shownScript(
+              getHostConnection(check.connectionId)?.name ?? 'a connection that is not here'
+            )}
             {check.database ? `, database ${shownScript(check.database)}` : ''}, with this query:
           </span>
           {/* Whole and wrapped, so that nothing is out of sight in a box of its own. */}
@@ -91,7 +94,7 @@ export function ChecksDraftDialog({ draft, onAnswer }: ChecksDraftDialogProps) {
     >
       <Dialog.Body>
         <p className="text-text-primary m-0 text-sm break-words">
-          For the request {requestName}. What is there already stays as it is.
+          For the request {shownScript(requestName)}. What is there already stays as it is.
         </p>
         <Entries title="To be added" testId="http-draft-new" checks={checks} captures={captures} />
         <Entries title="There already" testId="http-draft-present" {...present} />

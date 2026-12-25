@@ -92,12 +92,15 @@ export async function runDraftHttpChecks({
   const added = draftedEntries({ checks: draftedChecks, captures: draftedCaptures });
   refuseCredentials(added.checks, added.captures);
   refuseConnections(added.checks);
+  const refuse = (item: HttpRequestItem): void => {
+    if (item.request.socket) {
+      throw new Error('This request opens a WebSocket, which has no reply to check.');
+    }
+    refuseVariables(collectionId, added.captures);
+    refuseTooMany(item, added);
+  };
   const item = await showRequest(collectionId, requestId);
-  if (item.request.socket) {
-    throw new Error('This request opens a WebSocket, which has no reply to check.');
-  }
-  refuseVariables(collectionId, added.captures);
-  refuseTooMany(item, added);
+  refuse(item);
   const { name, checks = [], captures = [] } = item;
   const isAccepted = await askAboutDraft({
     kind: 'checks',
@@ -107,7 +110,7 @@ export async function runDraftHttpChecks({
   });
   if (!isAccepted) return 'cancelled';
   // Another device can have changed it while the question was open.
-  refuseTooMany(requestNow(collectionId, requestId), added);
+  refuse(requestNow(collectionId, requestId));
   editCollection(collectionId, collection =>
     editRequestItem(collection, requestId, now => ({
       ...now,
@@ -135,11 +138,15 @@ export async function runDraftHttpScript({
   if (script.length > SCRIPT_LIMITS.code) {
     throw new Error(`A script has ${SCRIPT_LIMITS.code.toLocaleString('en')} characters at most.`);
   }
+  if (isBlankScript(script)) throw new Error('There is nothing in that script.');
   if (holdsQuotedCredential(script)) throw new Error(TYPED_CREDENTIAL);
+  const refuse = ({ request }: HttpRequestItem): void => {
+    if (request.socket && phase === 'after') {
+      throw new Error('This request opens a WebSocket, which has no reply to run a script after.');
+    }
+  };
   const item = await showRequest(collectionId, requestId);
-  if (item.request.socket && phase === 'after') {
-    throw new Error('This request opens a WebSocket, which has no reply to run a script after.');
-  }
+  refuse(item);
   const present = item.scripts?.[phase]?.text;
   const isAccepted = await askAboutDraft({
     kind: 'script',
@@ -149,7 +156,9 @@ export async function runDraftHttpScript({
     replaced: isBlankScript(present) ? undefined : present
   });
   if (!isAccepted) return 'cancelled';
-  if (requestNow(collectionId, requestId).scripts?.[phase]?.text !== present) {
+  const now = requestNow(collectionId, requestId);
+  refuse(now);
+  if (now.scripts?.[phase]?.text !== present) {
     throw new Error('The script of this request was changed while the question was open.');
   }
   // Before an editor shows it, which reports what the user then does with it.

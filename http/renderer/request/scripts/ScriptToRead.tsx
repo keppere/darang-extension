@@ -15,7 +15,7 @@ export function ScriptToRead({
 }) {
   const shown = shownScript(text);
   const label = SCRIPT_PHASE_LABELS[phase];
-  const names = requestNames.map(name => name || 'Untitled').join(', ');
+  const names = requestNames.map(name => shownScript(name || 'Untitled')).join(', ');
   return (
     <section className="flex flex-col gap-1" data-testid="http-script-to-read">
       <h3 className="text-text-primary m-0 text-sm font-semibold break-words">{names}</h3>

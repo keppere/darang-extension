@@ -285,11 +285,15 @@ async function sendUnattended(
   sending: Omit<HttpSendRequest, 'sendId' | 'download'>,
   { signal, approve, ...options }: UnattendedSend
 ): Promise<FinalOutcome> {
-  let approvedOrigin: string | undefined;
+  let approved: ShownRequest | undefined;
   const turn: Turn = {
     signal,
-    ask: async ({ origin, isRedirect }) => ({
-      isAllowed: !isRedirect && origin === approvedOrigin
+    // A sign-in at the same server can need a secret that the request itself did not name.
+    ask: async ({ origin, isRedirect, secrets }) => ({
+      isAllowed:
+        !isRedirect &&
+        origin === approved?.origin &&
+        secrets.every(name => approved?.secrets.includes(name))
     })
   };
   try {
@@ -297,7 +301,7 @@ async function sendUnattended(
       ...options,
       async approve(request) {
         if (!(await approve(request))) return false;
-        approvedOrigin = request.origin;
+        approved = request;
         return true;
       }
     });
@@ -461,7 +465,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       (approve === undefined && sending.checks) || [],
       () => ({
         scope: sendScripts.scope(),
-        ...secretsOf(deps.captured, opened, moreSecrets)
+        ...secretsOf(deps.captured, opened, [...moreSecrets, ...sendScripts.unsavedSecrets()])
       }),
       { runQuery: deps.runQuery, discard: deps.engine.discard, signal: turn.signal }
     );

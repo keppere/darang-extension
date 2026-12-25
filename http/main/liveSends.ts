@@ -97,7 +97,7 @@ export class LiveSends {
         ask: { ...sent.ask, captured: capturedIn(sent.ask, opened, captured) }
       };
     }
-    if (shouldRemember && allowedSecrets.length > 0 && opened && sent.origin !== undefined) {
+    if (shouldRemember && opened && sent.origin !== undefined) {
       await rememberOrigin(opened, sent.origin);
     }
     return { kind: 'sent' };

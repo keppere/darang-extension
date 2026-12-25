@@ -17,7 +17,7 @@ const NOTICE_MS = 100;
 
 /** What became of a message to a WebSocket. */
 export type SocketSent =
-  /** `origin` is where it went, unless that holds a secret. */
+  /** `origin` is where secrets went that had to be allowed, unless it holds one itself. */
   { kind: 'sent'; origin?: string } | { kind: 'ask'; ask: HttpAsk };
 
 export interface SocketMessageOptions {

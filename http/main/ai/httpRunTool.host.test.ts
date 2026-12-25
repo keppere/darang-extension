@@ -318,8 +318,10 @@ describe('http_run', () => {
     await began.promise;
     controller.abort();
     const { content, summary } = await running;
-    expect(summary).toBe('0 passed, 0 failed, 2 not sent');
-    expect(content).toContain('stopped');
+    expect(summary).toBe('0 passed, 0 failed, 1 stopped on its way, 1 not sent');
+    expect(content).toMatch(
+      /1\. GET slow \| stopped on its way\n.*may have got.*\n2\. GET next \| not sent/
+    );
   });
 
   it('runs one folder, by its name, and says how many WebSockets it left out', async () => {

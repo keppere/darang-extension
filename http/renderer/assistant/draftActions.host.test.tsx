@@ -239,6 +239,25 @@ describe('draft_http_script', () => {
     expect(now().scripts?.after?.text).toBe('from another device');
   });
 
+  it('refuses one with nothing in it, and one for a request that became a WebSocket meanwhile', async () => {
+    await expect(proposeScript(' \n ')).rejects.toThrow('nothing in that script');
+    const proposed = proposeScript('1');
+    await screen.findByTestId('http-draft-accept');
+    change(item => ({ ...item, request: { ...item.request, socket: { protocols: [] } } }));
+    const refused = expect(proposed).rejects.toThrow('WebSocket');
+    await press('http-draft-accept');
+    await refused;
+    expect(now().scripts?.after).toBeUndefined();
+  });
+
+  it('names what cannot be seen in the name of the request', async () => {
+    change(item => ({ ...item, name: 'Add \u202Eredro' }));
+    const proposed = proposeScript('1');
+    expect((await screen.findByTestId('http-script-to-read')).textContent).toContain('⟨U+202E⟩');
+    await press('http-draft-cancel');
+    await proposed;
+  });
+
   it('refuses a typed credential, and a script after the reply of a WebSocket', async () => {
     await expect(proposeScript(`const token = 'abc123'`)).rejects.toThrow('password, token or key');
     change(item => ({ ...item, request: { ...item.request, socket: {} } }));

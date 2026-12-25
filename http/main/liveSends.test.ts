@@ -152,6 +152,15 @@ describe('messages over a WebSocket', () => {
     expect(rememberOrigin).toHaveBeenCalledWith(expect.objectContaining({ id: 'e' }), origin);
     await end();
   });
+
+  it('do not add a server to the environment when nothing had to be allowed', async () => {
+    const { connect, send, rememberOrigin } = await setUp({ allowsServer: false });
+    const end = await connect();
+    const answer = { text: 'hello', allowedSecrets: ['key'], shouldRemember: true };
+    expect(await send(answer)).toEqual({ kind: 'sent' });
+    expect(rememberOrigin).not.toHaveBeenCalled();
+    await end();
+  });
 });
 
 describe('a request for a WebSocket', () => {

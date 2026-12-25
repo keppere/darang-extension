@@ -482,8 +482,8 @@ describe('createRequestRunner', () => {
 
 describe('a send with nobody to answer questions', () => {
   const { signal } = new AbortController();
-  const ask = (origin: string, isRedirect: boolean) =>
-    ({ kind: 'ask', ask: { origin, isRedirect, secrets: ['key'], canRemember: true } }) as never;
+  const ask = (origin: string, isRedirect: boolean, secrets: string[]) =>
+    ({ kind: 'ask', ask: { origin, isRedirect, secrets, canRemember: true } }) as never;
 
   it('shows what leaves, and sends nothing without a yes', async () => {
     const { sendUnattended, engine } = runner();
@@ -505,11 +505,11 @@ describe('a send with nobody to answer questions', () => {
     expect(engine.call).not.toHaveBeenCalled();
   });
 
-  it('answers questions only as the user did: for that server, and for no redirect', async () => {
+  it('answers questions only as the user did: for that server and those secrets, and for no redirect', async () => {
     const { sendUnattended, engine, allowOrigin } = runner();
-    const answers = async (origin: string, isRedirect: boolean) => {
+    const answers = async (origin: string, isRedirect: boolean, secrets = ['key']) => {
       engine.call.mockReset();
-      engine.call.mockResolvedValueOnce(ask(origin, isRedirect));
+      engine.call.mockResolvedValueOnce(ask(origin, isRedirect, secrets));
       engine.call.mockResolvedValueOnce({ kind: 'cancelled' } as never);
       const url = 'https://other.test/?k={{key}}';
       await sendUnattended(sending(url), { signal, approve: async () => true });
@@ -518,6 +518,9 @@ describe('a send with nobody to answer questions', () => {
     expect(await answers('https://other.test', false)).toMatchObject({ isAllowed: true });
     expect(await answers('https://other.test', true)).toMatchObject({ isAllowed: false });
     expect(await answers('https://token.test', false)).toMatchObject({ isAllowed: false });
+    expect(await answers('https://other.test', false, ['key', 'client'])).toMatchObject({
+      isAllowed: false
+    });
     expect(allowOrigin).not.toHaveBeenCalled();
   });
 

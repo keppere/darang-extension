@@ -200,6 +200,7 @@ async function run(
 ): Promise<ToolResult> {
   const told: Told[] = [];
   let stopped: string | undefined;
+  let isOnItsWay = false;
   for (const planned of requests) {
     if (ctx.signal?.aborted) {
       stopped = 'The run was stopped.';
@@ -217,7 +218,8 @@ async function run(
       sent.kind === 'error' ? { kind: 'failed', message: sent.message, hops: [] } : sent.outcome;
     // It was stopped while this one was on its way.
     if (outcome.kind === 'cancelled' && ctx.signal?.aborted) {
-      stopped = 'The run was stopped during this request.';
+      stopped = 'The run was stopped during this request, which the server may have got.';
+      isOnItsWay = true;
       break;
     }
     try {
@@ -226,11 +228,12 @@ async function run(
       if (outcome.kind === 'reply') opened.access.discard(outcome.reply.replyId);
     }
   }
-  const unsent = requests.slice(told.length);
+  const unsent = requests.slice(told.length + (isOnItsWay ? 1 : 0));
   const passed = told.filter(({ isPassed }) => isPassed).length;
   const summary = [
     `${passed} passed`,
     `${told.length - passed} failed`,
+    ...(isOnItsWay ? ['1 stopped on its way'] : []),
     ...(unsent.length > 0 ? [`${unsent.length} not sent`] : [])
   ].join(', ');
   const sockets = countSockets(saved.collection, folder?.id);
@@ -240,8 +243,13 @@ async function run(
       ? [`Left out: ${plural(sockets, 'WebSocket request')}. The user opens one in its own tab.`]
       : []),
     ...told.flatMap(one => one.facts),
+    ...(isOnItsWay
+      ? [requestLine(told.length + 1, requests[told.length], 'stopped on its way')]
+      : []),
     ...(stopped === undefined ? [] : [stopped]),
-    ...unsent.map((planned, index) => requestLine(told.length + index + 1, planned, 'not sent'))
+    ...unsent.map((planned, index) =>
+      requestLine(requests.length - unsent.length + index + 1, planned, 'not sent')
+    )
   ];
   const place = folder ? `, folder "${oneLine(folder.path)}"` : '';
   const source = `${sourceLine(opened.connection)}, collection "${oneLine(saved.name)}"${place}`;
@@ -251,7 +259,7 @@ async function run(
     opened
   );
   return {
-    content: withSource(source, [factText, ...found].join('\n')),
+    content: withSource(redactSecrets(source), [factText, ...found].join('\n')),
     summary,
     ...(stopped !== undefined && told.length === 0 ? { isError: true } : {})
   };

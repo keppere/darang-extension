@@ -8,6 +8,7 @@ import { whenLoaded } from '../collections/collectionSync';
 import { httpApi } from '../http.api';
 import { startMock, stopMock } from '../mock/mocks.store';
 import { openMockTab } from '../mock/mockTabs';
+import { shownScript } from '../request/scripts/shownScript';
 import { collectionNamed } from './namedCollection';
 
 async function runningAddress(collectionId: string): Promise<string | undefined> {
@@ -37,7 +38,7 @@ export async function runHttpMockServer({
     );
   }
   const isAccepted = await hostDialogs.confirm({
-    title: `Start the mock server of ${name}?`,
+    title: `Start the mock server of ${shownScript(name)}?`,
     message:
       'The assistant wants to start it. It answers with the example replies saved in this collection, at an address on this computer only: 127.0.0.1. Web pages cannot read them.',
     confirmText: 'Start'

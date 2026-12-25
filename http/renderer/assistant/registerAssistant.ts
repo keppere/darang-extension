@@ -1,6 +1,7 @@
 import type { RendererContext } from '@host/renderer/lifecycle';
 import { SCRIPT_PHASE_LABELS } from '@ext/http/shared/scripts/scriptTexts';
 import { DraftHost } from './DraftHost';
+import { oneAtATime } from './oneAtATime';
 
 const count = (entries: readonly unknown[] | undefined, one: string): string[] =>
   entries && entries.length > 0
@@ -13,25 +14,29 @@ export function registerAssistant(ctx: RendererContext): void {
   ctx.aiActions.register('draft_http_request', {
     describe: ({ name, method, url }) =>
       `Write the request "${name}": ${method?.toUpperCase() ?? 'GET'} ${url}`,
-    run: async action => (await import('../httpAiActions')).runDraftHttpRequest(action)
+    run: action =>
+      oneAtATime(async () => (await import('../httpAiActions')).runDraftHttpRequest(action))
   });
   ctx.aiActions.register('open_http_request', {
     describe: ({ requestId }) => (requestId ? 'Open an HTTP request' : 'Open a collection'),
-    run: async action => (await import('../httpAiActions')).runOpenHttpRequest(action)
+    run: action =>
+      oneAtATime(async () => (await import('../httpAiActions')).runOpenHttpRequest(action))
   });
   ctx.aiActions.register('draft_http_checks', {
     describe: ({ checks, captures }) =>
       `Propose ${[...count(checks, 'check'), ...count(captures, 'captured value')].join(' and ')} for an HTTP request`,
-    run: async action => (await import('./draftActions')).runDraftHttpChecks(action)
+    run: action =>
+      oneAtATime(async () => (await import('./draftActions')).runDraftHttpChecks(action))
   });
   ctx.aiActions.register('draft_http_script', {
     describe: ({ phase }) =>
       `Propose a script for an HTTP request: ${SCRIPT_PHASE_LABELS[phase].toLowerCase()}`,
-    run: async action => (await import('./draftActions')).runDraftHttpScript(action)
+    run: action =>
+      oneAtATime(async () => (await import('./draftActions')).runDraftHttpScript(action))
   });
   ctx.aiActions.register('http_mock_server', {
     describe: ({ state }) =>
       `${state === 'start' ? 'Start' : 'Stop'} the mock server of a collection`,
-    run: async action => (await import('./mockAction')).runHttpMockServer(action)
+    run: action => oneAtATime(async () => (await import('./mockAction')).runHttpMockServer(action))
   });
 }

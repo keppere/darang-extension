@@ -126,7 +126,7 @@ export async function followSocket(
     session.send(message.text);
     const text = secrets.hide(maskMarked(message));
     log.add({ from: 'user', kind: 'text', text, size: Buffer.byteLength(message.text) });
-    return { kind: 'sent', origin: canRemember ? origin : undefined };
+    return { kind: 'sent', origin: canRemember && needed.length > 0 ? origin : undefined };
   };
 
   const state: LiveState = { kind: 'socket', protocol: protocol && secrets.hide(protocol) };

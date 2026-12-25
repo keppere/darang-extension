@@ -38,6 +38,15 @@ it('keeps a body in memory whatever its encoding', async () => {
   expect(await readdir(folder)).toEqual([]);
 });
 
+it('reads a whole text by the encoding it came in', async () => {
+  const { replyId, writer } = await bodies.create();
+  // "日本" in Shift JIS.
+  await writer.write(Buffer.from([0x93, 0xfa, 0x96, 0x7b]));
+  await writer.close();
+  await bodies.keep(replyId, kindOf('shift_jis', 4));
+  expect(await bodies.readWholeText(replyId)).toBe('日本');
+});
+
 it('leaves nothing of a body whose copy could not be made', async () => {
   const replyId = await written();
   await chmod(join(folder, `${replyId}.body`), 0o200);

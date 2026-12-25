@@ -301,7 +301,7 @@ export class BodyStore {
 
   /** The text with its secrets. */
   async readWholeText(replyId: string): Promise<string> {
-    const { charset } = this.textOf(replyId);
+    const { charset } = this.find(replyId);
     return new TextDecoder(charset).decode(await this.readRaw(replyId));
   }
 

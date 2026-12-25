@@ -1,4 +1,4 @@
-import { oneLine, type AgentToolContext } from '@host/main/aiTools';
+import { oneLine, redactSecrets, type AgentToolContext } from '@host/main/aiTools';
 import type { HttpCollection, HttpRequestItem } from '@ext/http/shared/collection.types';
 import { COLLECTION_TYPE, parseCollection } from '@ext/http/shared/collectionDocument';
 import type { HttpSendRequest } from '@ext/http/shared/send.types';
@@ -44,16 +44,14 @@ export async function readCollection(
 ): Promise<Read<SavedCollection>> {
   const all = await readDocuments(ctx);
   if (!all.ok) return all;
-  const found =
-    wanted === ''
-      ? all.value
-      : all.value.filter(
-          ({ id, name }) => id === wanted || name.toLowerCase() === wanted.toLowerCase()
-        );
+  const byId = all.value.filter(({ id }) => id === wanted);
+  const byName = all.value.filter(({ name }) => name.toLowerCase() === wanted.toLowerCase());
+  // A collection can have the id of another one as its name.
+  const found = wanted === '' ? all.value : byId.length > 0 ? byId : byName;
   if (found.length !== 1) {
     const names = (found.length > 0 ? found : all.value)
       .slice(0, MAX_LISTED)
-      .map(({ id, name }) => `${id} | ${oneLine(name)}`)
+      .map(({ id, name }) => `${id} | ${redactSecrets(oneLine(name))}`)
       .join('\n');
     return failed(
       names === ''
