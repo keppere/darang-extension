@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, type RefObject } from 'react';
 import { changeBodyKind, type BodyDrafts, type EditableBodyKind } from '@ext/http/shared/bodyKinds';
 import type { HttpBody } from '@ext/http/shared/collection.types';
 import { Input, SegmentedControl } from '@host/renderer/ui';
@@ -20,7 +20,11 @@ const KINDS: { value: EditableBodyKind; label: string }[] = [
 export interface BodySectionProps {
   requestId: string;
   body: HttpBody | undefined;
+  /** What was typed for the other kinds. */
+  draftsRef: RefObject<BodyDrafts>;
   onChange: (body: HttpBody | undefined) => void;
+  /** Of the whole body, or of a part. */
+  onPickFile: (path: string, partId?: string) => void;
   hintOf: VariableHint;
   problems: ReadonlyMap<string | undefined, string>;
   onSend: () => void;
@@ -47,7 +51,15 @@ function ContentTypeField({ contentType, placeholder, onChange }: ContentTypeFie
   );
 }
 
-function BodyFields({ requestId, body, onChange, hintOf, problems, onSend }: BodySectionProps) {
+function BodyFields({
+  requestId,
+  body,
+  onChange,
+  onPickFile,
+  hintOf,
+  problems,
+  onSend
+}: BodySectionProps) {
   const findMarks = useMemo(() => (text: string) => markVariables(text, hintOf), [hintOf]);
   if (!body) return null;
   switch (body.kind) {
@@ -90,6 +102,7 @@ function BodyFields({ requestId, body, onChange, hintOf, problems, onSend }: Bod
           requestId={requestId}
           parts={body.parts}
           onChange={parts => onChange({ ...body, parts })}
+          onPickFile={onPickFile}
           hintOf={hintOf}
           problems={problems}
         />
@@ -97,11 +110,7 @@ function BodyFields({ requestId, body, onChange, hintOf, problems, onSend }: Bod
     case 'file':
       return (
         <div className="flex flex-col gap-2">
-          <FilePickField
-            requestId={requestId}
-            path={body.path}
-            onPick={path => onChange({ ...body, path })}
-          />
+          <FilePickField requestId={requestId} path={body.path} onPick={onPickFile} />
           <ContentTypeField
             contentType={body.contentType}
             placeholder="application/octet-stream"
@@ -122,8 +131,7 @@ function BodyFields({ requestId, body, onChange, hintOf, problems, onSend }: Bod
 }
 
 export function BodySection(props: BodySectionProps) {
-  const { body, onChange, problems } = props;
-  const drafts = useRef<BodyDrafts>({});
+  const { body, draftsRef, onChange, problems } = props;
   const kind = body?.kind ?? 'none';
   const general = problems.get(undefined);
   return (
@@ -139,8 +147,8 @@ export function BodySection(props: BodySectionProps) {
         }
         onChange={next => {
           if (next === 'unsupported') return;
-          if (body) drafts.current = { ...drafts.current, [body.kind]: body };
-          onChange(changeBodyKind(body, next, drafts.current));
+          if (body) draftsRef.current = { ...draftsRef.current, [body.kind]: body };
+          onChange(changeBodyKind(body, next, draftsRef.current));
         }}
       />
       {general && <p className="text-error text-xs">{general}</p>}

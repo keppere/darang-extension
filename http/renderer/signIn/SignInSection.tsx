@@ -1,14 +1,15 @@
 import type { KeyboardEvent } from 'react';
 import type { HttpAuth, HttpCollection } from '@ext/http/shared/collection.types';
 import { credentialOf, ownSignIn } from '@ext/http/shared/credentialFields';
-import { signInAbove } from '@ext/http/shared/signIn';
+import { signInAbove, type SignInSource } from '@ext/http/shared/signIn';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { useEnvironmentsStore } from '../environments.store';
 import { CredentialNote } from '../request/CredentialNote';
 import {
   changeCredential,
   changeSignIn,
-  saveCredentials,
+  heldSignIn,
+  saveCredential,
   useHeldCredentials,
   type CredentialPlace
 } from '../request/heldCredentials.store';
@@ -28,21 +29,29 @@ export interface SignInSectionProps {
   problem?: string;
 }
 
+function nameOf(source: SignInSource, environmentName = 'the environment'): string {
+  switch (source.kind) {
+    case 'folder':
+      return source.name;
+    case 'collection':
+      return 'the collection';
+    case 'environment':
+      return environmentName;
+    default:
+      return source satisfies never;
+  }
+}
+
 /** What `inherit` comes down to for an item, and what to call it. */
 function inherited(
   collection: HttpCollection,
   itemId: string | undefined,
   environment: { name: string; auth?: HttpAuth } | undefined
 ): { label: string; auth?: HttpAuth } {
-  const above =
-    itemId === undefined ? { from: 'environment' as const } : signInAbove(collection, itemId);
-  const auth = 'auth' in above ? above.auth : environment?.auth;
-  const from =
-    above.from === 'collection'
-      ? 'the collection'
-      : above.from === 'environment'
-        ? (environment?.name ?? 'the environment')
-        : above.from;
+  const above: SignInSource =
+    itemId === undefined ? { kind: 'environment' } : signInAbove(collection, itemId);
+  const auth = above.kind === 'environment' ? environment?.auth : above.auth;
+  const from = nameOf(above, environment?.name);
   const kind = auth ? SIGN_IN_LABELS[auth.kind] : environment ? 'none' : undefined;
   return { label: kind ? `As ${from} says (${kind.toLowerCase()})` : `As ${from} says`, auth };
 }
@@ -55,14 +64,14 @@ export function SignInSection({ place, collection, environmentId, problem }: Sig
   const auth: HttpAuth = ownSignIn(collection, itemId) ?? { kind: 'inherit' };
   const above = inherited(collection, itemId, environment);
   const used = auth.kind === 'inherit' ? above.auth : auth;
-  const typed = held['sign-in'];
+  const typed = heldSignIn(held, auth);
   const isInCollection = typed === undefined && hasLiteralText(credentialOf(auth) ?? '');
 
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || typed === undefined || environmentId === undefined) return;
-    if (event.ctrlKey || event.metaKey) return;
+    if (event.ctrlKey || event.metaKey || !(event.target instanceof HTMLInputElement)) return;
     // A failure leaves the note with its button, which says why when it is used.
-    void bestEffort(saveCredentials(place, environmentId), 'save a credential', log);
+    void bestEffort(saveCredential(place, 'sign-in', environmentId), 'save a credential', log);
   };
   const isFromEnvironment = auth.kind === 'inherit' && used === environment?.auth;
   return (
@@ -80,17 +89,18 @@ export function SignInSection({ place, collection, environmentId, problem }: Sig
         onCredentialChange={text => changeCredential(place, auth, text)}
         credentialNote={
           (typed !== undefined || isInCollection) && (
-            <CredentialNote place={place} isInCollection={isInCollection} />
+            <CredentialNote place={place} field="sign-in" isInCollection={isInCollection} />
           )
         }
       />
       {used?.kind === 'oauth2' && (
         <OAuthStatus
           target={{
-            environmentId: environment?.id,
+            environmentId,
             auth: isFromEnvironment ? undefined : used,
             collectionVariables: collection.variables
           }}
+          isSecretUnsaved={typed !== undefined}
         />
       )}
     </div>

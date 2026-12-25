@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { HttpField } from '@ext/http/shared/collection.types';
 import { hasLiteralText } from '@ext/http/shared/variables';
@@ -45,7 +45,8 @@ export function FieldTable({
   const columns = hasDescriptions
     ? 'grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_1.75rem] @lg:grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)_1.75rem]'
     : 'grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_1.75rem]';
-  const listId = nameSuggestions && `http-${label.toLowerCase().replace(/\s+/g, '-')}-names`;
+  const tableId = useId();
+  const listId = nameSuggestions && `${tableId}-names`;
   return (
     <div className="flex flex-col gap-1" role="group" aria-label={`${label}s`}>
       {fields.map((field, index) => {
@@ -78,6 +79,7 @@ export function FieldTable({
                 className={`font-mono ${problem ? 'border-error' : ''}`}
                 aria-label={`Value of ${what}`}
                 aria-invalid={problem ? true : undefined}
+                aria-describedby={problem ? `${tableId}-${field.id}` : undefined}
                 placeholder="Value"
                 spellCheck={false}
                 autoComplete="off"
@@ -109,7 +111,11 @@ export function FieldTable({
                 <Trash2 size={13} />
               </Button>
             </div>
-            {problem && <p className="text-error pl-7 text-xs">{problem}</p>}
+            {problem && (
+              <p id={`${tableId}-${field.id}`} className="text-error pl-7 text-xs">
+                {problem}
+              </p>
+            )}
             {noteOf?.(field)}
           </div>
         );

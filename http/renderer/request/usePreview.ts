@@ -13,21 +13,22 @@ const TYPING_PAUSE_MS = 400;
 
 /**
  * What the request would send, or what is wrong with it, once the user stops typing. The last answer stays until the
- * next one, and is dropped with the request it is about.
+ * next one, and is dropped with the request and the environment it is about.
  */
 export function usePreview(
   collection: HttpCollection,
   requestId: string,
   environmentId: string | undefined
 ): HttpPreview | undefined {
-  const environments = useEnvironmentsStore(s => s.environments);
-  const [preview, setPreview] = useState<{ requestId: string; preview: HttpPreview }>();
+  const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
+  const key = `${requestId}/${environmentId ?? ''}`;
+  const [preview, setPreview] = useState<{ key: string; preview: HttpPreview }>();
   useEffect(() => {
     const item = findRequest(collection, requestId);
     if (!item) return undefined;
     let isCurrent = true;
-    const timer = setTimeout(async () => {
-      const next = await bestEffort(
+    const timer = setTimeout(() => {
+      void bestEffort(
         httpApi.preview({
           environmentId,
           requestId,
@@ -36,14 +37,15 @@ export function usePreview(
         }),
         'preview a request',
         log
-      );
-      if (isCurrent) setPreview(next && { requestId, preview: next });
+      ).then(next => {
+        if (isCurrent) setPreview(next && { key, preview: next });
+      });
     }, TYPING_PAUSE_MS);
     return () => {
       isCurrent = false;
       clearTimeout(timer);
     };
     // A changed environment can change every answer.
-  }, [collection, requestId, environmentId, environments]);
-  return preview?.requestId === requestId ? preview.preview : undefined;
+  }, [collection, requestId, environmentId, environment, key]);
+  return preview?.key === key ? preview.preview : undefined;
 }

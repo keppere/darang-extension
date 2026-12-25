@@ -21,9 +21,9 @@ export interface CollectionSettingsProps {
   folderId?: string;
 }
 
-const Heading = ({ children }: { children: string }) => (
-  <h3 className="text-text-secondary text-xs font-semibold">{children}</h3>
-);
+function Heading({ children }: { children: string }) {
+  return <h3 className="text-text-secondary text-xs font-semibold">{children}</h3>;
+}
 
 /** What the requests below a folder, or all of a collection, have in common. */
 export function CollectionSettings({

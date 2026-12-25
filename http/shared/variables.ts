@@ -136,14 +136,14 @@ export function createVariableScope(sources: VariableSources): VariableScope {
 
 export type TemplatePart = { kind: 'text'; text: string } | { kind: 'variable'; name: string };
 
-/** The length limit keeps a long run of braces from being searched again at every one of them. */
-const REFERENCE = /\{\{([^{}\r\n]{1,200})\}\}/g;
+/** `{{name}}`. The length limit keeps a long run of braces from being searched again at every one of them. */
+export const VARIABLE_REFERENCE = /\{\{([^{}\r\n]{1,200})\}\}/g;
 
 /** Cuts a template at its `{{name}}` references. Braces that hold no name are text. */
 export function parseTemplate(template: string): TemplatePart[] {
   const parts: TemplatePart[] = [];
   let position = 0;
-  for (const match of template.matchAll(REFERENCE)) {
+  for (const match of template.matchAll(VARIABLE_REFERENCE)) {
     const name = match[1].trim();
     if (name === '') continue;
     if (match.index > position) {

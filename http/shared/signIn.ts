@@ -10,7 +10,8 @@ import { basicCredentials, bearerCredentials, fillHeader, type OutgoingHeader } 
 import type { MarkedText } from './markedText';
 import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
 
-const inherits = (auth: HttpAuth | undefined): boolean => !auth || auth.kind === 'inherit';
+export const inheritsSignIn = (auth: HttpAuth | undefined): boolean =>
+  !auth || auth.kind === 'inherit';
 
 /**
  * The sign-in an item of a collection uses: its own, or the nearest one above it. `undefined` leaves it to the
@@ -24,25 +25,28 @@ export function signInOf(collection: HttpCollection, itemId: string): HttpAuth |
     visited.add(item.id);
     const auth =
       item.kind === 'request' ? item.request.auth : item.kind === 'folder' ? item.auth : undefined;
-    if (!inherits(auth)) return auth;
+    if (!inheritsSignIn(auth)) return auth;
     item = item.parentId === undefined ? undefined : byId.get(item.parentId);
   }
-  return inherits(collection.auth) ? undefined : collection.auth;
+  return inheritsSignIn(collection.auth) ? undefined : collection.auth;
 }
 
-/** The item above that `signInOf` finds, `collection`, or `environment` when nothing above has a sign-in. */
-export function signInAbove(
-  collection: HttpCollection,
-  itemId: string
-): { from: string | 'collection' | 'environment'; auth?: HttpAuth } {
+/** Who says the sign-in of an item that has none itself. */
+export type SignInSource =
+  | { kind: 'folder'; name: string; auth?: HttpAuth }
+  | { kind: 'collection'; auth?: HttpAuth }
+  | { kind: 'environment' };
+
+export function signInAbove(collection: HttpCollection, itemId: string): SignInSource {
   for (const id of ancestorIds(collection, itemId)) {
     const item = collection.items.find(candidate => candidate.id === id);
-    if (item?.kind === 'folder' && !inherits(item.auth))
-      return { from: item.name, auth: item.auth };
+    if (item?.kind === 'folder' && !inheritsSignIn(item.auth)) {
+      return { kind: 'folder', name: item.name, auth: item.auth };
+    }
   }
-  return inherits(collection.auth)
-    ? { from: 'environment' }
-    : { from: 'collection', auth: collection.auth };
+  return inheritsSignIn(collection.auth)
+    ? { kind: 'environment' }
+    : { kind: 'collection', auth: collection.auth };
 }
 
 /** The id of the parameter a sign-in adds to the URL. */

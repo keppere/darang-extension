@@ -23,13 +23,14 @@ export function SaveToCollection({ requestRef }: { requestRef: RequestRef }) {
   const [error, setError] = useState<string>();
 
   const saveNew = async () => {
-    const name = await hostDialogs.prompt({
+    const answer = await hostDialogs.prompt({
       title: 'New Collection',
       message: 'Enter a name:',
       promptDefaultValue: 'New collection',
       confirmText: 'Create',
       cancelText: 'Cancel'
     });
+    const name = answer?.trim();
     if (name) await saveScratchToNew(requestRef, name);
   };
   const save = async (target: string) => {

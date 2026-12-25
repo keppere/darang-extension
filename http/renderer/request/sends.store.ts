@@ -3,9 +3,8 @@ import { create } from 'zustand';
 import { log as rootLog } from '@host/renderer/log';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
-import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import type { HttpAsk, HttpSendOutcome, HttpSendRequest } from '@ext/http/shared/send.types';
-import { confirmChange, environmentToConfirm } from './confirmChange';
+import { confirmChange, ensureListed, environmentToConfirm } from './confirmChange';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 
@@ -22,6 +21,7 @@ export interface RequestSend {
   readonly running?: {
     readonly sendId: string;
     readonly startedAt: number;
+    readonly environmentId?: string;
     /** Nothing more is sent until this is answered. */
     readonly ask?: HttpAsk;
   };
@@ -61,12 +61,7 @@ function discardBody(result: HttpSendOutcome | undefined): void {
 }
 
 /** Takes an outcome over, unless its request was let go of or is being sent anew. */
-function settle(
-  key: string,
-  sendId: string,
-  outcome: HttpSendOutcome,
-  environmentId?: string
-): void {
+function settle(key: string, sendId: string, outcome: HttpSendOutcome): void {
   const { running, ended } = getSend(key);
   if (running?.sendId !== sendId) {
     discardBody(outcome);
@@ -82,7 +77,9 @@ function settle(
       return;
     default:
       discardBody(ended?.result);
-      setSend(key, { ended: { result: outcome, environmentId, endedAt: Date.now() } });
+      setSend(key, {
+        ended: { result: outcome, environmentId: running.environmentId, endedAt: Date.now() }
+      });
   }
 }
 
@@ -92,61 +89,63 @@ const failure = (err: unknown): HttpSendOutcome => ({
   hops: []
 });
 
-/** Requests whose question about production is open: a second Ctrl+Enter must not ask again. */
-const beingConfirmed = new Set<string>();
+/** Requests that were told to be sent and are not yet. Each has a mark of its own, so that a dropped one is known. */
+const starting = new Map<string, symbol>();
 
-async function isConfirmed(
-  key: string,
-  environment: HttpEnvironmentSummary,
-  request: Omit<HttpSendRequest, 'sendId'>
-): Promise<boolean> {
-  if (beingConfirmed.has(key)) return false;
-  beingConfirmed.add(key);
-  try {
-    return await confirmChange(environment, request);
-  } finally {
-    beingConfirmed.delete(key);
-  }
-}
+type Sending = Omit<HttpSendRequest, 'sendId'>;
 
 /**
- * Sends a request, unless it is being sent already, or the user keeps it from production. What comes of it is in
- * `useRequestSend`.
+ * Sends a request, unless it is being sent already, or the user keeps it from production. `complete` does what must
+ * wait for that answer, and gives the request as it is then sent; its error is shown as the result. What comes of it
+ * is in `useRequestSend`.
  */
 export async function startSend(
   ref: RequestRef,
-  request: Omit<HttpSendRequest, 'sendId'>
+  request: Sending,
+  complete?: () => Promise<Sending>
 ): Promise<void> {
   const key = keyOf(ref);
-  if (getSend(key).running) return;
-  const environment = environmentToConfirm(request);
-  if (environment && !(await isConfirmed(key, environment, request))) return;
-  const { running, ended } = getSend(key);
-  if (running) return;
+  if (getSend(key).running || starting.has(key)) return;
+  const mark = Symbol(key);
+  const isWanted = () => starting.get(key) === mark;
+  starting.set(key, mark);
+  let sending = request;
+  try {
+    await ensureListed(request);
+    const environment = environmentToConfirm(request);
+    if (environment && !(await confirmChange(environment, request))) return;
+    if (!isWanted()) return;
+    if (complete) sending = await complete();
+    if (!isWanted()) return;
+  } catch (err) {
+    if (isWanted()) refuseSend(ref, errorMessage(err));
+    return;
+  } finally {
+    if (isWanted()) starting.delete(key);
+  }
+  const { environmentId } = sending;
   const sendId = crypto.randomUUID();
-  setSend(key, { ended, running: { sendId, startedAt: Date.now() } });
-  const outcome = await httpApi.send({ ...request, sendId }).catch(failure);
-  settle(key, sendId, outcome, request.environmentId);
+  const { ended } = getSend(key);
+  setSend(key, { ended, running: { sendId, startedAt: Date.now(), environmentId } });
+  settle(key, sendId, await httpApi.send({ ...sending, sendId }).catch(failure));
 }
 
 export async function answerSend(
   ref: RequestRef,
-  environmentId: string | undefined,
   answer: { isAllowed: boolean; shouldRemember?: boolean }
 ): Promise<void> {
   const key = keyOf(ref);
   const { running, ended } = getSend(key);
   if (!running?.ask) return;
-  const { sendId, startedAt } = running;
-  setSend(key, { ended, running: { sendId, startedAt } });
-  const outcome = await httpApi.answer({ sendId, ...answer }).catch(failure);
-  settle(key, sendId, outcome, environmentId);
+  const { sendId } = running;
+  setSend(key, { ended, running: { ...running, ask: undefined } });
+  settle(key, sendId, await httpApi.answer({ sendId, ...answer }).catch(failure));
   // It now lists one more address.
-  if (answer.shouldRemember) await useEnvironmentsStore.getState().load();
+  if (answer.isAllowed && answer.shouldRemember) await useEnvironmentsStore.getState().load();
 }
 
 /** Says why a request was not sent, where its reply would be. */
-export function refuseSend(ref: RequestRef, message: string): void {
+function refuseSend(ref: RequestRef, message: string): void {
   const key = keyOf(ref);
   const { running, ended } = getSend(key);
   if (running) return;
@@ -157,6 +156,7 @@ export function refuseSend(ref: RequestRef, message: string): void {
 export function cancelSend(ref: RequestRef): void {
   const key = keyOf(ref);
   const { running, ended } = getSend(key);
+  starting.delete(key);
   if (!running) return;
   setSend(key, { ended });
   void bestEffort(httpApi.cancel(running.sendId), 'cancel a request', log);
@@ -169,6 +169,7 @@ export function dropSends(collectionId: string, requestIds?: ReadonlySet<string>
     requestIds
       ? [...requestIds].some(requestId => key === keyOf({ collectionId, requestId }))
       : key.startsWith(keyOf({ collectionId, requestId: '' }));
+  for (const key of starting.keys()) if (isDropped(key)) starting.delete(key);
   const dropped = Object.entries(sends).filter(([key]) => isDropped(key));
   if (dropped.length === 0) return;
   for (const [, { running, ended }] of dropped) {

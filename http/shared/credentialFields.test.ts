@@ -83,12 +83,15 @@ it('takes the login out of a URL', () => {
     password: 'p@ss'
   });
   expect(takeUrlLogin('https://me:100%@h.test')?.password).toBe('100%');
-  for (const url of [
-    'https://h.test:80/a@b',
-    'https://me:{{pw}}@h.test',
-    'https://me:p',
-    '/a:b@c'
-  ]) {
+  expect(takeUrlLogin('https://me:{{pw}}@h.test')?.password).toBe('{{pw}}');
+  for (const url of ['https://sk_live_1@h.test/v1', 'https://sk_live_1:@h.test/v1']) {
+    expect(takeUrlLogin(url)).toEqual({
+      url: 'https://h.test/v1',
+      username: 'sk_live_1',
+      password: ''
+    });
+  }
+  for (const url of ['https://h.test:80/a@b', 'https://me:p', '/a:b@c']) {
     expect(takeUrlLogin(url)).toBeUndefined();
   }
 });

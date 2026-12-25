@@ -3,7 +3,12 @@ import { headerField } from '@ext/http/shared/credentialFields';
 import { holdsLiteralCredential, isCredentialHeader } from '@ext/http/shared/headers';
 import { CredentialNote } from './CredentialNote';
 import { FieldTable } from './FieldTable';
-import { changeHeaders, shownHeaders, useHeldCredentials } from './heldCredentials.store';
+import {
+  changeHeaders,
+  heldHeader,
+  shownHeaders,
+  useHeldCredentials
+} from './heldCredentials.store';
 import type { RequestRef } from './sends.store';
 import type { VariableHint } from './variableMarks';
 
@@ -39,6 +44,9 @@ export function HeadersSection({
 }: HeadersSectionProps) {
   const place = { collectionId, itemId: requestId };
   const held = useHeldCredentials(place);
+  const heldIds = new Set(
+    headers.filter(header => heldHeader(held, header) !== undefined).map(({ id }) => id)
+  );
   return (
     <FieldTable
       label="Header"
@@ -47,13 +55,14 @@ export function HeadersSection({
       hintOf={hintOf}
       problems={problems}
       nameSuggestions={COMMON_HEADERS}
-      isHidden={({ name }) => isCredentialHeader(name)}
+      isHidden={({ id, name }) => heldIds.has(id) || isCredentialHeader(name)}
       noteOf={header =>
-        holdsLiteralCredential(header) && (
+        (heldIds.has(header.id) || holdsLiteralCredential(header)) && (
           <div className="pl-7">
             <CredentialNote
               place={place}
-              isInCollection={held[headerField(header.id)] === undefined}
+              field={headerField(header.id)}
+              isInCollection={!heldIds.has(header.id)}
             />
           </div>
         )

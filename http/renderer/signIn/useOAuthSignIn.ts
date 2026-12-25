@@ -9,6 +9,7 @@ import type {
 import { log as rootLog } from '@host/renderer/log';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
+import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 
 const log = rootLog.child('http-sign-in');
@@ -20,20 +21,38 @@ interface SignInState {
   error?: string;
 }
 
+function errorOf(outcome: Exclude<HttpSignInOutcome, { kind: 'ask' }>): string | undefined {
+  switch (outcome.kind) {
+    case 'failed':
+      return outcome.message;
+    case 'problems':
+      return outcome.problems.map(fillProblemText).join(' ');
+    case 'signed-in':
+    case 'cancelled':
+      return undefined;
+    default:
+      return outcome satisfies never;
+  }
+}
+
 /** Signs in to an OAuth 2.0 provider, and knows whether somebody is. `targetKey` changes when the target does. */
 export function useOAuthSignIn(target: HttpSignInTarget, targetKey: string) {
-  const [status, setStatus] = useState<HttpSignInStatus>();
+  const [known, setKnown] = useState<{ targetKey: string; status?: HttpSignInStatus }>();
   const [state, setState] = useState<SignInState>({});
   const running = useRef<string>(undefined);
+  /** The target this shows. What comes back for one before it is let go of. */
+  const shownTarget = useRef<string>(undefined);
 
   const readStatus = useEffectEvent(() => httpApi.signInStatus(target));
   useEffect(() => {
     let isCurrent = true;
-    void bestEffort(readStatus(), 'read the sign-in status', log).then(next => {
-      if (isCurrent) setStatus(next);
+    shownTarget.current = targetKey;
+    void bestEffort(readStatus(), 'read the sign-in status', log).then(status => {
+      if (isCurrent) setKnown({ targetKey, status });
     });
     return () => {
       isCurrent = false;
+      shownTarget.current = undefined;
       // The browser page of a sign-in nobody waits for would answer to nobody.
       const signInId = running.current;
       running.current = undefined;
@@ -53,14 +72,8 @@ export function useOAuthSignIn(target: HttpSignInTarget, targetKey: string) {
       return;
     }
     running.current = undefined;
-    if (outcome.kind === 'signed-in') setStatus(outcome.status);
-    setState(
-      outcome.kind === 'failed'
-        ? { error: outcome.message }
-        : outcome.kind === 'problems'
-          ? { error: outcome.problems.map(fillProblemText).join(' ') }
-          : {}
-    );
+    if (outcome.kind === 'signed-in') setKnown({ targetKey, status: outcome.status });
+    setState({ error: errorOf(outcome) });
   };
 
   const start = () => {
@@ -74,7 +87,11 @@ export function useOAuthSignIn(target: HttpSignInTarget, targetKey: string) {
     const signInId = running.current;
     if (!signInId) return;
     setState({ signInId });
-    void follow(signInId, httpApi.answerSignIn({ sendId: signInId, ...given }));
+    const answered = follow(signInId, httpApi.answerSignIn({ sendId: signInId, ...given }));
+    // It now lists one more address.
+    if (given.isAllowed && given.shouldRemember) {
+      void answered.then(() => useEnvironmentsStore.getState().load());
+    }
   };
   const cancel = useCallback(() => {
     const signInId = running.current;
@@ -85,13 +102,15 @@ export function useOAuthSignIn(target: HttpSignInTarget, targetKey: string) {
   const forget = async () => {
     try {
       await httpApi.forgetSignIn(target);
-      setStatus({ isSignedIn: false, renewsItself: false });
+      if (shownTarget.current !== targetKey) return;
+      setKnown({ targetKey, status: { isSignedIn: false, renewsItself: false } });
     } catch (err) {
-      setState({ error: errorMessage(err) });
+      if (shownTarget.current !== targetKey) return;
+      setState(before => ({ ...before, error: errorMessage(err) }));
     }
   };
   return {
-    status,
+    status: known?.targetKey === targetKey ? known.status : undefined,
     isRunning: state.signInId !== undefined,
     ...state,
     start,

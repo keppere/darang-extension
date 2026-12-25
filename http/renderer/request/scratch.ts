@@ -6,12 +6,15 @@ import {
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
 import { addRequest, editRequest } from '@ext/http/shared/collectionEdits';
+import { inheritsSignIn } from '@ext/http/shared/signIn';
+import { errorMessage } from '@shared/utils/errors';
 import { chooseEnvironment, dropCollectionView } from '../collections/collectionViews.store';
 import {
   forgetCollection,
   getOpenCollection,
   isScratch,
   newScratchId,
+  patchCollection,
   showCollection
 } from '../collections/collections.store';
 import { REQUEST_TAB } from '../collections/collectionTabs';
@@ -65,9 +68,15 @@ export function openScratch({
     blank => ({ ...blank, ...request })
   );
   const text = serializeCollection(collection);
-  storeScratch(collectionId, text);
+  let saveError: string | undefined;
+  try {
+    storeScratch(collectionId, text);
+  } catch (err) {
+    saveError = errorMessage(err);
+  }
   if (environmentId !== undefined) chooseEnvironment(collectionId, environmentId);
   show(collectionId, text);
+  if (saveError !== undefined) patchCollection(collectionId, { saveError });
   openTab(REQUEST_TAB, { collectionId, requestId }, { title: name });
 }
 
@@ -86,6 +95,13 @@ export function isScratchWorthKeeping(collectionId: string): boolean {
     ? getOpenCollection(collectionId)?.collection.items[0]
     : undefined;
   if (item?.kind !== 'request') return false;
-  const { url, params, headers, body } = item.request;
-  return url.trim() !== '' || params.length > 0 || headers.length > 0 || body !== undefined;
+  const { url, params, headers, body, auth } = item.request;
+  return (
+    url.trim() !== '' ||
+    params.length > 0 ||
+    headers.length > 0 ||
+    body !== undefined ||
+    (!inheritsSignIn(auth) && auth?.kind !== 'none') ||
+    Boolean(item.docs)
+  );
 }

@@ -132,6 +132,18 @@ describe('the URL', () => {
     type('URL', 'https://me:hunt');
     expect(screen.getByLabelText<HTMLInputElement>('URL').value).toBe('https://me:hunt');
     expect(request().url).toBe('https://a.test');
+    // What is on screen is not what would be sent.
+    fireEvent.click(screen.getByTestId('http-request-send'));
+    expect(screen.getByText(/The URL is not saved yet/)).toBeTruthy();
+    expect(httpApi.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a key before the host, and saves the URL without it', () => {
+    show();
+    type('URL', 'https://sk_live_1:@a.test/v1');
+    expect(request().url).toBe('https://a.test/v1');
+    expect(request().auth).toBeUndefined();
+    expect(screen.getByText(/enter it under Sign-in/)).toBeTruthy();
   });
 });
 

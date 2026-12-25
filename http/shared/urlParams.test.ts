@@ -40,6 +40,7 @@ const TYPED = [
   'https://h.test/a?x=a%2fb&y=2',
   'https://h.test/a?x=100%&y=2',
   'https://h.test/a?x=1#part',
+  'https://h.test/a?flag&x=1#part?y=2',
   'https://h.test/a?x=a?b/c:d&y=ü ä',
   'https://h.test/a?=1&==&=',
   'https://h.test/a?x={{a&b}}&{{a&b}}=1',

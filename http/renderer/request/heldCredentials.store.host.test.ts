@@ -12,9 +12,8 @@ import {
   changeSignIn,
   dropHeldCredentials,
   hasHeldCredentials,
-  saveCredentials,
-  saveHeldCredentials,
-  unsavedCredentials
+  saveCredential,
+  saveHeldCredentials
 } from './heldCredentials.store';
 
 const place = { collectionId: 'c1', itemId: 'r1' };
@@ -75,7 +74,7 @@ describe('a typed credential', () => {
     expect(text()).not.toContain('sk-live-1');
     expect(hasHeldCredentials('c1', 'r1')).toBe(true);
 
-    await saveCredentials(place, 'e1');
+    await saveCredential(place, 'sign-in', 'e1');
     expect(httpApi.addSecrets).toHaveBeenCalledExactlyOnceWith({
       environmentId: 'e1',
       secrets: [expect.objectContaining({ value: 'sk-live-1' })],
@@ -94,9 +93,9 @@ describe('a typed credential', () => {
   it('is still held when it could not be saved', async () => {
     httpApi.addSecrets.mockRejectedValueOnce(new Error('locked'));
     changeCredential(place, bearer(''), 'sk-live-1');
-    await expect(saveCredentials(place, 'e1')).rejects.toThrow('locked');
+    await expect(saveCredential(place, 'sign-in', 'e1')).rejects.toThrow('locked');
     expect(hasHeldCredentials('c1', 'r1')).toBe(true);
-    await saveCredentials(place, 'e1');
+    await saveCredential(place, 'sign-in', 'e1');
     expect(hasHeldCredentials('c1', 'r1')).toBe(false);
   });
 
@@ -104,7 +103,7 @@ describe('a typed credential', () => {
     const answer = Promise.withResolvers<string[]>();
     httpApi.addSecrets.mockReturnValueOnce(answer.promise);
     changeCredential(place, bearer(''), 'old');
-    const saving = saveCredentials(place, 'e1');
+    const saving = saveCredential(place, 'sign-in', 'e1');
     await vi.waitFor(() => expect(httpApi.addSecrets).toHaveBeenCalled());
     changeCredential(place, bearer(''), 'newer');
     answer.resolve(['token']);
@@ -115,7 +114,10 @@ describe('a typed credential', () => {
 
   it('becomes one secret when it is saved twice at once', async () => {
     changeCredential(place, bearer(''), 'sk-live-1');
-    await Promise.all([saveCredentials(place, 'e1'), saveHeldCredentials('c1', 'r1', 'e1')]);
+    await Promise.all([
+      saveCredential(place, 'sign-in', 'e1'),
+      saveHeldCredentials('c1', 'r1', 'e1')
+    ]);
     expect(httpApi.addSecrets).toHaveBeenCalledOnce();
   });
 });
@@ -123,19 +125,31 @@ describe('a typed credential', () => {
 describe('headers', () => {
   const header = (name: string, value: string): HttpField => ({ id: 'h1', name, value });
 
-  it('are held back by their name, and given back when it changes', () => {
+  it('are held back by their name, and stay so under any other until they are cleared', async () => {
     changeHeaders('c1', 'r1', [header('X-Note', 'abc')]);
     expect(request().headers).toEqual([header('X-Note', 'abc')]);
     changeHeaders('c1', 'r1', [header('X-Api-Key', 'abc')]);
     expect(request().headers).toEqual([header('X-Api-Key', '')]);
-    changeHeaders('c1', 'r1', [header('X-Note', 'abc')]);
-    expect(request().headers).toEqual([header('X-Note', 'abc')]);
-    expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+    for (const [name, value] of [
+      ['X-Api-Ke', 'abc'],
+      ['X-Acme', 'abc'],
+      ['X-Acme', 'abcd']
+    ]) {
+      changeHeaders('c1', 'r1', [header(name, value)]);
+      expect(request().headers).toEqual([header(name, '')]);
+    }
+    await saveHeldCredentials('c1', 'r1', 'e1');
+    expect(httpApi.addSecrets.mock.lastCall?.[0].secrets).toMatchObject([{ value: 'abcd' }]);
+    expect(request().headers[0].value).toMatch(/^\{\{\w+_new\}\}$/);
+
+    changeHeaders('c1', 'r1', [header('X-Acme', '')]);
+    changeHeaders('c1', 'r1', [header('X-Acme', 'plain')]);
+    expect(request().headers).toEqual([header('X-Acme', 'plain')]);
   });
 
   it('keep their scheme', async () => {
     changeHeaders('c1', 'r1', [header('Authorization', 'Token abc123')]);
-    await saveCredentials(place, 'e1');
+    await saveCredential(place, 'header:h1', 'e1');
     expect(request().headers[0].value).toMatch(/^Token \{\{\w+_new\}\}$/);
   });
 
@@ -149,17 +163,30 @@ describe('headers', () => {
     await saveHeldCredentials('c1', 'r1', 'e1');
     expect(httpApi.addSecrets).not.toHaveBeenCalled();
 
-    expect(unsavedCredentials(collection(), place, {})).toEqual(['header:h1']);
-    await saveCredentials(place, 'e1');
+    await saveCredential(place, 'header:h1', 'e1');
     expect(text()).not.toContain('from-elsewhere');
   });
 });
 
-it('saves what a request takes from its folder before it is sent', async () => {
+it('saves what a request takes from its folder before it is sent, and nothing it does not take', async () => {
   changeCredential({ collectionId: 'c1', itemId: 'f1' }, bearer(''), 'of-the-folder');
+  expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+  await saveHeldCredentials('c1', 'r1', 'e1');
+  expect(httpApi.addSecrets).not.toHaveBeenCalled();
+
+  changeSignIn(place, { kind: 'inherit' });
   expect(hasHeldCredentials('c1', 'r1')).toBe(true);
   await saveHeldCredentials('c1', 'r1', 'e1');
   expect(httpApi.addSecrets).toHaveBeenCalledOnce();
+  expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+});
+
+it('gives way to what another device saved in its place', () => {
+  changeCredential(place, bearer(''), 'typed-here');
+  changeHeaders('c1', 'r1', [{ id: 'h1', name: 'X-Api-Key', value: 'typed-here' }]);
+  open([{ id: 'h1', name: 'X-Api-Key', value: '{{theirs}}' }], bearer('{{theirs}}'));
+  expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+  open([], { kind: 'none' });
   expect(hasHeldCredentials('c1', 'r1')).toBe(false);
 });
 

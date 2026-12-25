@@ -1,9 +1,7 @@
 import type { TextMark } from '@host/renderer/textEditor';
 import type { HttpVariable } from '@ext/http/shared/collection.types';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
-import { createVariableScope } from '@ext/http/shared/variables';
-
-const REFERENCE = /\{\{([^{}\r\n]{1,200})\}\}/g;
+import { createVariableScope, VARIABLE_REFERENCE } from '@ext/http/shared/variables';
 
 /** Says where a name gets its value, or answers `undefined` for one that has none. */
 export type VariableHint = (name: string) => string | undefined;
@@ -32,7 +30,7 @@ export function variableHints(
 
 /** Marks every `{{variable}}` of a text. */
 export function markVariables(text: string, hintOf: VariableHint): TextMark[] {
-  return [...text.matchAll(REFERENCE)].map(match => {
+  return [...text.matchAll(VARIABLE_REFERENCE)].map(match => {
     const hint = hintOf(match[1].trim());
     return {
       start: match.index,
@@ -45,7 +43,7 @@ export function markVariables(text: string, hintOf: VariableHint): TextMark[] {
 
 /** For a field that cannot draw marks: each of its variables with its value, a line each. */
 export function variablesTitle(text: string, hintOf: VariableHint): string | undefined {
-  const names = new Set([...text.matchAll(REFERENCE)].map(match => match[1].trim()));
+  const names = new Set([...text.matchAll(VARIABLE_REFERENCE)].map(match => match[1].trim()));
   if (names.size === 0) return undefined;
   return [...names].map(name => `{{${name}}}: ${hintOf(name) ?? 'has no value'}`).join('\n');
 }

@@ -19,7 +19,7 @@ export function SplitView({ label, top, bottom }: SplitViewProps) {
   const handlePointerMove = (event: PointerEvent) => {
     if (!event.currentTarget.hasPointerCapture(event.pointerId) || !box.current) return;
     const { top: start, height } = box.current.getBoundingClientRect();
-    resize((event.clientY - start) / height);
+    if (height > 0) resize((event.clientY - start) / height);
   };
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;

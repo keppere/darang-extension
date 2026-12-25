@@ -1,27 +1,29 @@
 import { useState } from 'react';
 import { errorMessage } from '@shared/utils/errors';
+import type { CredentialField } from '@ext/http/shared/credentialFields';
 import { Button } from '@host/renderer/ui';
 import { useCollectionView } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
-import { saveCredentials, type CredentialPlace } from './heldCredentials.store';
+import { saveCredential, type CredentialPlace } from './heldCredentials.store';
 
 export interface CredentialNoteProps {
   place: CredentialPlace;
+  field: CredentialField;
   /** It is in the collection already, saved there by an import or another version. */
   isInCollection: boolean;
 }
 
 /** Under a field with a credential that is no secret yet: where it is, and the way to make it one. */
-export function CredentialNote({ place, isInCollection }: CredentialNoteProps) {
+export function CredentialNote({ place, field, isInCollection }: CredentialNoteProps) {
   const { environmentId } = useCollectionView(place.collectionId);
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
-  const [error, setError] = useState<string>();
+  const [failed, setFailed] = useState<{ environmentId: string; message: string }>();
   const save = async (id: string) => {
-    setError(undefined);
+    setFailed(undefined);
     try {
-      await saveCredentials(place, id);
+      await saveCredential(place, field, id);
     } catch (err) {
-      setError(errorMessage(err));
+      setFailed({ environmentId: id, message: errorMessage(err) });
     }
   };
   return (
@@ -38,7 +40,9 @@ export function CredentialNote({ place, isInCollection }: CredentialNoteProps) {
           Save as a secret of {environment.name}
         </Button>
       )}
-      {error && <span className="text-error">{error}</span>}
+      {failed && failed.environmentId === environmentId && (
+        <span className="text-error">{failed.message}</span>
+      )}
     </div>
   );
 }

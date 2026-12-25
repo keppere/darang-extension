@@ -1,4 +1,5 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { withPickedFile, type BodyDrafts } from '@ext/http/shared/bodyKinds';
 import type {
   HttpCollection,
   HttpRequestItem,
@@ -25,6 +26,7 @@ import { answerSend, cancelSend, lastResult, useRequestSend, type RequestRef } f
 import { sendRequest } from './sendRequest';
 import { SettingsSection } from './SettingsSection';
 import { SplitView } from './SplitView';
+import { explained, type UnsavedUrl } from './UrlField';
 import { usePreview } from './usePreview';
 import { variableHints } from './variableMarks';
 
@@ -67,26 +69,34 @@ interface RequestEditorProps extends RequestRef {
 
 function RequestEditor({ collectionId, requestId, collection, item }: RequestEditorProps) {
   const requestRef = { collectionId, requestId };
-  const { running } = useRequestSend(requestRef);
+  const { running, ended } = useRequestSend(requestRef);
   const { environmentId } = useCollectionView(collectionId);
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const preview = usePreview(collection, requestId, environmentId);
   const [section, setSection] = useState<SectionId>(item.request.body ? 'body' : 'params');
+  const [unsavedUrl, setUnsavedUrl] = useState<UnsavedUrl>();
+  const bodyDrafts = useRef<BodyDrafts>({});
   const hintOf = useMemo(
     () => variableHints(environment, collection.variables),
     [environment, collection.variables]
   );
   const problems = preview?.ok === false ? preview.problems : NO_PROBLEMS;
   const { request } = item;
+  const isUntouched = request.url === '' && ended?.result.kind !== 'problems';
 
   const change = (patch: Partial<HttpRequestTemplate>) =>
     editCollection(collectionId, current =>
       editRequest(current, requestId, before => ({ ...before, ...patch }))
     );
   const send = async () => {
+    if (unsavedUrl) {
+      setUnsavedUrl(explained(unsavedUrl));
+      return;
+    }
+    const before = lastResult(requestRef);
     await sendRequest(requestRef);
     const result = lastResult(requestRef);
-    if (result?.kind !== 'problems') return;
+    if (result === before || result?.kind !== 'problems') return;
     const place = sectionOf(result.problems[0]);
     if (place !== 'url') setSection(place);
   };
@@ -119,7 +129,16 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
       <BodySection
         requestId={requestId}
         body={request.body}
+        draftsRef={bodyDrafts}
         onChange={body => change({ body })}
+        onPickFile={(path, partId) =>
+          editCollection(collectionId, current =>
+            editRequest(current, requestId, before => ({
+              ...before,
+              body: withPickedFile(before.body, path, partId)
+            }))
+          )
+        }
         hintOf={hintOf}
         problems={sectionProblems}
         onSend={() => void send()}
@@ -165,8 +184,10 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           request={request}
           environment={environment}
           onChange={change}
+          unsavedUrl={unsavedUrl}
+          onUnsavedUrlChange={setUnsavedUrl}
           hintOf={hintOf}
-          problem={request.url === '' ? undefined : problemsIn(problems, 'url').get(undefined)}
+          problem={isUntouched ? undefined : problemsIn(problems, 'url').get(undefined)}
           isRunning={running !== undefined}
           onSend={() => void send()}
           onCancel={() => cancelSend(requestRef)}
@@ -195,7 +216,12 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
                       {label}
                       {count > 0 && <span className="text-text-muted ml-1 text-xs">{count}</span>}
                       {hasProblem && (
-                        <span className="text-error ml-1" title="Something here cannot be sent">
+                        <span
+                          className="text-error ml-1"
+                          role="img"
+                          aria-label="Something here cannot be sent"
+                          title="Something here cannot be sent"
+                        >
                           •
                         </span>
                       )}
@@ -216,8 +242,9 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
             {running?.ask && (
               <AskPanel
+                key={running.ask.origin}
                 ask={running.ask}
-                onAnswer={answer => void answerSend(requestRef, environmentId, answer)}
+                onAnswer={answer => void answerSend(requestRef, answer)}
               />
             )}
             <ResponsePane collectionId={collectionId} requestId={requestId} />
@@ -241,7 +268,7 @@ export function RequestPane({ collectionId, requestId }: RequestRef) {
   }
   return (
     <RequestEditor
-      key={requestId}
+      key={`${collectionId}/${requestId}`}
       collectionId={collectionId}
       requestId={requestId}
       collection={collection}

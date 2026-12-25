@@ -3,7 +3,7 @@ import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary
 import { Button, Select } from '@host/renderer/ui';
 import { isProduction } from './confirmChange';
 import type { RequestRef } from './sends.store';
-import { UrlField } from './UrlField';
+import { UrlField, type UnsavedUrl } from './UrlField';
 import type { VariableHint } from './variableMarks';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
@@ -13,6 +13,8 @@ export interface RequestBarProps {
   request: HttpRequestTemplate;
   environment: HttpEnvironmentSummary | undefined;
   onChange: (patch: Partial<HttpRequestTemplate>) => void;
+  unsavedUrl: UnsavedUrl | undefined;
+  onUnsavedUrlChange: (unsaved: UnsavedUrl | undefined) => void;
   hintOf: VariableHint;
   problem?: string;
   isRunning: boolean;
@@ -26,6 +28,8 @@ export function RequestBar({
   request,
   environment,
   onChange,
+  unsavedUrl,
+  onUnsavedUrlChange,
   hintOf,
   problem,
   isRunning,
@@ -53,10 +57,11 @@ export function RequestBar({
       </div>
       <div className="order-last min-w-0 basis-full @lg:order-none @lg:flex-1 @lg:basis-0">
         <UrlField
-          key={requestRef.requestId}
           requestRef={requestRef}
           request={request}
           onChange={onChange}
+          unsaved={unsavedUrl}
+          onUnsavedChange={onUnsavedUrlChange}
           hintOf={hintOf}
           problem={problem}
         />

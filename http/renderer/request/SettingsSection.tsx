@@ -14,13 +14,15 @@ export function SettingsSection({ settings, onChange }: SettingsSectionProps) {
         size="sm"
         type="number"
         min={0}
+        step="any"
         placeholder="No limit"
         value={settings?.timeoutMs === undefined ? '' : settings.timeoutMs / 1000}
         onChange={event => {
           const seconds = Number.parseFloat(event.target.value);
           onChange({
             ...settings,
-            timeoutMs: seconds >= 0 ? Math.round(seconds * 1000) : undefined
+            timeoutMs:
+              Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : undefined
           });
         }}
       />

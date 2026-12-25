@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { HttpAsk } from '@ext/http/shared/send.types';
 import { Button, Checkbox } from '@host/renderer/ui';
 
@@ -9,6 +9,7 @@ export interface AskPanelProps {
 
 /** What waits for the user: whether secrets or files may go to an address the environment does not list. */
 export function AskPanel({ ask, onAnswer }: AskPanelProps) {
+  const textId = useId();
   const [shouldRemember, setShouldRemember] = useState(false);
   const { origin, secrets, sendsFiles, isRedirect, canRemember } = ask;
   const what = [
@@ -21,10 +22,11 @@ export function AskPanel({ ask, onAnswer }: AskPanelProps) {
     <div
       role="alertdialog"
       aria-label={`Send to ${origin}?`}
+      aria-describedby={textId}
       data-testid="http-ask"
       className="border-warning-border bg-warning-subtle flex flex-col gap-2 rounded-md border p-3 text-xs"
     >
-      <p>
+      <p id={textId}>
         {isRedirect ? 'The server sends this request on to ' : 'This request goes to '}
         <code className="font-mono font-semibold">{origin}</code>
         {`, which is not an address of this environment. It would get ${what || 'this request'}.`}

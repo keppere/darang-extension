@@ -6,8 +6,14 @@ import { useOAuthSignIn } from './useOAuthSignIn';
 const timeOf = (milliseconds: number): string =>
   new Date(milliseconds).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+export interface OAuthStatusProps {
+  target: HttpSignInTarget;
+  /** The client secret was typed and is no secret of the environment yet: a sign-in would go without it. */
+  isSecretUnsaved: boolean;
+}
+
 /** Whether somebody is signed in at the provider, and the way in and out. */
-export function OAuthStatus({ target }: { target: HttpSignInTarget }) {
+export function OAuthStatus({ target, isSecretUnsaved }: OAuthStatusProps) {
   const signIn = useOAuthSignIn(target, JSON.stringify(target));
   if (target.environmentId === undefined) {
     return (
@@ -34,7 +40,12 @@ export function OAuthStatus({ target }: { target: HttpSignInTarget }) {
             Cancel
           </Button>
         ) : (
-          <Button size="sm" onClick={signIn.start}>
+          <Button
+            size="sm"
+            disabled={isSecretUnsaved}
+            title={isSecretUnsaved ? 'Save the client secret first' : undefined}
+            onClick={signIn.start}
+          >
             {status?.isSignedIn ? 'Sign in again' : 'Sign in'}
           </Button>
         )}
@@ -45,7 +56,7 @@ export function OAuthStatus({ target }: { target: HttpSignInTarget }) {
         )}
       </div>
       {error && <p className="text-error">{error}</p>}
-      {ask && <AskPanel ask={ask} onAnswer={signIn.answer} />}
+      {ask && <AskPanel key={ask.origin} ask={ask} onAnswer={signIn.answer} />}
     </div>
   );
 }

@@ -51,3 +51,17 @@ export function changeBodyKind(
       return kind satisfies never;
   }
 }
+
+/** Puts a file that was picked into the body, or into one part of it, as that is by now. */
+export function withPickedFile(
+  body: HttpBody | undefined,
+  path: string,
+  partId?: string
+): HttpBody | undefined {
+  if (body?.kind === 'file' && partId === undefined) return { ...body, path };
+  if (body?.kind !== 'multipart') return body;
+  const parts = body.parts.map(part =>
+    part.id === partId && part.kind === 'file' ? { ...part, path } : part
+  );
+  return { ...body, parts };
+}

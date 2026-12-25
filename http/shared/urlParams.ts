@@ -1,5 +1,6 @@
 import type { HttpField, HttpRequestTemplate } from './collection.types';
 import { safeDecodePercent } from './transfer/textHelpers';
+import { VARIABLE_REFERENCE } from './variables';
 
 type UrlAndParams = Pick<HttpRequestTemplate, 'url' | 'params'>;
 
@@ -8,17 +9,15 @@ interface Pair {
   value: string;
 }
 
-const REFERENCE = /\{\{[^{}\r\n]{1,200}\}\}/g;
-
 /** The template with every reference blanked out, letter for letter: `?` and `&` in a variable's name cut nothing. */
 const shapeOf = (template: string): string =>
-  template.replace(REFERENCE, reference => '_'.repeat(reference.length));
+  template.replace(VARIABLE_REFERENCE, reference => '_'.repeat(reference.length));
 
 /** Changes the text around the references, and leaves these as they were typed. */
 function mapText(template: string, change: (text: string) => string): string {
   let result = '';
   let position = 0;
-  for (const match of template.matchAll(REFERENCE)) {
+  for (const match of template.matchAll(VARIABLE_REFERENCE)) {
     result += change(template.slice(position, match.index)) + match[0];
     position = match.index + match[0].length;
   }
@@ -81,7 +80,7 @@ function cutPairs(query: string): string[] {
  */
 function takePairs(url: string): { url: string; pairs: Pair[] } {
   const { beforeQuery, query, fragment } = cutUrl(url);
-  if (query === undefined || fragment !== '') return { url, pairs: [] };
+  if (query === undefined) return { url, pairs: [] };
   const pieces = cutPairs(query);
   const pairs: Pair[] = [];
   while (pieces.length > 0) {
@@ -90,7 +89,8 @@ function takePairs(url: string): { url: string; pairs: Pair[] } {
     pairs.unshift(pair);
     pieces.pop();
   }
-  return { url: pieces.length === 0 ? beforeQuery : `${beforeQuery}?${pieces.join('&')}`, pairs };
+  const own = pieces.length === 0 ? '' : `?${pieces.join('&')}`;
+  return { url: beforeQuery + own + fragment, pairs };
 }
 
 /** The URL with its parameters, as the URL field shows it. */

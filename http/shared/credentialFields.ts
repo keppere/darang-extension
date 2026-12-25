@@ -2,8 +2,8 @@ import type { HttpAuth, HttpCollection, HttpField, HttpItem } from './collection
 import type { SecretValue } from './environment';
 import { holdsLiteralCredential } from './headers';
 import { moveAuthSecrets, moveHeaderSecret } from './transfer/moveSecrets';
-import { SecretAllocator, secretRef } from './transfer/secretAllocator';
-import { hasLiteralText, parseTemplate } from './variables';
+import { replaceLiteralStretches, SecretAllocator, secretRef } from './transfer/secretAllocator';
+import { hasLiteralText, parseTemplate, VARIABLE_REFERENCE } from './variables';
 
 /**
  * A collection is synced and exported as plain text, so a credential typed into one of its fields is held back from it
@@ -106,9 +106,13 @@ export const signInToSave = (auth: HttpAuth, credential: string): SecretsToSave 
     return credentialOf(moveAuthSecrets(alone, allocator)) ?? '';
   });
 
-/** Keeps `Bearer`, and the names of cookies. */
+/** Keeps `Bearer`, and the names of cookies. A header that was renamed after its credential was typed is all secret. */
 export const headerToSave = (header: HttpField): SecretsToSave =>
-  toSave(header.value, allocator => moveHeaderSecret(header, allocator).value);
+  toSave(header.value, allocator =>
+    holdsLiteralCredential(header)
+      ? moveHeaderSecret(header, allocator).value
+      : replaceLiteralStretches(header.value.trim(), header.name, allocator)
+  );
 
 /** The sign-in an item says itself, or that of the collection without an item. */
 export function ownSignIn(collection: HttpCollection, itemId?: string): HttpAuth | undefined {
@@ -133,23 +137,31 @@ export function setSignIn(
   return { ...collection, items };
 }
 
-/** A password in the URL cannot be sent, and would be saved with it. */
-const URL_LOGIN = /^\s*([^/?#\\]*:\/\/)([^/?#\\:]*):([^/?#\\]*)@([\s\S]*)$/;
+/** A login in the URL cannot be sent, and would be saved with it. */
+const URL_LOGIN = /^\s*([^/?#\\]*:\/\/)([^/?#\\]+)@([\s\S]*)$/;
 
-/** The login of `https://user:password@host`, and the URL without it. */
+/** The login of `https://user:password@host`, and the URL without it. An API key often stands there as the user name. */
 export function takeUrlLogin(
   url: string
 ): { url: string; username: string; password: string } | undefined {
   const match = URL_LOGIN.exec(url);
-  if (!match || !hasLiteralText(match[3])) return undefined;
-  const [, scheme, username, password, rest] = match;
-  return { url: scheme + rest, username: decoded(username), password: decoded(password) };
+  if (!match || !hasLiteralText(match[2])) return undefined;
+  const [, scheme, login, rest] = match;
+  const colon = login.indexOf(':');
+  return {
+    url: scheme + rest,
+    username: decoded(colon === -1 ? login : login.slice(0, colon)),
+    password: colon === -1 ? '' : decoded(login.slice(colon + 1))
+  };
 }
+
+const URL_AUTHORITY = /^\s*[^/?#\\]*:\/\/(?:\[[^\]]*\])?([^/?#\\]*)/;
 
 /** `https://user:pass`, before the `@` is typed: a password so far, as no port has letters. */
 export function isLoginBeingTyped(url: string): boolean {
-  const match = /^\s*[^/?#\\]*:\/\/[^/?#\\:@]*:([^/?#\\@]+)$/.exec(url);
-  return match !== null && hasLiteralText(match[1]) && !/^\d+$/.test(match[1]);
+  const authority = URL_AUTHORITY.exec(url.replace(VARIABLE_REFERENCE, ''))?.[1] ?? '';
+  const colon = authority.indexOf(':');
+  return !authority.includes('@') && colon !== -1 && !/^\d*$/.test(authority.slice(colon + 1));
 }
 
 function decoded(text: string): string {

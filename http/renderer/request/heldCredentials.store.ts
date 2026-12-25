@@ -14,6 +14,8 @@ import {
   type CredentialField,
   type SecretsToSave
 } from '@ext/http/shared/credentialFields';
+import { holdsLiteralCredential } from '@ext/http/shared/headers';
+import { inheritsSignIn } from '@ext/http/shared/signIn';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { editCollection, getOpenCollection } from '../collections/collections.store';
 import { useEnvironmentsStore } from '../environments.store';
@@ -79,14 +81,30 @@ export function moveHeldCredentials(from: CredentialPlace, to: CredentialPlace):
   setHeld(to, credentials);
 }
 
+/**
+ * What is held back of a field. Its saved text is empty: one that is not came from another device since, and replaced
+ * what was typed here.
+ */
+const heldOf = (
+  held: HeldCredentials,
+  field: CredentialField,
+  saved: string | undefined
+): string | undefined => (saved === '' ? held[field] : undefined);
+
+export const heldHeader = (held: HeldCredentials, { id, value }: HttpField): string | undefined =>
+  heldOf(held, headerField(id), value);
+
+export const heldSignIn = (held: HeldCredentials, auth: HttpAuth | undefined): string | undefined =>
+  heldOf(held, 'sign-in', credentialOf(auth));
+
 /** The headers as they were typed. */
 export const shownHeaders = (headers: readonly HttpField[], held: HeldCredentials): HttpField[] =>
-  headers.map(header => {
-    const value = held[headerField(header.id)];
-    return value === undefined ? header : { ...header, value };
-  });
+  headers.map(header => ({ ...header, value: heldHeader(held, header) ?? header.value }));
 
-/** Takes over the headers as the user sees them, and holds back the credentials among those that changed. */
+/**
+ * Takes over the headers as the user sees them, and holds back the credentials among those that changed. What is held
+ * back stays so under any name, until it is cleared: a name is retyped letter by letter.
+ */
 export function changeHeaders(
   collectionId: string,
   requestId: string,
@@ -104,9 +122,15 @@ export function changeHeaders(
   const saved = headers.map(header => {
     const field = headerField(header.id);
     const before = shownById.get(header.id);
-    if (before?.name === header.name && before.value === header.value) {
-      nextHeld[field] = held[field];
-      return { ...header, value: savedById.get(header.id)?.value ?? header.value };
+    const savedBefore = savedById.get(header.id);
+    const heldBefore = savedBefore && heldHeader(held, savedBefore);
+    if (savedBefore && before?.name === header.name && before.value === header.value) {
+      nextHeld[field] = heldBefore;
+      return { ...header, value: savedBefore.value };
+    }
+    if (heldBefore !== undefined && hasLiteralText(header.value)) {
+      nextHeld[field] = header.value;
+      return { ...header, value: '' };
     }
     const gated = gateHeader(header);
     nextHeld[field] = gated.held;
@@ -143,29 +167,20 @@ function unsavedOf(collection: HttpCollection, place: CredentialPlace, held: Hel
   const auth = ownSignIn(collection, place.itemId);
   const credential = auth && credentialOf(auth);
   if (auth && credential !== undefined) {
-    const text = held['sign-in'] ?? credential;
+    const text = heldSignIn(held, auth) ?? credential;
     if (hasLiteralText(text)) {
       unsaved.push({ field: 'sign-in', text, ...signInToSave(auth, text) });
     }
   }
   const request = place.itemId === undefined ? undefined : findRequest(collection, place.itemId);
-  for (const header of shownHeaders(request?.request.headers ?? [], held)) {
-    if (gateHeader(header).held === undefined) continue;
-    unsaved.push({
-      field: headerField(header.id),
-      text: header.value,
-      ...headerToSave(header)
-    });
+  for (const saved of request?.request.headers ?? []) {
+    const typed = heldHeader(held, saved);
+    const header = { ...saved, value: typed ?? saved.value };
+    if (typed === undefined && !holdsLiteralCredential(header)) continue;
+    unsaved.push({ field: headerField(header.id), text: header.value, ...headerToSave(header) });
   }
   return unsaved;
 }
-
-/** The credentials of a place that are no secrets: held back ones, and any the collection was saved with elsewhere. */
-export const unsavedCredentials = (
-  collection: HttpCollection,
-  place: CredentialPlace,
-  held: HeldCredentials
-): CredentialField[] => unsavedOf(collection, place, held).map(({ field }) => field);
 
 function writeTemplate(
   collection: HttpCollection,
@@ -194,14 +209,23 @@ function currentText(place: CredentialPlace, field: CredentialField): string | u
   return unsavedOf(collection, place, held).find(unsaved => unsaved.field === field)?.text;
 }
 
-async function save(place: CredentialPlace, environmentId: string, onlyHeld: boolean) {
+/** One field, or every one that has something held back. */
+type Which = CredentialField | 'held';
+
+function secretsToSave(place: CredentialPlace, which: Which): Unsaved[] {
   const collection = getOpenCollection(place.collectionId)?.collection;
-  if (!collection) return;
+  if (!collection) return [];
   const held = getHeld(place);
-  const unsaved = unsavedOf(collection, place, held).filter(
-    ({ field, secrets }) => secrets.length > 0 && (!onlyHeld || held[field] !== undefined)
+  return unsavedOf(collection, place, held).filter(
+    ({ field, secrets }) =>
+      secrets.length > 0 && (which === 'held' ? held[field] !== undefined : field === which)
   );
-  if (unsaved.length === 0) return;
+}
+
+async function save(place: CredentialPlace, environmentId: string, which: Which) {
+  const collection = getOpenCollection(place.collectionId)?.collection;
+  const unsaved = secretsToSave(place, which);
+  if (!collection || unsaved.length === 0) return;
   const names = await httpApi.addSecrets({
     environmentId,
     secrets: unsaved.flatMap(({ secrets }) => secrets),
@@ -229,23 +253,29 @@ function inTurn(work: () => Promise<void>): Promise<void> {
   return result;
 }
 
-/** Makes every credential of a place a secret of the environment, and leaves references to them. */
-export const saveCredentials = (place: CredentialPlace, environmentId: string): Promise<void> =>
-  inTurn(() => save(place, environmentId, false));
+/** Makes the credential in a field a secret of the environment, and leaves a reference to it. */
+export const saveCredential = (
+  place: CredentialPlace,
+  field: CredentialField,
+  environmentId: string
+): Promise<void> => inTurn(() => save(place, environmentId, field));
 
-/** Where a request can have a credential from: itself, the folders it is in, and the collection. */
+/** Where a request has its credentials from: itself, and what is above it as far as its sign-in is not said yet. */
 function placesOf(collectionId: string, requestId: string): CredentialPlace[] {
   const collection = getOpenCollection(collectionId)?.collection;
   if (!collection) return [];
-  return [
-    { collectionId, itemId: requestId },
-    ...ancestorIds(collection, requestId).map(itemId => ({ collectionId, itemId })),
-    { collectionId }
-  ];
+  const places: CredentialPlace[] = [{ collectionId, itemId: requestId }];
+  let isSaid = !inheritsSignIn(ownSignIn(collection, requestId));
+  for (const itemId of ancestorIds(collection, requestId)) {
+    if (isSaid) return places;
+    places.push({ collectionId, itemId });
+    isSaid = !inheritsSignIn(ownSignIn(collection, itemId));
+  }
+  return isSaid ? places : [...places, { collectionId }];
 }
 
 export const hasHeldCredentials = (collectionId: string, requestId: string): boolean =>
-  placesOf(collectionId, requestId).some(place => getHeld(place) !== NONE);
+  placesOf(collectionId, requestId).some(place => secretsToSave(place, 'held').length > 0);
 
 /** Saves what a request is about to need. What the collection was saved with elsewhere is left as it is. */
 export function saveHeldCredentials(
@@ -254,6 +284,6 @@ export function saveHeldCredentials(
   environmentId: string
 ): Promise<void> {
   return inTurn(async () => {
-    for (const place of placesOf(collectionId, requestId)) await save(place, environmentId, true);
+    for (const place of placesOf(collectionId, requestId)) await save(place, environmentId, 'held');
   });
 }

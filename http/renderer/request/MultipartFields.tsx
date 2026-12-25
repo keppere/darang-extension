@@ -10,6 +10,7 @@ export interface MultipartFieldsProps {
   requestId: string;
   parts: readonly HttpPart[];
   onChange: (parts: HttpPart[]) => void;
+  onPickFile: (path: string, partId: string) => void;
   hintOf: VariableHint;
   problems: ReadonlyMap<string | undefined, string>;
 }
@@ -18,6 +19,7 @@ export function MultipartFields({
   requestId,
   parts,
   onChange,
+  onPickFile,
   hintOf,
   problems
 }: MultipartFieldsProps) {
@@ -84,9 +86,7 @@ export function MultipartFields({
                 <FilePickField
                   requestId={requestId}
                   path={part.path}
-                  onPick={path =>
-                    onChange(parts.map(other => (other.id === part.id ? { ...part, path } : other)))
-                  }
+                  onPick={path => onPickFile(path, part.id)}
                 />
               )}
               <Input

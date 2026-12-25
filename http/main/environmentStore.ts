@@ -306,6 +306,7 @@ export async function addSecrets({
   secrets,
   reservedNames
 }: NewSecrets): Promise<string[]> {
+  if (secrets.length === 0) return [];
   if (secrets.some(({ value }) => value === '')) throw new Error('Enter a value for the secret.');
   let names: string[] = [];
   await changeStored(environmentId, ({ variables, secrets: saved }) => {
