@@ -14,6 +14,8 @@ import type {
   EngineOutcome,
   EngineRequest
 } from './protocol';
+import { KnownSecrets } from './knownSecrets';
+import { LiveDesk } from './live/liveDesk';
 import { readDataFile } from './readDataFile';
 import { RequestQueue } from './requestQueue';
 import type { Trust } from './secureContext';
@@ -32,6 +34,7 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const queue = new RequestQueue();
   const tunnels = createTunnelClient(post);
   const sends = new Conversations<EngineOutcome>();
+  const live = new LiveDesk(notice => post({ type: 'live', ...notice }));
   const transfers = new TransferDesk();
   const folders = new FolderDesk(log);
   let bodies: BodyStore | undefined;
@@ -50,12 +53,15 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
   };
 
   function start(sendId: string, request: EngineRequest): Promise<EngineOutcome> {
-    const deps = { bodies: store(), queue, trust, tunnels, jarOf };
+    const deps = { bodies: store(), queue, trust, tunnels, jarOf, live };
     return sends.start(sendId, async ({ signal, ask }): Promise<EngineOutcome> => {
       try {
         const isAllowed = async (question: HttpAsk) => (await ask(question)).isAllowed;
-        return await sendRequest(request, deps, { signal, ask: isAllowed });
+        const outcome = await sendRequest(request, deps, { id: sendId, signal, ask: isAllowed });
+        if (outcome.kind !== 'reply') live.drop(sendId);
+        return outcome;
       } catch (err) {
+        live.drop(sendId);
         if (signal.aborted) return { kind: 'cancelled' };
         return { kind: 'failed', message: errorMessage(err), hops: [] };
       }
@@ -85,7 +91,16 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
       case 'read-text':
         return store().readWholeText(call.params.replyId);
       case 'hide-in-body':
+        live.hide(call.params.replyId, new KnownSecrets(call.params.secrets).hide);
         return store().hide(call.params.replyId, call.params.secrets);
+      case 'live-read':
+        return live.read(call.params.liveId, call.params.from);
+      case 'live-text':
+        return live.readText(call.params.liveId, call.params.entryId);
+      case 'live-send': {
+        const { liveId, message, ...options } = call.params;
+        return live.send(liveId, message, options);
+      }
       case 'copy':
         return store().copyTo(call.params.replyId, call.params.destination);
       case 'cookies':
@@ -131,7 +146,11 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
       case 'cancel':
         sends.cancel(command.sendId);
         return;
+      case 'live-stop':
+        live.stop(command.liveId);
+        return;
       case 'discard':
+        live.forgetReplies(command.replyIds);
         await bestEffort(store().discard(command.replyIds), 'remove replies', log);
         return;
       case 'tunnel':

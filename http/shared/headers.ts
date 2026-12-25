@@ -28,6 +28,9 @@ const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 /** Tab, and what fits in one byte. Not CR, LF or NUL, which would end the header or the request. */
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
 
+/** What a header's name and a protocol are made of. */
+export const isToken = (text: string): boolean => TOKEN.test(text);
+
 export const isHeaderValue = (text: string): boolean => HEADER_VALUE.test(text);
 
 /** Headers whose value is a credential, whether or not it came from a secret. */

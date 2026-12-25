@@ -38,6 +38,13 @@ export interface KeepOptions {
   /** Aborts when the user cancels; the hop's also at the time limit, which keeps what came before. */
   signal: AbortSignal;
   hop: HopControl;
+  /** Reads along while it arrives, and can end it: what came so far is then the whole body. */
+  follower?: BodyFollower;
+}
+
+export interface BodyFollower {
+  see(chunk: Uint8Array): void;
+  readonly isStopped: boolean;
 }
 
 const hasNoBody = (method: string, status: number): boolean =>
@@ -60,8 +67,9 @@ async function receive(
     maxBodyBytes,
     secrets,
     signal,
-    hop
-  }: Pick<KeepOptions, 'method' | 'maxBodyBytes' | 'secrets' | 'signal' | 'hop'>
+    hop,
+    follower
+  }: Pick<KeepOptions, 'method' | 'maxBodyBytes' | 'secrets' | 'signal' | 'hop' | 'follower'>
 ): Promise<ReceivedBody> {
   let size = 0;
   let start = Buffer.alloc(0);
@@ -82,6 +90,7 @@ async function receive(
       }
       await writer.write(kept);
       size += kept.length;
+      follower?.see(kept);
       if (kept.length < chunk.length) {
         problem = { kind: 'too-large', limit: maxBodyBytes };
         break;
@@ -89,6 +98,7 @@ async function receive(
     }
   } catch (err) {
     signal.throwIfAborted();
+    if (follower?.isStopped) return { size, start };
     const cause: unknown = hop.signal.aborted ? hop.signal.reason : err;
     const message =
       cause instanceof TimeoutError

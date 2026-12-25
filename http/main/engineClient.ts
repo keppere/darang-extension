@@ -8,6 +8,7 @@ import type {
   EngineMessage,
   TunnelAnswer
 } from './engine/protocol';
+import type { LiveNotice } from './engine/live/liveDesk';
 import type { TunnelDesk } from './tunnelDesk';
 
 export interface EngineClient {
@@ -17,6 +18,8 @@ export interface EngineClient {
   ): Promise<EngineCalls[M]['result']>;
   cancel(sendId: string): void;
   discard(replyIds: string[]): void;
+  /** Ends a live connection well. */
+  stopLive(liveId: string): void;
   /** One cookie of an environment, or all of them. */
   forgetCookies(jarId: string, cookieId?: string): void;
   /** Ends the process and everything it was doing. The next call starts a new one. */
@@ -31,6 +34,8 @@ export interface EngineClientDeps {
   remove(path: string): void;
   /** Lends the tunnels one process asks for. */
   openDesk(post: (answer: TunnelAnswer) => void): TunnelDesk;
+  /** Hears of an open live connection, and of new entries in its log. */
+  onLive(notice: LiveNotice): void;
   log: Logger;
 }
 
@@ -49,7 +54,7 @@ class EngineProcess {
   constructor(
     private readonly child: UtilityProcess,
     private readonly bodyFolder: string,
-    private readonly deps: Pick<EngineClientDeps, 'openDesk' | 'remove'>,
+    private readonly deps: Pick<EngineClientDeps, 'openDesk' | 'remove' | 'onLive'>,
     onExit: (code: number) => void
   ) {
     this.desk = deps.openDesk(answer => this.post({ type: 'tunnel', ...answer }));
@@ -57,6 +62,11 @@ class EngineProcess {
       if ('type' in message && message.type === 'partial-file') {
         if (message.isDone) this.partialFiles.delete(message.path);
         else this.partialFiles.add(message.path);
+        return;
+      }
+      if ('type' in message && message.type === 'live') {
+        const { type: _, ...notice } = message;
+        deps.onLive(notice);
         return;
       }
       if ('type' in message) {
@@ -112,6 +122,7 @@ export function createEngineClient({
   newBodyFolder,
   remove,
   openDesk,
+  onLive,
   log
 }: EngineClientDeps): EngineClient {
   let engine: EngineProcess | undefined;
@@ -122,7 +133,7 @@ export function createEngineClient({
     const started: EngineProcess = new EngineProcess(
       fork(),
       bodyFolder,
-      { openDesk, remove },
+      { openDesk, remove, onLive },
       code => {
         if (engine !== started) return;
         engine = undefined;
@@ -141,6 +152,7 @@ export function createEngineClient({
     },
     cancel: sendId => engine?.post({ type: 'cancel', sendId }),
     forgetCookies: (jarId, cookieId) => engine?.post({ type: 'forget-cookies', jarId, cookieId }),
+    stopLive: liveId => engine?.post({ type: 'live-stop', liveId }),
     discard: replyIds => engine?.post({ type: 'discard', replyIds }),
     close() {
       const closing = engine;

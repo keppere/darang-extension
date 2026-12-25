@@ -59,6 +59,7 @@ function runner(openEnvironment = async () => environment()) {
     recordEnd,
     ...createRequestRunner({
       engine,
+      liveSends: { open() {}, close() {} },
       sendThroughEngine,
       signIns: { accessToken },
       openEnvironment,

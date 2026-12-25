@@ -28,13 +28,17 @@ import {
 import type { BodyStore } from './bodyStore';
 import { ACCEPTED_ENCODINGS } from './decodeBody';
 import { HopSigner, type SignedHop } from './hopSigner';
-import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
+import { HopError, performHop, type HopControl, type HopResult, type ReplyHead } from './hop';
 import { openNetwork } from './network';
 import { headersAsTheyCame, inspectReply } from './inspectReply';
 import { KnownSecrets } from './knownSecrets';
 import type { EngineOutcome, EngineRequest } from './protocol';
-import { keepBody, type KeptBody } from './replyBody';
+import { handshakeOf, type Handshake } from './live/handshake';
+import type { LiveDesk } from './live/liveDesk';
+import { followSocket, followStream, isEventStream, type LiveOptions } from './live/liveReply';
+import { keepBody, type KeepOptions, type KeptBody } from './replyBody';
 import { openBody, type OpenedBody } from './requestBody';
+import type { LiveEnd } from '@ext/http/shared/live.types';
 import type { CookieJar } from '@ext/http/shared/cookieJar';
 import type { RequestQueue } from './requestQueue';
 import type { Trust } from './secureContext';
@@ -46,9 +50,12 @@ export interface SendDeps {
   trust: Trust;
   tunnels: Pick<TunnelClient, 'open'>;
   jarOf(id: string): CookieJar;
+  live: LiveDesk;
 }
 
 export interface SendControl {
+  /** Of the send. */
+  id: string;
   signal: AbortSignal;
   /** Resolves to whether the user agreed. */
   ask(question: HttpAsk): Promise<boolean>;
@@ -58,7 +65,7 @@ type HopEnd =
   | { decision: Extract<RedirectDecision, { kind: 'follow' | 'ask' }> }
   /** The server wants another answer first: the hop is sent again. */
   | { decision: undefined; isChallenged: true }
-  | { decision: undefined; stopped?: RedirectStop; kept: KeptBody };
+  | { decision: undefined; stopped?: RedirectStop; kept: KeptBody; live?: LiveEnd };
 
 /** Every `WWW-Authenticate` of a reply. A server can send one for each algorithm it knows. */
 const challengesOf = ({ rawHeaders }: ReplyHead): string[] =>
@@ -143,6 +150,67 @@ async function readAway(body: AsyncIterable<Buffer>): Promise<void> {
   }
 }
 
+/** Keeps the body of a final reply. A connection that lives on is followed to its end. */
+async function keepReply(
+  { head, source, hop }: { head: ReplyHead; source: AsyncIterable<Buffer>; hop: HopControl },
+  handshake: Handshake | undefined,
+  keep: KeepOptions,
+  following: LiveOptions & { isWatched: boolean }
+): Promise<{ kept: KeptBody; live?: LiveEnd }> {
+  if (handshake && hop.upgraded) {
+    return followSocket(head, hop.upgraded, handshake.accept(head), keep, following);
+  }
+  const showsEvents =
+    following.isWatched &&
+    keep.downloadTo === undefined &&
+    keep.method.toUpperCase() !== 'HEAD' &&
+    isEventStream(head) &&
+    // Then it is read like any other reply, within the time limit.
+    !following.desk.isFull;
+  return showsEvents
+    ? followStream(head, source, keep, following)
+    : { kept: await keepBody(head, source, keep) };
+}
+
+/** A live connection lasted as long as the user liked. */
+const timeToCheck = (hops: readonly HttpHop[], live: LiveEnd | undefined): number =>
+  totalTimeOf(hops) - (live ? (hops.at(-1)?.timings.download ?? 0) : 0);
+
+interface FinalReply {
+  head: ReplyHead;
+  hops: HttpHop[];
+  secrets: KnownSecrets;
+  value: Extract<HopEnd, { kept: KeptBody }>;
+  inspected: ReturnType<ReturnType<typeof inspectReply>['end']>;
+}
+
+function finalReply(
+  { head, hops, secrets, value, inspected }: FinalReply,
+  givesHeaders: boolean | undefined
+): EngineOutcome {
+  const { capturedValues, ...found } = inspected;
+  return {
+    kind: 'reply',
+    capturedValues,
+    rawHeaders: givesHeaders ? headersAsTheyCame(head) : undefined,
+    reply: {
+      ...found,
+      ...value.kept,
+      live: value.live,
+      body: hideInProblem(value.kept.body, secrets),
+      status: head.status,
+      statusText: secrets.hide(head.statusText),
+      httpVersion: head.httpVersion,
+      headers: shownHeaders(head.rawHeaders, secrets.find),
+      tls: head.tls && shownTls(head.tls, secrets.find),
+      // What was captured from the reply can be in what was sent, too.
+      hops: capturedValues ? hops.map(sent => hideInHop(sent, secrets)) : hops,
+      timings: hops.at(-1)?.timings ?? { total: 0 },
+      stoppedRedirect: value.stopped
+    }
+  };
+}
+
 /** Sends a request, follows its redirects, and keeps the body of the reply. */
 export async function sendRequest(
   sending: EngineRequest,
@@ -165,8 +233,8 @@ export async function sendRequest(
 
 async function exchange(
   sending: EngineRequest,
-  { bodies, queue, trust: trustedRoots, tunnels, jarOf }: SendDeps,
-  { signal, ask }: SendControl,
+  { bodies, queue, trust: trustedRoots, tunnels, jarOf, live }: SendDeps,
+  { id, signal, ask }: SendControl,
   { secrets, hops, signer }: { secrets: KnownSecrets; hops: HttpHop[]; signer?: HopSigner }
 ): Promise<EngineOutcome> {
   const { request, connection, allowedOrigins, cookieJarId, userAgent } = sending;
@@ -251,7 +319,9 @@ async function exchange(
           )
         : current;
     const body = signed.leavesOutBody ? undefined : wholeBody;
-    const headers = sentHeaders({ ...current, ...signed }, body, cookies, userAgent, secrets.find);
+    const plain = sentHeaders({ ...current, ...signed }, body, cookies, userAgent, secrets.find);
+    const handshake = request.socket && handshakeOf(plain, request.socket.protocols);
+    const headers = handshake?.headers ?? plain;
     const shown: HttpHop = {
       method: current.method,
       url: maskMarked(signed.url),
@@ -266,7 +336,9 @@ async function exchange(
         ? decideRedirect({
             request: current,
             status: head.status,
-            location: head.headers.location,
+            location: request.socket
+              ? head.headers.location?.replace(/^ws(s?):/i, 'http$1:')
+              : head.headers.location,
             redirectCount: visited.length,
             trust,
             allowsInsecureRedirect: connection.network.allowsInsecureRedirect,
@@ -292,6 +364,7 @@ async function exchange(
           network,
           usesClientCertificate: current.usesClientCertificate,
           kept: current.signature && signer?.connection,
+          upgrades: handshake !== undefined,
           signal,
           onRoute: name => (shown.route = name)
         },
@@ -303,20 +376,32 @@ async function exchange(
           }
           const decision = decide(head);
           if (decision.kind === 'follow' || decision.kind === 'ask') return { decision };
+          const keep: KeepOptions = {
+            bodies,
+            method: current.method,
+            maxBodyBytes: sending.maxBodyBytes,
+            isInMemory: sending.keepsBodyInMemory ?? false,
+            downloadTo: head.status >= 200 && head.status < 300 ? sending.downloadTo : undefined,
+            secrets,
+            onReceived: received => inspection.look(head, received),
+            signal,
+            hop
+          };
+          const origin = originOf(current.url.text) ?? '';
+          const kept = await keepReply({ head, source, hop }, handshake, keep, {
+            isWatched: sending.isWatched ?? false,
+            id,
+            desk: live,
+            secrets,
+            origin,
+            leaveQueue: leave,
+            unapproved: names => secretsToApprove(origin, names, trust),
+            approve: names => void approvals.push({ origin, secrets: names })
+          });
           return {
             decision: undefined,
             stopped: decision.kind === 'stop' ? decision.reason : undefined,
-            kept: await keepBody(head, source, {
-              bodies,
-              method: current.method,
-              maxBodyBytes: sending.maxBodyBytes,
-              isInMemory: sending.keepsBodyInMemory ?? false,
-              downloadTo: head.status >= 200 && head.status < 300 ? sending.downloadTo : undefined,
-              secrets,
-              onReceived: received => inspection.look(head, received),
-              signal,
-              hop
-            })
+            ...kept
           };
         }
       );
@@ -337,26 +422,8 @@ async function exchange(
       continue;
     }
     if (value.decision === undefined) {
-      const { capturedValues, ...inspected } = inspection.end(head, totalTimeOf(hops));
-      return {
-        kind: 'reply',
-        capturedValues,
-        rawHeaders: sending.givesHeaders ? headersAsTheyCame(head) : undefined,
-        reply: {
-          ...inspected,
-          ...value.kept,
-          body: hideInProblem(value.kept.body, secrets),
-          status: head.status,
-          statusText: secrets.hide(head.statusText),
-          httpVersion: head.httpVersion,
-          headers: shownHeaders(head.rawHeaders, secrets.find),
-          tls: head.tls && shownTls(head.tls, secrets.find),
-          // What was captured from the reply can be in what was sent, too.
-          hops: capturedValues ? hops.map(sent => hideInHop(sent, secrets)) : hops,
-          timings: shown.timings,
-          stoppedRedirect: value.stopped
-        }
-      };
+      const inspected = inspection.end(head, timeToCheck(hops, value.live));
+      return finalReply({ head, hops, secrets, value, inspected }, sending.givesHeaders);
     }
 
     // Before a question that can wait for long: it would hold a connection nothing uses again.

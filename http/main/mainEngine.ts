@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import type { MainContext } from '@host/main/lifecycle';
 import { bestEffortSync } from '@shared/utils/async';
-import { createEngineClient, type EngineClient } from './engineClient';
+import { createEngineClient, type EngineClient, type EngineClientDeps } from './engineClient';
 import { savedConnectionName } from './environmentStore';
 import { createTunnelDesk } from './tunnelDesk';
 
@@ -12,8 +12,10 @@ import { createTunnelDesk } from './tunnelDesk';
 export function createMainEngine({
   workers,
   tunnels,
-  log
-}: Pick<MainContext, 'workers' | 'tunnels' | 'log'>): EngineClient {
+  log,
+  onLive
+}: Pick<MainContext, 'workers' | 'tunnels' | 'log'> &
+  Pick<EngineClientDeps, 'onLive'>): EngineClient {
   const root = join(app.getPath('userData'), 'http-replies');
   const remove = (path: string) =>
     void bestEffortSync(
@@ -31,6 +33,7 @@ export function createMainEngine({
     remove,
     openDesk: post =>
       createTunnelDesk({ lease: tunnels.lease, nameOf: savedConnectionName, log }, post),
+    onLive,
     log
   });
 }

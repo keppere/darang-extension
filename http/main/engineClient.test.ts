@@ -29,6 +29,7 @@ function client() {
       desk.onRequest.mockImplementation(({ dialId }: TunnelRequest) => post({ dialId }));
       return desk;
     },
+    onLive: vi.fn(),
     log
   });
   return { engine, processes, remove, desk };

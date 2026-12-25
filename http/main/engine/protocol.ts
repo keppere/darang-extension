@@ -3,6 +3,8 @@ import type { PreparedCapture, PreparedCheck } from '@ext/http/shared/checks/pre
 import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environment';
 import type { FolderPick, FolderPlan } from '@ext/http/shared/folder/folder.types';
+import type { LivePage, LiveText } from '@ext/http/shared/live.types';
+import type { MarkedText } from '@ext/http/shared/markedText';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
 import type { HttpReplyTable } from '@ext/http/shared/replyTable';
 import type { ParsedRows } from '@ext/http/shared/run/dataFile';
@@ -21,6 +23,7 @@ import type {
 } from '@ext/http/shared/transfer/import.types';
 import type { OfferedEnvironment } from '@ext/http/shared/transfer/importFormats';
 import type { ImportedEnvironment } from '@ext/http/shared/transfer/importResult';
+import type { LiveNotice, SocketMessageOptions, SocketSent } from './live/liveDesk';
 import type { CollectionText, PlanFolderParams } from '../folder/folderDesk';
 
 /** What a send ends in. The values and headers as they came are for main alone, which takes them out for the window. */
@@ -58,6 +61,8 @@ export interface EngineRequest {
   mayHold?: readonly string[];
   /** Whether main gets the headers of the reply as they came. */
   givesHeaders?: boolean;
+  /** Someone looks at the reply while it arrives: an event stream is shown, and may last. */
+  isWatched?: boolean;
   /** The `User-Agent` of a request that sets none. */
   userAgent: string;
 }
@@ -94,6 +99,13 @@ export interface EngineCalls {
   'hide-in-body': {
     params: { replyId: string; secrets: readonly SecretValue[] };
     result: HttpBodyPart;
+  };
+  /** The log of a live connection, named by its send. */
+  'live-read': { params: { liveId: string; from: number }; result: LivePage };
+  'live-text': { params: { liveId: string; entryId: number }; result: LiveText | undefined };
+  'live-send': {
+    params: { liveId: string; message: MarkedText } & SocketMessageOptions;
+    result: SocketSent;
   };
   copy: { params: { replyId: string; destination: string }; result: void };
   cookies: { params: { jarId: string }; result: CookieSummary[] };
@@ -134,6 +146,8 @@ export type EngineCommand =
   | { type: 'start'; bodyFolder: string }
   | EngineCall
   | { type: 'cancel'; sendId: string }
+  /** Ends a live connection well: its send answers with the reply. */
+  | { type: 'live-stop'; liveId: string }
   | { type: 'discard'; replyIds: string[] }
   | ({ type: 'tunnel' } & TunnelAnswer)
   /** One cookie of a jar, or all of them. */
@@ -165,4 +179,5 @@ export interface PartialFile {
 }
 
 /** Everything the worker posts. */
-export type EngineMessage = EngineAnswer | TunnelRequest | PartialFile;
+export type EngineMessage =
+  EngineAnswer | TunnelRequest | PartialFile | ({ type: 'live' } & LiveNotice);

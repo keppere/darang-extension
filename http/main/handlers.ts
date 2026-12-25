@@ -24,6 +24,7 @@ import { createExchange, createOriginMemory } from './exchange';
 import { askForFile, askWhereToSave } from './fileDialogs';
 import { FileGrants } from './fileGrants';
 import { clearHistory, createRequestHistory, listHistory, readHistory } from './requestHistory';
+import type { LiveSends } from './liveSends';
 import { createRequestRunner, type RequestRunner } from './requestRunner';
 import { registerRunHandlers } from './run/runHandlers';
 import { AllowedScripts } from './scripts/allowedScripts';
@@ -47,6 +48,7 @@ const offsetOf = (from: number): number => clamp(Math.trunc(from) || 0, 0, Numbe
 export function registerHttpHandlers(
   { handle }: ExtensionIpc,
   engine: EngineClient,
+  liveSends: LiveSends,
   forkScripts: () => UtilityProcess
 ): { cancelAll(): void; runner: RequestRunner } {
   const captured = new CapturedValues(() => broadcast('http:captured-changed'));
@@ -86,6 +88,7 @@ export function registerHttpHandlers(
   );
   const runner = createRequestRunner({
     engine,
+    liveSends,
     scripts: { clientOf: id => scriptClients.of(id), isAllowed: AllowedScripts.has },
     sendThroughEngine,
     signIns,
@@ -119,6 +122,12 @@ export function registerHttpHandlers(
     signIns.cancel(sendId);
     widgetRows.cancel(sendId);
   });
+  handle('http:live-read', ({ liveId, from }) => engine.call('live-read', { liveId, from }));
+  handle('http:live-text', ({ liveId, entryId }) => engine.call('live-text', { liveId, entryId }));
+  handle('http:live-send', message =>
+    liveSends.send(message, { engine, captured, rememberOrigin })
+  );
+  handle('http:live-stop', async ({ liveId }) => engine.stopLive(liveId));
   handle('http:oauth-start', request => signIns.start(request));
   handle('http:oauth-answer', answer => signIns.answer(answer));
   handle('http:oauth-status', target => signIns.status(target));

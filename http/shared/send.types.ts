@@ -1,3 +1,4 @@
+import type { LiveEnd } from './live.types';
 import type { BodyFormat } from './bodyFormat';
 import type {
   HttpAuth,
@@ -198,6 +199,8 @@ export interface HttpReply {
   captured?: HttpCaptureResult[];
   /** Of the scripts that ran, in order. */
   scripts?: HttpScriptReport[];
+  /** Of a WebSocket, or of an event stream that was shown while it arrived. */
+  live?: LiveEnd;
 }
 
 export type HttpSendOutcome =

@@ -56,6 +56,7 @@ function setUp(baseUrl: string) {
   const isAllowed = vi.fn((_text: string) => true);
   const runner = createRequestRunner({
     engine,
+    liveSends: { open() {}, close() {} },
     captured,
     history: { start: () => async () => undefined },
     sendThroughEngine: createExchange({

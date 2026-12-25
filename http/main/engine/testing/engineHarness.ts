@@ -17,6 +17,7 @@ import { prepareRequest } from '@ext/http/shared/prepareRequest';
 import { createVariableScope } from '@ext/http/shared/variables';
 import { createHttpEngine } from '../engine';
 import { createTunnelDesk, type TunnelDeskDeps } from '@ext/http/main/tunnelDesk';
+import type { LiveNotice } from '../live/liveDesk';
 import type { EngineAnswer, EngineCalls, EngineOutcome } from '../protocol';
 import { createTrust } from '../secureContext';
 import { TEST_CA } from './certificates';
@@ -27,16 +28,19 @@ const silent = { debug() {}, info() {}, warn() {}, error() {}, child: () => sile
 
 interface TestEngineOptions extends Partial<Pick<TunnelDeskDeps, 'lease' | 'nameOf'>> {
   roots?: string[];
+  onLive?(notice: LiveNotice): void;
 }
 
 /** The engine with its commands as functions, a folder of its own, and main's desk for the tunnels it asks for. */
 export async function startEngine({
   roots = [TEST_CA],
+  onLive,
   lease = async () => expect.fail('no tunnel was expected'),
   nameOf = async () => 'bastion'
 }: TestEngineOptions = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'darang-http-'));
   const bodyFolder = join(folder, 'bodies');
+  const notices: LiveNotice[] = [];
   const waiting = new Map<number, (answer: EngineAnswer) => void>();
   let nextId = 0;
   const desk = createTunnelDesk({ lease, nameOf, log: silent }, answer => {
@@ -45,7 +49,10 @@ export async function startEngine({
   const handle = createHttpEngine({
     post: message => {
       if (!('type' in message)) waiting.get(message.id)?.(message);
-      else if (message.type !== 'partial-file') desk.onRequest(message);
+      else if (message.type === 'live') {
+        notices.push(message);
+        onLive?.(message);
+      } else if (message.type !== 'partial-file') desk.onRequest(message);
     },
     trust: createTrust(() => roots),
     log: silent
@@ -70,6 +77,8 @@ export async function startEngine({
     bodyFolder,
     call,
     handle,
+    /** What the engine told of its live connections. */
+    notices,
     /** Fills in a request for an environment and sends it, as main does. */
     send(
       template: Partial<HttpRequestTemplate> & { url: string },
@@ -80,7 +89,8 @@ export async function startEngine({
         cookieJarId,
         downloadTo,
         checks,
-        captures
+        captures,
+        isWatched
       }: {
         sendId?: string;
         maxBodyBytes?: number;
@@ -88,6 +98,7 @@ export async function startEngine({
         downloadTo?: string;
         checks?: readonly HttpCheck[];
         captures?: readonly HttpCapture[];
+        isWatched?: boolean;
       } = {}
     ): Promise<EngineOutcome> {
       const parsed = parseEnvironment(environmentFields);
@@ -109,6 +120,7 @@ export async function startEngine({
           downloadTo,
           checks: checks && prepareChecks(checks, scope),
           captures: captures && prepareCaptures(captures, { environment, collectionVariables: [] }),
+          isWatched,
           userAgent: 'Darang/test'
         }
       });

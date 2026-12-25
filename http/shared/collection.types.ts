@@ -74,6 +74,21 @@ export interface HttpRequestTemplate {
   body?: HttpBody;
   auth?: HttpAuth;
   settings?: HttpRequestSettings;
+  /** It opens a WebSocket. Its method and body are not used, and stay for when it is none again. */
+  socket?: HttpSocket;
+}
+
+export interface HttpSocket {
+  /** Subprotocols to ask for, in order. */
+  protocols?: string[];
+  /** To send again and again. */
+  messages?: HttpSocketMessage[];
+}
+
+export interface HttpSocketMessage {
+  id: string;
+  name: string;
+  text: string;
 }
 
 /** All a request may decide about its connection. Everything that weakens one belongs to the environment. */

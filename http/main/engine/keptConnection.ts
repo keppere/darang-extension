@@ -1,6 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
-import type { TLSSocket } from 'node:tls';
+import type { Socket } from 'node:net';
 import type { Closable } from './proxy';
 import type { Tunnel } from './tunnels';
 
@@ -9,7 +9,7 @@ const ONE_CONNECTION = { keepAlive: true, maxSockets: 1, maxFreeSockets: 1 };
 
 /** For a connection that was opened already, through a proxy. */
 class OpenedAgent extends http.Agent {
-  constructor(private readonly socket: TLSSocket) {
+  constructor(private readonly socket: Socket) {
     super(ONE_CONNECTION);
   }
 
@@ -17,7 +17,7 @@ class OpenedAgent extends http.Agent {
     return this.socket.writable;
   }
 
-  override createConnection(): TLSSocket {
+  override createConnection(): Socket {
     return this.socket;
   }
 }
@@ -42,7 +42,7 @@ export class KeptConnection {
   }
 
   /** `open` gives what it opens to `hold`, also when it fails later. */
-  async openedAgent(open: () => Promise<TLSSocket>): Promise<http.Agent> {
+  async openedAgent(open: () => Promise<Socket>): Promise<http.Agent> {
     if (!this.opened?.isOpen) this.opened = new OpenedAgent(await open());
     return this.opened;
   }

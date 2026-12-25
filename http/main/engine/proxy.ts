@@ -1,7 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { isIP, type Socket } from 'node:net';
-import { checkServerIdentity, connect, type ConnectionOptions, type TLSSocket } from 'node:tls';
+import { checkServerIdentity, connect, type ConnectionOptions } from 'node:tls';
 import { connectionErrorText, ExplainedError } from './connectionErrors';
 import type { ProxyServer, SendNetwork } from './network';
 
@@ -100,21 +100,23 @@ function tunnelThrough(
   });
 }
 
-/** A TLS connection to `target` through the proxy, which only sees its host and port. */
+/** A connection to `target` through the proxy, which only sees its host and port. With TLS where the URL says so. */
 export async function connectThrough(
   proxy: ProxyServer,
   target: URL,
   network: SendNetwork,
   usesClientCertificate: boolean,
   open: (closable: Closable) => void
-): Promise<{ socket: TLSSocket; connectedAt: number }> {
+): Promise<{ socket: Socket; connectedAt: number }> {
+  const isSecure = target.protocol === 'https:';
   const tunnel = await tunnelThrough(
     proxy,
-    `${target.hostname}:${target.port || '443'}`,
+    `${target.hostname}:${target.port || (isSecure ? '443' : '80')}`,
     network,
     open
   );
   const connectedAt = performance.now();
+  if (!isSecure) return { socket: tunnel, connectedAt };
   return new Promise((resolve, reject) => {
     const socket = connect({
       socket: tunnel,

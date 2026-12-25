@@ -50,6 +50,10 @@ export function createOriginMemory(
 }
 
 export interface Exchange {
+  /** Names it for the engine. One that is not given is made up. */
+  id?: string;
+  /** The user looks at it while it is sent: see `EngineRequest.isWatched`. */
+  isWatched?: boolean;
   request: PreparedRequest;
   settings?: HttpRequestSettings;
   opened?: OpenEnvironment;
@@ -74,6 +78,19 @@ export interface Exchange {
 export type FinalOutcome = Exclude<HttpSendOutcome, { kind: 'ask' }>;
 
 type ExchangeOutcome = Exclude<FinalOutcome, { kind: 'scripts-not-allowed' }>;
+
+/** The names of an ask that are captured values: a secret of the same name comes before one. */
+export function capturedIn(
+  { secrets }: HttpAsk,
+  opened: OpenEnvironment | undefined,
+  captured: Pick<CapturedValues, 'secretsOf'>
+): string[] | undefined {
+  if (!opened) return undefined;
+  const own = new Set(environmentSecretValues(opened.environment).map(({ name }) => name.trim()));
+  const names = new Set(captured.secretsOf(opened.id).map(({ name }) => name));
+  const found = secrets.filter(name => names.has(name) && !own.has(name));
+  return found.length > 0 ? found : undefined;
+}
 
 /** Sends one request through the engine and passes its questions on to the user. */
 export type SendThroughEngine = (exchange: Exchange, turn: Turn) => Promise<ExchangeOutcome>;
@@ -106,24 +123,21 @@ export function createExchange({
     };
   }
 
-  /** The names of an ask that are captured values: a secret of the same name comes before one. */
-  const capturedIn = (
-    { secrets }: HttpAsk,
-    opened: OpenEnvironment | undefined
-  ): string[] | undefined => {
-    if (!opened) return undefined;
-    const own = new Set(environmentSecretValues(opened.environment).map(({ name }) => name.trim()));
-    const names = new Set(captured.secretsOf(opened.id).map(({ name }) => name));
-    const found = secrets.filter(name => names.has(name) && !own.has(name));
-    return found.length > 0 ? found : undefined;
-  };
-
   return async (
-    { request, settings, opened, usesCookies, moreSecrets = [], name, takeHeaders, ...limits },
+    {
+      id = randomUUID(),
+      request,
+      settings,
+      opened,
+      usesCookies,
+      moreSecrets = [],
+      name,
+      takeHeaders,
+      ...limits
+    },
     { signal, ask }
   ) => {
     signal.throwIfAborted();
-    const id = randomUUID();
     const environment = opened?.environment;
     const stop = (): void => engine.cancel(id);
     signal.addEventListener('abort', stop, { once: true });
@@ -149,7 +163,7 @@ export function createExchange({
         const { origin, canRemember } = outcome.ask;
         const { isAllowed, shouldRemember } = await ask({
           ...outcome.ask,
-          captured: capturedIn(outcome.ask, opened)
+          captured: capturedIn(outcome.ask, opened, captured)
         });
         outcome = await engine.call('answer', { sendId: id, isAllowed });
         // Only now: the call fails when the question was no longer open.

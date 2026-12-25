@@ -17,17 +17,22 @@ export const httpMain = defineMainExtension({
       { listEnvironments },
       { openHttpAccess },
       { httpTools, HTTP_PROMPT_HINT },
-      { registerFolderHandlers }
+      { registerFolderHandlers },
+      { LiveSends },
+      { broadcast }
     ] = await Promise.all([
       import('./handlers'),
       import('./mainEngine'),
       import('./environmentStore'),
       import('./ai/httpAccess'),
       import('./ai/httpTools'),
-      import('./folder/folderHandlers')
+      import('./folder/folderHandlers'),
+      import('./liveSends'),
+      import('@host/main/ipcEvents')
     ]);
-    const engine = createMainEngine(ctx);
-    const { cancelAll, runner } = registerHttpHandlers(ctx.ipc, engine, () =>
+    const liveSends = new LiveSends(change => broadcast('http:live-changed', change));
+    const engine = createMainEngine({ ...ctx, onLive: notice => liveSends.notice(notice) });
+    const { cancelAll, runner } = registerHttpHandlers(ctx.ipc, engine, liveSends, () =>
       ctx.workers.fork('http-scripts-worker')
     );
     registerFolderHandlers(ctx.ipc, engine);

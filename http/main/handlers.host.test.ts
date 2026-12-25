@@ -55,6 +55,7 @@ import { decryptPayload, encryptPayload } from '@host/main/testing/crypto';
 import { DEFAULT_NETWORK } from '../shared/environment';
 import { networkFormOf } from '../shared/networkForm';
 import { manifest } from '../manifest';
+import { LiveSends } from './liveSends';
 import { registerHttpHandlers } from './handlers';
 
 const engineMock = {
@@ -175,8 +176,11 @@ beforeEach(async () => {
   keychain.clear();
   syncMock.triggerSync.mockClear();
   dbRef.db = openDb();
-  handlers = registerHttpHandlers(createExtensionIpc(manifest), engineMock, () =>
-    expect.fail('no script runs here')
+  handlers = registerHttpHandlers(
+    createExtensionIpc(manifest),
+    engineMock,
+    new LiveSends(() => {}),
+    () => expect.fail('no script runs here')
   );
   await secretKeyService.setSecretKey(KEY);
 });

@@ -83,7 +83,9 @@ export function visibleRequest(
   secretNames: ReadonlySet<string>
 ): SeenRequest {
   const secrets: Secrets = { names: secretNames, used: new Set() };
-  const url = fillUrl(request.url, request.params, scope);
+  const url = fillUrl(request.url, request.params, scope, {
+    isSocket: request.socket !== undefined
+  });
   const seen: ScriptRequest = {
     method: request.method.trim(),
     url: url.ok ? visibleText(url.value.url, secrets) : shownUrl(request),

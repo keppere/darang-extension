@@ -10,6 +10,13 @@ import type {
 } from './environmentSummary';
 import type { FolderLink, FolderPick, FolderPlan, FolderPlanRequest } from './folder/folder.types';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
+import type {
+  HttpLiveChange,
+  HttpLiveMessage,
+  HttpLiveSent,
+  LivePage,
+  LiveText
+} from './live.types';
 import type { HttpReplyTable } from './replyTable';
 import type {
   HttpAnswer,
@@ -67,6 +74,14 @@ declare module '@shared/types/ipc.types' {
     'http:answer': { req: HttpAnswer; res: HttpSendOutcome };
     /** Stops a send, a widget's included, or a sign-in. */
     'http:cancel': { req: { sendId: string }; res: void };
+    /** Entries of the log of a live connection, from the one with the id `from` on. */
+    'http:live-read': { req: { liveId: string; from: number }; res: LivePage };
+    /** The whole kept text of one entry. Nothing when it made room for later ones. */
+    'http:live-text': { req: { liveId: string; entryId: number }; res: LiveText | undefined };
+    /** Fills in a message and sends it over the WebSocket of a running send. After a question, call it again. */
+    'http:live-send': { req: HttpLiveMessage; res: HttpLiveSent };
+    /** Ends a live connection well: `http:send` answers with the reply, and what came is kept. */
+    'http:live-stop': { req: { liveId: string }; res: void };
     /** What a request would send, secrets masked. Sends nothing. */
     'http:preview': { req: Omit<HttpSendRequest, 'sendId'>; res: HttpPreview };
     /**
@@ -204,6 +219,8 @@ declare module '@shared/types/ipc.types' {
 declare module '@shared/types/ipc.events' {
   interface IpcEvents {
     'http:history-changed': undefined;
+    /** A live connection opened, or its log grew. At most ten times a second for each. */
+    'http:live-changed': HttpLiveChange;
     'http:captured-changed': undefined;
     'http:run-changed': { runId: string };
   }

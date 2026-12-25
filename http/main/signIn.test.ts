@@ -131,6 +131,7 @@ function start({ allowsProvider = true } = {}) {
   });
   const runner = createRequestRunner({
     engine: client,
+    liveSends: { open() {}, close() {} },
     sendThroughEngine,
     signIns,
     openEnvironment,

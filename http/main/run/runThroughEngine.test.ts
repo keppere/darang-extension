@@ -42,6 +42,7 @@ function deskFor(baseUrl: string, variables: { id: string; name: string; value: 
   const history = { start: vi.fn() };
   const runner = createRequestRunner({
     engine,
+    liveSends: { open() {}, close() {} },
     captured,
     history,
     sendThroughEngine: createExchange({

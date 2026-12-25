@@ -75,10 +75,11 @@ class UrlBuilder {
     );
   }
 
-  build(): Filled<FilledUrl> {
+  build(isSocket: boolean): Filled<FilledUrl> {
     if (this.problems.length > 0) return { ok: false, problems: this.problems };
     if (this.place === 'head' && !HEAD.test(this.head)) return failed({ kind: 'invalid-url' });
-    const base = parseHead(this.head);
+    // A WebSocket starts as a request.
+    const base = parseHead(isSocket ? this.head.replace(/^ws(s?):/i, 'http$1:') : this.head);
     if (!base.ok) return base;
     if (this.hasDotSegmentFromValue()) return failed({ kind: 'dot-segment' });
 
@@ -200,7 +201,8 @@ function asParsed(url: MarkedText, origin: string): MarkedText {
 export function fillUrl(
   template: string,
   params: readonly HttpField[],
-  scope: VariableScope
+  scope: VariableScope,
+  { isSocket = false }: { isSocket?: boolean } = {}
 ): Filled<FilledUrl> {
   const problems: FillProblem[] = [];
   const builder = new UrlBuilder();
@@ -218,5 +220,5 @@ export function fillUrl(
       problems.push(...filled.problems.map(problem => ({ ...problem, fieldId: param.id })));
     }
   }
-  return problems.length > 0 ? { ok: false, problems } : builder.build();
+  return problems.length > 0 ? { ok: false, problems } : builder.build(isSocket);
 }

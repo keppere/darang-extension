@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { Socket } from 'node:net';
-import { pipeline, Readable } from 'node:stream';
+import { pipeline, Readable, type Duplex } from 'node:stream';
 import type { TLSSocket } from 'node:tls';
 import type { OutgoingHeader } from '@ext/http/shared/headers';
 import type { MarkedText } from '@ext/http/shared/markedText';
@@ -35,6 +35,8 @@ export interface HopOptions {
   /** Instead of a connection of its own. Whoever made it closes it. */
   kept?: KeptConnection;
   signal: AbortSignal;
+  /** Asks the server to take the connection over for a WebSocket. */
+  upgrades?: boolean;
   /** Told the name of the saved host or cluster once the way through it is open. */
   onRoute?(name: string): void;
 }
@@ -68,7 +70,7 @@ export class HopError extends Error {
 /** Why a hop was stopped from here, also while the body was arriving. */
 export class TimeoutError extends ExplainedError {}
 
-function tlsInfoOf(socket: Socket): HttpTlsInfo | undefined {
+function tlsInfoOf(socket: Duplex): HttpTlsInfo | undefined {
   if (!('getPeerCertificate' in socket)) return undefined;
   const tls = socket as TLSSocket;
   const { subject, issuer, valid_to } = tls.getPeerCertificate();
@@ -127,12 +129,24 @@ function headerLists(headers: readonly OutgoingHeader[]): http.OutgoingHttpHeade
   );
 }
 
+export interface Upgraded {
+  socket: Duplex;
+  /** What came right behind the head. */
+  first: Buffer;
+}
+
 /** What `read` gets of a hop besides its reply. */
 export interface HopControl {
   /** Aborts at a cancel and at the time limit. */
   signal: AbortSignal;
   /** What to say when the way to the server is what cut the body off. */
   explainLoss(failure: unknown): Promise<string | undefined>;
+  /** From here on the connection may last as long as it likes: the time limit is over. */
+  goLive(): void;
+  /** Ends the body here. Reading it fails then, and whoever did this knows why. */
+  cutBody(): void;
+  /** The connection itself, when the server took it over. The body is empty then. */
+  upgraded?: Upgraded;
   /** The body is there. What is done with it after this is no part of the request's time. */
   markEnd(): void;
 }
@@ -178,8 +192,9 @@ export async function performHop<T>(
       request = await startRequest(options, target, clock, open);
     }
     open(request);
-    const { response, tls } = await replyTo(request, options.body, clock);
+    const { response, tls, upgraded } = await replyTo(request, options, clock);
     open(response);
+    if (upgraded) open(upgraded.socket);
     const head: ReplyHead = {
       status: response.statusCode ?? 0,
       statusText: response.statusMessage ?? '',
@@ -191,6 +206,9 @@ export async function performHop<T>(
     };
     const value = await read(head, response as AsyncIterable<Buffer>, {
       signal,
+      upgraded,
+      goLive: () => clearTimeout(timer),
+      cutBody: () => void response.destroy(),
       explainLoss: async failure => tunnel?.explain(failure, options.signal),
       markEnd: () => clock.mark('end')
     });
@@ -265,8 +283,9 @@ async function startRequest(
   const isSecure = target.protocol === 'https:';
   const proxy = network.proxyFor(target);
   const common = commonOptions(options, target);
-  if (proxy && isSecure) {
-    const openOne = async (): Promise<TLSSocket> => {
+  // One that reads what goes through it would not understand a WebSocket.
+  if (proxy && (isSecure || options.upgrades)) {
+    const openOne = async (): Promise<Socket> => {
       const { socket, connectedAt } = await connectThrough(
         proxy,
         target,
@@ -278,14 +297,14 @@ async function startRequest(
         }
       );
       clock.mark('connect', connectedAt);
-      clock.mark('tls');
+      if (isSecure) clock.mark('tls');
       return socket;
     };
     if (kept) return http.request({ ...common, agent: await kept.openedAgent(openOne) });
     const socket = await openOne();
     return http.request({
       ...common,
-      headers: { ...common.headers, Connection: 'close' },
+      headers: { Connection: 'close', ...common.headers },
       // With `agent: false`, Node ignores this and dials the target itself.
       createConnection: () => socket
     });
@@ -320,9 +339,9 @@ async function startRequest(
 
 function replyTo(
   request: http.ClientRequest,
-  body: OpenedBody | undefined,
+  { body, upgrades }: Pick<HopOptions, 'body' | 'upgrades'>,
   clock: Clock
-): Promise<{ response: http.IncomingMessage; tls?: HttpTlsInfo }> {
+): Promise<{ response: http.IncomingMessage; tls?: HttpTlsInfo; upgraded?: Upgraded }> {
   return new Promise((resolve, reject) => {
     request.once('proxy-error', reject);
     request.on('error', reject);
@@ -335,6 +354,14 @@ function replyTo(
       // Now: a short reply can lose its socket before the promise goes on.
       resolve({ response, tls: tlsInfoOf(response.socket) });
     });
+    if (upgrades) {
+      request.once('upgrade', (response, socket, first) => {
+        clock.mark('head');
+        // Until someone reads it; an error must not end the process.
+        socket.on('error', () => {});
+        resolve({ response, tls: tlsInfoOf(socket), upgraded: { socket, first } });
+      });
+    }
     request.once('socket', socket => {
       socket.once('lookup', () => clock.mark('dns'));
       socket.once('connect', () => clock.mark('connect'));

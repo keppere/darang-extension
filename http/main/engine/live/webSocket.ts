@@ -30,10 +30,13 @@ export interface SocketEnd {
   problem?: string;
 }
 
+export type ReceivedMessage =
+  { kind: 'text'; text: string; size: number } | { kind: 'binary'; bytes: Buffer };
+
 export interface SocketOptions {
   /** Bytes that came with the server's answer to the handshake. */
   first: Buffer;
-  take(message: Extract<SocketMessage, { kind: 'text' | 'binary' }>): void;
+  take(message: ReceivedMessage): void;
   signal: AbortSignal;
   times?: SocketTimes;
 }
@@ -64,6 +67,7 @@ export class WebSocketSession {
     options.signal.addEventListener('abort', this.abort, { once: true });
     this.waitForSilence();
     this.receive(options.first);
+    if (socket.destroyed) this.lose('the connection closed');
     if (options.signal.aborted) this.abort();
   }
 
@@ -119,8 +123,10 @@ export class WebSocketSession {
   private take(message: SocketMessage): void {
     switch (message.kind) {
       case 'text':
-      case 'binary':
         this.options.take(message);
+        return;
+      case 'binary':
+        this.options.take({ kind: 'binary', bytes: message.bytes });
         return;
       case 'ping':
         // One that is not read either is not answered: the answers would pile up.

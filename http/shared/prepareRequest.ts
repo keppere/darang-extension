@@ -2,7 +2,7 @@ import type { HttpBody, HttpRequestTemplate } from './collection.types';
 import { fillForm } from './fillForm';
 import { fillMultipart } from './fillMultipart';
 import { fillUrl } from './fillUrl';
-import { fillHeaders, isHeaderValue, type OutgoingHeader } from './headers';
+import { fillHeaders, isHeaderValue, isToken, type OutgoingHeader } from './headers';
 import { fillSignIn, SIGN_IN_PARAM, tokenSignInOf } from './signIn';
 import { plainText, type MarkedText } from './markedText';
 import type { BodyPiece } from './requestBody';
@@ -19,6 +19,8 @@ export interface PreparedRequest {
   body?: BodyPiece[];
   /** Signs each hop. What it adds is not in `url` and `headers` yet. */
   signing?: PreparedSigning;
+  /** It opens a WebSocket, and asks for these protocols. */
+  socket?: { protocols: string[] };
 }
 
 export type Prepared =
@@ -97,7 +99,9 @@ export function prepareRequest(
     return undefined;
   };
 
-  const method = request.method.trim();
+  const { socket } = request;
+  const method = socket ? 'GET' : request.method.trim();
+  const template = socket ? undefined : request.body;
   // CONNECT would turn the connection into a tunnel.
   if (!canSendMethod(method)) {
     problems.push({ kind: 'invalid-method', place: 'method' });
@@ -106,16 +110,20 @@ export function prepareRequest(
   const auth = request.auth?.kind === 'oauth2' ? tokenSignInOf(request) : request.auth;
   const signIn = valueOf(fillSignIn(auth, scope, accessToken), 'sign-in');
   const params = [...request.params, ...(signIn?.params ?? [])];
-  const url = valueOf(fillUrl(request.url, params, scope), 'url');
+  const url = valueOf(
+    fillUrl(request.url, params, scope, { isSocket: socket !== undefined }),
+    'url'
+  );
   const headers = valueOf(fillHeaders(request.headers, scope), 'header');
-  const body = request.body && valueOf(fillBody(request.body, scope), 'body');
+  const body = template && valueOf(fillBody(template, scope), 'body');
+  const protocols = (socket?.protocols ?? []).map(protocol => protocol.trim()).filter(Boolean);
+  if (!protocols.every(isToken)) problems.push({ kind: 'invalid-header-value', place: 'header' });
   if (problems.length > 0 || !url || !headers) return { ok: false, problems };
 
   const isContentType = ({ name }: OutgoingHeader): boolean =>
     name.toLowerCase() === 'content-type';
   // One the user typed cannot name the boundary between the parts, and no server could read the body.
-  const sent =
-    request.body?.kind === 'multipart' ? headers.filter(h => !isContentType(h)) : headers;
+  const sent = template?.kind === 'multipart' ? headers.filter(h => !isContentType(h)) : headers;
   if (body && !sent.some(isContentType)) {
     sent.push({ name: 'Content-Type', value: plainText(body.contentType) });
   }
@@ -134,7 +142,8 @@ export function prepareRequest(
       origin: url.origin,
       headers: sent,
       body: body?.pieces,
-      signing: isReplaced ? undefined : signing
+      signing: isReplaced ? undefined : signing,
+      socket: socket && { protocols }
     }
   };
 }

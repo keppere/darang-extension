@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
 import { clamp } from '@shared/utils/math';
 import { placeOfSignature } from '../shared/signing';
@@ -39,6 +40,7 @@ import type { EngineClient } from './engineClient';
 import type { FinalOutcome, OpenEnvironment, SendThroughEngine } from './exchange';
 import type { ScriptHeader } from '../shared/scripts/script.types';
 import { isBlankScript, scriptTextsOf } from '../shared/scripts/scriptTexts';
+import type { LiveSends } from './liveSends';
 import type { RequestHistory } from './requestHistory';
 import type { ScriptClient } from './scripts/scriptClient';
 import { SendScripts } from './scripts/scriptedSend';
@@ -49,8 +51,22 @@ import { withReply } from './withReply';
 /** Stands for a token while a request is checked or shown. */
 const PLACEHOLDER_TOKEN = secretText('token', ACCESS_TOKEN);
 
+const ONLY_IN_ITS_TAB =
+  'This request opens a WebSocket. That works only in its own tab, where you can send and read messages.';
+
+/** A WebSocket has no reply to look into. */
+const withoutReplyWork = (
+  sending: Omit<HttpSendRequest, 'sendId'>
+): Omit<HttpSendRequest, 'sendId'> => ({
+  ...sending,
+  checks: undefined,
+  captures: undefined,
+  scripts: sending.scripts && { ...sending.scripts, after: undefined }
+});
+
 export interface RequestRunnerDeps {
   engine: Pick<EngineClient, 'call' | 'discard'>;
+  liveSends: Pick<LiveSends, 'open' | 'close'>;
   sendThroughEngine: SendThroughEngine;
   signIns: Pick<SignIns, 'accessToken'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
@@ -107,6 +123,8 @@ export interface SendInRun {
 export type ChooseFile = () => Promise<string | undefined>;
 
 type RunOptions = Partial<Omit<UnattendedSend, 'signal'>> & {
+  /** The window's name for it, when a user looks at it. */
+  sendId?: string;
   chooseFile?: ChooseFile;
   inRun?: SendInRun;
 };
@@ -244,6 +262,15 @@ function fileProblems(
   return [...ofBody, ...certificateProblems(opened.environment.network, picked)];
 }
 
+const replyLimitOf = ({ maxBodyBytes = DEFAULT_REPLY_BYTES }: Omit<HttpSendRequest, 'sendId'>) =>
+  clamp(maxBodyBytes, MIN_REPLY_BYTES, MAX_REPLY_BYTES);
+
+const capturesOf = (
+  { captures, collectionVariables }: Omit<HttpSendRequest, 'sendId'>,
+  opened: OpenEnvironment | undefined
+) =>
+  captures && prepareCaptures(captures, { environment: opened?.environment, collectionVariables });
+
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   const sends = new Conversations<FinalOutcome>();
@@ -268,10 +295,15 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   }
 
   async function run(
-    sending: Omit<HttpSendRequest, 'sendId'>,
+    given: Omit<HttpSendRequest, 'sendId'>,
     turn: Turn,
-    { chooseFile, approve, isRecorded = true, inRun }: RunOptions = {}
+    { sendId, chooseFile, approve, isRecorded = true, inRun }: RunOptions = {}
   ): Promise<FinalOutcome> {
+    const isSocket = given.request.socket !== undefined;
+    if (isSocket && sendId === undefined) {
+      return { kind: 'failed', message: ONLY_IN_ITS_TAB, hops: [] };
+    }
+    const sending = isSocket ? withoutReplyWork(given) : given;
     const { requestId, collectionVariables, scripts = {} } = sending;
     if (!scriptTextsOf(scripts).every(deps.scripts.isAllowed)) {
       return { kind: 'scripts-not-allowed' };
@@ -304,7 +336,12 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       return { kind: 'failed', message: before.failure, hops: [], scripts: sendScripts.reports };
     }
     const { request, scope } = before;
-    const problems = fileProblems(requestId, request.body, opened, deps.grantedFiles);
+    const problems = fileProblems(
+      requestId,
+      isSocket ? undefined : request.body,
+      opened,
+      deps.grantedFiles
+    );
     const signIn = tokenSignInOf(request);
     // Everything else must be right before a token is asked for.
     const checked = prepareRequest(request, scope, signIn && PLACEHOLDER_TOKEN);
@@ -315,11 +352,11 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     if (shown && !(await approve(shown))) return { kind: 'cancelled' };
     turn.signal.throwIfAborted();
 
-    const downloadTo = await chooseFile?.();
+    const downloadTo = isSocket ? undefined : await chooseFile?.();
     turn.signal.throwIfAborted();
-    if (chooseFile && downloadTo === undefined) return { kind: 'cancelled' };
+    if (chooseFile && !isSocket && downloadTo === undefined) return { kind: 'cancelled' };
 
-    const recordEnd = isRecorded && !inRun ? deps.history.start(sending) : undefined;
+    const recordEnd = isRecorded && !inRun ? deps.history.start(given) : undefined;
     let accessToken: MarkedText | undefined;
     if (signIn) {
       const outcome = await deps.signIns.accessToken({ auth: signIn, opened, scope }, turn);
@@ -336,33 +373,33 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
     const marked = sendScripts.marked(prepared.request);
     let headers: readonly ScriptHeader[] = [];
-    const outcome = await deps.sendThroughEngine(
-      {
-        ...marked,
-        takeHeaders: isBlankScript(scripts.after?.text) ? undefined : taken => (headers = taken),
-        settings: request.settings,
-        opened,
-        // Only where the user knows that they go: the card for another server does not name them.
-        usesCookies: shown?.goesToKnownOrigin !== false,
-        staysAtOrigin: approve !== undefined,
-        maxBodyBytes: clamp(
-          sending.maxBodyBytes ?? DEFAULT_REPLY_BYTES,
-          MIN_REPLY_BYTES,
-          MAX_REPLY_BYTES
-        ),
-        downloadTo,
-        moreSecrets: [...moreSecrets, ...sendScripts.unsavedSecrets()],
-        checks: sending.checks && prepareChecks(sending.checks, scope),
-        captures:
-          sending.captures &&
-          prepareCaptures(sending.captures, {
-            environment: opened?.environment,
-            collectionVariables
-          }),
-        name: sending.name
-      },
-      turn
-    );
+    const id = randomUUID();
+    if (sendId !== undefined) {
+      const secrets = () => [...moreSecrets, ...sendScripts.unsavedSecrets()];
+      deps.liveSends.open(id, { sendId, opened, scope: () => sendScripts.scope(), secrets });
+    }
+    const outcome = await deps
+      .sendThroughEngine(
+        {
+          ...marked,
+          id,
+          isWatched: sendId !== undefined,
+          takeHeaders: isBlankScript(scripts.after?.text) ? undefined : taken => (headers = taken),
+          settings: request.settings,
+          opened,
+          // Only where the user knows that they go: the card for another server does not name them.
+          usesCookies: shown?.goesToKnownOrigin !== false,
+          staysAtOrigin: approve !== undefined,
+          maxBodyBytes: replyLimitOf(sending),
+          downloadTo,
+          moreSecrets: [...moreSecrets, ...sendScripts.unsavedSecrets()],
+          checks: sending.checks && prepareChecks(sending.checks, scope),
+          captures: capturesOf(sending, opened),
+          name: sending.name
+        },
+        turn
+      )
+      .finally(() => deps.liveSends.close(id));
     await recordEnd?.(outcome);
     const scripted = await withReply(
       withReports(outcome, sendScripts.reports),
@@ -386,7 +423,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     send: async (sending, chooseFile) =>
       sends.start(sending.sendId, async turn => {
         try {
-          return await run(sending, turn, { chooseFile });
+          return await run(sending, turn, { sendId: sending.sendId, chooseFile });
         } catch (err) {
           if (turn.signal.aborted) return { kind: 'cancelled' };
           throw err;
