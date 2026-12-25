@@ -118,16 +118,22 @@ class KnownSecrets {
   readonly hide = (text: string): string => maskSecrets(text, this.find);
 
   learnHost({ text, secrets }: MarkedText): void {
-    const host = hostOf(text);
-    const hostStart = text.indexOf(host);
+    const host = new URL(text).hostname;
+    const hostStart = text.indexOf('://') + 3;
     const hostEnd = hostStart + host.length;
-    const forms = secrets
-      .filter(({ start, end }) => start < hostEnd && end > hostStart)
-      .map(({ start, end, names }) => ({
-        name: names[0],
+    const inHost = secrets.filter(({ start, end }) => start < hostEnd && end > hostStart);
+    const names = new Set(inHost.flatMap(span => span.names));
+    const forms = [
+      ...inHost.map(({ start, end, names: [name] }) => ({
+        name,
         value: text.slice(Math.max(start, hostStart), Math.min(end, hostEnd))
-      }))
-      .filter(({ value }) => !this.values.some(known => known.value === value));
+      })),
+      // Without the rest of the host, a server that repeats it gives it away as well.
+      ...this.values
+        .filter(({ name }) => names.has(name))
+        .map(({ name, value }) => ({ name, value: value.toLowerCase() }))
+        .filter(({ value }) => value !== '' && host.includes(value))
+    ].filter(({ value }) => !this.values.some(known => known.value === value));
     if (forms.length === 0) return;
     this.values.push(...forms);
     this.find = createSecretFinder(this.values);
@@ -213,11 +219,12 @@ async function exchange(
     if (!(await approve(question))) return declined(question);
   }
 
-  const jar = cookieJarId === undefined ? undefined : jarOf(cookieJarId);
   const visited: string[] = [];
   let droppedHeaders: string[] = [];
   for (;;) {
     const current = hop;
+    // For each hop anew: the user can clear the cookies while a question waits.
+    const jar = cookieJarId === undefined ? undefined : jarOf(cookieJarId);
     const body = current.body && request.body && (await openBody(request.body));
     const cookies = jar?.headerFor({
       url: current.url.text,

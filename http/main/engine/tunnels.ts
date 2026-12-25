@@ -23,7 +23,7 @@ export interface TunnelClient {
   onAnswer(answer: TunnelAnswer): void;
 }
 
-const portOf = (url: URL): number => Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
+const portOf = (url: URL): number => Number(url.port || (url.protocol === 'https:' ? 443 : 80));
 
 /** The worker's side of a route: main holds the tunnel, and gives out the socket it listens on. */
 export function createTunnelClient(post: (request: TunnelRequest) => void): TunnelClient {

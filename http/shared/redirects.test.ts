@@ -107,6 +107,10 @@ describe('a new origin', () => {
   it.each([
     ['raw', `${EVIL}?t=${TOKEN}`],
     ['encoded', `${EVIL}?t=${encodeURIComponent(TOKEN)}`],
+    [
+      'in an address within it',
+      `${EVIL}?next=${encodeURIComponent(`https://a.test/?k=${encodeURIComponent(TOKEN)}`)}`
+    ],
     ['in Base64', `${EVIL}?t=${Buffer.from(`user:${TOKEN}`).toString('base64')}`],
     ['in the host', `https://${TOKEN.replace('/', '')}.evil.test/${TOKEN}`]
   ])('asks when the address repeats a secret %s', (_form, location) => {
@@ -115,8 +119,9 @@ describe('a new origin', () => {
 
   it('sees a secret that parsing changed', () => {
     const findSecrets = createSecretFinder([{ name: 'key', value: 'AbCdEf' }]);
-    const input = { location: 'https://AbCdEf.evil.test/x', findSecrets };
-    expect(decide(input)).toMatchObject({ kind: 'ask', secrets: ['key'] });
+    for (const location of ['https://AbCdEf.evil.test/x', 'https://AbC\tdEf.evil.test/x']) {
+      expect(decide({ location, findSecrets })).toMatchObject({ kind: 'ask', secrets: ['key'] });
+    }
   });
 
   it.each([
@@ -124,6 +129,7 @@ describe('a new origin', () => {
     ['https://AbCdEf.evil.test/x?k=AbCdEf', 'https://••••'],
     ['https://%41bCdEf.evil.test/x', 'https://••••'],
     ['http:AbCdEf.evil.test/x', 'http://••••'],
+    ['https://AbC\tdEf.evil.test/x', 'https://••••'],
     ['https://evil.test/AbCdEf/../x', 'https://evil.test••••'],
     ['https://evil.test/x#AbCdEf', 'https://evil.test/x']
   ])('hides a secret in the host of %s', (location, shown) => {

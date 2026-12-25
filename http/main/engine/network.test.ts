@@ -245,6 +245,17 @@ describe('a proxy', () => {
 });
 
 describe('certificates', () => {
+  it('checks the one of a proxy also when checks are off, since it gets a password', async () => {
+    const target = await trap();
+    const proxy = await startProxy(target.port, { tls: OTHER_CERTIFICATE });
+    const outcome = await engine.send(
+      { url: `http://localhost:${target.port}/` },
+      through(proxy.url, { username: 'me', password: 'hunter2' }, { verifiesCertificates: false })
+    );
+    expect(outcome).toMatchObject({ kind: 'failed', message: expect.stringContaining('proxy') });
+    expect(proxy.seen).toEqual([]);
+  });
+
   it('trusts the authority of a CA file, next to the others', async () => {
     const url = `https://localhost:${await serveTls(LOCALHOST_CERTIFICATE)}/`;
     const strict = await startEngine({ roots: [] });

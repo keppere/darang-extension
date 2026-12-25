@@ -63,12 +63,17 @@ const BODY_HEADERS = new Set([
   'content-location'
 ]);
 
-/** Browsers read the raw bytes of `Location` as UTF-8; encoding each byte does the same. */
+/**
+ * Browsers read the raw bytes of `Location` as UTF-8; encoding each byte does the same. Parsing drops tabs, so one within
+ * a secret would hide it from whoever looks for it before.
+ */
 const encodeBytes = (location: string): string =>
-  location.replace(
-    /[\x80-\xff]/g,
-    byte => `%${byte.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
-  );
+  location
+    .replaceAll('\t', '')
+    .replace(
+      /[\x80-\xff]/g,
+      byte => `%${byte.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+    );
 
 /** What to do with a reply that may be a redirect. */
 export function decideRedirect(input: RedirectInput): RedirectDecision {
