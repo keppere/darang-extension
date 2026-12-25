@@ -74,7 +74,7 @@ function setUpdateProblem(collectionId: string, problem: string | undefined): vo
   }));
 }
 
-/** Only for the user's click. Rejects with why it does not run. */
+/** Only for the user's click, or their yes to the assistant. Rejects with why it does not run. */
 export async function startMock(collectionId: string): Promise<void> {
   const { port, portProblem: problem } = mockInputs(
     getCollectionView(collectionId).mock ?? EMPTY_MOCK_VIEW

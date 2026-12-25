@@ -11,8 +11,7 @@ export interface PlannedRequest {
   path: string[];
 }
 
-/** The requests of a folder, or of the whole collection, in the order of the tree. Nobody is there to talk over a WebSocket. */
-export function requestsInOrder(collection: HttpCollection, folderId?: string): PlannedRequest[] {
+function allInOrder(collection: HttpCollection, folderId?: string): PlannedRequest[] {
   const byParent = itemsByParent(collection.items);
   const found: PlannedRequest[] = [];
   const pending: { item: HttpItem; path: string[] }[] = [];
@@ -26,12 +25,19 @@ export function requestsInOrder(collection: HttpCollection, folderId?: string): 
   add(folderId, []);
   for (let next = pending.pop(); next; next = pending.pop()) {
     const { item, path } = next;
-    if (item.kind === 'request') {
-      if (!item.request.socket) found.push({ item, path });
-    } else add(item.id, [...path, item.name]);
+    if (item.kind === 'request') found.push({ item, path });
+    else add(item.id, [...path, item.name]);
   }
   return found;
 }
+
+/** The requests of a folder, or of the whole collection, in the order of the tree. Nobody is there to talk over a WebSocket. */
+export const requestsInOrder = (collection: HttpCollection, folderId?: string): PlannedRequest[] =>
+  allInOrder(collection, folderId).filter(({ item }) => !item.request.socket);
+
+/** How many requests a run of that folder or collection leaves out, because they open a WebSocket. */
+export const countSockets = (collection: HttpCollection, folderId?: string): number =>
+  allInOrder(collection, folderId).filter(({ item }) => item.request.socket).length;
 
 /** What a run sends at most, and how much of that can change something. */
 export function countRequests(

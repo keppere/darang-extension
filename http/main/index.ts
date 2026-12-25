@@ -40,7 +40,7 @@ export const httpMain = defineMainExtension({
     registerFolderHandlers(ctx.ipc, engine);
     const mocks = registerMockHandlers(ctx.ipc, () => ctx.workers.fork('http-mock-worker'));
     ctx.ai.registerAccess('http', id =>
-      openHttpAccess({ listEnvironments, runner, discard: engine.discard }, id)
+      openHttpAccess({ listEnvironments, runner, live: liveSends, engine }, id)
     );
     ctx.ai.registerTools(httpTools, HTTP_PROMPT_HINT);
     ctx.sessions.onCloseAll(() => {
