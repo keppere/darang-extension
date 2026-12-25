@@ -100,6 +100,30 @@ it('shows the first list as rows, and another one when it is chosen', async () =
   expect(screen.getByTestId('http-table').textContent).toContain('This list is empty.');
 });
 
+it('neither exports nor inserts one list while another one loads', async () => {
+  await show();
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+  expect(button('Export').disabled).toBe(false);
+  readTable.mockReturnValue(new Promise(() => {}));
+  await choose('List to show', '$.tags (1 value)');
+  expect(button('Export').disabled).toBe(true);
+  expect(button('Insert into a table…').disabled).toBe(true);
+});
+
+it('forgets a connection that was closed', async () => {
+  const [shop, other] = ['c', 'd'].map(id => ({ id, name: id, dialect: 'sqlite' }));
+  database.useImportConnections.mockReturnValue([shop, other]);
+  await show();
+  await openInsert();
+  await choose('Connection', 'c');
+  expect(database.listImportDatabases).toHaveBeenCalledWith('c');
+  database.useImportConnections.mockReturnValue([other, { ...shop, id: 'e', name: 'e' }]);
+  await choose('Table', 'people');
+  expect(screen.getByRole('combobox', { name: 'Connection' }).textContent).toContain(
+    'Choose a connection'
+  );
+});
+
 it('says why there is no table', async () => {
   await show('{"a":1}');
   expect(screen.getByTestId('http-table-refusal').textContent).toContain('no list');

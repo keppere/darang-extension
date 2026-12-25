@@ -41,14 +41,26 @@ export function kindsIn(rows: ReplyRows['rows'], column: number): Set<CellKind> 
   return kinds;
 }
 
+const STRING_OR_BARE_MASK = new RegExp(
+  `"(?:[^"\\\\]|\\\\.)*"|[^\\s,:[\\]{}"]*${SECRET_MASK}[^\\s,:[\\]{}"]*`,
+  'g'
+);
+
+/** A cell as JSON: a mask that stands where a number was is a text. */
+const cellAsJson = (cell: string): string =>
+  isMasked(cell)
+    ? cell.replace(STRING_OR_BARE_MASK, part =>
+        part.startsWith('"') ? part : JSON.stringify(part)
+      )
+    : cell;
+
 /** The rows as JSON, or as JSON lines. Values are copied as they are written, so no digit and no nesting is lost. */
 export function rowsAsJson({ columns, rows }: ReplyRows, format: 'json' | 'jsonl'): string {
   const names = columns.map(name => JSON.stringify(name));
   const lines = rows.map(row => {
     const fields = row.flatMap((cell, index) => {
       if (cell === undefined) return [];
-      const isValue = !isMasked(cell) || /^["[{]/.test(cell);
-      return [`${names[index]}: ${isValue ? cell : JSON.stringify(cell)}`];
+      return [`${names[index]}: ${cellAsJson(cell)}`];
     });
     return `{${fields.join(', ')}}`;
   });

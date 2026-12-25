@@ -147,6 +147,37 @@ describe('evaluateChecks', () => {
     }
   });
 
+  it('shows no cookie to a name with spaces around it', () => {
+    const { actual } = run({
+      kind: 'header',
+      name: ' set-cookie ',
+      operator: 'equals',
+      expected: 'x'
+    });
+    expect(actual).toBe('••••');
+  });
+
+  it('stops at a list that is too long to look through, and says so', () => {
+    const json = readReplyJson(`[${'0,'.repeat(1_600_000)}0]`);
+    const checks = prepareChecks(
+      [1, 2].map(id => ({
+        id: `c${id}`,
+        kind: 'body' as const,
+        path: '$',
+        operator: 'contains' as const,
+        expected: 'x'
+      })),
+      scope
+    );
+    const results = evaluateChecks(
+      checks,
+      { ...reply, json },
+      { hide: text => text, matches: () => ({ isMatch: false }) }
+    );
+    expect(results.map(({ isPassed }) => isPassed)).toEqual([false, false]);
+    expect(results[1].problem).toBe('This path looks at too many values. Make it more specific.');
+  });
+
   it('does not pass what it could not look at', () => {
     const check = { kind: 'body', id: 'b', path: '$.a', operator: 'exists', expected: '' } as const;
     const tools = { hide: (text: string) => text, matches: () => ({ problem: 'Too slow.' }) };

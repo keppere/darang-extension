@@ -20,6 +20,7 @@ import {
   totalTimeOf,
   type HttpAsk,
   type HttpHop,
+  type HttpReply,
   type HttpTlsInfo,
   type ShownHeader
 } from '@ext/http/shared/send.types';
@@ -101,6 +102,18 @@ const hideInHop = (hop: HttpHop, { hide }: KnownSecrets): HttpHop => ({
   url: hide(hop.url),
   headers: hop.headers.map(({ name, value }) => ({ name, value: hide(value) }))
 });
+
+/** It was worded before the values of the reply were taken. */
+const hideInProblem = (
+  { problem, ...body }: HttpReply['body'],
+  { hide }: KnownSecrets
+): HttpReply['body'] => {
+  if (problem?.kind === 'incomplete') problem = { ...problem, message: hide(problem.message) };
+  if (problem?.kind === 'unknown-encoding') {
+    problem = { ...problem, encoding: hide(problem.encoding) };
+  }
+  return { ...body, problem };
+};
 
 /** A server can choose the name in its certificate too. */
 const shownTls = (tls: HttpTlsInfo, findSecrets: SecretFinder): HttpTlsInfo => ({
@@ -286,6 +299,7 @@ async function exchange(
         reply: {
           ...inspected,
           ...value.kept,
+          body: hideInProblem(value.kept.body, secrets),
           status: head.status,
           statusText: secrets.hide(head.statusText),
           httpVersion: head.httpVersion,

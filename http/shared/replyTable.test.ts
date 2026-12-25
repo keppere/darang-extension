@@ -72,6 +72,17 @@ describe('tableOf', () => {
     expect(tableOf('[{"a":1}')).toEqual({ ok: false, reason: 'not-json' });
   });
 
+  it('shows no column that only the rows it left out have', () => {
+    const keys = (prefix: string) =>
+      JSON.stringify(
+        Object.fromEntries(Array.from({ length: 250 }, (_, index) => [`${prefix}${index}`, 1]))
+      );
+    const { rows, columns, columnCount } = read(
+      `[${[...Array<string>(4000).fill(keys('a')), keys('b')].join()}]`
+    );
+    expect([rows.length, columns.length, columnCount]).toEqual([4000, 250, 250]);
+  });
+
   it('stops at its limits and says how much there is', () => {
     const many = read(`[${'{"a":1},'.repeat(MAX_TABLE_ROWS)}{"a":2}]`);
     expect([many.rows.length, many.rowCount]).toEqual([MAX_TABLE_ROWS, MAX_TABLE_ROWS + 1]);

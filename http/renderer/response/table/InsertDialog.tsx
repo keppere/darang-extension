@@ -42,10 +42,11 @@ interface MappingFieldsProps {
   names: readonly string[];
   mapping: ColumnMapping;
   targets: readonly ImportColumn[];
+  isDisabled: boolean;
   onChange: (mapping: ColumnMapping) => void;
 }
 
-function MappingFields({ names, mapping, targets, onChange }: MappingFieldsProps) {
+function MappingFields({ names, mapping, targets, isDisabled, onChange }: MappingFieldsProps) {
   const options = [
     { value: NOT_INSERTED, label: 'Not inserted' },
     ...targets.map(({ name, type }) => ({ value: name, label: type ? `${name} (${type})` : name }))
@@ -60,6 +61,7 @@ function MappingFields({ names, mapping, targets, onChange }: MappingFieldsProps
           <Select
             size="sm"
             aria-label={`Column for ${name}`}
+            disabled={isDisabled}
             value={mapping[index] ?? NOT_INSERTED}
             options={options}
             onChange={({ target: { value } }) =>
@@ -103,8 +105,9 @@ export function InsertDialog({ table: { columns, rows, rowCount }, onClose }: In
   const [draft, dispatch] = useReducer(insertReducer, EMPTY_DRAFT);
   const { phase, masked } = draft;
   const connections = useImportConnections();
-  const connectionId =
-    draft.connectionId ?? (connections.length === 1 ? connections[0].id : undefined);
+  // One that was closed since it was chosen is not there any more.
+  const chosen = connections.find(({ id }) => id === draft.connectionId);
+  const connectionId = (chosen ?? (connections.length === 1 ? connections[0] : undefined))?.id;
 
   const databases = useLoaded(connectionId, () => listImportDatabases(connectionId ?? ''));
   const names = databases.isLoading ? undefined : databases.value;
@@ -209,6 +212,7 @@ export function InsertDialog({ table: { columns, rows, rowCount }, onClose }: In
                 names={columns}
                 mapping={mapping}
                 targets={targets}
+                isDisabled={isBusy}
                 onChange={next => dispatch({ type: 'mapping', mapping: next })}
               />
             )}
@@ -230,6 +234,7 @@ export function InsertDialog({ table: { columns, rows, rowCount }, onClose }: In
                   size="sm"
                   aria-label="What to do with hidden secrets"
                   placeholder="Choose what to insert"
+                  disabled={isBusy}
                   value={masked ?? ''}
                   options={MASKED_CHOICES}
                   onChange={({ target: { value } }) => {

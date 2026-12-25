@@ -6,7 +6,7 @@ import type { HttpCheckResult } from '../send.types';
 import { checkDemand, checkSubject } from './checkTexts';
 import { compareDecimals, isDecimal } from './decimal';
 import type { PreparedCheck } from './prepareChecks';
-import { findIn, findOne, type ReplyJson } from './replyJson';
+import { findIn, findOne, pathProblem, type ReplyJson } from './replyJson';
 import { isInRange, readStatusList, readStatusRange } from './statusRange';
 
 /** A reply as it came, its secrets included. */
@@ -108,7 +108,7 @@ function checkHeader(
         return operator satisfies never;
     }
   };
-  const isHidden = isCredentialHeader(name);
+  const isHidden = isCredentialHeader(wanted);
   const shown = values.join(', ');
   // Any of several: a server sends a header again rather than one long list.
   const isPassed = values.some(test);
@@ -122,8 +122,13 @@ function checkHeader(
 function checkContains(value: JsonValue, expected: string): Finding {
   const actual = value.written;
   if (value.items) {
-    for (const item of value.items) {
-      if (isSameValue(item, expected)) return { isPassed: true, actual };
+    try {
+      for (const item of value.items) {
+        if (isSameValue(item, expected)) return { isPassed: true, actual };
+      }
+    } catch (err) {
+      // The items are looked up one by one, and there is a limit to that too.
+      return problem(pathProblem(err));
     }
     return { isPassed: false, actual };
   }
@@ -132,10 +137,16 @@ function checkContains(value: JsonValue, expected: string): Finding {
     : { isPassed: false, problem: 'Only a text or a list can contain something.' };
 }
 
+function countCharacters(text: string): number {
+  let count = 0;
+  for (const _ of text) count++;
+  return count;
+}
+
 function checkLength(value: JsonValue, expected: string): Finding {
   if (!/^\s*\d{1,15}\s*$/.test(expected)) return problem('What is expected is not a length.');
   const length =
-    value.items?.count ?? (value.type === 'string' ? [...(value.text ?? '')].length : undefined);
+    value.items?.count ?? (value.type === 'string' ? countCharacters(value.text ?? '') : undefined);
   if (length === undefined) return problem('Only a text or a list has a length.');
   return {
     isPassed: length === Number(expected),
@@ -175,7 +186,7 @@ function checkBody(
       if (value.type !== 'number')
         return { isPassed: false, problem: 'The value is not a number.' };
       const order = compareDecimals(actual, expected);
-      if (order === undefined) return problem('These numbers are too far apart to compare.');
+      if (order === undefined) return problem('The number is too long to compare.');
       return { isPassed: operator === 'greater' ? order > 0 : order < 0, actual };
     }
     case 'type':
@@ -223,7 +234,7 @@ export function evaluateChecks(
     const { id, check } = prepared;
     const subject = check ? checkSubject(check) : 'Check';
     if ('problem' in prepared) {
-      const demand = check && checkDemand(check, check.expected);
+      const demand = check && checkDemand(check, shorten(check.expected));
       return { id, subject, demand, isPassed: false, problem: prepared.problem };
     }
     const show = (text: string): string =>

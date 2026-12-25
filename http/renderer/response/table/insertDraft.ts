@@ -28,6 +28,8 @@ export const EMPTY_DRAFT: InsertDraft = { phase: { kind: 'choosing' } };
 
 /** Whoever chooses another place chooses again what is in it. */
 export function insertReducer(draft: InsertDraft, action: InsertAction): InsertDraft {
+  // What is being inserted was read from the draft: a change now would not be in it.
+  if (draft.phase.kind === 'inserting' && action.type !== 'phase') return draft;
   const { connectionId, database, masked } = draft;
   const { phase } = EMPTY_DRAFT;
   switch (action.type) {

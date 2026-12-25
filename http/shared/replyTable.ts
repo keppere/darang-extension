@@ -97,16 +97,24 @@ function readRows(text: string, items: readonly JsonNode[]): ReplyRows {
     places.set(name, place);
     return place;
   };
-  const placed = candidates.map(item =>
-    item.keys
+  // Only the columns of rows that are shown: those of the rest would be empty, and leave room for fewer rows.
+  const placed: number[][] = [];
+  for (const item of candidates) {
+    const known = places.size;
+    const row = item.keys
       ? item.keys.map(key => placeOf(textOfString(text.slice(...key))))
-      : [placeOf(VALUE_COLUMN)]
-  );
+      : [placeOf(VALUE_COLUMN)];
+    if ((placed.length + 1) * Math.min(places.size, MAX_TABLE_COLUMNS) > MAX_TABLE_CELLS) {
+      for (const name of [...places.keys()].slice(known)) places.delete(name);
+      break;
+    }
+    placed.push(row);
+  }
   const columns = [...places.keys()].slice(0, MAX_TABLE_COLUMNS);
-  const rowLimit = Math.floor(MAX_TABLE_CELLS / Math.max(1, columns.length));
-  const rows = candidates.slice(0, rowLimit).map((item, index) => {
+  const rows = placed.map((rowPlaces, index) => {
+    const item = candidates[index];
     const row = new Array<TableCell>(columns.length).fill(undefined);
-    placed[index].forEach((place, at) => {
+    rowPlaces.forEach((place, at) => {
       if (place < columns.length)
         row[place] = written(item.keys ? (item.children ?? [])[at] : item);
     });
@@ -132,7 +140,7 @@ export function tableOf(text: string, path?: string): HttpReplyTable {
   }));
   all.sort((a, b) => Number(b.hasObjects) - Number(a.hasObjects) || b.count - a.count);
   const lists = all.slice(0, MAX_LISTS);
-  const chosen = lists.find(list => list.path === path) ?? lists.at(0);
+  const chosen = all.find(list => list.path === path) ?? lists.at(0);
   if (!chosen) return { ok: false, reason: 'no-list' };
   const items = (arrays.get(chosen.path) ?? []).flatMap(({ children = [] }) => children);
   return {

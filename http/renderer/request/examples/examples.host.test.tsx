@@ -13,6 +13,7 @@ vi.mock('@ext/http/renderer/http.api', () => ({ httpApi: api }));
 vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { alert, prompt, confirm } }));
 
 import {
+  editCollection,
   showCollection,
   useCollectionsStore
 } from '@ext/http/renderer/collections/collections.store';
@@ -88,6 +89,22 @@ it('saves a reply without its credentials, then opens, renames and deletes it', 
   await screen.findByText('Better name');
   press('Delete Better name');
   await waitFor(() => expect(screen.queryByTestId('http-example')).toBeNull());
+});
+
+it('masks a password typed into the sign-in the request takes from its collection', async () => {
+  const text = '{"echo":"Basic for ada with hunter2-abc"}';
+  api.readBody.mockResolvedValue({ text, start: 0, end: text.length });
+  editCollection('c', collection => ({
+    ...collection,
+    auth: { kind: 'basic', username: 'ada', password: 'hunter2-abc' }
+  }));
+  show();
+  press('Save as example');
+  await screen.findByTestId('http-example');
+  press('Found');
+  expect(screen.getByTestId('http-example-body').textContent).toBe(
+    '{"echo":"Basic for ada with ••••"}'
+  );
 });
 
 it('saves nothing without a name, and says what is missing from an example', async () => {

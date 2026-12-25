@@ -16,16 +16,20 @@ export function readReplyJson(text: string): ReplyJson {
   }
 }
 
+/** Why a path could not be followed, or the error itself when it is not about the path. */
+export function pathProblem(err: unknown): string {
+  if (!(err instanceof JsonPathError)) throw err;
+  // It words them for the filter of the body.
+  return errorMessage(err).replace(/^(The|This|A quote in the) filter/, '$1 path');
+}
+
 export function findIn(reply: ReplyJson, path: string): Found {
   if (!reply.ok) return reply;
   if (path.trim() === '') return { ok: false, problem: 'No path was entered.' };
   try {
     return { ok: true, values: reply.json.find(path) };
   } catch (err) {
-    if (!(err instanceof JsonPathError)) throw err;
-    // It words them for the filter of the body.
-    const problem = errorMessage(err).replace(/^(The|This|A quote in the) filter/, '$1 path');
-    return { ok: false, problem };
+    return { ok: false, problem: pathProblem(err) };
   }
 }
 

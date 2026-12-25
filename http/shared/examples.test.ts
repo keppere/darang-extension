@@ -41,6 +41,22 @@ describe('makeExample', () => {
     ]);
   });
 
+  it('masks credentials in its name, its status and the names of its headers', () => {
+    const { example } = makeExample(
+      source({
+        name: `Reply to ${JWT}`,
+        statusText: 'No hunter2-abc here',
+        headers: [{ name: 'X-hunter2-abc', value: 'a hunter2-abc' }],
+        hidden: ['hunter2-abc']
+      })
+    );
+    expect(example).toMatchObject({
+      name: 'Reply to ••••',
+      statusText: 'No •••• here',
+      headers: [{ name: 'X-••••', value: 'a ••••' }]
+    });
+  });
+
   it('masks the credentials a body names, wherever it repeats them', () => {
     const body = `{"access_token":"tok-secret-1","link":"/x?t=tok-secret-1","jwt":["${JWT}"],"id":7}`;
     const { example, loss } = makeExample(source({ body: body.replace('"jwt"', '"list"') }));

@@ -106,6 +106,10 @@ function byName(variables: readonly HttpVariable[]): Map<string, string> {
   return values;
 }
 
+/** `{{baseUrl}}/users` should not become `//users`. */
+const ownBaseUrl = (environment: Pick<HttpEnvironment, 'baseUrl'> | undefined) =>
+  environment?.baseUrl.trim().replace(/\/$/, '') || undefined;
+
 /** The names a base URL is made of, those inside its variables too: a reply that supplied one would choose the server. */
 export function baseUrlNames({
   environment,
@@ -117,7 +121,7 @@ export function baseUrlNames({
   const environmentVariables = byName(environment?.variables ?? []);
   const collectionVariables = byName(collection?.variables ?? []);
   const names = new Set(['baseUrl']);
-  const pending = [environment?.baseUrl.trim() || (collectionVariables.get('baseUrl') ?? '')];
+  const pending = [ownBaseUrl(environment) ?? collectionVariables.get('baseUrl') ?? ''];
   for (let template = pending.pop(); template !== undefined; template = pending.pop()) {
     for (const part of parseTemplate(template)) {
       if (part.kind !== 'variable' || names.has(part.name)) continue;
@@ -143,8 +147,7 @@ export function createVariableScope(sources: VariableSources): VariableScope {
   const secrets = byName(environment?.secrets ?? []);
   const environmentVariables = byName(environment?.variables ?? []);
   const collectionVariables = byName(collection?.variables ?? []);
-  // `{{baseUrl}}/users` should not become `//users`.
-  const baseUrl = environment?.baseUrl.trim().replace(/\/$/, '');
+  const baseUrl = ownBaseUrl(environment);
 
   const reserved = captured?.size ? baseUrlNames({ environment, collection }) : undefined;
 
@@ -160,7 +163,7 @@ export function createVariableScope(sources: VariableSources): VariableScope {
     if (own !== undefined) return { value: own, kind: 'text' };
     const fromReply = reserved?.has(name) ? undefined : captured?.get(name);
     if (fromReply !== undefined) return { value: fromReply, kind: 'captured' };
-    const fromEnvironment = isBaseUrl ? baseUrl || undefined : environmentVariables.get(name);
+    const fromEnvironment = isBaseUrl ? baseUrl : environmentVariables.get(name);
     const value = fromEnvironment ?? collectionVariables.get(name);
     return value === undefined ? undefined : { value, kind: 'template' };
   };

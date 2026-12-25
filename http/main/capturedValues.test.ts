@@ -24,3 +24,11 @@ it('refuses what is too much together, and still replaces a value', () => {
   expect(captured.keep('a', [{ name: 'v0', value: 'short' }])).toEqual([]);
   expect(captured.keep('a', [{ name: 'v8', value: 'fits now' }])).toEqual([]);
 });
+
+it('keeps nothing for an environment that was deleted while a reply was on its way', () => {
+  const captured = new CapturedValues(() => {});
+  captured.keep('a', [{ name: 'token', value: 'one' }]);
+  captured.drop('a');
+  expect(captured.keep('a', [{ name: 'token', value: 'two' }])).toEqual([]);
+  expect(captured.list('a')).toEqual([]);
+});

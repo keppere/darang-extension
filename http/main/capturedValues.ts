@@ -17,6 +17,9 @@ interface Captured {
 export class CapturedValues {
   private readonly byEnvironment = new Map<string, Map<string, Captured>>();
 
+  /** Environments that were deleted. A reply to one can still be on its way. */
+  private readonly deleted = new Set<string>();
+
   constructor(private readonly onChange: () => void) {}
 
   private entriesOf(environmentId: string): [string, Captured][] {
@@ -48,6 +51,7 @@ export class CapturedValues {
 
   /** Answers with the names there was no room for. */
   keep(environmentId: string, values: readonly SecretValue[], from?: string): string[] {
+    if (this.deleted.has(environmentId)) return [];
     const kept = this.byEnvironment.get(environmentId) ?? new Map<string, Captured>();
     const refused: string[] = [];
     let total = 0;
@@ -72,6 +76,12 @@ export class CapturedValues {
     if (name === undefined) this.byEnvironment.delete(environmentId);
     else this.byEnvironment.get(environmentId)?.delete(name);
     this.onChange();
+  }
+
+  /** For an environment that is deleted: it gets no values any more. */
+  drop(environmentId: string): void {
+    this.deleted.add(environmentId);
+    this.remove(environmentId);
   }
 
   clear(): void {

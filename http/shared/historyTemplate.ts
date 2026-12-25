@@ -275,6 +275,10 @@ export function historyTemplate(request: HttpRequestTemplate): HistoryTemplate {
   };
 }
 
+/** Masks the credentials typed into a request wherever a text holds them. */
+export const maskHidden = (text: string, hidden: readonly string[]): string =>
+  maskSecrets(text, createSecretFinder(hidden.map(value => ({ name: '', value }))));
+
 /** The URL of a send, whose secrets are masked already, without the other credentials of its request. */
 export function historyUrl(
   url: string,
@@ -282,14 +286,13 @@ export function historyUrl(
   hidden: readonly string[]
 ): string {
   const keyName = auth?.kind === 'api-key' && auth.placement === 'query' ? [auth.name.trim()] : [];
-  const findHidden = createSecretFinder(hidden.map(value => ({ name: '', value })));
-  return maskSecrets(
+  return maskHidden(
     maskQuery(
       maskUserinfo(url, () => SECRET_MASK),
       () => SECRET_MASK,
       keyName
     ),
-    findHidden
+    hidden
   );
 }
 
@@ -311,8 +314,7 @@ export function maskedReplyText(text: string, hidden: readonly string[]): string
   const body = literals.body({ kind: 'json', text });
   if (body.kind !== 'json' || literals.hasUnmasked(body)) return undefined;
   const values = [...hidden, ...literals.hidden].filter(value => value.length >= MIN_COOKIE_CHARS);
-  const findHidden = createSecretFinder(values.map(value => ({ name: '', value })));
-  return maskKnownTokens(maskSecrets(body.text, findHidden));
+  return maskKnownTokens(maskHidden(body.text, values));
 }
 
 /** Whether an earlier request has gaps where its credentials were. */

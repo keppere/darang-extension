@@ -91,7 +91,9 @@ export function createExchange({
       reply: {
         ...outcome.reply,
         captured: outcome.reply.captured?.map(result =>
-          refused.includes(result.variable) ? { ...result, problem: NO_ROOM } : result
+          result.problem === undefined && refused.includes(result.variable)
+            ? { ...result, problem: NO_ROOM }
+            : result
         )
       }
     };

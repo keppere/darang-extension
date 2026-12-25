@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { maskMarked } from './markedText';
 import {
+  baseUrlNames,
   createVariableScope,
   fillText,
   hasLiteralText,
@@ -130,6 +131,15 @@ describe('the base URL', () => {
       { kind: 'unknown-variable', name: 'baseUrl' }
     ]);
   });
+});
+
+it('takes the names of the base URL that is used, also when the one of the environment is only a slash', () => {
+  const variables = [{ id: 'v', name: 'baseUrl', value: 'https://{{tenant}}.test' }];
+  const environment = { baseUrl: ' / ', variables: [] };
+  expect([...baseUrlNames({ environment, collection: { variables } })]).toEqual([
+    'baseUrl',
+    'tenant'
+  ]);
 });
 
 describe('nested values', () => {

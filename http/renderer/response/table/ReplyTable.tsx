@@ -48,13 +48,14 @@ function limitsOf({ rows, rowCount, columns, columnCount, lists, listCount }: Re
   return parts.length === 0 ? '' : `This table has ${parts.join(' and ')}.`;
 }
 
-function ExportButton({ table }: { table: ReadyTable }) {
+function ExportButton({ table, isDisabled }: { table: ReadyTable; isDisabled: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   return (
     <>
       <Button
         size="sm"
         icon={<Download size={13} />}
+        disabled={isDisabled}
         aria-haspopup="menu"
         aria-expanded={menu !== undefined}
         onClick={event => {
@@ -82,9 +83,11 @@ function ExportButton({ table }: { table: ReadyTable }) {
 export function ReplyTable({ replyId }: { replyId: string }) {
   const [path, setPath] = useState<string>();
   const [isInserting, setIsInserting] = useState(false);
-  const { value: table, error } = useLoaded(JSON.stringify([replyId, path]), () =>
-    httpApi.readTable(replyId, path)
-  );
+  const {
+    value: table,
+    error,
+    isLoading
+  } = useLoaded(JSON.stringify([replyId, path]), () => httpApi.readTable(replyId, path));
   const grid = useMemo(() => (table?.ok ? gridOfRows(table) : undefined), [table]);
   const hasMasked = useMemo(
     () => table?.ok === true && table.rows.some(row => row.some(isMasked)),
@@ -123,8 +126,13 @@ export function ReplyTable({ replyId }: { replyId: string }) {
         </div>
         {!isEmpty && (
           <div className="ml-auto flex items-center gap-1">
-            <ExportButton table={table} />
-            <Button size="sm" icon={<Database size={13} />} onClick={() => setIsInserting(true)}>
+            <ExportButton table={table} isDisabled={isLoading} />
+            <Button
+              size="sm"
+              icon={<Database size={13} />}
+              disabled={isLoading}
+              onClick={() => setIsInserting(true)}
+            >
               Insert into a table…
             </Button>
           </div>

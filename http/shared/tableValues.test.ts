@@ -45,5 +45,10 @@ describe('values of a table', () => {
     );
     expect(JSON.parse(rowsAsJson(rows, 'json'))).toHaveLength(3);
     expect(rowsAsJson(table(['a']), 'json')).toBe('[]\n');
+    // The secret was a number inside of an object, and is in a text next to it.
+    const nested = table(['a'], ['{"pin":••••,"list":[1,••••],"note":"is •••• \\" now"}']);
+    expect(JSON.parse(rowsAsJson(nested, 'json'))).toEqual([
+      { a: { pin: '••••', list: [1, '••••'], note: 'is •••• " now' } }
+    ]);
   });
 });

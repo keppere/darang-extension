@@ -7,6 +7,7 @@ import {
 } from '@ext/http/shared/examples';
 import { historyTemplate } from '@ext/http/shared/historyTemplate';
 import type { HttpReply } from '@ext/http/shared/send.types';
+import { signInOf } from '@ext/http/shared/signIn';
 import {
   editCollection,
   getOpenCollection
@@ -40,7 +41,7 @@ export async function saveExample(
     statusText,
     headers,
     body: text,
-    hidden: historyTemplate(item.request).hidden
+    hidden: historyTemplate({ ...item.request, auth: signInOf(collection, requestId) }).hidden
   });
   editCollection(collectionId, current => addExamples(current, requestId, [example]));
   if (hasBody && !isWhole) return 'It has no body: the reply did not come whole.';

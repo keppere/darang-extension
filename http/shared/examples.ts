@@ -2,7 +2,7 @@ import type { HttpCollection, HttpExample, HttpField } from './collection.types'
 import { COLLECTION_MAX_BYTES, collectionSize, serializeCollection } from './collectionDocument';
 import { editRequestItem, findRequest } from './collectionEdits';
 import { isCredentialHeader } from './headers';
-import { historyUrl, maskedReplyText } from './historyTemplate';
+import { historyUrl, maskedReplyText, maskHidden } from './historyTemplate';
 import type { ShownHeader } from './send.types';
 import { isCredentialName, maskKnownTokens } from './transfer/credentialNames';
 
@@ -34,6 +34,10 @@ export interface ExampleSource {
   hidden?: readonly string[];
 }
 
+/** A server can repeat a credential anywhere, and a file can hold one anywhere. */
+const shownText = (text: string, hidden: readonly string[], maxLength: number): string =>
+  maskKnownTokens(maskHidden(text, hidden)).slice(0, maxLength);
+
 function headersOf({ id, headers }: ExampleSource, hidden: readonly string[]): HttpField[] {
   const noSignIn = { method: '', url: '', params: [], headers: [] };
   return headers
@@ -44,7 +48,7 @@ function headersOf({ id, headers }: ExampleSource, hidden: readonly string[]): H
     .slice(0, MAX_HEADERS)
     .map(({ name, value }, index) => ({
       id: `${id}-${index}`,
-      name,
+      name: shownText(name, hidden, MAX_NAME_LENGTH),
       // A `Location` can hold a code or a token.
       value: maskKnownTokens(historyUrl(value, noSignIn, hidden)).slice(0, MAX_HEADER_LENGTH)
     }));
@@ -58,9 +62,9 @@ export function makeExample(source: ExampleSource): {
   const { id, name, status, statusText, body, hidden = [] } = source;
   const example: HttpExample = {
     id,
-    name: name.trim().slice(0, MAX_NAME_LENGTH) || 'Example',
+    name: shownText(name.trim(), hidden, MAX_NAME_LENGTH) || 'Example',
     status,
-    statusText,
+    statusText: shownText(statusText, hidden, MAX_NAME_LENGTH),
     headers: headersOf(source, hidden)
   };
   if (body === undefined) return { example };

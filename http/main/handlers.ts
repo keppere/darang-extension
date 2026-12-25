@@ -82,7 +82,7 @@ export function registerHttpHandlers(
   handle('http:env-delete', async ({ id }) => {
     await removeEnvironment(id);
     engine.forgetCookies(id);
-    captured.remove(id);
+    captured.drop(id);
   });
 
   handle('http:env-add-secrets', request => addSecrets(request));
