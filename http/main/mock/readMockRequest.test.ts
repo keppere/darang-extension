@@ -33,6 +33,18 @@ it.each([
   ['a path without a slash', { ...start, routes: [{ ...route, path: 'x' }] }],
   ['a route without examples', { ...start, routes: [{ ...route, examples: [] }] }],
   [
+    'more headers than anybody needs, however short',
+    {
+      ...start,
+      routes: [
+        {
+          ...route,
+          examples: [{ ...example, headers: Array(1_001).fill({ name: '', value: '' }) }]
+        }
+      ]
+    }
+  ],
+  [
     'a status of 101',
     { ...start, routes: [{ ...route, examples: [{ ...example, status: 101 }] }] }
   ],

@@ -12,7 +12,8 @@ const OWN_HEADERS = new Set([
   'keep-alive',
   'upgrade',
   'trailer',
-  'date'
+  'date',
+  'cross-origin-resource-policy'
 ]);
 /** A saved reply can carry the permissions its server gave. Which page may read this one is the user's to say. */
 const isOwnHeader = (name: string): boolean =>
@@ -74,6 +75,11 @@ export function sendNoRoute(
     routes: routes.slice(0, MAX_LISTED_ROUTES).map(({ method, path }) => `${method} ${path}`),
     routeCount: routes.length
   });
+}
+
+/** Without this, a page that may not read a reply could still show it as a picture or run it as a script. */
+export function limitToOwnPages(response: ServerResponse): void {
+  response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
 }
 
 /** Lets the page that asks read the reply, without its cookies or its sign-in. */

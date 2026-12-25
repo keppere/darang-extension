@@ -151,6 +151,36 @@ it('stops one that is only starting', async () => {
   expect(desk.status('a').state).toEqual({ kind: 'off' });
 });
 
+it('leaves no process behind when a start is taken back while the one before ends', async () => {
+  const { desk, processes } = make();
+  await desk.start(start('a'));
+  void desk.stop('a');
+  const second = expect(desk.start(start('a'))).rejects.toThrow('stopped before it began');
+  void desk.stop('a');
+  await second;
+  await vi.waitFor(() => expect(processes[0].kill).toHaveBeenCalled());
+});
+
+it('starts in a new process when the old one ends with the server before', async () => {
+  const { desk, processes } = make();
+  await desk.start(start('a'));
+  void desk.stop('a');
+  const second = desk.start(start('a'));
+  processes[0].die();
+  await second;
+  expect(processes).toHaveLength(2);
+  expect(await get(portOf(desk, 'a'))).toBe(200);
+});
+
+it('keeps the last requests of a server for the one that follows at once', async () => {
+  const { desk } = make();
+  await desk.start(start('a'));
+  await get(portOf(desk, 'a'), '/last');
+  void desk.stop('a');
+  await desk.start(start('a'));
+  expect(desk.status('a').log.map(({ path }) => path)).toEqual(['/last']);
+});
+
 it('says so when the process ends, and starts another', async () => {
   const { desk, processes, onChange } = make();
   await desk.start(start('a'));

@@ -31,6 +31,8 @@ interface Mock {
   readonly stopped: PromiseWithResolvers<void>;
   /** The user stopped it. What it still sends changes only its log. */
   isStopping: boolean;
+  /** The process knows of it. */
+  isPosted: boolean;
   hasEnded: boolean;
 }
 
@@ -82,6 +84,7 @@ export class MockDesk {
       started: Promise.withResolvers(),
       stopped: Promise.withResolvers(),
       isStopping: false,
+      isPosted: false,
       hasEnded: false
     };
     // It can end while nobody waits for its start yet.
@@ -93,6 +96,8 @@ export class MockDesk {
     if (before) await before.stopped.promise;
     if (!isLive(mock)) {
       if (!mock.hasEnded) this.end(mock, { kind: 'off' });
+      // It kept the process alive while the one before ended.
+      this.endIdleProcess();
       throw stoppedEarly();
     }
     try {
@@ -102,6 +107,7 @@ export class MockDesk {
       this.end(mock, { kind: 'off' });
       throw new Error('The process of the mock servers did not start.', { cause: err });
     }
+    mock.isPosted = true;
     this.post({ type: 'start', serverId: mock.serverId, port, settings });
     await mock.started.promise;
   }
@@ -165,6 +171,8 @@ export class MockDesk {
       this.child = undefined;
       this.deps.log.warn('the mock server process ended', { code });
       for (const mock of [...this.unended.values()]) {
+        // One that waits for the port of the one before gets a new process.
+        if (!mock.isPosted) continue;
         if (mock.isStopping) this.end(mock, { kind: 'off' });
         else {
           mock.started.reject(new Error(ENDED));
@@ -196,14 +204,16 @@ export class MockDesk {
         return;
       case 'requests': {
         const entries = message.entries.map(entry => ({ ...entry, id: this.nextEntryId++ }));
-        mock.log = [...mock.log, ...entries].slice(-MAX_MOCK_LOG);
+        // The last ones of a server can come when its successor has the log.
+        const shown = this.mocks.get(mock.collectionId) ?? mock;
+        shown.log = [...shown.log, ...entries].slice(-MAX_MOCK_LOG);
         this.deps.onChange(mock.collectionId);
         return;
       }
       case 'stopped':
         this.end(
           mock,
-          message.problem === undefined
+          mock.isStopping || message.problem === undefined
             ? { kind: 'off' }
             : { kind: 'ended', message: `The mock server stopped: ${message.problem}` }
         );

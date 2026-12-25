@@ -159,6 +159,18 @@ it('shows why it did not start, and that it ended', async () => {
   expect(screen.getByTestId('http-mock-start')).toBeTruthy();
 });
 
+it('shows no error for a start that the user takes back', async () => {
+  setExamples('users', [example('Found', 200)]);
+  let refuse: (err: Error) => void = () => {};
+  api.startMock.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+  await show();
+  fireEvent.click(screen.getByTestId('http-mock-start'));
+  await say({ state: { kind: 'starting' }, log: [] });
+  fireEvent.click(screen.getByTestId('http-mock-stop'));
+  await act(async () => refuse(new Error('The mock server was stopped before it began.')));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('shows the address and the log, stops, and saves an environment', async () => {
   setExamples('users', [example('Found', 200)]);
   const save = vi.fn(async () => 'e1');

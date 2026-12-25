@@ -10,7 +10,7 @@ import {
   type CompiledRoute
 } from '@ext/http/shared/mock/matchRequest';
 import type { MockLogEntry, MockResult, MockSettings } from '@ext/http/shared/mock/mock.types';
-import { allowOrigin, sendExample, sendNoRoute, sendProblem } from './mockReply';
+import { allowOrigin, limitToOwnPages, sendExample, sendNoRoute, sendProblem } from './mockReply';
 
 /** Never an option: nothing outside this machine may reach it. */
 const HOST = '127.0.0.1';
@@ -115,7 +115,8 @@ export async function startMockServer(
         name: textOf(headers['x-mock-example']),
         status: textOf(headers['x-mock-status'])
       });
-    if (allowsWebPages && origin !== undefined) allowOrigin(response, origin);
+    if (!allowsWebPages) limitToOwnPages(response);
+    else if (origin !== undefined) allowOrigin(response, origin);
     if (!route) {
       sendNoRoute(response, `${method} ${loggedPath(url)}`, current.routes);
       return { kind: 'no-match' };

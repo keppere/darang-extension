@@ -5,6 +5,8 @@ export const MAX_MOCK_LOG = 200;
 export const MAX_MOCK_SERVERS = 10;
 export const MAX_MOCK_ROUTES = 5_000;
 export const MAX_MOCK_EXAMPLES = 200;
+/** Of one query, or of the headers of one example. Each is looked at for every request that comes. */
+export const MAX_MOCK_PARAMETERS = 1_000;
 /** Of all texts of the routes together. A collection that syncs is smaller. */
 export const MAX_MOCK_CHARACTERS = 8_000_000;
 

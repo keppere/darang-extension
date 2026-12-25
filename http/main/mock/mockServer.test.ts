@@ -135,6 +135,7 @@ describe('startMockServer', () => {
     expect(Object.keys(reply.headers).sort()).toEqual([
       'connection',
       'content-length',
+      'cross-origin-resource-policy',
       'date',
       'x-twice'
     ]);
@@ -226,6 +227,17 @@ describe('startMockServer', () => {
       const asked = await ask(server, '/', preflight);
       expect(asked.status).toBe(404);
       expect(corsOf(asked)).toEqual([]);
+    });
+
+    it('keeps other pages from showing it as a picture or running it, whatever was saved', async () => {
+      const headers = [{ name: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }];
+      const { server, settings } = await start([route('GET', '/', example('a', { headers }))]);
+      const policy = async (path: string) =>
+        (await ask(server, path)).headers['cross-origin-resource-policy'];
+      expect(await policy('/')).toBe('same-origin');
+      expect(await policy('/nothing')).toBe('same-origin');
+      server.update({ ...settings, allowsWebPages: true });
+      expect(await policy('/')).toBeUndefined();
     });
 
     it('lets the page that asks read it once that is on, without credentials', async () => {

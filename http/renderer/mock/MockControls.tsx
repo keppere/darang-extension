@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Play, Square } from 'lucide-react';
 import { Button, Checkbox, Input } from '@host/renderer/ui';
 import type { MockState } from '@ext/http/shared/mock/mock.types';
@@ -29,22 +29,27 @@ export function MockControls({
   const [error, setError] = useState<string>();
   const [remark, setRemark] = useState<string>();
   const isMounted = useIsMounted();
+  const latestAttempt = useRef(0);
   const { portProblem, delayProblem } = mockInputs(view);
   const isRunning = state.kind === 'running';
   const isOn = isRunning || state.kind === 'starting';
   const address = isRunning ? `http://127.0.0.1:${state.port}` : undefined;
   const problem = error ?? (state.kind === 'ended' ? state.message : undefined);
 
+  /** Only the last one has a say: a stop while it starts makes the start fail, as the user wants. */
   const attempt = async (work: () => Promise<void>) => {
+    latestAttempt.current += 1;
+    const own = latestAttempt.current;
+    const isLatest = () => isMounted() && latestAttempt.current === own;
     setIsBusy(true);
     setError(undefined);
     setRemark(undefined);
     try {
       await work();
     } catch (err) {
-      if (isMounted()) setError(errorMessage(err));
+      if (isLatest()) setError(errorMessage(err));
     } finally {
-      if (isMounted()) setIsBusy(false);
+      if (isLatest()) setIsBusy(false);
     }
   };
   const saveEnvironment = (baseUrl: string) =>

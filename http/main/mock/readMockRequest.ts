@@ -11,6 +11,7 @@ import {
   isServedStatus,
   MAX_MOCK_CHARACTERS,
   MAX_MOCK_EXAMPLES,
+  MAX_MOCK_PARAMETERS,
   MAX_MOCK_ROUTES,
   portProblem
 } from '@ext/http/shared/mock/mockLimits';
@@ -62,7 +63,7 @@ class MockReader {
   }
 
   private parameters(value: unknown): MockParameter[] {
-    return this.list(value, Infinity, entry => ({
+    return this.list(value, MAX_MOCK_PARAMETERS, entry => ({
       name: this.text(entry.name),
       value: this.text(entry.value)
     }));

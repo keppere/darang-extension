@@ -108,3 +108,8 @@ describe('planMock', () => {
     ]);
   });
 });
+
+it('knows no choice for a request that is named like something every object has', () => {
+  const plan = planMock(collectionWith({ toString: { examples: [example('a')] } }), {});
+  expect(routesOf(plan)[0].exampleId).toBeUndefined();
+});

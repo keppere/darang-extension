@@ -84,7 +84,8 @@ export function planMock(
         path: pathTemplateOf(request.url),
         query: queryOf(request),
         examples: served.map(exampleOf),
-        exampleId: exampleIds[id]
+        // An id from elsewhere can be the name of something every object has.
+        exampleId: Object.hasOwn(exampleIds, id) ? exampleIds[id] : undefined
       }
     };
   });
