@@ -86,7 +86,13 @@ function exportAuth(auth: HttpAuth | undefined): Record<string, unknown> | undef
           { key: 'accessTokenUrl', value: auth.tokenUrl, type: 'string' },
           { key: 'clientId', value: auth.clientId, type: 'string' },
           { key: 'clientSecret', value: auth.clientSecret, type: 'string' },
-          { key: 'scope', value: auth.scope, type: 'string' }
+          { key: 'scope', value: auth.scope, type: 'string' },
+          ...(auth.clientAuthentication !== undefined
+            ? [{ key: 'client_authentication', value: auth.clientAuthentication, type: 'string' }]
+            : []),
+          ...(auth.redirectUrl
+            ? [{ key: 'redirect_uri', value: auth.redirectUrl, type: 'string' }]
+            : [])
         ]
       };
     case 'unsupported':

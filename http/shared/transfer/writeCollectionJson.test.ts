@@ -297,6 +297,17 @@ describe('writeCollectionJson round-trip', () => {
         clientId: 'c',
         clientSecret: '{{s}}',
         scope: 'all'
+      },
+      {
+        kind: 'oauth2',
+        grant: 'authorization-code',
+        authorizationUrl: 'https://auth.test/a',
+        tokenUrl: 'https://auth.test/t',
+        clientId: 'c',
+        clientSecret: '{{s}}',
+        scope: 'all',
+        clientAuthentication: 'body',
+        redirectUrl: 'http://127.0.0.1:8080/callback'
       }
     ];
     const bodies: Array<HttpBody | undefined> = [

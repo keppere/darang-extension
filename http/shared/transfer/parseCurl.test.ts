@@ -59,6 +59,26 @@ describe('parseCurl', () => {
     expect(result.request.body).toEqual({ kind: 'text', text: '{"ok":true}' });
   });
 
+  it('moves an API key given as the Basic user name with no password', () => {
+    const key = 'key_live_4f9a8b7c6d5e4f3a2b1c';
+    const result = parseCurl(`curl -u ${key}: https://api.example.com/charges`);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.request.auth).toEqual({
+      kind: 'basic',
+      username: '{{basicUsername}}',
+      password: ''
+    });
+    expect(result.secrets).toEqual([{ name: 'basicUsername', value: key }]);
+
+    const plain = parseCurl('curl -u alice: https://api.example.com/charges');
+    expect(plain.ok && plain.request.auth).toEqual({
+      kind: 'basic',
+      username: 'alice',
+      password: ''
+    });
+  });
+
   it('never executes shell expansions and reports them in notes', () => {
     const cmd = 'curl "https://api.example.com/$ENV_PATH" -H "X-One: $(whoami)" -H "X-Two: `id`"';
     const result = parseCurl(cmd);

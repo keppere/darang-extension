@@ -10,7 +10,7 @@ import type {
 import type { SecretValue } from '@ext/http/shared/environment';
 import { holdsLiteralCredential } from '@ext/http/shared/headers';
 import { hasLiteralText, parseTemplate } from '@ext/http/shared/variables';
-import { isCredentialName } from './credentialNames';
+import { isCredentialName, looksLikeToken } from './credentialNames';
 import { moveBodySecrets } from './moveBodySecrets';
 import { moveUnsupportedAuthSecrets } from './moveUnsupportedAuth';
 import {
@@ -51,6 +51,13 @@ function moveAuthSecrets(
   if (!auth) return undefined;
   switch (auth.kind) {
     case 'basic':
+      // Some APIs take the key as the user name, with no password.
+      if (auth.password === '' && looksLikeToken(auth.username)) {
+        return {
+          ...auth,
+          username: replaceLiteralStretches(auth.username, 'basicUsername', allocator)
+        };
+      }
       if (!hasLiteralText(auth.password)) return auth;
       return {
         ...auth,

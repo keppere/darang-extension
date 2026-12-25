@@ -117,6 +117,7 @@ export function readV2Auth(
       const grant = CLIENT_CRED_GRANTS.has(lowerGrant)
         ? 'client-credentials'
         : 'authorization-code';
+      const redirectUrl = (kv.get('redirect_uri') ?? '').trim();
       return {
         kind: 'oauth2',
         grant,
@@ -124,7 +125,9 @@ export function readV2Auth(
         tokenUrl: kv.get('accessTokenUrl') ?? '',
         clientId: kv.get('clientId') ?? '',
         clientSecret: kv.get('clientSecret') ?? '',
-        scope: kv.get('scope') ?? ''
+        scope: kv.get('scope') ?? '',
+        ...(kv.get('client_authentication') === 'body' ? { clientAuthentication: 'body' } : {}),
+        ...(redirectUrl !== '' ? { redirectUrl } : {})
       };
     }
     default: {
