@@ -13,5 +13,30 @@
     "History of what you sent on this device, without the secrets, ready to send again"
   ],
   "tags": ["http", "api", "rest", "oauth"],
-  "screenshots": []
+  "screenshots": [
+    {
+      "file": "request.webp",
+      "caption": "Requests in collections, sent in an environment",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "filter.webp",
+      "caption": "Find what you need in a reply of any size",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "body.webp",
+      "caption": "JSON bodies with variables, and secrets that stay in the environment",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "production.webp",
+      "caption": "Asks before a request changes production",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
 }
