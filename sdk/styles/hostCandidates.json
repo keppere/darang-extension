@@ -93,6 +93,7 @@
   "[app-region:no-drag]",
   "[color-scheme:light]",
   "[font-variant-numeric:tabular-nums]",
+  "[overflow-anchor:none]",
   "[overflow-wrap:anywhere]",
   "absolute",
   "accent-accent",
