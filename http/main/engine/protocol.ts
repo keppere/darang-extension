@@ -1,8 +1,14 @@
+import type { BodyIndexStep, BodySearchStep } from '@ext/http/shared/bodyRows';
 import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environment';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
 import type { HttpRoute } from '@ext/http/shared/route';
-import type { HttpBodyPart, HttpSendOutcome } from '@ext/http/shared/send.types';
+import type {
+  HttpBodyPart,
+  HttpBodyView,
+  HttpOpenedBodyView,
+  HttpSendOutcome
+} from '@ext/http/shared/send.types';
 
 /** Everything one send needs. It holds secrets: it goes from main to the worker and nowhere else. */
 export interface EngineRequest {
@@ -16,6 +22,8 @@ export interface EngineRequest {
   maxBodyBytes: number;
   /** For a reply that is a secret itself, such as a token: it never reaches the disk. */
   keepsBodyInMemory?: boolean;
+  /** The file the body of a successful reply goes to, whatever its size. */
+  downloadTo?: string;
   /** The `User-Agent` of a request that sets none. */
   userAgent: string;
 }
@@ -25,6 +33,10 @@ export interface EngineCalls {
   send: { params: { sendId: string; request: EngineRequest }; result: HttpSendOutcome };
   answer: { params: { sendId: string; isAllowed: boolean }; result: HttpSendOutcome };
   read: { params: { replyId: string; start: number; length: number }; result: HttpBodyPart };
+  'open-view': { params: { replyId: string; view: HttpBodyView }; result: HttpOpenedBodyView };
+  /** `id` is a reply's or a view's, as in `read`. */
+  index: { params: { id: string; from: number }; result: BodyIndexStep };
+  search: { params: { id: string; from: number; query: string }; result: BodySearchStep };
   'read-bytes': { params: { replyId: string; maxBytes: number }; result: Uint8Array };
   /** A whole reply with its secrets, for main alone. The caller limited its size when it sent the request. */
   'read-raw': { params: { replyId: string }; result: Uint8Array };

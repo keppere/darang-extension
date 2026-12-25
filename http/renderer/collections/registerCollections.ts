@@ -1,5 +1,5 @@
 import { createElement, lazy } from 'react';
-import { FileText, FolderTree } from 'lucide-react';
+import { FileText, FolderTree, History } from 'lucide-react';
 import type { AppEffectProps } from '@host/renderer/appEffects';
 import type { RendererContext } from '@host/renderer/lifecycle';
 import { httpShared } from '@ext/http/shared';
@@ -8,6 +8,7 @@ import { flushTab, hasTabSaveError } from './collectionAutosave';
 import { forgetCollection, isScratch, useCollectionsStore } from './collections.store';
 import { openTabCollectionId, renameTabRequest, REQUEST_TAB } from './collectionTabs';
 import { dropCollectionView } from './collectionViews.store';
+import { HISTORY_TAB } from '../history/openHistoryTab';
 import { isScratchWorthKeeping, removeScratch } from '../request/scratch';
 import { useCollectionSync } from './useCollectionSync';
 
@@ -16,6 +17,9 @@ const LazyCollectionTab = lazy(() =>
 );
 const LazyRequestTab = lazy(() =>
   import('../request/RequestTab').then(({ RequestTab }) => ({ default: RequestTab }))
+);
+const LazyHistoryTab = lazy(() =>
+  import('../history/HistoryTab').then(({ HistoryTab }) => ({ default: HistoryTab }))
 );
 
 function CollectionSync({ authInitialized }: AppEffectProps) {
@@ -52,6 +56,14 @@ export function registerCollections(ctx: RendererContext): void {
       describe: count =>
         count === 1 ? 'a request that is in no collection' : `${count} requests in no collection`
     }
+  });
+
+  ctx.tabKinds.register({
+    id: HISTORY_TAB,
+    title: 'HTTP history',
+    component: LazyHistoryTab,
+    icon: () => createElement(History, { size: 14 }),
+    persisted: true
   });
 
   ctx.documentKinds.register({

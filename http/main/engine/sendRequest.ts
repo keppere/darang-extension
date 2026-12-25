@@ -279,6 +279,7 @@ async function exchange(
               method: current.method,
               maxBodyBytes: sending.maxBodyBytes,
               isInMemory: sending.keepsBodyInMemory ?? false,
+              downloadTo: head.status >= 200 && head.status < 300 ? sending.downloadTo : undefined,
               secrets: secrets.values,
               findSecrets: secrets.find,
               signal,

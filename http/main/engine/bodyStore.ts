@@ -1,19 +1,50 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, open, readFile, rm, type FileHandle } from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
+import {
+  copyFile,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+  type FileHandle
+} from 'node:fs/promises';
 import { join } from 'node:path';
-import type { SecretFinder } from '@ext/http/shared/secretFinder';
-import type { HttpBodyPart } from '@ext/http/shared/send.types';
-import { readMaskedPart } from './maskedPart';
+import { pipeline } from 'node:stream/promises';
+import { formatBody, MAX_FORMATTED_BYTES } from '@ext/http/shared/bodyFormat';
+import type { BodyIndexStep, BodySearchStep } from '@ext/http/shared/bodyRows';
+import { filterJson, JsonPathError } from '@ext/http/shared/jsonPath';
+import { plainText } from '@ext/http/shared/markedText';
+import type { HttpBodyPart, HttpBodyView, HttpOpenedBodyView } from '@ext/http/shared/send.types';
+import { indexPages, searchPages } from './bodyPages';
+import { readMaskedPart, type TextFile } from './maskedPart';
 import type { ContentKind } from './contentKind';
 
 const MAX_REPLIES = 100;
 const MAX_TOTAL_BYTES = 2 * 1024 ** 3;
 
-export interface StoredBody extends ContentKind {
-  size: number;
-  findSecrets: SecretFinder;
-  /** The longest a secret can be once it is encoded, in bytes. */
-  longestSecret: number;
+export type StoredBody = ContentKind & Pick<TextFile, 'size' | 'findSecrets' | 'longestSecret'>;
+
+/** Formatted and filtered copies of one reply: two tabs can show it, each its own way. */
+const MAX_VIEWS = 5;
+
+/** In these, a byte alone does not tell whether a character starts there. Such a body is kept as UTF-8 too. */
+const NEEDS_START = new Set([
+  'big5',
+  'euc-jp',
+  'euc-kr',
+  'gb18030',
+  'gbk',
+  'iso-2022-jp',
+  'shift_jis'
+]);
+
+interface KeptBody extends StoredBody {
+  /** What it is read from as text. */
+  text: TextFile;
+  /** Its text shown another way, by the id each is read under. */
+  views: Map<string, { key: string; count?: number; text: TextFile }>;
 }
 
 export interface BodyWriter {
@@ -23,7 +54,7 @@ export interface BodyWriter {
 
 /** Bodies of replies, as files in a private folder or in memory. The oldest go when there are too many. */
 export class BodyStore {
-  private readonly bodies = new Map<string, StoredBody>();
+  private readonly bodies = new Map<string, KeptBody>();
   private readonly inMemory = new Map<string, Uint8Array[]>();
 
   constructor(private readonly folder: string) {}
@@ -51,8 +82,42 @@ export class BodyStore {
     };
   }
 
+  /** A file the user chose. It gets its name only when the whole body is in it. */
+  async createDownload(
+    destination: string
+  ): Promise<{ writer: BodyWriter; undo(): Promise<void> }> {
+    const partial = `${destination}.${randomUUID().slice(0, 8)}.part`;
+    const file = await open(partial, 'wx');
+    let isOpen = true;
+    const close = async (): Promise<void> => {
+      if (isOpen) await file.close();
+      isOpen = false;
+    };
+    return {
+      writer: {
+        write: chunk => file.writeFile(chunk),
+        async close() {
+          await close();
+          await rename(partial, destination);
+        }
+      },
+      async undo() {
+        try {
+          await close();
+        } finally {
+          await rm(partial, { force: true });
+        }
+      }
+    };
+  }
+
   async keep(replyId: string, body: StoredBody): Promise<void> {
-    this.bodies.set(replyId, body);
+    const { size, charset, findSecrets, longestSecret } = body;
+    let text: TextFile = { path: this.pathOf(replyId), size, charset, findSecrets, longestSecret };
+    if (body.isText && NEEDS_START.has(new TextDecoder(charset).encoding)) {
+      text = await this.asUtf8(text);
+    }
+    this.bodies.set(replyId, { ...body, text, views: new Map() });
     let total = 0;
     for (const { size } of this.bodies.values()) total += size;
     for (const [id, { size }] of [...this.bodies]) {
@@ -62,16 +127,105 @@ export class BodyStore {
     }
   }
 
-  private find(replyId: string): StoredBody {
+  private async asUtf8(text: TextFile): Promise<TextFile> {
+    const path = `${text.path}.utf-8`;
+    const decoder = new TextDecoder(text.charset);
+    const encoder = new TextEncoder();
+    let size = 0;
+    await pipeline(
+      createReadStream(text.path),
+      async function* (chunks: AsyncIterable<Buffer>) {
+        const encode = (decoded: string): Uint8Array => {
+          const bytes = encoder.encode(decoded);
+          size += bytes.length;
+          return bytes;
+        };
+        for await (const chunk of chunks) yield encode(decoder.decode(chunk, { stream: true }));
+        yield encode(decoder.decode());
+      },
+      createWriteStream(path, { mode: 0o600 })
+    );
+    return { ...text, path, size, charset: 'utf-8' };
+  }
+
+  private find(replyId: string): KeptBody {
     const body = this.bodies.get(replyId);
     if (!body) throw new Error('This reply is no longer kept. Send the request again.');
     return body;
   }
 
-  async readText(replyId: string, start: number, length: number): Promise<HttpBodyPart> {
-    const body = this.find(replyId);
+  /** The text of a reply, or of one of the views opened on it. */
+  private textOf(id: string): TextFile {
+    for (const { views } of this.bodies.values()) {
+      const view = views.get(id);
+      if (view) return view.text;
+    }
+    const body = this.find(id);
     if (!body.isText) throw new Error('This reply is not text.');
-    return readMaskedPart(this.pathOf(replyId), body, start, length);
+    return body.text;
+  }
+
+  /** Shows a reply's text another way. It is made from the masked text, so nothing secret is in it. */
+  async openView(replyId: string, view: HttpBodyView): Promise<HttpOpenedBodyView> {
+    const key = JSON.stringify(view);
+    for (const [viewId, opened] of this.find(replyId).views) {
+      if (opened.key === key) return { ok: true, viewId, count: opened.count };
+    }
+    const { size } = this.textOf(replyId);
+    if (size > MAX_FORMATTED_BYTES) return { ok: false, reason: 'too-large' };
+    const { text } = await this.readText(replyId, 0, size);
+    let shown: string | undefined;
+    let count: number | undefined;
+    if (view.kind === 'formatted') shown = formatBody(text, view.format);
+    else {
+      try {
+        ({ text: shown, count } = filterJson(text, view.path));
+      } catch (err) {
+        if (err instanceof JsonPathError) {
+          return { ok: false, reason: 'bad-filter', message: err.message };
+        }
+        throw err;
+      }
+    }
+    if (shown === undefined) return { ok: false, reason: 'not-formattable' };
+
+    const viewId = randomUUID();
+    const path = this.pathOf(viewId);
+    await writeFile(path, shown, { mode: 0o600 });
+    const { views } = this.bodies.get(replyId) ?? {};
+    if (!views) {
+      await rm(path, { force: true });
+      return { ok: false, reason: 'not-formattable' };
+    }
+    views.set(viewId, {
+      key,
+      count,
+      text: {
+        path,
+        size: Buffer.byteLength(shown),
+        charset: 'utf-8',
+        findSecrets: plainText,
+        longestSecret: 0
+      }
+    });
+    for (const [id, { text: old }] of views) {
+      if (views.size <= MAX_VIEWS) break;
+      views.delete(id);
+      await rm(old.path, { force: true });
+    }
+    return { ok: true, viewId, count };
+  }
+
+  async readText(id: string, start: number, length: number): Promise<HttpBodyPart> {
+    return readMaskedPart(this.textOf(id), start, length);
+  }
+
+  async index(id: string, from: number): Promise<BodyIndexStep> {
+    return indexPages(this.textOf(id), from);
+  }
+
+  async search(id: string, from: number, query: string): Promise<BodySearchStep> {
+    return searchPages(this.textOf(id), from, query);
   }
 
   /** A whole image. Nothing else is given as it is: `readText` masks text, and the user can save the rest. */
@@ -96,8 +250,13 @@ export class BodyStore {
   async discard(replyIds: readonly string[]): Promise<void> {
     for (const replyId of replyIds) {
       // Only ids handed out here become part of a path.
-      if (!this.bodies.delete(replyId)) continue;
-      if (!this.inMemory.delete(replyId)) await rm(this.pathOf(replyId), { force: true });
+      const body = this.bodies.get(replyId);
+      if (!body) continue;
+      this.bodies.delete(replyId);
+      if (this.inMemory.delete(replyId)) continue;
+      const paths = [this.pathOf(replyId), body.text.path];
+      for (const { text } of body.views.values()) paths.push(text.path);
+      for (const path of paths) await rm(path, { force: true });
     }
   }
 

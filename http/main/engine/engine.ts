@@ -64,6 +64,12 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return sends.answer(call.params.sendId, { isAllowed: call.params.isAllowed });
       case 'read':
         return store().readText(call.params.replyId, call.params.start, call.params.length);
+      case 'open-view':
+        return store().openView(call.params.replyId, call.params.view);
+      case 'index':
+        return store().index(call.params.id, call.params.from);
+      case 'search':
+        return store().search(call.params.id, call.params.from, call.params.query);
       case 'read-bytes':
         return store().readBytes(call.params.replyId, call.params.maxBytes);
       case 'read-raw':

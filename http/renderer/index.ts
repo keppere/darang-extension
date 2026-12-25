@@ -7,6 +7,8 @@ import { registerCollections } from './collections/registerCollections';
 import { httpConnectionInput } from './connection/httpConnectionInput';
 import { environmentItems } from './environmentItems';
 import { environmentHomeResource } from './home/environmentHomeResource';
+import { httpSettingsPage } from './httpSettingsPage';
+import { httpLauncherKind } from './launcher/httpLauncherKind';
 import { environmentSidebarSection } from './sidebar/environmentSidebarSection';
 
 /** HTTP environments in the renderer: every surface the kind adds. */
@@ -17,7 +19,8 @@ export const httpRendererPack: KindRendererPack = {
   items: environmentItems,
   homeResource: environmentHomeResource,
   sidebarSection: environmentSidebarSection,
-  settingsPages: [],
+  launcher: httpLauncherKind,
+  settingsPages: [httpSettingsPage],
   appWindows: {}
 };
 

@@ -33,6 +33,7 @@ function runner(openEnvironment = async () => environment()) {
     ofRequest: (requestId: string) => (requestId === 'r1' ? ['/home/me/a.txt'] : []),
     ofEnvironment: () => []
   };
+  const recordEnd = vi.fn(async () => {});
   const accessToken = vi.fn(async (): Promise<TokenOutcome> => ({ kind: 'cancelled' }));
   const sendThroughEngine = createExchange({
     engine,
@@ -43,11 +44,13 @@ function runner(openEnvironment = async () => environment()) {
     engine,
     allowOrigin,
     accessToken,
+    recordEnd,
     ...createRequestRunner({
       engine,
       sendThroughEngine,
       signIns: { accessToken },
       openEnvironment,
+      history: { start: () => recordEnd },
       grantedFiles
     })
   };
@@ -83,6 +86,42 @@ describe('createRequestRunner', () => {
     opened.resolve(environment());
     expect(await outcome).toEqual({ kind: 'cancelled' });
     expect(engine.call).not.toHaveBeenCalled();
+  });
+
+  it('asks where a download goes once nothing is wrong, and sends nothing without an answer', async () => {
+    const { send, cancel, engine, recordEnd } = runner();
+    const chooseFile = vi.fn(async (): Promise<string | undefined> => undefined);
+    expect(await send(sending('{{nowhere}}'), chooseFile)).toMatchObject({ kind: 'problems' });
+    expect(chooseFile).not.toHaveBeenCalled();
+    expect(await send(sending('{{baseUrl}}'), chooseFile)).toEqual({ kind: 'cancelled' });
+    const chosen = Promise.withResolvers<string>();
+    const outcome = send(sending('{{baseUrl}}'), () => chosen.promise);
+    cancel('a');
+    chosen.resolve('/home/me/a.zip');
+    expect(await outcome).toEqual({ kind: 'cancelled' });
+    expect(engine.call).not.toHaveBeenCalled();
+    expect(recordEnd).not.toHaveBeenCalled();
+
+    await send(sending('{{baseUrl}}'), async () => '/home/me/a.zip');
+    expect(engine.call).toHaveBeenCalledWith('send', {
+      sendId: expect.any(String),
+      request: expect.objectContaining({ downloadTo: '/home/me/a.zip' })
+    });
+    expect(recordEnd).toHaveBeenCalledWith({ kind: 'cancelled' });
+  });
+
+  it.each([
+    [undefined, 200 * 1024 ** 2],
+    [50 * 1024 ** 2, 50 * 1024 ** 2],
+    [1e15, 1024 ** 3],
+    [-1, 1024 ** 2]
+  ])('keeps a limit of %s bytes within bounds', async (maxBodyBytes, expected) => {
+    const { send, engine } = runner();
+    await send({ ...sending('{{baseUrl}}'), maxBodyBytes });
+    expect(engine.call).toHaveBeenCalledWith('send', {
+      sendId: expect.any(String),
+      request: expect.objectContaining({ maxBodyBytes: expected })
+    });
   });
 
   it('takes an answer once, and only to a question that was asked', async () => {

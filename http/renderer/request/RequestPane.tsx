@@ -60,7 +60,7 @@ export function RequestPane({ collectionId, requestId }: RequestRef) {
     );
   const methods = METHODS.includes(method) ? METHODS : [method, ...METHODS];
   return (
-    <div className="flex min-w-0 flex-col gap-3 p-4" data-testid="http-request-pane">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4" data-testid="http-request-pane">
       <NameField
         key={requestId}
         name={item.name}

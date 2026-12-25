@@ -73,8 +73,14 @@ export async function startEngine({
       {
         sendId = `send-${nextId}`,
         maxBodyBytes = MAX_TEST_BODY,
-        cookieJarId
-      }: { sendId?: string; maxBodyBytes?: number; cookieJarId?: string } = {}
+        cookieJarId,
+        downloadTo
+      }: {
+        sendId?: string;
+        maxBodyBytes?: number;
+        cookieJarId?: string;
+        downloadTo?: string;
+      } = {}
     ): Promise<HttpSendOutcome> {
       const parsed = parseEnvironment(environmentFields);
       if (!parsed.ok) throw new Error(parsed.reason);
@@ -91,6 +97,7 @@ export async function startEngine({
           allowedOrigins: [...allowedOriginsOf(environment)],
           secrets: environment.secrets,
           maxBodyBytes,
+          downloadTo,
           userAgent: 'Darang/test'
         }
       });

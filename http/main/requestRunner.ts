@@ -1,4 +1,5 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
+import { clamp } from '@shared/utils/math';
 import type { HttpEnvironment, SecretValue } from '../shared/environment';
 import { certificateProblems, ungrantedFiles } from '../shared/fileGrants';
 import { fillProblemText } from '../shared/fillProblemText';
@@ -7,6 +8,7 @@ import { maskMarked, secretNamesIn, secretText, type MarkedText } from '../share
 import { allowedOriginsOf, secretsToApprove } from '../shared/origins';
 import { prepareRequest } from '../shared/prepareRequest';
 import { shownBody, textsOf } from '../shared/requestBody';
+import { DEFAULT_REPLY_BYTES, MAX_REPLY_BYTES, MIN_REPLY_BYTES } from '../shared/replyLimit';
 import type {
   HttpAnswer,
   HttpPreview,
@@ -19,13 +21,12 @@ import { createVariableScope } from '../shared/variables';
 import { Conversations, type Turn } from './conversations';
 import type { EngineClient } from './engineClient';
 import type { FinalOutcome, OpenEnvironment, SendThroughEngine } from './exchange';
+import type { RequestHistory } from './requestHistory';
 import { ACCESS_TOKEN, effectiveAuth, type SignIns } from './signIn';
 
 const TEST_TIMEOUT_MS = 15_000;
 /** A test looks at the status only. */
 const MAX_TEST_BYTES = 64 * 1024;
-
-export const MAX_BODY_BYTES = 200 * 1024 * 1024;
 
 /** Stands for a token while a request is checked or shown. */
 const PLACEHOLDER_TOKEN = secretText('token', ACCESS_TOKEN);
@@ -40,6 +41,7 @@ export interface RequestRunnerDeps {
   sendThroughEngine: SendThroughEngine;
   signIns: Pick<SignIns, 'accessToken'>;
   openEnvironment(id: string): Promise<HttpEnvironment>;
+  history: RequestHistory;
   /** The files the user picked on this device: for a request's body, and for an environment's certificates. */
   grantedFiles: {
     ofRequest(requestId: string): string[];
@@ -47,8 +49,12 @@ export interface RequestRunnerDeps {
   };
 }
 
+/** Resolves to a path the user picked in the system's dialog. */
+export type ChooseFile = () => Promise<string | undefined>;
+
 export interface RequestRunner {
-  send(request: HttpSendRequest): Promise<HttpSendOutcome>;
+  /** `chooseFile` asks where a download goes. */
+  send(request: HttpSendRequest, chooseFile?: ChooseFile): Promise<HttpSendOutcome>;
   answer(answer: HttpAnswer): Promise<HttpSendOutcome>;
   cancel(sendId: string): void;
   cancelAll(): void;
@@ -83,7 +89,11 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     };
   }
 
-  async function run(sending: HttpSendRequest, turn: Turn): Promise<FinalOutcome> {
+  async function run(
+    sending: HttpSendRequest,
+    turn: Turn,
+    chooseFile?: ChooseFile
+  ): Promise<FinalOutcome> {
     const { requestId } = sending;
     const { opened, scope, request } = await open(sending);
     turn.signal.throwIfAborted();
@@ -103,6 +113,11 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     if (!checked.ok) problems.unshift(...checked.problems);
     if (problems.length > 0) return { kind: 'problems', problems };
 
+    const downloadTo = await chooseFile?.();
+    turn.signal.throwIfAborted();
+    if (chooseFile && downloadTo === undefined) return { kind: 'cancelled' };
+
+    const recordEnd = deps.history.start(sending);
     let accessToken: MarkedText | undefined;
     const moreSecrets: SecretValue[] = [];
     if (signIn) {
@@ -115,24 +130,31 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     }
     const prepared = signIn ? prepareRequest(request, scope, accessToken) : checked;
     if (!prepared.ok) return { kind: 'problems', problems: prepared.problems };
-    return deps.sendThroughEngine(
+    const outcome = await deps.sendThroughEngine(
       {
         request: prepared.request,
         settings: request.settings,
         opened,
         usesCookies: true,
-        maxBodyBytes: MAX_BODY_BYTES,
+        maxBodyBytes: clamp(
+          sending.maxBodyBytes ?? DEFAULT_REPLY_BYTES,
+          MIN_REPLY_BYTES,
+          MAX_REPLY_BYTES
+        ),
+        downloadTo,
         moreSecrets
       },
       turn
     );
+    await recordEnd(outcome);
+    return outcome;
   }
 
   return {
-    send: async sending =>
+    send: async (sending, chooseFile) =>
       sends.start(sending.sendId, async turn => {
         try {
-          return await run(sending, turn);
+          return await run(sending, turn, chooseFile);
         } catch (err) {
           if (turn.signal.aborted) return { kind: 'cancelled' };
           throw err;

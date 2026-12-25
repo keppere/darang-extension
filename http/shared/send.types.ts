@@ -1,3 +1,4 @@
+import type { BodyFormat } from './bodyFormat';
 import type { HttpAuth, HttpRequestTemplate, HttpVariable } from './collection.types';
 import type { RedirectStop } from './redirects';
 import type { FillProblem } from './variables';
@@ -13,6 +14,13 @@ export interface HttpSendRequest {
   /** Its `auth` is the one it uses, inherited ones resolved (`signInOf`). Without one, the environment's applies. */
   request: HttpRequestTemplate;
   collectionVariables: HttpVariable[];
+  /** Where it is saved and what it is called, for the history. */
+  collectionId?: string;
+  name?: string;
+  /** Bytes of a body that are kept. Main keeps it within its own limits. */
+  maxBodyBytes?: number;
+  /** Asks for a file first and writes the body there, whatever its size. An error page is still a reply to read. */
+  download?: { suggestedName: string };
 }
 
 export type RequestProblem = FillProblem & {
@@ -74,6 +82,10 @@ export interface HttpHop {
   timings: HttpTimings;
 }
 
+/** How long a send took with its redirects, without the time it waited for its turn or an answer. */
+export const totalTimeOf = (hops: readonly HttpHop[]): number =>
+  hops.reduce((sum, { timings }) => sum + timings.total, 0);
+
 export type HttpBodyProblem =
   | { kind: 'too-large'; limit: number }
   /** The connection ended early, or the body is not what its headers say. */
@@ -86,6 +98,18 @@ export interface HttpBodyPart {
   start: number;
   end: number;
 }
+
+/** Another way to show a text body. */
+export type HttpBodyView =
+  | { kind: 'formatted'; format: BodyFormat }
+  /** The values a JSONPath leads to. */
+  | { kind: 'filter'; path: string };
+
+export type HttpOpenedBodyView =
+  /** `count` is how many values a filter found. */
+  | { ok: true; viewId: string; count?: number }
+  | { ok: false; reason: 'too-large' | 'not-formattable' }
+  | { ok: false; reason: 'bad-filter'; message: string };
 
 export interface HttpReply {
   /** Names the body for `http:read-body`, `http:save-body` and `http:discard`. */
@@ -106,6 +130,8 @@ export interface HttpReply {
     problem?: HttpBodyProblem;
     /** The start of a text body. */
     firstPart?: HttpBodyPart;
+    /** The file a download was written to. Then the body is nowhere else. */
+    savedTo?: string;
   };
   /** Why the redirect this reply asks for was not followed. */
   stoppedRedirect?: RedirectStop;

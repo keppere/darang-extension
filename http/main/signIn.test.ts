@@ -130,6 +130,7 @@ function start({ allowsProvider = true } = {}) {
     sendThroughEngine,
     signIns,
     openEnvironment,
+    history: { start: () => async () => {} },
     grantedFiles: { ofRequest: () => [], ofEnvironment: () => [] }
   });
   return { environment, store, allowOrigin, openPage, signIns, runner };

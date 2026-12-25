@@ -51,6 +51,8 @@ export interface Exchange {
   usesCookies: boolean;
   maxBodyBytes: number;
   keepsBodyInMemory?: boolean;
+  /** A file the user picked in the system's dialog, for the body of a successful reply. */
+  downloadTo?: string;
   /** Secrets the environment does not hold, such as a token. */
   moreSecrets?: readonly SecretValue[];
 }

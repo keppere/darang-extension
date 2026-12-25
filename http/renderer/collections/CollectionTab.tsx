@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ExternalLink, FolderPlus, Plus } from 'lucide-react';
+import { ExternalLink, FolderPlus, History, Plus } from 'lucide-react';
 import { Button, SearchBox } from '@host/renderer/ui';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { findRequest } from '@ext/http/shared/collectionEdits';
+import { openHistoryTab } from '../history/openHistoryTab';
 import { RequestPane } from '../request/RequestPane';
 import { addItem } from './collectionActions';
 import { CollectionGate } from './CollectionGate';
@@ -18,7 +19,11 @@ interface CollectionBodyProps {
   isActive: boolean;
 }
 
-function CollectionBody({ collectionId, entry: { collection }, isActive }: CollectionBodyProps) {
+function CollectionBody({
+  collectionId,
+  entry: { name, collection },
+  isActive
+}: CollectionBodyProps) {
   const [search, setSearch] = useState('');
   const { requestId } = useCollectionView(collectionId);
   const request = requestId === undefined ? undefined : findRequest(collection, requestId);
@@ -49,6 +54,15 @@ function CollectionBody({ collectionId, entry: { collection }, isActive }: Colle
             onClick={() => addItem(collectionId, 'folder')}
           >
             <FolderPlus size={14} />
+          </Button>
+          <Button
+            variant="icon"
+            size="sm"
+            title="History"
+            aria-label="History"
+            onClick={() => openHistoryTab({ id: collectionId, name })}
+          >
+            <History size={14} />
           </Button>
         </div>
         <CollectionTree

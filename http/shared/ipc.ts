@@ -1,4 +1,5 @@
 import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
+import type { BodyIndexStep, BodySearchStep } from './bodyRows';
 import type { CookieSummary } from './cookieJar';
 import type {
   HttpEnvironmentChange,
@@ -6,9 +7,12 @@ import type {
   NewSecrets,
   ProjectLink
 } from './environmentSummary';
+import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from './history.types';
 import type {
   HttpAnswer,
   HttpBodyPart,
+  HttpBodyView,
+  HttpOpenedBodyView,
   HttpPreview,
   HttpSendOutcome,
   HttpSendRequest,
@@ -57,6 +61,21 @@ declare module '@shared/types/ipc.types' {
     };
     /** Removes one cookie, or all of them without a `cookieId`. */
     'http:cookies-remove': { req: { environmentId: string; cookieId?: string }; res: void };
+    /**
+     * Opens a text body formatted or filtered. The view's id works like a `replyId` in `http:read-body`,
+     * `http:index-body` and `http:search-body`, until the reply is discarded or several newer views of it are opened.
+     */
+    'http:open-body-view': {
+      req: { replyId: string; view: HttpBodyView };
+      res: HttpOpenedBodyView;
+    };
+    /** The pages of a text body from byte `from`: some of them, and where to go on. */
+    'http:index-body': { req: { replyId: string; from: number }; res: BodyIndexStep };
+    /** The next matches from the page at `from`, and where to go on. */
+    'http:search-body': {
+      req: { replyId: string; from: number; query: string };
+      res: BodySearchStep;
+    };
     /** Part of a text body, secrets masked. */
     'http:read-body': {
       req: { replyId: string; start: number; length: number };
@@ -73,5 +92,16 @@ declare module '@shared/types/ipc.types' {
     'http:save-body': { req: { replyId: string; suggestedName: string }; res: boolean };
     /** Deletes bodies nobody shows any more. */
     'http:discard': { req: { replyIds: string[] }; res: void };
+    /** Earlier requests of this device, the last one first. */
+    'http:history-list': { req: HttpHistoryFilter; res: HttpHistoryRow[] };
+    'http:history-get': { req: { id: string }; res: HttpHistoryEntry | undefined };
+    /** Of one collection, or everything. */
+    'http:history-clear': { req: { collectionId?: string }; res: void };
+  }
+}
+
+declare module '@shared/types/ipc.events' {
+  interface IpcEvents {
+    'http:history-changed': undefined;
   }
 }

@@ -1,4 +1,11 @@
-import { app, BrowserWindow, dialog, shell, type OpenDialogOptions } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  shell,
+  type OpenDialogOptions,
+  type WebContents
+} from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
 import { log as rootLog } from '@host/main/log';
 import { clamp } from '@shared/utils/math';
@@ -18,6 +25,7 @@ import {
 import { certificateProblems } from '../shared/fileGrants';
 import { createExchange, createOriginMemory } from './exchange';
 import { FileGrants } from './fileGrants';
+import { clearHistory, createRequestHistory, listHistory, readHistory } from './requestHistory';
 import { createRequestRunner } from './requestRunner';
 import { createSignIns } from './signIn';
 import { createTokens } from './tokens';
@@ -27,6 +35,20 @@ const log = rootLog.child('http');
 
 const MAX_PART_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+
+/** Where to save a file, asked over the window that wants it. `undefined` when the user dismissed it. */
+async function askWhereToSave(
+  sender: WebContents,
+  suggestedName: string
+): Promise<string | undefined> {
+  // A path in the name would choose the folder for the user.
+  const defaultPath = suggestedName.replace(/[/\\:*?"<>|\0]/g, '_');
+  const window = BrowserWindow.fromWebContents(sender);
+  const { canceled, filePath } = await (window
+    ? dialog.showSaveDialog(window, { defaultPath })
+    : dialog.showSaveDialog({ defaultPath }));
+  return canceled || !filePath ? undefined : filePath;
+}
 
 /** Answers with what stops everything these handlers have running. */
 export function registerHttpHandlers(
@@ -65,12 +87,19 @@ export function registerHttpHandlers(
     sendThroughEngine,
     signIns,
     openEnvironment: openForSending,
+    history: createRequestHistory(log),
     grantedFiles: FileGrants
   });
   handle('http:env-test', async change =>
     runner.test(await openChanged(change), FileGrants.whileEditing(change.id))
   );
-  handle('http:send', request => runner.send(request));
+  handle('http:send', (request, event) => {
+    const { download } = request;
+    return runner.send(
+      request,
+      download && (() => askWhereToSave(event.sender, download.suggestedName))
+    );
+  });
   handle('http:answer', answer => runner.answer(answer));
   handle('http:cancel', async ({ sendId }) => {
     runner.cancel(sendId);
@@ -92,6 +121,13 @@ export function registerHttpHandlers(
     engine.forgetCookies(environmentId, cookieId)
   );
 
+  handle('http:open-body-view', ({ replyId, view }) => engine.call('open-view', { replyId, view }));
+  handle('http:index-body', ({ replyId, from }) =>
+    engine.call('index', { id: replyId, from: from || 0 })
+  );
+  handle('http:search-body', ({ replyId, from, query }) =>
+    engine.call('search', { id: replyId, from: from || 0, query })
+  );
   handle('http:read-body', ({ replyId, start, length }) =>
     engine.call('read', {
       replyId,
@@ -113,17 +149,16 @@ export function registerHttpHandlers(
     return path;
   });
   handle('http:save-body', async ({ replyId, suggestedName }, event) => {
-    // A path in the name would choose the folder for the user.
-    const defaultPath = suggestedName.replace(/[/\\:*?"<>|\0]/g, '_');
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const { canceled, filePath } = await (window
-      ? dialog.showSaveDialog(window, { defaultPath })
-      : dialog.showSaveDialog({ defaultPath }));
-    if (canceled || !filePath) return false;
+    const filePath = await askWhereToSave(event.sender, suggestedName);
+    if (filePath === undefined) return false;
     await engine.call('copy', { replyId, destination: filePath });
     return true;
   });
   handle('http:discard', async ({ replyIds }) => engine.discard(replyIds));
+
+  handle('http:history-list', filter => listHistory(filter));
+  handle('http:history-get', ({ id }) => readHistory(id));
+  handle('http:history-clear', filter => clearHistory(filter));
 
   return {
     cancelAll() {

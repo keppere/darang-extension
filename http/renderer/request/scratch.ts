@@ -1,5 +1,5 @@
 import { openTab } from '@host/renderer/tabs';
-import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import type { HttpRequestTemplate, HttpVariable } from '@ext/http/shared/collection.types';
 import {
   emptyCollection,
   parseCollection,
@@ -15,7 +15,7 @@ import {
   showCollection
 } from '../collections/collections.store';
 import { REQUEST_TAB } from '../collections/collectionTabs';
-import { dropSends } from './sends.store';
+import { dropSends, type RequestRef } from './sends.store';
 
 const STORAGE_PREFIX = 'darang:http:request:';
 
@@ -50,16 +50,23 @@ export function loadScratch(collectionId: string): void {
 export function openScratch({
   name = 'New request',
   request,
-  environmentId
+  environmentId,
+  variables
 }: {
   name?: string;
   request?: Partial<HttpRequestTemplate>;
   environmentId?: string;
-} = {}): void {
+  /** Of the collection it was made in. */
+  variables?: HttpVariable[];
+} = {}): RequestRef {
   const collectionId = newScratchId();
   const requestId = crypto.randomUUID();
+  const blankCollection = emptyCollection();
   const collection = editRequest(
-    addRequest(emptyCollection(), { id: requestId, name }),
+    addRequest(
+      { ...blankCollection, variables: variables ?? blankCollection.variables },
+      { id: requestId, name }
+    ),
     requestId,
     blank => ({ ...blank, ...request })
   );
@@ -68,6 +75,7 @@ export function openScratch({
   if (environmentId !== undefined) chooseEnvironment(collectionId, environmentId);
   show(collectionId, text);
   openTab(REQUEST_TAB, { collectionId, requestId }, { title: name });
+  return { collectionId, requestId };
 }
 
 /** For a request that was saved into a collection, or whose tab was closed. */
