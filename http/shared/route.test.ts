@@ -50,11 +50,11 @@ it('names what an edited route misses', () => {
   expect(routeProblems({ kubeTunnel: { ...web, port: parseKubePort(' 443 ') } })).toEqual([]);
 });
 
-it('keeps what it does not know of a route, but nothing of the other kind', () => {
+it('keeps what it does not know of a route, but not for another host or a cluster', () => {
   const stored = { sshTunnel: { hostId: 'h1', later: 1 } };
-  expect(changedRoute(stored, { sshTunnel: { hostId: 'h2' } })).toEqual({
-    sshTunnel: { hostId: 'h2', later: 1 }
-  });
+  expect(changedRoute(stored, { sshTunnel: { hostId: 'h1' } })).toEqual(stored);
+  const other = { sshTunnel: { hostId: 'h2' } };
+  expect(changedRoute(stored, other)).toEqual(other);
   expect(changedRoute(stored, { kubeTunnel: web })).toEqual({ kubeTunnel: web });
   expect(changedRoute(stored, undefined)).toBeUndefined();
 });

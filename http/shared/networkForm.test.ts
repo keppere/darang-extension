@@ -34,6 +34,13 @@ describe('network settings in the window', () => {
     expect(changedNetwork(stored, { ...form, proxy: undefined }).proxy).toEqual({ kind: 'none' });
   });
 
+  it('have a route or a proxy, never both', () => {
+    const route = { sshTunnel: { hostId: 'h1' } };
+    const changed = changedNetwork(stored, { ...networkFormOf(stored), route });
+    expect(changed).toMatchObject({ route, proxy: { kind: 'none' } });
+    expect(parseEnvironment({ network: changed }).ok).toBe(true);
+  });
+
   it('keep a password for the proxy, and a passphrase for the file, it was entered for', () => {
     const { proxy, clientCertificate, ...form } = networkFormOf(stored);
     if (!proxy || !clientCertificate) throw new Error('both are stored');

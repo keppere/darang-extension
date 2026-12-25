@@ -67,6 +67,7 @@ export function createTunnelClient(post: (request: TunnelRequest) => void): Tunn
           hangUp,
           async explain(failure, whileSending) {
             if (!isHeld) return undefined;
+            whileSending.throwIfAborted();
             isHeld = false;
             const lost = { message: errorMessage(failure), code: errorCode(failure) };
             const answer = await ask({ type: 'hang-up', dialId, failure: lost }, whileSending);
