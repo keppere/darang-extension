@@ -42,6 +42,12 @@ const EXAMPLES: Partial<Record<StatusOperator | HeaderOperator | BodyOperator, s
   matches: '^application/'
 };
 
+/** Of the kinds whose operator is not one choice from a list. */
+const OPERATOR_WIDTH: Partial<Record<KnownCheck['kind'], string>> = {
+  time: 'shrink-0',
+  database: 'flex flex-wrap items-center gap-1'
+};
+
 interface FieldProps {
   check: KnownCheck;
   what: string;
@@ -200,7 +206,7 @@ function CheckRow({ check, onChange, onRemove, hintOf }: CheckRowProps) {
           />
         </div>
       )}
-      <div className={check.kind === 'time' ? 'shrink-0' : 'w-36 shrink-0'}>
+      <div className={OPERATOR_WIDTH[check.kind] ?? 'w-36 shrink-0'}>
         <Operator check={check} what={what} onChange={onChange} />
       </div>
       <Expected check={check} what={what} onChange={onChange} hintOf={hintOf} />
