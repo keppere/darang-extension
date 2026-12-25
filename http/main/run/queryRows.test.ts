@@ -36,5 +36,7 @@ it('refuses rows that a run cannot use', async () => {
   await expect(ask({ isCut: true })).rejects.toThrow('more than 1,000 rows. Add a limit');
   await expect(ask({ columns: ['id', ''] })).rejects.toThrow('Column 2 of the query has no name');
   await expect(ask({ columns: ['id', 'id'] })).rejects.toThrow('Two columns are called "id"');
-  await expect(ask({ rows: [['1', new Uint8Array(1)]] })).rejects.toThrow('"name" is not text');
+  await expect(ask({ rows: [['1', new Uint8Array(1)]] })).rejects.toThrow(
+    '"name" has a value that is not text'
+  );
 });

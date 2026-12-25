@@ -3,6 +3,7 @@ import type { DatabaseCheck, HttpCheck } from '@ext/http/shared/collection.types
 import { createVariableScope } from '@ext/http/shared/variables';
 import type { FinalOutcome } from '../exchange';
 import {
+  MAX_DATABASE_CHECKS,
   runDatabaseChecks,
   withDatabaseChecks,
   type DatabaseCheckInput,
@@ -110,6 +111,15 @@ describe('runDatabaseChecks', () => {
       expect.stringMatching(/^Write :orderId for the variable orderId/),
       expect.stringMatching(/nowhere/)
     ]);
+  });
+
+  it('asks a limited number of times, and says once that there are more', async () => {
+    const runQuery = answers('paid');
+    const many = Array.from({ length: MAX_DATABASE_CHECKS + 5 }, () => check());
+    const results = await runDatabaseChecks(many, input(), runQuery);
+    expect(runQuery).toHaveBeenCalledTimes(MAX_DATABASE_CHECKS);
+    expect(results).toHaveLength(MAX_DATABASE_CHECKS + 1);
+    expect(results.at(-1)?.problem).toMatch(/at most/);
   });
 
   it('asks again until the answer is right, or the time is over', async () => {

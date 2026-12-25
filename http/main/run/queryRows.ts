@@ -47,7 +47,8 @@ export async function queryRunRows(
       row.map((value, index) => {
         if (value === null || value === undefined) return undefined;
         const text = databaseText(value);
-        if (text === undefined) throw new Error(`Column "${columns[index]}" is not text.`);
+        if (text === undefined)
+          throw new Error(`Column "${columns[index]}" has a value that is not text.`);
         return text;
       })
     )

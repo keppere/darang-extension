@@ -76,5 +76,12 @@ describe('the first value', () => {
     expect(first(new Uint8Array(2), 'equals', '').problem).toMatch(/not text/);
     const twice = found([['x', 'x']], { columns: ['id', 'id'] });
     expect(databaseFinding(check(), twice, 'x').problem).toMatch(/Two columns are called "id"/);
+    const both = found([['x', 'y', 'y', 'x']], { columns: ['id', 'name', 'name', 'id'] });
+    expect(databaseFinding(check(), both, 'x').problem).toMatch(/Two columns are called "id"/);
+  });
+
+  it('can be a zero date or hold large numbers', () => {
+    expect(first(new Date(NaN), 'equals', '').problem).toMatch(/not text/);
+    expect(first([1n, 2n], 'equals', '["1","2"]')).toMatchObject({ isPassed: true });
   });
 });
