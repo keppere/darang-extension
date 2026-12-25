@@ -5,6 +5,7 @@ export * from './TextFormatOption';
 export * from './PrefixSuffixOption';
 export * from './StatCardCustomizeOptions';
 export * from './DatasourceOption';
+export * from './DataFromOption';
 export * from './ChartTypeOption';
 export * from './TimeRangeOption';
 export * from './RefreshOption';

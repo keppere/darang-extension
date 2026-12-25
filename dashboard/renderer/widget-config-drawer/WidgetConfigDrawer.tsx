@@ -12,6 +12,7 @@ import { TIME_RANGE_OPTIONS, REFRESH_INTERVAL_OPTIONS } from '../dashboardOption
 import type { DataSource } from '../widgetSource';
 import { useWidgetDraft } from './useWidgetDraft';
 import { useHostScopedConnectionsKeeping } from '@host/renderer/query';
+import { WidgetSourceEditor } from '@host/renderer/widgetSources';
 
 // Monaco is an async host module: only the editor waits for it, the drawer doesn't.
 const SqlEditor = lazy(() =>
@@ -84,7 +85,12 @@ export function WidgetConfigDrawer(props: Props) {
           {/* SQL Editor header — --header-height, shared with every chrome header */}
           <div className="bg-bg-panel border-border flex h-(--header-height) shrink-0 items-center justify-between border-b px-4 select-none">
             <span className="text-text-secondary text-xs font-semibold">
-              {draft.queryMode === 'esql' ? 'ES|QL' : 'SQL'} Target &amp; Visualization Sandbox
+              {draft.widgetSource
+                ? 'Source'
+                : draft.queryMode === 'esql'
+                  ? 'ES|QL Target'
+                  : 'SQL Target'}{' '}
+              &amp; Visualization Sandbox
             </span>
             <div className="flex items-center gap-2">
               <VariablesPopover
@@ -96,7 +102,7 @@ export function WidgetConfigDrawer(props: Props) {
                 connectionId={draft.connectionId}
                 onClick={draft.handleRunQuery}
                 loading={draft.isRunning}
-                title="Run query (Ctrl+Enter)"
+                title={draft.widgetSource ? 'Read the rows' : 'Run query (Ctrl+Enter)'}
               />
             </div>
           </div>
@@ -107,23 +113,36 @@ export function WidgetConfigDrawer(props: Props) {
               className="border-border relative overflow-hidden border-b"
               style={{ height: `${draft.editorPanePct}%` }}
             >
-              <Suspense fallback={<LogoLoader size={24} />}>
-                <SqlEditor
-                  editorRef={editorRef}
-                  value={draft.sql}
-                  onChange={draft.setSql}
-                  connectionId={draft.connectionId}
-                  database={draft.database}
-                  theme={theme}
-                  onRun={draft.handleRunQuery}
-                  language={draft.queryMode === 'esql' ? 'esql' : 'sql'}
-                  placeholder={
-                    draft.queryMode === 'esql'
-                      ? 'FROM index | LIMIT 100'
-                      : 'SELECT * FROM table LIMIT 100'
-                  }
-                />
-              </Suspense>
+              {draft.widgetSource ? (
+                <div className="bg-bg-base h-full overflow-auto p-4">
+                  <WidgetSourceEditor
+                    kind={draft.widgetSource.kind}
+                    config={draft.widgetSource.config}
+                    onConfigChange={config =>
+                      draft.widgetSource &&
+                      draft.setWidgetSource({ kind: draft.widgetSource.kind, config })
+                    }
+                  />
+                </div>
+              ) : (
+                <Suspense fallback={<LogoLoader size={24} />}>
+                  <SqlEditor
+                    editorRef={editorRef}
+                    value={draft.sql}
+                    onChange={draft.setSql}
+                    connectionId={draft.connectionId}
+                    database={draft.database}
+                    theme={theme}
+                    onRun={draft.handleRunQuery}
+                    language={draft.queryMode === 'esql' ? 'esql' : 'sql'}
+                    placeholder={
+                      draft.queryMode === 'esql'
+                        ? 'FROM index | LIMIT 100'
+                        : 'SELECT * FROM table LIMIT 100'
+                    }
+                  />
+                </Suspense>
+              )}
             </div>
 
             {/* Drag handle between SQL editor and Output Preview */}
@@ -166,7 +185,9 @@ export function WidgetConfigDrawer(props: Props) {
                   <div className="text-text-muted flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-xs">
                     <LogoLoader size={24} />
                     <div className="mt-2">
-                      Running {draft.queryMode === 'esql' ? 'ES|QL' : 'SQL'} query…
+                      {draft.widgetSource
+                        ? 'Reading the rows…'
+                        : `Running ${draft.queryMode === 'esql' ? 'ES|QL' : 'SQL'} query…`}
                     </div>
                   </div>
                 )}
@@ -253,6 +274,8 @@ export function WidgetConfigDrawer(props: Props) {
                 queryMode={draft.queryMode}
                 setQueryMode={draft.setQueryMode}
                 offersQueryModes={draft.offersQueryModes}
+                widgetSource={draft.widgetSource}
+                setWidgetSource={draft.setWidgetSource}
               />
             )}
 

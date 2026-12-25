@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kindsIn, rowsAsJson, shownValue, valueOf } from './tableValues';
+import { chartValue, kindsIn, rowsAsJson, shownValue, valueOf } from './tableValues';
 
 const table = (columns: string[], ...rows: (string | undefined)[][]) => ({
   columns,
@@ -9,6 +9,22 @@ const table = (columns: string[], ...rows: (string | undefined)[][]) => ({
 });
 
 describe('values of a table', () => {
+  it('charts numbers as numbers, and keeps the digits of an id', () => {
+    expect(['7', '1.10', '1e2', '9007199254740993', '1e999', '"5"'].map(chartValue)).toEqual([
+      7,
+      1.1,
+      100,
+      '9007199254740993',
+      '1e999',
+      '5'
+    ]);
+    expect([chartValue(undefined), chartValue('null'), chartValue('true')]).toEqual([
+      undefined,
+      null,
+      true
+    ]);
+  });
+
   it('reads each kind', () => {
     expect(valueOf(undefined)).toEqual({ kind: 'null' });
     expect(valueOf('null')).toEqual({ kind: 'null' });

@@ -132,4 +132,11 @@ their tabs.
   out a body where that is not certain, or that was not read whole. Every way in goes through it, an import too, and through a size limit.
 - A new list on a request is optional in the reader, and `emptyLists` starts it for new requests: two devices that each add a first entry
   then merge. An entry of an unknown kind, or whose operator is not one of its kind, stays `unsupported` as it was written.
+- **Other documents name a request by its ids, and hold nothing else of it** (`shared/blocks/`): a notebook block and a dashboard widget. The
+  request is read from its saved collection each time. What is gone is named on screen, and the ids stay.
+- **A notebook block sends only when its Send is clicked**, through `sends.store.ts` under a key of its own, so every question is asked as in
+  the request's tab.
+- **A widget only reads, and never asks.** `main/widgetRows.ts` judges the filled-in request: GET or HEAD without a header that overrides
+  the method, to an origin the environment knows. Anything else is refused with a reason, which `rowsProblem.ts` words. Its sends are not in
+  the history, capture nothing, and leave no reply behind.
 - No other API client's product name in code, UI text, tests or fixtures.

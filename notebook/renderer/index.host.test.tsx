@@ -148,6 +148,8 @@ describe('notebookRenderer', () => {
           return { dispose: () => {} };
         }
       },
+      notebookBlocks: { register: () => ({ dispose: () => {} }) },
+      widgetSources: { register: () => ({ dispose: () => {} }) },
       menuActions: {
         register: (id, handler) => {
           menuActions.set(id, handler);

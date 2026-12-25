@@ -52,6 +52,7 @@ export const RENDERER_HOST_MODULES = [
   { id: '@host/renderer/launcherApps', kind: 'sync' },
   { id: '@host/renderer/localFiles', kind: 'sync' },
   { id: '@host/renderer/log', kind: 'sync' },
+  { id: '@host/renderer/notebookBlocks', kind: 'sync' },
   { id: '@host/renderer/objectEditors', kind: 'sync' },
   { id: '@host/renderer/platform', kind: 'sync' },
   { id: '@host/renderer/query', kind: 'sync' },
@@ -72,6 +73,7 @@ export const RENDERER_HOST_MODULES = [
   { id: '@host/renderer/time', kind: 'sync' },
   { id: '@host/renderer/ui', kind: 'sync' },
   { id: '@host/renderer/uiState', kind: 'sync' },
+  { id: '@host/renderer/widgetSources', kind: 'sync' },
   { id: '@host/renderer/workspaceScope', kind: 'sync' },
   // Monaco too, like SqlEditor.
   { id: '@host/renderer/yamlBox', kind: 'async' },

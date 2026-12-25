@@ -11,6 +11,7 @@ import {
   isAllowedNotebookLinkUri,
   notebookSchemaExtensions
 } from '@ext/notebook/renderer/notebookSchema';
+import { ExtensionBlockNode } from '@ext/notebook/renderer/extensionBlockNode';
 import { createMarkdownPasteExtension } from '@ext/notebook/renderer/markdownPaste';
 import { createNotebookColorEditorExtensions } from '@ext/notebook/renderer/notebookColorEditorExtensions';
 import {
@@ -428,6 +429,7 @@ export function createNotebookEditorExtensions(
 
   return [
     ...schemaExtensions,
+    ExtensionBlockNode,
     NodeRange,
     Placeholder.configure({
       placeholder: ({ node }) =>

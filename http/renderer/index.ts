@@ -4,6 +4,7 @@ import { manifest } from '../manifest';
 import '../shared/ai';
 import { httpKindCore } from '../shared/kindCore';
 import { environmentConnectionKind } from './connection/environmentConnectionKind';
+import { registerBlocks } from './blocks/registerBlocks';
 import { registerCollections } from './collections/registerCollections';
 import { httpConnectionInput } from './connection/httpConnectionInput';
 import { environmentItems } from './environmentItems';
@@ -33,6 +34,7 @@ export const httpRenderer = defineRendererExtension({
   activate(ctx) {
     registerCollections(ctx);
     registerTransfers(ctx);
+    registerBlocks(ctx);
     ctx.aiActions.register('draft_http_request', {
       describe: ({ name, method, url }) =>
         `Write the request "${name}": ${method?.toUpperCase() ?? 'GET'} ${url}`,

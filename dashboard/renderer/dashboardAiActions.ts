@@ -19,6 +19,8 @@ function buildWidgetConfig(
   existing?: DashboardWidget
 ): Partial<DashboardWidget> {
   const config: Partial<DashboardWidget> = { ...spec };
+  // A query for a widget that took its rows from an extension replaces that.
+  if (spec.sql?.trim() && existing?.source) config.source = undefined;
   if (spec.connectionId && spec.connectionId !== existing?.connectionId) {
     // The database of the connection it replaces does not belong to the new one.
     config.database = spec.database;

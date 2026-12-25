@@ -15,7 +15,7 @@ import { useDashboardStore } from '@ext/dashboard/renderer/dashboard.store';
 import { confirmHostDialog } from '@host/renderer/uiState';
 import { detectWidgetType } from '@ext/dashboard/renderer/utils/dashboard';
 import { exportWidgetData, getWidgetExportState } from './utils/widgetExport';
-import { ChartRenderer } from './ChartRenderer';
+import { WidgetBody } from './WidgetBody';
 
 export interface WidgetCardProps {
   widget: DashboardWidget;
@@ -323,13 +323,7 @@ export const WidgetCard = memo(function WidgetCard({
 
       {/* Widget Body */}
       <div className="relative flex-1 overflow-hidden p-2">
-        {widget.error ? (
-          <div className="text-error bg-error/5 border-border m-2 h-[calc(100%-16px)] overflow-auto rounded border p-2 font-mono text-[10px]">
-            {widget.error}
-          </div>
-        ) : (
-          <ChartRenderer widget={widget} theme={theme} isRunning={widget.isRunning} />
-        )}
+        <WidgetBody widget={widget} theme={theme} />
       </div>
 
       {/* Resizer Handle */}

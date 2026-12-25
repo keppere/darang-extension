@@ -8,10 +8,18 @@ import { isValidAbsoluteRange } from '@ext/dashboard/renderer/utils/dashboard';
 import { effectiveRefreshInterval, hasWidgetOverrides } from './effectiveContext';
 
 /**
+ * Returns the widgets a change of the dashboard's time range or time zone matters to: those with a query. An extension's
+ * source gets neither.
+ */
+export function queryWidgets(widgets: DashboardWidget[]): DashboardWidget[] {
+  return widgets.filter(w => !w.source);
+}
+
+/**
  * Returns widgets that do not specify their own time range, meaning they follow the dashboard.
  */
 export function widgetsFollowingDashboardTimeRange(widgets: DashboardWidget[]): DashboardWidget[] {
-  return widgets.filter(w => !w.timeRange);
+  return queryWidgets(widgets).filter(w => !w.timeRange);
 }
 
 /**

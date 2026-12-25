@@ -432,6 +432,15 @@ describe('a send with nobody to answer questions', () => {
     expect(allowOrigin).not.toHaveBeenCalled();
   });
 
+  it('stays out of the history when it is told to', async () => {
+    const { sendUnattended, recordEnd } = runner();
+    const options = { signal, approve: async () => true };
+    await sendUnattended(sending('{{baseUrl}}'), { ...options, isRecorded: false });
+    expect(recordEnd).not.toHaveBeenCalled();
+    await sendUnattended(sending('{{baseUrl}}'), options);
+    expect(recordEnd).toHaveBeenCalledTimes(1);
+  });
+
   it('stays at the server the user approved', async () => {
     const { sendUnattended, send, engine } = runner();
     await sendUnattended(sending('{{baseUrl}}'), { signal, approve: async () => true });
