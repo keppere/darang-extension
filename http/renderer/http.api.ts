@@ -1,5 +1,10 @@
 import type { HttpEnvironmentChange, NewSecrets, ProjectLink } from '../shared/environmentSummary';
-import type { HttpAnswer, HttpSendRequest } from '../shared/send.types';
+import type {
+  HttpAnswer,
+  HttpSendRequest,
+  HttpSignInRequest,
+  HttpSignInTarget
+} from '../shared/send.types';
 import { extensionInvoke } from '@host/renderer/ipc';
 
 export const httpApi = {
@@ -12,6 +17,14 @@ export const httpApi = {
     extensionInvoke('http:env-set-projects', { id, projects }),
   removeEnvironment: (id: string) => extensionInvoke('http:env-delete', { id }),
   addSecrets: (secrets: NewSecrets) => extensionInvoke('http:env-add-secrets', secrets),
+  /** What a request would send, or what is wrong with it. Sends nothing. */
+  preview: (request: Omit<HttpSendRequest, 'sendId'>) => extensionInvoke('http:preview', request),
+  /** For the body of this request. */
+  pickBodyFile: (requestId: string) => extensionInvoke('http:pick-file', { requestId }),
+  startSignIn: (request: HttpSignInRequest) => extensionInvoke('http:oauth-start', request),
+  answerSignIn: (answer: HttpAnswer) => extensionInvoke('http:oauth-answer', answer),
+  signInStatus: (target: HttpSignInTarget) => extensionInvoke('http:oauth-status', target),
+  forgetSignIn: (target: HttpSignInTarget) => extensionInvoke('http:oauth-clear', target),
   send: (request: HttpSendRequest) => extensionInvoke('http:send', request),
   answer: (answer: HttpAnswer) => extensionInvoke('http:answer', answer),
   /** Of a send or a sign-in. */

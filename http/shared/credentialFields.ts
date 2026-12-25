@@ -1,0 +1,156 @@
+import type { HttpAuth, HttpCollection, HttpField, HttpItem } from './collection.types';
+import type { SecretValue } from './environment';
+import { holdsLiteralCredential } from './headers';
+import { moveAuthSecrets, moveHeaderSecret } from './transfer/moveSecrets';
+import { SecretAllocator, secretRef } from './transfer/secretAllocator';
+import { hasLiteralText, parseTemplate } from './variables';
+
+/**
+ * A collection is synced and exported as plain text, so a credential typed into one of its fields is held back from it
+ * until it is a secret of an environment. These are the fields that have one: that of a sign-in, and headers by id.
+ */
+export type CredentialField = 'sign-in' | `header:${string}`;
+
+export const headerField = (id: string): CredentialField => `header:${id}`;
+
+/** The template in the one field of a sign-in that takes a credential. */
+export function credentialOf(auth: HttpAuth | undefined): string | undefined {
+  switch (auth?.kind) {
+    case 'basic':
+      return auth.password;
+    case 'bearer':
+      return auth.token;
+    case 'api-key':
+      return auth.value;
+    case 'oauth2':
+      return auth.clientSecret;
+    case undefined:
+    case 'none':
+    case 'inherit':
+    case 'unsupported':
+      return undefined;
+    default:
+      return auth satisfies never;
+  }
+}
+
+export function withCredential(auth: HttpAuth, credential: string): HttpAuth {
+  switch (auth.kind) {
+    case 'basic':
+      return { ...auth, password: credential };
+    case 'bearer':
+      return { ...auth, token: credential };
+    case 'api-key':
+      return { ...auth, value: credential };
+    case 'oauth2':
+      return { ...auth, clientSecret: credential };
+    case 'none':
+    case 'inherit':
+    case 'unsupported':
+      return auth;
+    default:
+      return auth satisfies never;
+  }
+}
+
+/** What of a field may be saved, and what is held back. */
+export interface Gated<T> {
+  saved: T;
+  held?: string;
+}
+
+/** The credential itself, not a word more: a sign-in's other fields are saved as they are typed. */
+export const gateCredential = (template: string): Gated<string> =>
+  hasLiteralText(template) ? { saved: '', held: template } : { saved: template };
+
+/** By its name as well as its value: `Authorization` typed over another name makes a credential of what is there. */
+export const gateHeader = (header: HttpField): Gated<HttpField> =>
+  holdsLiteralCredential(header)
+    ? { saved: { ...header, value: '' }, held: header.value }
+    : { saved: header };
+
+/** What names a template mentions. */
+const namesIn = (template: string): string[] =>
+  parseTemplate(template).flatMap(part => (part.kind === 'variable' ? [part.name] : []));
+
+const renamed = (template: string, names: ReadonlyMap<string, string>): string =>
+  parseTemplate(template)
+    .map(part => (part.kind === 'text' ? part.text : secretRef(names.get(part.name) ?? part.name)))
+    .join('');
+
+/** A template whose credential becomes secrets, once these have names. */
+export interface SecretsToSave {
+  secrets: SecretValue[];
+  /** The template with the names the secrets were given, in the order of `secrets`. */
+  template(names: readonly string[]): string;
+}
+
+function toSave(template: string, move: (allocator: SecretAllocator) => string): SecretsToSave {
+  // Not the names it mentions already, or these could not be told apart from the new ones.
+  const allocator = new SecretAllocator(namesIn(template));
+  const moved = move(allocator);
+  const { secrets } = allocator;
+  return {
+    secrets,
+    template: names => renamed(moved, new Map(secrets.map(({ name }, i) => [name, names[i]])))
+  };
+}
+
+export const signInToSave = (auth: HttpAuth, credential: string): SecretsToSave =>
+  toSave(credential, allocator => {
+    // Its user name is saved already, so only the credential is looked at.
+    const alone: HttpAuth =
+      auth.kind === 'basic'
+        ? { ...auth, username: '', password: credential }
+        : withCredential(auth, credential);
+    return credentialOf(moveAuthSecrets(alone, allocator)) ?? '';
+  });
+
+/** Keeps `Bearer`, and the names of cookies. */
+export const headerToSave = (header: HttpField): SecretsToSave =>
+  toSave(header.value, allocator => moveHeaderSecret(header, allocator).value);
+
+/** The sign-in an item says itself, or that of the collection without an item. */
+export function ownSignIn(collection: HttpCollection, itemId?: string): HttpAuth | undefined {
+  if (itemId === undefined) return collection.auth;
+  const item = collection.items.find(({ id }) => id === itemId);
+  if (item?.kind === 'request') return item.request.auth;
+  return item?.kind === 'folder' ? item.auth : undefined;
+}
+
+/** Where a sign-in is said: the collection's own when `itemId` is left out. */
+export function setSignIn(
+  collection: HttpCollection,
+  itemId: string | undefined,
+  auth: HttpAuth
+): HttpCollection {
+  if (itemId === undefined) return { ...collection, auth };
+  const items = collection.items.map((item): HttpItem => {
+    if (item.id !== itemId) return item;
+    if (item.kind === 'request') return { ...item, request: { ...item.request, auth } };
+    return item.kind === 'folder' ? { ...item, auth } : item;
+  });
+  return { ...collection, items };
+}
+
+/** A password in the URL cannot be sent, and would be saved with it. */
+const URL_LOGIN = /^\s*([^/?#\\]*:\/\/)([^/?#\\:]*):([^/?#\\]*)@([\s\S]*)$/;
+
+/** The login of `https://user:password@host`, and the URL without it. */
+export function takeUrlLogin(
+  url: string
+): { url: string; username: string; password: string } | undefined {
+  const match = URL_LOGIN.exec(url);
+  if (!match || !hasLiteralText(match[3])) return undefined;
+  const [, scheme, username, password, rest] = match;
+  return { url: scheme + rest, username: decoded(username), password: decoded(password) };
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    // A stray `%` is itself.
+    return text;
+  }
+}

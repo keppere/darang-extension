@@ -46,6 +46,7 @@ import {
 import { emptyNetworkDraft } from './networkDraft';
 import { HTTP_ENVIRONMENT_KIND, validateEnvironmentDraft } from './environmentKind';
 import { EnvironmentNetworkSection } from './EnvironmentNetworkSection';
+import { EnvironmentSignInSection } from './EnvironmentSignInSection';
 import { EnvironmentSecretsSection, EnvironmentVariablesSection } from './environmentSections';
 
 const saved: HttpEnvironmentSummary = {
@@ -57,6 +58,7 @@ const saved: HttpEnvironmentSummary = {
   variables: [{ id: 'v1', name: 'tenant', value: 'acme' }],
   secrets: [{ id: 's1', name: 'apiToken' }],
   allowedOrigins: ['https://auth.example.com'],
+  asksBeforeChanges: true,
   network: networkFormOf(DEFAULT_NETWORK),
   unpickedFiles: []
 };
@@ -182,6 +184,29 @@ describe('the environment form', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Send through a proxy' }));
     fireEvent.click(screen.getByText('Save'));
     expect(lastSaved()[0]).toMatchObject({ network: { proxy: undefined } });
+  });
+
+  it('makes a secret of the password typed for its sign-in', () => {
+    const auth = { kind: 'basic' as const, username: 'me', password: '{{apiToken}}' };
+    render(
+      <Form
+        Section={EnvironmentSignInSection}
+        initial={draftFromEnvironment({ ...saved, auth }).draft}
+      />
+    );
+    const save = () => fireEvent.click(screen.getByText('Save'));
+    const password = screen.getByLabelText<HTMLInputElement>('Password');
+    expect(password).toMatchObject({ type: 'text', value: '{{apiToken}}' });
+    save();
+    expect(lastSaved()[0]).toMatchObject({ auth, secrets: [{ id: 's1' }] });
+
+    fireEvent.change(password, { target: { value: 'hunter2' } });
+    expect(password).toMatchObject({ type: 'password', value: 'hunter2' });
+    save();
+    expect(lastSaved()[0]).toMatchObject({
+      auth: { ...auth, password: '{{basicPassword}}' },
+      secrets: [{ id: 's1' }, { name: 'basicPassword', value: 'hunter2' }]
+    });
   });
 
   it('goes through a host or into a cluster, with the proxy off meanwhile', () => {

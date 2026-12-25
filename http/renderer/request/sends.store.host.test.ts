@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
 import { renderHook } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HttpReply, HttpSendOutcome } from '@ext/http/shared/send.types';
 
 const { httpApi } = vi.hoisted(() => ({
   httpApi: { send: vi.fn(), answer: vi.fn(), cancel: vi.fn(), discard: vi.fn() }
 }));
 vi.mock('../http.api', () => ({ httpApi }));
+const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
+vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm } }));
 
+import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
+import { useEnvironmentsStore } from '../environments.store';
 import { answerSend, cancelSend, dropSends, startSend, useRequestSend } from './sends.store';
 
 const ref = { collectionId: 'c1', requestId: 'r1' };
@@ -93,4 +97,59 @@ it('drops the requests of one collection only', async () => {
   expect(now(other).ended).toBeDefined();
   expect(httpApi.discard).toHaveBeenCalledExactlyOnceWith(['one']);
   dropSends('c10');
+});
+
+describe('production', () => {
+  const change = {
+    ...request,
+    environmentId: 'p',
+    request: { ...request.request, method: 'post' }
+  };
+  const setEnvironment = (environment: Partial<HttpEnvironmentSummary>) =>
+    useEnvironmentsStore.setState({
+      environments: [
+        {
+          id: 'p',
+          name: 'Live',
+          environment: 'production',
+          asksBeforeChanges: true,
+          ...environment
+        }
+      ] as HttpEnvironmentSummary[]
+    });
+
+  beforeEach(() => {
+    confirm.mockReset();
+    httpApi.send.mockResolvedValue(reply('one'));
+    setEnvironment({});
+  });
+
+  it('sends a change only after a yes, and asks once at a time', async () => {
+    const answer = Promise.withResolvers<boolean>();
+    confirm.mockReturnValueOnce(answer.promise);
+    const first = startSend(ref, change);
+    await startSend(ref, change);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm.mock.lastCall?.[0]).toMatchObject({ title: 'Send to Live?' });
+    answer.resolve(false);
+    await first;
+    expect(httpApi.send).not.toHaveBeenCalled();
+    expect(now().running).toBeUndefined();
+
+    confirm.mockResolvedValueOnce(true);
+    await startSend(ref, change);
+    expect(httpApi.send).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['a request that only reads', { ...change, request: request.request }, {}],
+    ['another environment', change, { environment: 'staging' as const }],
+    ['an environment that is told not to', change, { asksBeforeChanges: false }],
+    ['no environment', { ...change, environmentId: undefined }, {}]
+  ])('does not ask for %s', async (_what, sending, environment) => {
+    setEnvironment(environment);
+    await startSend(ref, sending);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(httpApi.send).toHaveBeenCalledOnce();
+  });
 });

@@ -3,7 +3,9 @@ import { create } from 'zustand';
 import { log as rootLog } from '@host/renderer/log';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
+import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import type { HttpAsk, HttpSendOutcome, HttpSendRequest } from '@ext/http/shared/send.types';
+import { confirmChange, environmentToConfirm } from './confirmChange';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 
@@ -49,6 +51,10 @@ export function useRequestSend({ collectionId, requestId }: RequestRef): Request
   return useSendsStore(s => s.sends[key] ?? IDLE);
 }
 
+/** What came of the last send of a request, for right after `startSend`. */
+export const lastResult = (ref: RequestRef): SendResult | undefined =>
+  getSend(keyOf(ref)).ended?.result;
+
 function discardBody(result: HttpSendOutcome | undefined): void {
   if (result?.kind !== 'reply') return;
   void bestEffort(httpApi.discard([result.reply.replyId]), 'discard a reply', log);
@@ -86,12 +92,35 @@ const failure = (err: unknown): HttpSendOutcome => ({
   hops: []
 });
 
-/** Sends a request, unless it is being sent already. What comes of it is in `useRequestSend`. */
+/** Requests whose question about production is open: a second Ctrl+Enter must not ask again. */
+const beingConfirmed = new Set<string>();
+
+async function isConfirmed(
+  key: string,
+  environment: HttpEnvironmentSummary,
+  request: Omit<HttpSendRequest, 'sendId'>
+): Promise<boolean> {
+  if (beingConfirmed.has(key)) return false;
+  beingConfirmed.add(key);
+  try {
+    return await confirmChange(environment, request);
+  } finally {
+    beingConfirmed.delete(key);
+  }
+}
+
+/**
+ * Sends a request, unless it is being sent already, or the user keeps it from production. What comes of it is in
+ * `useRequestSend`.
+ */
 export async function startSend(
   ref: RequestRef,
   request: Omit<HttpSendRequest, 'sendId'>
 ): Promise<void> {
   const key = keyOf(ref);
+  if (getSend(key).running) return;
+  const environment = environmentToConfirm(request);
+  if (environment && !(await isConfirmed(key, environment, request))) return;
   const { running, ended } = getSend(key);
   if (running) return;
   const sendId = crypto.randomUUID();
