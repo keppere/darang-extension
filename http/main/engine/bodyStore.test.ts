@@ -88,3 +88,15 @@ it('does not fail over what is left of a stopped download', async () => {
   expect(debug).toHaveBeenCalled();
   expect(onPartialFile.mock.lastCall).toEqual([join(folder, partial), true]);
 });
+
+it('says in words why a file of the user cannot be written', async () => {
+  const replyId = await written();
+  await bodies.keep(replyId, kindOf('utf-8', 9));
+  const target = join(folder, 'gone', 'file');
+  await expect(bodies.copyTo(replyId, target)).rejects.toThrow(
+    /^The folder it goes into is not there\.$/
+  );
+  await expect(bodies.createDownload(target)).rejects.toThrow(
+    /^The file was not saved\. The folder it goes into is not there\.$/
+  );
+});

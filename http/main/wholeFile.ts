@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, rename, rm } from 'node:fs/promises';
+import { writeProblemText } from '@ext/http/shared/fileProblem';
 
 const CHUNK_CHARS = 256 * 1024;
 
@@ -29,8 +30,16 @@ export async function readWholeFile(
   }
 }
 
-/** Writes a file the user picked. The old one stays whole until the new one is. */
+/** Writes a file the user picked. The old one stays whole until the new one is. What went wrong is said in words. */
 export async function writeWholeFile(path: string, parts: Iterable<string>): Promise<void> {
+  try {
+    await writeBeside(path, parts);
+  } catch (err) {
+    throw new Error(writeProblemText(err), { cause: err });
+  }
+}
+
+async function writeBeside(path: string, parts: Iterable<string>): Promise<void> {
   const partial = `${path}.${randomUUID().slice(0, 8)}.part`;
   const file = await open(partial, 'wx');
   try {

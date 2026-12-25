@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -179,6 +179,18 @@ describe('writing', () => {
     await expect(plan({ collection: text(shop) })).resolves.toMatchObject({
       leftAlone: ['assets']
     });
+  });
+
+  it('says in words that it may not write there', async () => {
+    const { planId } = await plan({ collection: text(shop) });
+    await chmod(root, 0o500);
+    try {
+      await expect(desk.write(planId, [])).rejects.toThrow(
+        /^collection\.yaml was not written\. You have no permission to write there\.$/
+      );
+    } finally {
+      await chmod(root, 0o700);
+    }
   });
 
   it('cleans up after a write that was stopped', async () => {
