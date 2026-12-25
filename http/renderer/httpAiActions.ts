@@ -2,9 +2,8 @@ import type { ExtensionAiOutcome } from '@host/renderer/aiActions';
 import { getCloudSyncState, openHostCloudDocumentTab } from '@host/renderer/cloudDocuments';
 import { isInSelectedWorkspace } from '@host/renderer/workspaceScope';
 import type { DraftHttpRequestAction, OpenHttpRequestAction } from '@ext/http/shared/ai';
-import { COLLECTION_TYPE, emptyCollection } from '@ext/http/shared/collectionDocument';
-import { addRequest, editRequest } from '@ext/http/shared/collectionEdits';
-import { findLiteralSecrets } from '@ext/http/shared/literalSecrets';
+import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
+import { historyTemplate } from '@ext/http/shared/historyTemplate';
 import { templateOf } from '@ext/http/shared/writtenRequest';
 import { showInCollection } from './collections/collectionTabs';
 import { findEnvironment, useEnvironmentsStore } from './environments.store';
@@ -35,9 +34,7 @@ export async function runDraftHttpRequest(
 ): Promise<ExtensionAiOutcome> {
   const { name, notes, collectionId, environmentId } = action;
   const request = templateOf(action);
-  const id = 'draft';
-  const probe = editRequest(addRequest(emptyCollection(), { id, name }), id, () => request);
-  if (findLiteralSecrets(probe).length > 0) {
+  if (historyTemplate(request).hidden.length > 0) {
     throw new Error(
       'The request holds a password, token or key. Leave it out: the user keeps it as a secret of the environment, and the request names it as {{name}}.'
     );

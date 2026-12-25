@@ -97,6 +97,11 @@ their tabs.
 - A name an import refers to and does not define is the reader's: no secret moved out of it takes that name.
 - Main reads a file for an import only from its own dialog; the window sends text, never a path. A cURL command with values is filled in
   and copied by main.
+- **The assistant sends only what the user could predict.** Its tools (`main/ai/`) go through `sendUnattended`, which shows the filled-in
+  request, secrets masked, to the host's gate before a token is asked for. `assistantPolicy.ts` rates it: another origin than the
+  environment's is `destructive` whatever the method. A redirect to one is not followed, and a question of the engine is answered with
+  what the user approved, never with more. The model gets facts of a reply always, headers and body only when the user shares content.
+  What it drafts opens in a tab unsent, and is refused when it holds a credential.
 - **A credential typed into a collection is not in it.** `heldCredentials.store.ts` keeps it in memory until it is a secret of the
   environment and the field a reference; Send does that first, and sends nothing without an environment. Change a sign-in or a header only
   through `changeSignIn`, `changeCredential` and `changeHeaders`. A credential that is in the document already is left there, with a warning,
