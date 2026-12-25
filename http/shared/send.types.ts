@@ -1,4 +1,4 @@
-import type { HttpRequestTemplate, HttpVariable } from './collection.types';
+import type { HttpAuth, HttpRequestTemplate, HttpVariable } from './collection.types';
 import type { RedirectStop } from './redirects';
 import type { FillProblem } from './variables';
 
@@ -10,12 +10,13 @@ export interface HttpSendRequest {
   environmentId?: string;
   /** The request the user picked files for. Without it, a body with a file is refused. */
   requestId?: string;
+  /** Its `auth` is the one it uses, inherited ones resolved (`signInOf`). Without one, the environment's applies. */
   request: HttpRequestTemplate;
   collectionVariables: HttpVariable[];
 }
 
 export type RequestProblem = FillProblem & {
-  place: 'method' | 'url' | 'header' | 'body' | 'environment';
+  place: 'method' | 'url' | 'header' | 'body' | 'sign-in' | 'environment';
 };
 
 /** A question that must be answered before anything more is sent. */
@@ -123,6 +124,37 @@ export interface HttpAnswer {
   /** Adds the origin to the environment's allowed ones. */
   shouldRemember?: boolean;
 }
+
+/** An OAuth 2.0 sign-in, as a request that uses it names it. */
+export interface HttpSignInTarget {
+  environmentId?: string;
+  /** Without one, the environment's. */
+  auth?: HttpAuth;
+  collectionVariables: HttpVariable[];
+}
+
+export interface HttpSignInRequest extends HttpSignInTarget {
+  /** Made by the window, for `http:oauth-answer` and `http:cancel`. */
+  signInId: string;
+}
+
+/** The window never gets a token, only this. */
+export interface HttpSignInStatus {
+  /** There is a token, or a way to get one without the user. */
+  isSignedIn: boolean;
+  /** When the current token ends, in milliseconds. */
+  expiresAt?: number;
+  /** Whether a new token follows without another sign-in. */
+  renewsItself: boolean;
+}
+
+export type HttpSignInOutcome =
+  | { kind: 'signed-in'; status: HttpSignInStatus }
+  /** Waits for `http:oauth-answer`, which gives the next outcome. */
+  | { kind: 'ask'; ask: HttpAsk }
+  | { kind: 'problems'; problems: RequestProblem[] }
+  | { kind: 'failed'; message: string }
+  | { kind: 'cancelled' };
 
 /** What a request would send, with secrets masked. */
 export type HttpPreview =

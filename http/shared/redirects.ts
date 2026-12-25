@@ -1,4 +1,4 @@
-import { isCredentialHeader, type OutgoingHeader } from './headers';
+import { isCredential, type OutgoingHeader } from './headers';
 import { secretNamesIn, withSpans, type MarkedText } from './markedText';
 import { filesNeedApproval, originOf, secretsToApprove, type OriginTrust } from './origins';
 import type { SecretFinder } from './secretFinder';
@@ -95,9 +95,9 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
   const dropsBody = status === 303 || isPostRewrite;
   const becomesGet = isPostRewrite || (status === 303 && method !== 'HEAD');
   const body = dropsBody ? undefined : request.body;
-  const isDropped = ({ name, value }: OutgoingHeader): boolean =>
-    (dropsBody && BODY_HEADERS.has(name.toLowerCase())) ||
-    (isNewOrigin && (isCredentialHeader(name) || value.secrets.length > 0));
+  const isDropped = (header: OutgoingHeader): boolean =>
+    (dropsBody && BODY_HEADERS.has(header.name.toLowerCase())) ||
+    (isNewOrigin && (isCredential(header) || header.value.secrets.length > 0));
   const headers = request.headers.filter(header => !isDropped(header));
   const url = markLocation(next.href, encoded, origin, input.findSecrets);
 

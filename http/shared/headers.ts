@@ -20,6 +20,8 @@ import {
 export interface OutgoingHeader {
   name: string;
   value: MarkedText;
+  /** Its value is a credential, whatever the name says. */
+  isCredential?: boolean;
 }
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -68,6 +70,9 @@ const ENGINE_HEADERS = new Set([
 
 export const isCredentialHeader = (name: string): boolean =>
   CREDENTIAL_HEADERS.has(name.trim().toLowerCase());
+
+export const isCredential = ({ name, isCredential }: OutgoingHeader): boolean =>
+  isCredential === true || isCredentialHeader(name);
 
 /** Fills in the enabled headers. Rows with neither a name nor a value are skipped. */
 export function fillHeaders(
@@ -121,10 +126,7 @@ export function checkHeader(header: OutgoingHeader): Filled<OutgoingHeader> {
 export function maskHeader(header: OutgoingHeader): { name: string; value: string } {
   return {
     name: header.name,
-    value:
-      isCredentialHeader(header.name) && header.value.text !== ''
-        ? SECRET_MASK
-        : maskMarked(header.value)
+    value: isCredential(header) && header.value.text !== '' ? SECRET_MASK : maskMarked(header.value)
   };
 }
 

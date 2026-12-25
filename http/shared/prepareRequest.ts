@@ -3,6 +3,7 @@ import { fillForm } from './fillForm';
 import { fillMultipart } from './fillMultipart';
 import { fillUrl } from './fillUrl';
 import { fillHeaders, isHeaderValue, type OutgoingHeader } from './headers';
+import { fillSignIn } from './signIn';
 import { plainText, type MarkedText } from './markedText';
 import type { BodyPiece } from './requestBody';
 import type { RequestProblem } from './send.types';
@@ -68,8 +69,15 @@ function fillBody(body: HttpBody, scope: VariableScope): Filled<FilledBody> {
   }
 }
 
-/** Fills in a request. All its problems are reported at once, each with the place it is in. */
-export function prepareRequest(request: HttpRequestTemplate, scope: VariableScope): Prepared {
+/**
+ * Fills in a request. All its problems are reported at once, each with the place it is in. A request that signs in with
+ * OAuth 2.0 needs the `accessToken`.
+ */
+export function prepareRequest(
+  request: HttpRequestTemplate,
+  scope: VariableScope,
+  accessToken?: MarkedText
+): Prepared {
   const problems: RequestProblem[] = [];
   const valueOf = <T>(filled: Filled<T>, place: RequestProblem['place']): T | undefined => {
     if (filled.ok) return filled.value;
@@ -82,7 +90,9 @@ export function prepareRequest(request: HttpRequestTemplate, scope: VariableScop
   if (!METHOD.test(method) || method.toUpperCase() === 'CONNECT') {
     problems.push({ kind: 'invalid-method', place: 'method' });
   }
-  const url = valueOf(fillUrl(request.url, request.params, scope), 'url');
+  const signIn = valueOf(fillSignIn(request.auth, scope, accessToken), 'sign-in');
+  const params = [...request.params, ...(signIn?.params ?? [])];
+  const url = valueOf(fillUrl(request.url, params, scope), 'url');
   const headers = valueOf(fillHeaders(request.headers, scope), 'header');
   const body = request.body && valueOf(fillBody(request.body, scope), 'body');
   if (problems.length > 0 || !url || !headers) return { ok: false, problems };
@@ -95,6 +105,10 @@ export function prepareRequest(request: HttpRequestTemplate, scope: VariableScop
   if (body && !sent.some(isContentType)) {
     sent.push({ name: 'Content-Type', value: plainText(body.contentType) });
   }
+  // A header the user wrote is the one they mean.
+  const hasOwn = (name: string): boolean =>
+    sent.some(header => header.name.toLowerCase() === name.toLowerCase());
+  sent.push(...(signIn?.headers ?? []).filter(({ name }) => !hasOwn(name)));
   return {
     ok: true,
     request: { method, url: url.url, origin: url.origin, headers: sent, body: body?.pieces }
