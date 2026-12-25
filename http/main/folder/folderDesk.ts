@@ -1,12 +1,11 @@
 import { mkdir, rm, rmdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { bestEffort } from '@shared/utils/async';
-import { errorMessage } from '@shared/utils/errors';
-import { isRecord } from '@shared/utils/guards';
+import { errorCode, errorMessage } from '@shared/utils/errors';
 import type { Logger } from '@shared/utils/logger';
 import { isSameJson, parseCollection } from '@ext/http/shared/collectionDocument';
 import { compareSnapshots, withoutParent } from '@ext/http/shared/folder/compareSnapshots';
-import { COLLECTION_FILE, isReadme } from '@ext/http/shared/folder/fileNames';
+import { COLLECTION_FILE, isReadme, nameKey } from '@ext/http/shared/folder/fileNames';
 import type {
   FolderChange,
   FolderChoices,
@@ -98,6 +97,13 @@ async function readDisk(
   const others = scan.texts.map(({ path }) => path);
   // A write starts a collection in a folder that has none; a read of one would delete everything here.
   if (!hasCollection(scan)) {
+    const taken = [...others, ...scan.foreign].find(path => nameKey(path) === COLLECTION_FILE);
+    if (taken !== undefined) {
+      return {
+        ok: false,
+        problems: [`${taken} is not a file of Darang's, and has the name of one. Rename it.`]
+      };
+    }
     if (direction === 'write' && !scan.texts.some(({ text }) => looksLikeItem(text))) {
       return scan.problems.length > 0
         ? { ok: false, problems: scan.problems }
@@ -229,8 +235,8 @@ export class FolderDesk {
     const { root, scan, files, secrets } = this.decided(planId, 'write');
     const open = secrets.find(({ key }) => !acceptedSecrets.includes(key));
     if (open) throw new Error(`Nothing was written: ${open.label} holds a credential.`);
-    const { texts, foreign, leftovers } = await scanFolder(root);
-    if (!isSameJson([texts, foreign], [scan.texts, scan.foreign])) {
+    const { texts, foreign, leftovers, problems } = await scanFolder(root);
+    if (problems.length > 0 || !isSameJson([texts, foreign], [scan.texts, scan.foreign])) {
       throw new Error('The folder has changed meanwhile. Look at the changes again.');
     }
     for (const path of leftovers) {
@@ -271,8 +277,7 @@ export class FolderDesk {
     }
     for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
       await rmdir(onDisk(root, directory.slice(0, -1))).catch((err: unknown) => {
-        const isExpected =
-          isRecord(err) && ['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(String(err.code));
+        const isExpected = ['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(errorCode(err) ?? '');
         if (!isExpected) this.log.warn('an empty folder stays', { error: errorMessage(err) });
       });
     }

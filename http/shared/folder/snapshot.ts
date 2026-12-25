@@ -96,15 +96,16 @@ export function snapshotOf(name: string, content: string): Snapshot {
     if (item) ordered.set(id, item);
     for (const child of [...(children.get(id) ?? [])].reverse()) pending.push(child);
   }
-  return { header: { name, ...header }, items: ordered };
+  return { header: { name: name.trim() || UNTITLED, ...header }, items: ordered };
 }
 
 export const emptySnapshot = (): Snapshot => ({ header: {}, items: new Map() });
 
+/** What a collection without a name is called in its file, so that both sides have the same one. */
+const UNTITLED = 'Untitled Collection';
+
 export const nameOf = ({ header }: Snapshot): string =>
-  typeof header.name === 'string' && header.name.trim() !== ''
-    ? header.name
-    : 'Untitled Collection';
+  typeof header.name === 'string' && header.name.trim() !== '' ? header.name : UNTITLED;
 
 /** The text of the document. */
 export function contentOf({ header, items }: Snapshot): string {

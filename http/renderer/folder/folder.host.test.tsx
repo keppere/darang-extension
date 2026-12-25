@@ -241,6 +241,20 @@ describe('reading from the folder', () => {
     expect(http.folderTaken).not.toHaveBeenCalled();
   });
 
+  it('keeps a name that was given after the changes were shown', async () => {
+    http.takeFolder.mockResolvedValue({ name: 'Other', content: theirs });
+    show();
+    await open(planOf(), 'read');
+    act(() =>
+      useCollectionsStore.setState(({ open: shown }) => ({
+        open: { ...shown, [ID]: { ...shown[ID], name: 'Mine' } }
+      }))
+    );
+    await press('Read from the Folder');
+    expect(screen.getByRole('alert').textContent).toContain('changed meanwhile');
+    expect(updateDocument).not.toHaveBeenCalled();
+  });
+
   it('asks which side to keep for each conflict', async () => {
     const conflict = { key: 'r1', label: 'One', kind: 'changed', places: ['request.url'] } as const;
     const other = { key: 'r2', label: 'Two', kind: 'deleted-in-folder', places: [] } as const;

@@ -40,6 +40,8 @@ export const useFolderStore = create<FolderStore>(() => ({ links: {} }));
 
 const current = (): FolderSession | undefined => useFolderStore.getState().session;
 
+const isApplying = (): boolean => current()?.busy === 'applying';
+
 const setLink = (collectionId: string, path: string): void =>
   useFolderStore.setState(({ links }) => ({ links: { ...links, [collectionId]: path } }));
 
@@ -65,6 +67,8 @@ function readCollection(collectionId: string): ReplacedCollection {
  * credential can be in the same place now.
  */
 async function plan(from: FolderSession): Promise<void> {
+  // Something can have been started while the system's dialog was open.
+  if (isApplying()) return;
   const asked: FolderSession = { ...from, accepted: [], busy: 'planning', error: undefined };
   useFolderStore.setState({ session: asked });
   const settle = (change: Partial<FolderSession>): void => {
@@ -86,8 +90,6 @@ async function plan(from: FolderSession): Promise<void> {
     settle({ plan: undefined, error: errorMessage(err) });
   }
 }
-
-const isApplying = (): boolean => current()?.busy === 'applying';
 
 export async function openFolderPlan(
   collectionId: string,

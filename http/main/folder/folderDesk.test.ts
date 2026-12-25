@@ -164,6 +164,23 @@ describe('writing', () => {
     expect(later).toMatchObject({ secrets: [], changeCount: 1 });
   });
 
+  it('stops when a file of somebody else has the name of its own, or cannot be read any more', async () => {
+    await writeFile(join(root, 'Collection.yaml'), 'mine: 1\n');
+    await expect(plan({ collection: text(shop) })).rejects.toThrow('Collection.yaml is not a file');
+    await rm(join(root, 'Collection.yaml'));
+    const { planId } = await plan({ collection: text(shop) });
+    await writeFile(join(root, 'Health.yaml'), Buffer.from([0xff, 0xfe]));
+    await expect(desk.write(planId, [])).rejects.toThrow('changed meanwhile');
+  });
+
+  it('is not stopped by what is in the directories of others', async () => {
+    await mkdir(join(root, 'assets'));
+    await writeFile(join(root, 'assets', 'odd.yaml'), Buffer.from([0xff, 0xfe]));
+    await expect(plan({ collection: text(shop) })).resolves.toMatchObject({
+      leftAlone: ['assets']
+    });
+  });
+
   it('cleans up after a write that was stopped', async () => {
     const base = await write(shop);
     await writeFile(join(root, 'Health.yaml.0a1b2c3d.part'), 'half');

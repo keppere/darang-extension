@@ -60,7 +60,7 @@ export const EMPTY_FOLDER: FolderContents = {
 /** The names in each directory: of files Darang does not know, and of its own. */
 class Names {
   private readonly foreign = new Map<string, Set<string>>();
-  private readonly own = new Map<string, Map<string, string>>();
+  private readonly own = new Map<string, Map<string, { name: string; isDirectory: boolean }>>();
   private readonly given = new Map<string, Set<string>>();
 
   constructor(files: Iterable<ItemFile>, foreignPaths: Iterable<string>) {
@@ -71,19 +71,21 @@ class Names {
     }
     for (const { path } of files) {
       const directory = listedIn(path);
-      const [name] = path.slice(directory.length).split('/');
-      const names = this.own.get(directory) ?? new Map<string, string>();
-      names.set(nameKey(name), name);
+      const [name, ...inside] = path.slice(directory.length).split('/');
+      const names = this.own.get(directory) ?? new Map();
+      names.set(nameKey(name), { name, isDirectory: inside.length > 0 });
       this.own.set(directory, names);
     }
   }
 
-  isFree(directory: string, name: string): boolean {
+  isFree(directory: string, name: string, isDirectory: boolean): boolean {
     const key = nameKey(name);
+    if (key === FOLDER_FILE) return false;
     if (this.given.get(directory)?.has(key) || this.foreign.get(directory)?.has(key)) return false;
     // Where letter case does not count, a new `Users` is the same file as the old `users` that is removed after it.
+    // A directory cannot take the place of a file that is still there, nor a file that of a directory.
     const own = this.own.get(directory)?.get(key);
-    return own === undefined || own === name;
+    return own === undefined || (own.name === name && own.isDirectory === isDirectory);
   }
 
   give(directory: string, name: string): void {
@@ -125,7 +127,7 @@ function choosePaths(target: Snapshot, disk: FolderContents, names: Names): Map<
     }
     for (const { id, item, isDirectory, oldName } of siblings) {
       if (chosen.has(id)) continue;
-      const isFree = (name: string): boolean => names.isFree(directory, name);
+      const isFree = (name: string): boolean => names.isFree(directory, name, isDirectory);
       const stem = fileStem(typeof item.name === 'string' ? item.name : '');
       choose(
         id,
@@ -144,7 +146,11 @@ function choosePaths(target: Snapshot, disk: FolderContents, names: Names): Map<
   return paths;
 }
 
-function chooseOrder(target: Snapshot, disk: FolderContents): Map<string, number | undefined> {
+function chooseOrder(
+  target: Snapshot,
+  disk: FolderContents,
+  paths: ReadonlyMap<string, string>
+): Map<string, number | undefined> {
   const positions = positionsIn(disk.snapshot);
   const orders = new Map<string, number | undefined>();
   for (const [parent, ids] of childrenOf(target.items)) {
@@ -152,7 +158,10 @@ function chooseOrder(target: Snapshot, disk: FolderContents): Map<string, number
       ids.map(id => {
         const old = disk.snapshot.items.get(id);
         const isHere = old !== undefined && parentOf(old) === parent;
-        return isHere ? { position: positions.get(id), order: disk.files.get(id)?.order } : {};
+        const path = paths.get(id);
+        return isHere
+          ? { position: positions.get(id), order: disk.files.get(id)?.order, path }
+          : { path };
       })
     );
     ids.forEach((id, at) => orders.set(id, assigned[at]));
@@ -168,7 +177,7 @@ export function planWrite(
 ): WritePlan {
   const names = new Names(disk.files.values(), [...foreignPaths, ...disk.others, COLLECTION_FILE]);
   const paths = choosePaths(target, disk, names);
-  const orders = chooseOrder(target, disk);
+  const orders = chooseOrder(target, disk, paths);
   const writes: FolderWrite[] = [];
   const changes: FolderChange[] = [];
 

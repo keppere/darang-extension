@@ -46,6 +46,7 @@ describe('writing', () => {
     'trailing  ',
     '\ttab',
     'a\r\nb\r\n',
+    `${'x'.repeat(50)}\r\n \n#`,
     'a\rb',
     '---',
     '---\na: 1\n---\n',

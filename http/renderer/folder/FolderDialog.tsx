@@ -54,6 +54,13 @@ function Changes({
   );
 }
 
+function nothingToDo(isWrite: boolean, hasConflicts: boolean): string {
+  if (hasConflicts) return 'With this choice nothing changes here. It is remembered.';
+  return isWrite
+    ? 'The folder has everything that is in the collection. There is nothing to write.'
+    : 'The collection has everything that is in the folder. There is nothing to read.';
+}
+
 function PlanView({
   session,
   plan
@@ -69,9 +76,7 @@ function PlanView({
       <FolderConflicts conflicts={plan.conflicts} isLocked={busy !== undefined} />
       {changeCount === 0 ? (
         <p className="text-text-secondary m-0 text-sm">
-          {isWrite
-            ? 'The folder has everything that is in the collection. There is nothing to write.'
-            : 'The collection has everything that is in the folder. There is nothing to read.'}
+          {nothingToDo(isWrite, plan.conflicts.length > 0)}
         </p>
       ) : (
         <>

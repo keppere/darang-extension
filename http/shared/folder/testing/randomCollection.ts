@@ -112,6 +112,14 @@ function randomRequest(random: Random): unknown {
     undefined,
     { kind: 'inherit' },
     { kind: 'bearer', token: '{{token}}' },
+    {
+      kind: 'jwt',
+      algorithm: 'HS256',
+      key: '{{key}}',
+      claims: text(),
+      header: text(),
+      lifetimeSeconds: 60
+    },
     { kind: 'future', secretRef: text() }
   ];
   return {
@@ -121,6 +129,7 @@ function randomRequest(random: Random): unknown {
     headers: [],
     body: pick(random, bodies),
     auth: pick(random, auths),
+    ...(random() < 0.3 && { settings: { timeoutMs: 5000, followRedirects: false } }),
     ...(random() < 0.3 && { futureField: { text: text() } })
   };
 }
@@ -152,6 +161,17 @@ export function randomCollection(random: Random, size: number): HttpCollection {
         checks: [
           { kind: 'status', id: 'c', operator: 'equals', expected: '200' },
           { kind: 'later', id: 'd', rule: randomText(random) }
+        ],
+        captures: [{ kind: 'body', id: 'e', variable: 'token', path: 'data.token' }],
+        examples: [
+          {
+            id: 'x',
+            name: randomText(random),
+            status: 200,
+            statusText: 'OK',
+            headers: [{ id: 'h', name: 'Content-Type', value: 'text/plain' }],
+            body: randomText(random)
+          }
         ]
       })
     };

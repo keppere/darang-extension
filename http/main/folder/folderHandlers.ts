@@ -40,11 +40,12 @@ export function registerFolderHandlers(
     return link;
   }
 
-  async function remember(planId: string, collectionId: string): Promise<void> {
-    if (shown?.planId !== planId) {
-      throw new Error('These changes are out of date. Look at them again.');
-    }
-    const { path } = shown;
+  function shownPlan(planId: string) {
+    if (shown?.planId === planId) return shown;
+    throw new Error('These changes are out of date. Look at them again.');
+  }
+
+  async function remember(planId: string, path: string, collectionId: string): Promise<void> {
     FolderLinks.save(collectionId, { path, base: await engine.call('folder-settled', { planId }) });
   }
 
@@ -62,7 +63,10 @@ export function registerFolderHandlers(
     FolderLinks.save(collectionId, { path });
     return { collectionId, path };
   });
-  handle('http:folder-disconnect', async ({ collectionId }) => FolderLinks.remove(collectionId));
+  handle('http:folder-disconnect', async ({ collectionId }) => {
+    if (shown?.collectionId === collectionId) shown = undefined;
+    FolderLinks.remove(collectionId);
+  });
 
   handle('http:folder-plan', async ({ direction, source, collection, choices }) => {
     const { path, base } = folderOf(source);
@@ -80,18 +84,18 @@ export function registerFolderHandlers(
     shown = { planId, path, collectionId };
     // There is nothing to do: one side has all that the other has, and both are to be compared with that from now on.
     if (collectionId !== undefined && plan.changeCount === 0 && plan.conflicts.length === 0) {
-      await remember(planId, collectionId);
+      await remember(planId, path, collectionId);
     }
     return plan;
   });
   handle('http:folder-write', async ({ planId, acceptedSecrets }) => {
-    const collectionId = shown?.planId === planId ? shown.collectionId : undefined;
-    if (collectionId === undefined) {
-      throw new Error('These changes are out of date. Look at them again.');
-    }
+    const { path, collectionId } = shownPlan(planId);
+    if (collectionId === undefined) throw new Error('This folder is not connected.');
     await engine.call('folder-write', { planId, acceptedSecrets });
-    await remember(planId, collectionId);
+    await remember(planId, path, collectionId);
   });
   handle('http:folder-take', ({ planId }) => engine.call('folder-take', { planId }));
-  handle('http:folder-taken', ({ planId, collectionId }) => remember(planId, collectionId));
+  handle('http:folder-taken', async ({ planId, collectionId }) =>
+    remember(planId, shownPlan(planId).path, collectionId)
+  );
 }

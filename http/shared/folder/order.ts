@@ -46,6 +46,7 @@ function between(
   const numbers = Array.from({ length: count }, (_, index) =>
     isRoomy ? Math.round(spread(index + 1)) : spread(index + 1)
   );
+  if (numbers.some(number => Math.abs(number) > MAX_ORDER)) return undefined;
   const all = [
     ...(low === undefined ? [] : [low]),
     ...numbers,
@@ -59,6 +60,8 @@ export interface Sibling {
   position?: number;
   /** What its file says. */
   order?: number;
+  /** Where its file will be. Those without a number go by it. */
+  path?: string;
 }
 
 /**
@@ -68,9 +71,14 @@ export interface Sibling {
 export function assignOrder(siblings: readonly Sibling[]): (number | undefined)[] {
   const inPlace = longestRising(siblings.map(({ position }) => position));
   // Two branches can each have added a file at the same place. Equal numbers go by id, and are left alone.
-  if (inPlace.size === siblings.length) return siblings.map(({ order }) => order);
   let end = siblings.length;
-  while (end > 0 && inPlace.has(end - 1) && siblings[end - 1].order === undefined) end--;
+  while (end > 0 && inPlace.has(end - 1) && siblings[end - 1].order === undefined) {
+    const [path = '', next] = [siblings[end - 1].path, siblings[end]?.path];
+    if (next !== undefined && path > next) break;
+    end--;
+  }
+  const isNumbered = siblings.slice(0, end).every(({ order }) => order !== undefined);
+  if (inPlace.size === siblings.length && isNumbered) return siblings.map(({ order }) => order);
   const orders = siblings.map(({ order }, at) => (inPlace.has(at) ? order : undefined));
 
   let low: number | undefined;
@@ -85,7 +93,11 @@ export function assignOrder(siblings: readonly Sibling[]): (number | undefined)[
       const high = next < end ? orders[next] : undefined;
       if (next < end && high === undefined) continue;
       const numbers = between(low, high, next - at);
-      if (!numbers) continue;
+      if (!numbers) {
+        if (next < end) continue;
+        // No room up to the largest number there is: everything gets a new one.
+        return siblings.map((_, index) => (index < end ? (index + 1) * STEP : undefined));
+      }
       numbers.forEach((number, index) => (orders[at + index] = number));
       break;
     }

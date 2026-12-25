@@ -91,7 +91,9 @@ function prepare(value: unknown): unknown {
 /** Always the same text for the same record. */
 export function writeYaml(record: JsonRecord): string {
   const text = new Document(prepare(record), { aliasDuplicateObjects: false }).toString({
-    lineWidth: 0
+    lineWidth: 0,
+    // Spread over lines, a space alone between two line ends is not read back.
+    doubleQuotedMinMultiLineLength: Number.MAX_SAFE_INTEGER
   });
   // They are only in quoted texts, where the library leaves them as they are, out of sight.
   return text.replace(

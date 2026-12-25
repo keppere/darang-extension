@@ -33,6 +33,10 @@ interface Sides<T> {
 const same = (a: unknown, b: unknown): boolean =>
   a === undefined || b === undefined ? a === b : isSameJson(a, b);
 
+/** A file can have a key such as `toString`, which every object has something under. */
+const own = (record: JsonRecord, key: string): unknown =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
+
 type Entry = JsonRecord & { id: string };
 
 const isEntryList = (value: unknown): value is Entry[] =>
@@ -103,7 +107,7 @@ class ItemMerge {
     const merged: JsonRecord = {};
     for (const key of new Set([...Object.keys(darang), ...Object.keys(folder)])) {
       const value = this.value(
-        { base: base[key], darang: darang[key], folder: folder[key] },
+        { base: own(base, key), darang: own(darang, key), folder: own(folder, key) },
         path === '' ? key : `${path}.${key}`
       );
       if (value !== undefined) merged[key] = value;

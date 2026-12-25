@@ -44,7 +44,7 @@ export async function replaceCollection(
 ): Promise<void> {
   const { collectionId, shown } = replaced;
   const open = getOpenCollection(collectionId);
-  if (open?.collection !== shown) {
+  if (open?.collection !== shown || (open && open.name !== replaced.name)) {
     throw new Error('The collection has changed meanwhile. Look at the changes again.');
   }
   if (open) {

@@ -102,6 +102,15 @@ describe('both sides changed', () => {
     });
   });
 
+  it('takes a key that every object has something under for a plain one', () => {
+    const later = (item: object) =>
+      snapshotOf('Shop', JSON.stringify({ ...base, items: [{ ...item, id: 'z' }] }));
+    const [old, changed] = [{ kind: 'later' }, { kind: 'later', toString: 'x' }].map(later);
+    const { conflicts, snapshot } = mergeSnapshots({ base: old, darang: old, folder: changed }, {});
+    expect(conflicts).toEqual([]);
+    expect(snapshot.items.get('z')).toMatchObject({ toString: 'x' });
+  });
+
   it('never mixes two kinds of body', () => {
     const body =
       (value: object): Edit =>

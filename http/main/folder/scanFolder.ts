@@ -11,6 +11,7 @@ import { readWholeFile } from '../wholeFile';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 /** What is looked at in a directory that is no folder of the collection. */
 const MAX_PEEKED = 20;
+const MAX_PEEKED_BYTES = 256 * 1024;
 
 /** What the folder holds. Paths have `/` between the names on every system. */
 export interface FolderScan {
@@ -60,8 +61,13 @@ export async function scanFolder(root: string): Promise<FolderScan> {
   /** A folder whose own file got lost would otherwise look like requests that were deleted. */
   async function peek(directory: string, entries: readonly Dirent[]): Promise<void> {
     for (const { name } of entries.filter(isYamlFile).slice(0, MAX_PEEKED)) {
-      const text = await textOf(directory + name);
-      if (text === undefined || !looksLikeItem(text)) continue;
+      // What cannot be read here is somebody else's, and no reason to stop.
+      const bytes = await readWholeFile(
+        onDisk(root, directory + name),
+        MAX_PEEKED_BYTES,
+        'largest file that is looked at'
+      ).catch(() => undefined);
+      if (!bytes || !looksLikeItem(bytes.toString('utf8'))) continue;
       scan.problems.push(
         `${directory}${FOLDER_FILE} is missing, and ${directory}${name} is a request.`
       );
@@ -91,7 +97,7 @@ export async function scanFolder(root: string): Promise<FolderScan> {
       } else if (entry.isFile() && LEFTOVER.test(entry.name)) {
         scan.leftovers.push(path);
       } else if (entry.isDirectory()) {
-        const inside = await listOf(root, path);
+        const inside = await listOf(root, path).catch(() => []);
         const isFolder = inside.some(each => each.name === FOLDER_FILE && isYamlFile(each));
         if (isFolder) await visit(`${path}/`, inside, depth + 1);
         else {

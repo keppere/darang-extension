@@ -215,6 +215,37 @@ describe('names that clash', () => {
     expect(recased).toMatchObject({ written: ['HEALTH-2.yaml'], removed: ['Health.yaml'] });
   });
 
+  it('puts no directory where a file is that goes afterwards, and no file where a directory is', () => {
+    const files = started();
+    const folder = addFolder(deleteItem(shop, 'c'), { id: 'n', name: 'Health.yaml' });
+    expect(write(files, snap(folder)).written).toContain('Health.yaml-2/folder.yaml');
+    files.clear();
+    write(files, snap(addFolder(empty, { id: 'n', name: 'Health.yaml' })));
+    const request = addRequest(empty, { id: 'c', name: 'Health' });
+    expect(write(files, snap(request)).written).toEqual(['Health-2.yaml']);
+  });
+
+  it('never gives a request the name of the file of its folder', () => {
+    const files = started();
+    files.set('folder.yaml', files.get('Health.yaml') ?? '');
+    files.delete('Health.yaml');
+    const moved = moveItem(shop, 'c', { parentId: 'f' });
+    expect(write(files, snap(moved)).written).toEqual(['Users/Health.yaml']);
+  });
+
+  it('gives files without a number one when their names no longer say the order', () => {
+    const files = started();
+    for (const [path, text] of files) files.set(path, text.replace(/^order: .*\n/m, ''));
+    files.set('Alpha.yaml', (files.get('Health.yaml') ?? '').replace('Health', 'Alpha'));
+    files.delete('Health.yaml');
+    const target = contents(files).snapshot;
+    const items = new Map(target.items);
+    items.set('c', { ...items.get('c'), name: 'Zebra' });
+    const renamed = { ...target, items };
+    write(files, renamed);
+    expect([...contents(files).snapshot.items.keys()]).toEqual([...items.keys()]);
+  });
+
   it('swaps two names', () => {
     const files = started();
     const swapped = renameItem(renameItem(shop, 'c', 'Login'), 'd', 'Health');

@@ -92,6 +92,24 @@ describe('what the next comparison starts from', () => {
     expect(planParams()).toMatchObject({ base: undefined });
   });
 
+  it('is remembered though the window looked at something else meanwhile', async () => {
+    await connect();
+    const { planId } = await plan({ collectionId: 'c1' });
+    const writing = call('http:folder-write', { planId, acceptedSecrets: [] });
+    await plan({ collectionId: 'c1' });
+    await writing;
+    await plan({ collectionId: 'c1' });
+    expect(planParams()).toMatchObject({ base: { name: 'Shop' } });
+  });
+
+  it('is not made anew by a write after the link was removed', async () => {
+    await connect();
+    const { planId } = await plan({ collectionId: 'c1' });
+    await call('http:folder-disconnect', { collectionId: 'c1' });
+    await expect(call('http:folder-write', { planId, acceptedSecrets: [] })).rejects.toThrow();
+    expect(await call('http:folder-links')).toEqual([]);
+  });
+
   it('is remembered when there is nothing to do', async () => {
     await connect();
     planned = { kind: 'plan', changeCount: 0, conflicts: [] };

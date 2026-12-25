@@ -49,9 +49,14 @@ const NUMBERS = new Set(['timeoutMs', 'lifetimeSeconds', 'status']);
  * What the collection's reader would leave out or repair without a word. A document can be damaged by a merge, and is
  * repaired; a file was written by a person, who can put it right.
  */
-function shapeProblem(record: JsonRecord): string | undefined {
+function shapeProblem(record: JsonRecord, listName?: string): string | undefined {
   for (const [key, value] of Object.entries(record)) {
     if (value === null) continue;
+    // That of an example is the text of a reply, and not a body to send.
+    if (listName === 'examples' && key === 'body') {
+      if (typeof value !== 'string') return '"body" of an example has to be a text';
+      continue;
+    }
     if (RECORDS.has(key) && !isRecord(value)) return `"${key}" has to hold names and values`;
     if (NUMBERS.has(key) && typeof value !== 'number') return `"${key}" has to be a number`;
     if (LISTS.has(key)) {
@@ -67,7 +72,7 @@ function shapeProblem(record: JsonRecord): string | undefined {
     const entries = Array.isArray(value) ? value.filter(isRecord) : isRecord(value) ? [value] : [];
     for (const entry of entries) {
       if (entry.kind !== undefined && !KNOWN_KINDS.has(entry.kind)) continue;
-      const problem = shapeProblem(entry);
+      const problem = shapeProblem(entry, key);
       if (problem) return problem;
     }
   }
@@ -121,6 +126,7 @@ export function readFolder(texts: readonly FolderText[]): ReadFolder {
   const others: string[] = [];
   const items = new Map<string, ReadItem>();
   let header: (FolderText & { record: JsonRecord }) | undefined;
+  const isThere = texts.some(({ path }) => path === COLLECTION_FILE);
   for (const { path, text } of texts) {
     const read = readYaml(text);
     if (!read.ok) {
@@ -153,9 +159,7 @@ export function readFolder(texts: readonly FolderText[]): ReadFolder {
     }
     items.set(id, { id, path, text, record, order: readOrder(record.order) });
   }
-  if (!header && !problems.some(problem => problem.startsWith(COLLECTION_FILE))) {
-    problems.push(`${COLLECTION_FILE} is missing.`);
-  }
+  if (!isThere) problems.push(`${COLLECTION_FILE} is missing.`);
   if (items.size > MAX_IMPORT_ITEMS) problems.push(`It holds more than ${MAX_IMPORT_ITEMS} items.`);
   if (!header || problems.length > 0) return { ok: false, problems };
 

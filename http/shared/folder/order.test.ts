@@ -33,6 +33,20 @@ describe('the order of files', () => {
     expect(orders[2]).not.toBe(d.order);
   });
 
+  it('goes by the names of files without a number, while those are in order', () => {
+    const [a, b] = written(undefined, undefined);
+    const named = (sibling: Sibling, path: string): Sibling => ({ ...sibling, path });
+    expect(assignOrder([named(a, 'a'), named(b, 'b')])).toEqual([undefined, undefined]);
+    expect(assignOrder([named(a, 'z'), named(b, 'b')])).toEqual([1000, undefined]);
+  });
+
+  it('starts anew where the numbers would get too large to read', () => {
+    const [first] = written(-1e12);
+    expect(assignOrder([{}, first])).toEqual([1000, 2000]);
+    const [last] = written(1e12);
+    expect(assignOrder([last, {}])).toEqual([1000, 2000]);
+  });
+
   it('always rises, with files without a number at the end only', () => {
     const random = seeded(3);
     for (let round = 0; round < 500; round++) {
