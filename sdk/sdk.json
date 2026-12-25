@@ -64,6 +64,7 @@
     "@host/renderer/tabs",
     "@host/renderer/telemetry",
     "@host/renderer/terminal",
+    "@host/renderer/textEditor",
     "@host/renderer/themeColors",
     "@host/renderer/time",
     "@host/renderer/tunnelSources",
