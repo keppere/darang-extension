@@ -16,16 +16,19 @@ export const httpMain = defineMainExtension({
       { createMainEngine },
       { listEnvironments },
       { openHttpAccess },
-      { httpTools, HTTP_PROMPT_HINT }
+      { httpTools, HTTP_PROMPT_HINT },
+      { registerFolderHandlers }
     ] = await Promise.all([
       import('./handlers'),
       import('./mainEngine'),
       import('./environmentStore'),
       import('./ai/httpAccess'),
-      import('./ai/httpTools')
+      import('./ai/httpTools'),
+      import('./folder/folderHandlers')
     ]);
     const engine = createMainEngine(ctx);
     const { cancelAll, runner } = registerHttpHandlers(ctx.ipc, engine);
+    registerFolderHandlers(ctx.ipc, engine);
     ctx.ai.registerAccess('http', id =>
       openHttpAccess({ listEnvironments, runner, discard: engine.discard }, id)
     );

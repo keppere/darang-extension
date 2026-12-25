@@ -36,5 +36,17 @@ export const HTTP_LOCAL_TABLES: readonly LocalTableDef[] = [
       );
       CREATE INDEX IF NOT EXISTS http_history_by_time ON http_history (userId, sentAt);`,
     purgeWithConnection: { column: 'environmentId', userScoped: true }
+  },
+  {
+    // The folder of this device a collection is kept in as files, never synced. The base is the document as both sides
+    // had it at the last write or read, as plain text like the document itself.
+    name: 'http_folder_links',
+    ddl: `
+      CREATE TABLE IF NOT EXISTS http_folder_links (
+        collectionId TEXT PRIMARY KEY,
+        path         TEXT NOT NULL,
+        baseName     TEXT,
+        baseContent  TEXT
+      );`
   }
 ];

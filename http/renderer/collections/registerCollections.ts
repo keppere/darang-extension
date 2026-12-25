@@ -8,6 +8,7 @@ import { flushTab, hasTabSaveError } from './collectionAutosave';
 import { forgetCollection, isScratch, useCollectionsStore } from './collections.store';
 import { openTabCollectionId, renameTabRequest, REQUEST_TAB } from './collectionTabs';
 import { dropCollectionView } from './collectionViews.store';
+import { folderFileActions } from '../folder/folderMenu';
 import { HISTORY_TAB } from '../history/openHistoryTab';
 import { isScratchWorthKeeping, removeScratch } from '../request/scratch';
 import { openExport } from '../transfer/export.store';
@@ -80,7 +81,10 @@ export function registerCollections(ctx: RendererContext): void {
       }),
     autosaves: true,
     supportsManualSave: false,
-    fileMenuActions: docId => [{ label: 'Export Collection…', onClick: () => openExport(docId) }],
+    fileMenuActions: docId => [
+      { label: 'Export Collection…', onClick: () => openExport(docId) },
+      ...folderFileActions(docId)
+    ],
     save: flushTab,
     saveFailed: hasTabSaveError,
     subscribeSaveFailed: listener => useCollectionsStore.subscribe(listener),

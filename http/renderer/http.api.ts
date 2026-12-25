@@ -1,4 +1,5 @@
 import type { HttpEnvironmentChange, NewSecrets, ProjectLink } from '../shared/environmentSummary';
+import type { FolderPlanRequest } from '../shared/folder/folder.types';
 import type { HttpHistoryFilter } from '../shared/history.types';
 import type {
   HttpAnswer,
@@ -74,5 +75,19 @@ export const httpApi = {
   checkExport: (content: string) => extensionInvoke('http:export-check', { content }),
   saveExport: (content: string, name: string) =>
     extensionInvoke('http:export-save', { content, name }),
-  copyCurlWithValues: (request: CopyCurlRequest) => extensionInvoke('http:copy-curl', request)
+  copyCurlWithValues: (request: CopyCurlRequest) => extensionInvoke('http:copy-curl', request),
+  listFolderLinks: () => extensionInvoke('http:folder-links'),
+  /** Main asks for the folder. */
+  pickFolder: () => extensionInvoke('http:folder-pick'),
+  connectFolder: (pickId: string, collectionId: string) =>
+    extensionInvoke('http:folder-connect', { pickId, collectionId }),
+  disconnectFolder: (collectionId: string) =>
+    extensionInvoke('http:folder-disconnect', { collectionId }),
+  planFolder: (request: FolderPlanRequest) => extensionInvoke('http:folder-plan', request),
+  writeFolder: (planId: string, acceptedSecrets: string[]) =>
+    extensionInvoke('http:folder-write', { planId, acceptedSecrets }),
+  takeFolder: (planId: string) => extensionInvoke('http:folder-take', { planId }),
+  /** The collection a read ended in was saved. */
+  folderTaken: (planId: string, collectionId: string) =>
+    extensionInvoke('http:folder-taken', { planId, collectionId })
 };

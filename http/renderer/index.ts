@@ -9,6 +9,7 @@ import { httpConnectionInput } from './connection/httpConnectionInput';
 import { environmentItems } from './environmentItems';
 import { environmentHomeResource } from './home/environmentHomeResource';
 import { httpSettingsPage } from './httpSettingsPage';
+import { registerFolders } from './folder/registerFolders';
 import { httpLauncherKind } from './launcher/httpLauncherKind';
 import { environmentSidebarSection } from './sidebar/environmentSidebarSection';
 import { registerTransfers } from './transfer/registerTransfers';
@@ -33,6 +34,7 @@ export const httpRenderer = defineRendererExtension({
   activate(ctx) {
     registerCollections(ctx);
     registerTransfers(ctx);
+    registerFolders(ctx);
     ctx.aiActions.register('draft_http_request', {
       describe: ({ name, method, url }) =>
         `Write the request "${name}": ${method?.toUpperCase() ?? 'GET'} ${url}`,

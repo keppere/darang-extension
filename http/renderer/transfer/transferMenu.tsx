@@ -1,5 +1,6 @@
 import { Code, Download, Terminal, Upload } from 'lucide-react';
 import type { MenuItem } from '@host/renderer/ui';
+import { collectionFolderItems } from '../folder/folderMenu';
 import { openExport } from './export.store';
 import { copyAsCurl } from './exportRequest';
 import { openImport } from './import.store';
@@ -15,7 +16,9 @@ export const collectionTransferItems = (collectionId: string): MenuItem[] => [
     label: 'Export Collection…',
     icon: <Upload size={13} />,
     onClick: () => void openExport(collectionId)
-  }
+  },
+  { divider: true },
+  ...collectionFolderItems(collectionId)
 ];
 
 export const requestCopyItems = (collectionId: string, requestId: string): MenuItem[] => [

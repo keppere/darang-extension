@@ -3,6 +3,7 @@ import { errorMessage } from '@shared/utils/errors';
 import type { Logger } from '@shared/utils/logger';
 import { CookieJar } from '@ext/http/shared/cookieJar';
 import type { HttpAsk } from '@ext/http/shared/send.types';
+import { FolderDesk } from '../folder/folderDesk';
 import { Conversations } from '../conversations';
 import { BodyStore } from './bodyStore';
 import type {
@@ -31,6 +32,7 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const tunnels = createTunnelClient(post);
   const sends = new Conversations<EngineOutcome>();
   const transfers = new TransferDesk();
+  const folders = new FolderDesk(log);
   let bodies: BodyStore | undefined;
 
   /** In memory only: cookies are gone when the app closes. */
@@ -97,6 +99,16 @@ export function createHttpEngine({ post, trust, log }: EngineDeps) {
         return transfers.check(call.params.content);
       case 'export-write':
         return transfers.write(call.params.content, call.params.name, call.params.path);
+      case 'folder-inspect':
+        return folders.inspect(call.params.root);
+      case 'folder-plan':
+        return folders.plan(call.params);
+      case 'folder-write':
+        return folders.write(call.params.planId, call.params.acceptedSecrets);
+      case 'folder-take':
+        return folders.take(call.params.planId);
+      case 'folder-settled':
+        return folders.settled(call.params.planId);
       default:
         return call satisfies never;
     }
