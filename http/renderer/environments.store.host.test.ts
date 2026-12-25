@@ -18,6 +18,7 @@ const named = (name: string): HttpEnvironmentSummary => ({
   variables: [],
   secrets: [],
   allowedOrigins: [],
+  asksBeforeChanges: true,
   network: networkFormOf(DEFAULT_NETWORK),
   unpickedFiles: []
 });

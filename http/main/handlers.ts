@@ -1,9 +1,11 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   shell,
   type OpenDialogOptions,
+  type SaveDialogOptions,
   type WebContents
 } from 'electron';
 import type { ExtensionIpc } from '@host/main/ipc';
@@ -30,23 +32,35 @@ import { createRequestRunner } from './requestRunner';
 import { createSignIns } from './signIn';
 import { createTokens } from './tokens';
 import { createTokenStore } from './tokenStore';
+import { createTransfers } from './transfers';
 
 const log = rootLog.child('http');
 
 const MAX_PART_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
-/** Where to save a file, asked over the window that wants it. `undefined` when the user dismissed it. */
+/** Asks for one file. `undefined` when none was picked. */
+async function askForFile(sender: WebContents): Promise<string | undefined> {
+  const window = BrowserWindow.fromWebContents(sender);
+  const options: OpenDialogOptions = { properties: ['openFile'] };
+  const { filePaths } = await (window
+    ? dialog.showOpenDialog(window, options)
+    : dialog.showOpenDialog(options));
+  return filePaths[0];
+}
+
+/** Asks where to save a file. `undefined` when the user thought better of it. */
 async function askWhereToSave(
   sender: WebContents,
-  suggestedName: string
+  suggestedName: string,
+  options: SaveDialogOptions = {}
 ): Promise<string | undefined> {
   // A path in the name would choose the folder for the user.
   const defaultPath = suggestedName.replace(/[/\\:*?"<>|\0]/g, '_');
   const window = BrowserWindow.fromWebContents(sender);
   const { canceled, filePath } = await (window
-    ? dialog.showSaveDialog(window, { defaultPath })
-    : dialog.showSaveDialog({ defaultPath }));
+    ? dialog.showSaveDialog(window, { ...options, defaultPath })
+    : dialog.showSaveDialog({ ...options, defaultPath }));
   return canceled || !filePath ? undefined : filePath;
 }
 
@@ -139,19 +153,14 @@ export function registerHttpHandlers(
     engine.call('read-bytes', { replyId, maxBytes: MAX_IMAGE_BYTES })
   );
   handle('http:pick-file', async ({ requestId }, event) => {
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const options: OpenDialogOptions = { properties: ['openFile'] };
-    const { filePaths } = await (window
-      ? dialog.showOpenDialog(window, options)
-      : dialog.showOpenDialog(options));
-    const [path] = filePaths;
+    const path = await askForFile(event.sender);
     if (path !== undefined) FileGrants.pick(path, requestId);
     return path;
   });
   handle('http:save-body', async ({ replyId, suggestedName }, event) => {
-    const filePath = await askWhereToSave(event.sender, suggestedName);
-    if (filePath === undefined) return false;
-    await engine.call('copy', { replyId, destination: filePath });
+    const destination = await askWhereToSave(event.sender, suggestedName);
+    if (destination === undefined) return false;
+    await engine.call('copy', { replyId, destination });
     return true;
   });
   handle('http:discard', async ({ replyIds }) => engine.discard(replyIds));
@@ -159,6 +168,31 @@ export function registerHttpHandlers(
   handle('http:history-list', filter => listHistory(filter));
   handle('http:history-get', ({ id }) => readHistory(id));
   handle('http:history-clear', filter => clearHistory(filter));
+  const transfers = createTransfers({
+    engine,
+    saveEnvironment,
+    addSecrets,
+    openEnvironment: openForSending,
+    copyText: text => clipboard.writeText(text)
+  });
+  handle('http:import-read', async ({ text }, event) => {
+    if (text !== undefined) return transfers.read(text);
+    const path = await askForFile(event.sender);
+    return path === undefined ? undefined : transfers.readFile(path);
+  });
+  handle('http:import-store', request => transfers.store(request));
+  handle('http:import-take', request => engine.call('import-take', request));
+  handle('http:import-forget', request => engine.call('import-forget', request));
+  handle('http:export-check', request => engine.call('export-check', request));
+  handle('http:export-save', async ({ content, name }, event) => {
+    const path = await askWhereToSave(event.sender, `${name}.json`, {
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (path === undefined) return false;
+    await engine.call('export-write', { content, name, path });
+    return true;
+  });
+  handle('http:copy-curl', request => transfers.copyCurl(request));
 
   return {
     cancelAll() {

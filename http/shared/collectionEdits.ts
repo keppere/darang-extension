@@ -1,4 +1,5 @@
 import type {
+  HttpDocs,
   HttpCollection,
   HttpFolder,
   HttpItem,
@@ -121,6 +122,20 @@ export function editRequest(
   return withItems(
     collection,
     collection.items.map(candidate => (candidate === item ? { ...item, request } : candidate))
+  );
+}
+
+/** The notes of a request or a folder. */
+export function editDocs(
+  collection: HttpCollection,
+  id: string,
+  docs: HttpDocs | undefined
+): HttpCollection {
+  const item = findItem(collection, id);
+  if (!item || item.kind === 'unsupported' || item.docs === docs) return collection;
+  return withItems(
+    collection,
+    collection.items.map(candidate => (candidate === item ? { ...item, docs } : candidate))
   );
 }
 

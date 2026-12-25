@@ -10,6 +10,7 @@ import { openTabCollectionId, renameTabRequest, REQUEST_TAB } from './collection
 import { dropCollectionView } from './collectionViews.store';
 import { HISTORY_TAB } from '../history/openHistoryTab';
 import { isScratchWorthKeeping, removeScratch } from '../request/scratch';
+import { openExport } from '../transfer/export.store';
 import { useCollectionSync } from './useCollectionSync';
 
 const LazyCollectionTab = lazy(() =>
@@ -79,6 +80,7 @@ export function registerCollections(ctx: RendererContext): void {
       }),
     autosaves: true,
     supportsManualSave: false,
+    fileMenuActions: docId => [{ label: 'Export Collection…', onClick: () => openExport(docId) }],
     save: flushTab,
     saveFailed: hasTabSaveError,
     subscribeSaveFailed: listener => useCollectionsStore.subscribe(listener),

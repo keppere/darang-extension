@@ -10,6 +10,7 @@ import { environmentHomeResource } from './home/environmentHomeResource';
 import { httpSettingsPage } from './httpSettingsPage';
 import { httpLauncherKind } from './launcher/httpLauncherKind';
 import { environmentSidebarSection } from './sidebar/environmentSidebarSection';
+import { registerTransfers } from './transfer/registerTransfers';
 
 /** HTTP environments in the renderer: every surface the kind adds. */
 export const httpRendererPack: KindRendererPack = {
@@ -28,5 +29,8 @@ export const httpRenderer = defineRendererExtension({
   kind: 'connection-kind',
   manifest,
   pack: httpRendererPack,
-  activate: registerCollections
+  activate(ctx) {
+    registerCollections(ctx);
+    registerTransfers(ctx);
+  }
 });

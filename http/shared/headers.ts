@@ -68,8 +68,13 @@ const ENGINE_HEADERS = new Set([
   'proxy-connection'
 ]);
 
-export const isCredentialHeader = (name: string): boolean =>
-  CREDENTIAL_HEADERS.has(name.trim().toLowerCase());
+/** `X-Acme-Token` and its like, of APIs that name the header after themselves. */
+const CREDENTIAL_SUFFIX = /[-_](?:token|secret|password|api-?key)$/;
+
+export function isCredentialHeader(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return CREDENTIAL_HEADERS.has(lower) || CREDENTIAL_SUFFIX.test(lower);
+}
 
 export const isCredential = ({ name, isCredential }: OutgoingHeader): boolean =>
   isCredential === true || isCredentialHeader(name);

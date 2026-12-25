@@ -25,6 +25,7 @@ import {
 import { closeRequestTabs, syncRequestTabTitles, tabCollectionId } from './collectionTabs';
 import { dropCollectionView, getCollectionView } from './collectionViews.store';
 import { loadScratch } from '../request/scratch';
+import { dropHeldCredentials } from '../request/heldCredentials.store';
 import { dropSends } from '../request/sends.store';
 
 const READ_PROBLEMS: Record<Extract<ParsedCollection, { ok: false }>['reason'], string> = {
@@ -112,6 +113,7 @@ export function reconcileCollections(): void {
     if (wanted.has(collectionId)) continue;
     forgetCollection(collectionId);
     dropSends(collectionId);
+    dropHeldCredentials(collectionId);
   }
   const documents = new Map(getCloudSyncState().documents.map(doc => [doc.id, doc]));
   for (const collectionId of wanted) {

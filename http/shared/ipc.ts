@@ -21,6 +21,14 @@ import type {
   HttpSignInStatus,
   HttpSignInTarget
 } from './send.types';
+import type { CopyCurlRequest, CopiedCurl } from './transfer/curlWithValues';
+import type {
+  ExportCheck,
+  ImportedContent,
+  ImportPreview,
+  StoredSecrets,
+  StoreSecretsRequest
+} from './transfer/import.types';
 
 // The HTTP client's IPC, merged into the core contract. Every channel here starts with `http:`, the prefix the manifest
 // declares.
@@ -97,6 +105,22 @@ declare module '@shared/types/ipc.types' {
     'http:history-get': { req: { id: string }; res: HttpHistoryEntry | undefined };
     /** Of one collection, or everything. */
     'http:history-clear': { req: { collectionId?: string }; res: void };
+    /** Asks for a file to import, or takes a text, and says what is in it. Nothing when no file was picked. */
+    'http:import-read': { req: { text?: string }; res: ImportPreview | undefined };
+    /** Stores the secrets of an import that was read, in an environment that is there or a new one. */
+    'http:import-store': { req: StoreSecretsRequest; res: StoredSecrets };
+    /** The import, to be saved by the window. `names` is what `http:import-store` answered. */
+    'http:import-take': {
+      req: { importId: string; names: StoredSecrets['names'] };
+      res: ImportedContent;
+    };
+    'http:import-forget': { req: { importId: string }; res: void };
+    /** What an exported collection would lack, and which credentials it would give away. */
+    'http:export-check': { req: { content: string }; res: ExportCheck };
+    /** Asks where to save a collection, as collection JSON. Answers whether it was saved. */
+    'http:export-save': { req: { content: string; name: string }; res: boolean };
+    /** Copies a request as a cURL command with every variable and secret filled in. */
+    'http:copy-curl': { req: CopyCurlRequest; res: CopiedCurl };
   }
 }
 

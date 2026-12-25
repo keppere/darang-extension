@@ -8,14 +8,16 @@ interface IpcEnvelope {
   data?: unknown;
   error?: string;
 }
-const { dialogMock, openPageMock } = vi.hoisted(() => ({
+const { dialogMock, openPageMock, saveDialogMock } = vi.hoisted(() => ({
+  saveDialogMock: vi.fn(async (_options: object): Promise<object> => ({ canceled: true })),
   openPageMock: vi.fn(async (_url: string) => {}),
   dialogMock: vi.fn(async (): Promise<{ filePaths: string[] }> => ({ filePaths: [] }))
 }));
 const ipcHandlers = new Map<string, (event: unknown, req?: unknown) => Promise<IpcEnvelope>>();
 vi.mock('electron', () => ({
   app: { on: vi.fn(), getPath: () => '/tmp', getVersion: () => '9.9.9', isPackaged: false },
-  dialog: { showOpenDialog: dialogMock },
+  clipboard: { writeText: vi.fn() },
+  dialog: { showOpenDialog: dialogMock, showSaveDialog: saveDialogMock },
   shell: { openExternal: openPageMock },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   ipcMain: {
@@ -136,6 +138,7 @@ const change = (overrides: Partial<HttpEnvironmentChange> = {}): HttpEnvironment
   allowedOrigins: ['https://auth.example.com/login'],
   secrets: [{ id: 's1', name: 'apiToken', value: SECRET }],
   removedSecretIds: [],
+  asksBeforeChanges: true,
   network: networkFormOf(DEFAULT_NETWORK),
   ...overrides
 });
@@ -191,6 +194,7 @@ describe('http environments', () => {
         variables: [{ id: 'v1', name: 'tenant', value: 'acme' }],
         secrets: [{ id: 's1', name: 'apiToken' }],
         allowedOrigins: ['https://auth.example.com'],
+        asksBeforeChanges: true,
         network: networkFormOf(DEFAULT_NETWORK),
         unpickedFiles: []
       }
@@ -237,6 +241,30 @@ describe('http environments', () => {
     ]);
     const [environment] = await list();
     expect(environment.secrets.map(({ name }) => name)).toEqual(['apiToken', 'second', 'third']);
+  });
+
+  it('keeps a sign-in whose credential is a secret, and refuses any other', async () => {
+    const auth = { kind: 'bearer' as const, token: '{{apiToken}}' };
+    const { id } = await save(change({ auth, asksBeforeChanges: false }));
+    expect((await list())[0]).toMatchObject({ auth, asksBeforeChanges: false });
+    await expect(save(change({ id, auth: { ...auth, token: 'typed-out' } }))).rejects.toThrow(
+      'as a secret'
+    );
+    await save(change({ id }));
+    expect(sealedFields(id)).toMatchObject({ auth, asksBeforeChanges: true });
+    await save(change({ id, auth: { kind: 'none' } }));
+    expect((await list())[0].auth).toBeUndefined();
+  });
+
+  it('shows the window no credential of a stored sign-in, and only that there is an unknown one', async () => {
+    seed('e1', { auth: { kind: 'basic', username: 'me', password: 'typed-out' } });
+    seed('e2', { auth: { kind: 'passkey', with: 'a newer version' } });
+    const environments = await list();
+    const authOf = (id: string) => environments.find(environment => environment.id === id)?.auth;
+    expect(authOf('e1')).toEqual({ kind: 'basic', username: 'me', password: '' });
+    expect(authOf('e2')).toEqual({ kind: 'unsupported', original: {} });
+    await save(change({ id: 'e2', secrets: [], auth: authOf('e2') }));
+    expect(sealedFields('e2').auth).toEqual({ kind: 'passkey', with: 'a newer version' });
   });
 
   it('adds secrets under free names, and never over what is there', async () => {
@@ -703,5 +731,38 @@ describe('http environments and the master key', () => {
     await save(change());
     await resetSecretKey(NEW_KEY, 'user-1');
     expect(await list()).toEqual([]);
+  });
+});
+
+describe('importing and exporting', () => {
+  const read = (request: object) => call('http:import-read', request);
+
+  it('reads only a file the user picked, whatever path the window names', async () => {
+    dialogMock.mockResolvedValueOnce({ filePaths: ['/picked.json'] });
+    await read({ path: '/etc/passwd' });
+    const importId = expect.any(String) as string;
+    const source = { kind: 'file', path: '/picked.json' };
+    expect(engineMock.call).toHaveBeenLastCalledWith('import-read', { importId, source });
+  });
+
+  it('answers nothing when no file was picked', async () => {
+    engineMock.call.mockClear();
+    dialogMock.mockResolvedValueOnce({ filePaths: [] });
+    expect(await read({})).toBeUndefined();
+    expect(engineMock.call).not.toHaveBeenCalled();
+  });
+
+  it('exports to where the user says, under a name that is no path', async () => {
+    const request = { content: '{}', name: '../Shop' };
+    expect(await call('http:export-save', request)).toBe(false);
+    expect(saveDialogMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ defaultPath: '.._Shop.json' })
+    );
+    saveDialogMock.mockResolvedValueOnce({ canceled: false, filePath: '/out.json' });
+    expect(await call('http:export-save', request)).toBe(true);
+    expect(engineMock.call).toHaveBeenLastCalledWith('export-write', {
+      ...request,
+      path: '/out.json'
+    });
   });
 });

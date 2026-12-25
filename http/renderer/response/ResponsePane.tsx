@@ -3,7 +3,6 @@ import { FileDown } from 'lucide-react';
 import { Button } from '@host/renderer/ui';
 import { fillProblemText } from '@ext/http/shared/fillProblemText';
 import type { RequestProblem } from '@ext/http/shared/send.types';
-import { sendRequest } from '../request/sendRequest';
 import { useRequestSend, type RequestRef, type RequestSend } from '../request/sends.store';
 import { HopList } from './DetailsPanel';
 import { ReplyView } from './ReplyView';
@@ -73,9 +72,15 @@ function Ended({ result, environmentId }: NonNullable<RequestSend['ended']>) {
   }
 }
 
+interface ResponsePaneProps {
+  requestRef: RequestRef;
+  /** Sends the request, and writes the reply to a file. */
+  onDownload: () => void;
+}
+
 /** What the last send of a request brought. It stays, dimmed, while the next one runs. */
-export function ResponsePane(ref: RequestRef) {
-  const { running, ended } = useRequestSend(ref);
+export function ResponsePane({ requestRef, onDownload }: ResponsePaneProps) {
+  const { running, ended } = useRequestSend(requestRef);
   return (
     <section
       aria-label="Reply"
@@ -97,7 +102,7 @@ export function ResponsePane(ref: RequestRef) {
             icon={<FileDown size={13} />}
             title="Choose a file first, and write the body straight to it, whatever its size"
             data-testid="http-send-download"
-            onClick={() => void sendRequest(ref, { isDownload: true })}
+            onClick={onDownload}
           >
             Send and download
           </Button>

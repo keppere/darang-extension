@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import type { HttpAuth } from '../shared/collection.types';
+import { credentialOf, gateCredential, withCredential } from '../shared/credentialFields';
 import type { DbEnvironment } from '@shared/types/connection.types';
 import {
   requestSync,
@@ -60,17 +62,37 @@ function closedSummary(
     variables: [],
     secrets: [],
     allowedOrigins: [],
+    asksBeforeChanges: true,
     network: networkFormOf(DEFAULT_NETWORK),
     unpickedFiles: [],
     problem
   };
 }
 
+/** For the window: without a credential that is no reference, and without what this version cannot read. */
+function shownSignIn(auth: HttpAuth | undefined): HttpAuth | undefined {
+  if (auth?.kind === 'unsupported') return { kind: 'unsupported', original: {} };
+  return auth && withCredential(auth, gateCredential(credentialOf(auth) ?? '').saved);
+}
+
+function changedSignIn(
+  stored: HttpAuth | undefined,
+  auth: HttpAuth | undefined
+): HttpAuth | undefined {
+  if (!auth || auth.kind === 'unsupported') return stored;
+  if (auth.kind === 'none' || auth.kind === 'inherit') return undefined;
+  if (gateCredential(credentialOf(auth) ?? '').held !== undefined) {
+    throw new Error('Keep the password, token or key of the sign-in as a secret.');
+  }
+  return auth;
+}
+
 /** Names each field it passes on: a spread would hand the window whatever a later version seals. */
 function summaryOf(row: SealedConnectionRow, fields: SealedFields): HttpEnvironmentSummary {
   const parsed = parseEnvironment(fields);
   if (!parsed.ok) return closedSummary(row, 'unreadable');
-  const { baseUrl, variables, secrets, allowedOrigins, network } = parsed.environment;
+  const { baseUrl, variables, secrets, allowedOrigins, auth, asksBeforeChanges, network } =
+    parsed.environment;
   return {
     id: row.id,
     name: row.name,
@@ -81,6 +103,8 @@ function summaryOf(row: SealedConnectionRow, fields: SealedFields): HttpEnvironm
     variables,
     secrets: secrets.map(({ id, name }) => ({ id, name })),
     allowedOrigins,
+    auth: shownSignIn(auth),
+    asksBeforeChanges,
     network: networkFormOf(network),
     unpickedFiles: ungrantedCertificates(network, FileGrants.ofEnvironment(row.id))
   };
@@ -169,6 +193,8 @@ function changedEnvironment(
     variables: change.variables.map(variable => ({ ...variable, name: variable.name.trim() })),
     secrets: secrets.secrets,
     allowedOrigins: change.allowedOrigins,
+    auth: changedSignIn(stored?.environment.auth, change.auth),
+    asksBeforeChanges: change.asksBeforeChanges,
     network: changedNetwork(stored?.environment.network ?? DEFAULT_NETWORK, change.network)
   });
   if (!parsed.ok) throw new Error('This environment could not be saved.');
@@ -208,6 +234,9 @@ export function saveEnvironment(change: HttpEnvironmentChange): Promise<{ id: st
         allowedOrigins: [
           ...new Set(environment.allowedOrigins.flatMap(entry => originOf(entry) ?? []))
         ],
+        // Read, a sign-in this version does not know is no longer what was stored.
+        auth: environment.auth?.kind === 'unsupported' ? stored?.fields.auth : environment.auth,
+        asksBeforeChanges: environment.asksBeforeChanges,
         network: environment.network,
         environment: change.environment,
         color: change.color
@@ -277,6 +306,7 @@ export async function addSecrets({
   secrets,
   reservedNames
 }: NewSecrets): Promise<string[]> {
+  if (secrets.length === 0) return [];
   if (secrets.some(({ value }) => value === '')) throw new Error('Enter a value for the secret.');
   let names: string[] = [];
   await changeStored(environmentId, ({ variables, secrets: saved }) => {

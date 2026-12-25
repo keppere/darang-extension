@@ -285,4 +285,21 @@ describe('createRequestRunner', () => {
     });
     expect(engine.call).not.toHaveBeenCalled();
   });
+
+  it('previews what is wrong with a request, a file nobody picked included', async () => {
+    const { preview } = runner();
+    const request = {
+      method: 'POST',
+      url: '{{baseUrl}}/{{nowhere}}',
+      params: [],
+      headers: [],
+      body: { kind: 'file' as const, path: '/home/me/a.txt' }
+    };
+    const problemsFor = async (requestId?: string) => {
+      const shown = await preview(sending('', { request, requestId }));
+      return shown.ok ? [] : shown.problems.map(({ kind }) => kind);
+    };
+    expect(await problemsFor()).toEqual(['unknown-variable', 'file-not-picked']);
+    expect(await problemsFor('r1')).toEqual(['unknown-variable']);
+  });
 });

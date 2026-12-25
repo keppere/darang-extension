@@ -36,12 +36,16 @@ vi.mock('@host/renderer/uiState', () => ({
 }));
 
 import { rowsOf } from '@ext/http/shared/bodyRows';
+import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import type { HttpReply, HttpSendOutcome } from '@ext/http/shared/send.types';
 import { dropSends, startSend } from '../request/sends.store';
+import { useEnvironmentsStore } from '../environments.store';
 import { ResponsePane } from './ResponsePane';
 
 const REF = { collectionId: 'c', requestId: 'r' };
 const TEXTS: Record<string, string> = {};
+const onDownload = vi.fn();
+const environment = { id: 'e1', name: 'Staging' } as HttpEnvironmentSummary;
 
 const hop = (fields: Partial<HttpReply['hops'][number]> = {}): HttpReply['hops'][number] => ({
   method: 'GET',
@@ -93,7 +97,7 @@ async function show(outcome: HttpSendOutcome, environmentId?: string) {
   api.send.mockResolvedValueOnce(outcome);
   render(
     <StrictMode>
-      <ResponsePane {...REF} />
+      <ResponsePane requestRef={REF} onDownload={onDownload} />
     </StrictMode>
   );
   await act(() => startSend(REF, { ...request, environmentId }));
@@ -104,6 +108,7 @@ const choose = (name: string | RegExp) => fireEvent.click(screen.getByRole('radi
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useEnvironmentsStore.setState({ environments: [environment] });
   api.indexBody.mockImplementation(async (id: string) => {
     const rows = rowsOf(TEXTS[id], false);
     const lines = rows.filter(({ isContinued }) => !isContinued).length;
@@ -129,7 +134,7 @@ describe('the response pane', () => {
   it('says what to do before anything was sent', () => {
     render(
       <StrictMode>
-        <ResponsePane {...REF} />
+        <ResponsePane requestRef={REF} onDownload={onDownload} />
       </StrictMode>
     );
     expect(screen.getByText('Send the request to see its reply here.')).toBeDefined();
@@ -183,7 +188,7 @@ describe('the response pane', () => {
     act(() => {
       sending = startSend(REF, request);
     });
-    expect(screen.getByRole('status').textContent).toContain('Sending…');
+    expect((await screen.findByRole('status')).textContent).toContain('Sending…');
     expect(screen.getByRole('region', { name: 'Reply' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.getByTestId('http-response-last').className).toContain('opacity-50');
     expect(screen.getByText('200 OK')).toBeDefined();
@@ -265,21 +270,21 @@ describe('the response pane', () => {
     });
     api.listCookies.mockResolvedValue([cookie('one'), cookie('two')]);
     api.revealCookie.mockResolvedValue('secret-value');
-    await show(replyWith('{}'), 'env');
+    await show(replyWith('{}'), 'e1');
     choose(/Cookies/);
     const list = await screen.findByTestId('http-cookies');
     expect(list.textContent).not.toContain('secret-value');
     press('Show the value of one');
     await waitFor(() => expect(list.textContent).toContain('secret-value'));
-    expect(api.revealCookie).toHaveBeenCalledWith('env', 'one');
+    expect(api.revealCookie).toHaveBeenCalledWith('e1', 'one');
     api.listCookies.mockResolvedValue([cookie('two')]);
     press('Remove one');
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
-    expect(api.removeCookies).toHaveBeenCalledWith('env', 'one');
+    expect(api.removeCookies).toHaveBeenCalledWith('e1', 'one');
     api.listCookies.mockResolvedValue([]);
     press('Remove all');
     await waitFor(() => expect(screen.getByText('This environment has no cookies.')).toBeDefined());
-    expect(api.removeCookies).toHaveBeenCalledWith('env', undefined);
+    expect(api.removeCookies).toHaveBeenCalledWith('e1', undefined);
   });
 
   it('tells how the reply came about', async () => {
@@ -307,6 +312,13 @@ describe('the response pane', () => {
     cleanup();
     await show(replyWith('PK', { ...zip, savedTo: '/home/me/users.zip' }));
     expect(screen.getByTestId('http-body-saved').textContent).toBe('Saved to /home/me/users.zip');
+  });
+
+  it('leaves a download to the request it belongs to', () => {
+    render(<ResponsePane requestRef={REF} onDownload={onDownload} />);
+    press('Send and download');
+    expect(onDownload).toHaveBeenCalledOnce();
+    expect(api.send).not.toHaveBeenCalled();
   });
 
   it('previews a page in a frame that may do nothing', async () => {
