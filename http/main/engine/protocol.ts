@@ -115,5 +115,12 @@ export interface TunnelAnswer {
   problem?: string;
 }
 
+/** worker → main: a download is being written beside its destination. Main removes the file if the worker stops first. */
+export interface PartialFile {
+  type: 'partial-file';
+  path: string;
+  isDone: boolean;
+}
+
 /** Everything the worker posts. */
-export type EngineMessage = EngineAnswer | TunnelRequest;
+export type EngineMessage = EngineAnswer | TunnelRequest | PartialFile;

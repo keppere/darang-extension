@@ -40,8 +40,8 @@ export async function startEngine({
   });
   const handle = createHttpEngine({
     post: message => {
-      if ('type' in message) desk.onRequest(message);
-      else waiting.get(message.id)?.(message);
+      if (!('type' in message)) waiting.get(message.id)?.(message);
+      else if (message.type !== 'partial-file') desk.onRequest(message);
     },
     trust: createTrust(() => roots),
     log: silent

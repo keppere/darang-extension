@@ -68,7 +68,9 @@ export class BodyStore {
 
   constructor(
     private readonly folder: string,
-    private readonly log: Pick<Logger, 'debug'>
+    private readonly log: Pick<Logger, 'debug'>,
+    /** Before a download gets its unfinished file, and once that is gone. */
+    private readonly onPartialFile: (path: string, isDone: boolean) => void
   ) {}
 
   /** Each on its own: one file that something still has open must not leave the others behind. */
@@ -106,7 +108,11 @@ export class BodyStore {
     destination: string
   ): Promise<{ writer: BodyWriter; undo(): Promise<void> }> {
     const partial = `${destination}.${randomUUID().slice(0, 8)}.part`;
-    const file = await open(partial, 'wx');
+    this.onPartialFile(partial, false);
+    const file = await open(partial, 'wx').catch((err: unknown) => {
+      this.onPartialFile(partial, true);
+      throw err;
+    });
     let isOpen = true;
     const close = async (): Promise<void> => {
       if (!isOpen) return;
@@ -116,15 +122,17 @@ export class BodyStore {
     return {
       writer: {
         write: chunk => file.writeFile(chunk),
-        async close() {
+        close: async () => {
           await close();
           await rename(partial, destination);
+          this.onPartialFile(partial, true);
         }
       },
       // What went wrong before this matters more than what goes wrong here.
       undo: async () => {
         await bestEffort(close, 'close a stopped download', this.log);
         await this.remove([partial]);
+        this.onPartialFile(partial, true);
       }
     };
   }

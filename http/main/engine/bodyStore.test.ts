@@ -17,9 +17,10 @@ const kindOf = (charset: string, size: number): StoredBody => ({
 let folder: string;
 let bodies: BodyStore;
 const debug = vi.fn();
+const onPartialFile = vi.fn();
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), 'darang-bodies-'));
-  bodies = new BodyStore(folder, { debug });
+  bodies = new BodyStore(folder, { debug }, onPartialFile);
 });
 afterEach(() => rm(folder, { recursive: true, force: true }));
 
@@ -71,8 +72,10 @@ it('removes what it can when one file cannot be removed', async () => {
 it('does not fail over what is left of a stopped download', async () => {
   const { undo } = await bodies.createDownload(join(folder, 'file'));
   const [partial] = await readdir(folder);
+  expect(onPartialFile.mock.lastCall).toEqual([join(folder, partial), false]);
   await rm(join(folder, partial));
   await mkdir(join(folder, partial));
   await undo();
   expect(debug).toHaveBeenCalled();
+  expect(onPartialFile.mock.lastCall).toEqual([join(folder, partial), true]);
 });
