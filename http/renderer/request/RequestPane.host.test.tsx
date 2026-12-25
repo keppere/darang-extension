@@ -18,6 +18,8 @@ const { httpApi } = vi.hoisted(() => ({
     listCaptured: vi.fn()
   }
 }));
+// It reads the host's connections, whose store wants the app's bridge.
+vi.mock('@ext/http/renderer/database/QueryFields', () => ({ QueryFields: () => null }));
 vi.mock('../http.api', () => ({ httpApi }));
 vi.mock('@host/renderer/ipc', async original => ({
   ...(await original<object>()),

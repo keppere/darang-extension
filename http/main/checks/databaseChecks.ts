@@ -156,7 +156,10 @@ export async function withDatabaseChecks(
   if (outcome.kind !== 'reply' || ofDatabase.length === 0) return outcome;
   const { reply } = outcome;
   try {
-    const results = await runDatabaseChecks(ofDatabase, readInput(), runQuery);
+    const input = readInput();
+    const results = await runDatabaseChecks(ofDatabase, input, runQuery);
+    // It can be stopped while the last answer is on its way.
+    input.signal.throwIfAborted();
     const all = inOrderOf(checks, [...(reply.checks ?? []), ...results]);
     return { ...outcome, reply: { ...reply, checks: all } };
   } catch (err) {
