@@ -20,6 +20,12 @@ describe('finding secrets in text we did not build', () => {
     expect(mask(`<${text}>`, secret).replace(/=+>$/, '>')).toBe('<••••>');
   });
 
+  it('finds one with an emoji in JSON, whether the writer escapes it or not', () => {
+    const value = 'a"🔑/b';
+    expect(mask(JSON.stringify({ k: value }), value)).toBe('{"k":"••••"}');
+    expect(mask('{"k":"a\\"\\ud83d\\uDD11\\/b"}', value)).toBe('{"k":"••••"}');
+  });
+
   it.each(['', 'u', 'us', 'usr'])('finds it in Base64 after %j', before => {
     const text = Buffer.from(`${before}:hunter22:x`).toString('base64');
     const masked = mask(text, 'hunter22');

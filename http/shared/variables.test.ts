@@ -115,6 +115,23 @@ describe('where a value comes from', () => {
   });
 });
 
+describe('the base URL', () => {
+  const others = { run: { baseUrl: 'run' }, environment: { baseUrl: 'env' } };
+  const collection = { baseUrl: 'https://coll.test' };
+
+  it('is the one of the environment, whatever else has its name', () => {
+    const values = { ...others, collection, baseUrl: 'https://a.test/' };
+    expect(fill('{{baseUrl}}', values).text).toBe('https://a.test');
+  });
+
+  it('may come from the collection when the environment has none, but never from a run', () => {
+    expect(fill('{{baseUrl}}', { ...others, collection }).text).toBe('https://coll.test');
+    expect(problems('{{baseUrl}}', others)).toEqual([
+      { kind: 'unknown-variable', name: 'baseUrl' }
+    ]);
+  });
+});
+
 describe('nested values', () => {
   it('keeps the mark on a secret inside a variable of the collection', () => {
     const filled = fill('t={{outer}}', {

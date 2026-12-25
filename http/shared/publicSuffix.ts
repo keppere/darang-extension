@@ -13,7 +13,8 @@ export function canonicalHost(host: string): string | undefined {
 
 /**
  * Reads a list in the format of publicsuffix.org, private section included: customers of one hosting domain must not
- * share cookies. A name no rule covers has its last label as suffix, as the format says.
+ * share cookies. A name no rule covers has its last label as suffix, as the format says. A name that ends in a dot (fully
+ * qualified) keeps it, and one with an empty label is its own suffix.
  */
 export function parsePublicSuffixList(list: string): PublicSuffixLookup {
   const suffixes = new Set<string>();
@@ -30,8 +31,7 @@ export function parsePublicSuffixList(list: string): PublicSuffixLookup {
     const host = canonicalHost(name);
     if (host !== undefined) target.add(host);
   }
-  return host => {
-    const labels = host.split('.');
+  const suffixOf = (labels: readonly string[]): string => {
     for (let index = 0; index < labels.length; index++) {
       const candidate = labels.slice(index).join('.');
       const parent = labels.slice(index + 1).join('.');
@@ -39,6 +39,11 @@ export function parsePublicSuffixList(list: string): PublicSuffixLookup {
       if (suffixes.has(candidate) || wildcards.has(parent)) return candidate;
     }
     return labels[labels.length - 1];
+  };
+  return host => {
+    const end = host.endsWith('.') ? '.' : '';
+    const labels = host.slice(0, host.length - end.length).split('.');
+    return labels.includes('') ? host : suffixOf(labels) + end;
   };
 }
 

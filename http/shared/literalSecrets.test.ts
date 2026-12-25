@@ -42,6 +42,28 @@ describe('credentials written into a collection', () => {
   });
 });
 
+describe('a password in a URL', () => {
+  const isFound = (url: string): boolean => {
+    const items = [{ kind: 'request', id: 'r', request: { url } }];
+    const parsed = parseCollection(JSON.stringify({ type: 'http-collection', version: 1, items }));
+    if (!parsed.ok) throw new Error(parsed.reason);
+    return findLiteralSecrets(parsed.collection).length > 0;
+  };
+
+  it('is everything between the first colon and the last @', () => {
+    expect(isFound('https://user:literal:{{x}}@a.test')).toBe(true);
+    expect(isFound('https://me@a.test:literal@a.test')).toBe(true);
+    expect(isFound('https://user:{{x}}@a.test')).toBe(false);
+    expect(isFound('https://a.test:80\\x@y')).toBe(false);
+  });
+
+  it('is looked for quickly', () => {
+    const started = performance.now();
+    isFound(`https://${':'.repeat(50_000)}`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
 describe('files a request names', () => {
   it('need a grant for this request and exactly this path', () => {
     const body: HttpBody = {

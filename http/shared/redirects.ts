@@ -70,11 +70,6 @@ const encodeBytes = (location: string): string =>
     byte => `%${byte.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
   );
 
-function losesBody(status: number, method: string): boolean {
-  if (status === 303) return method !== 'GET' && method !== 'HEAD';
-  return (status === 301 || status === 302) && method === 'POST';
-}
-
 /** What to do with a reply that may be a redirect. */
 export function decideRedirect(input: RedirectInput): RedirectDecision {
   const { request, status, location, trust } = input;
@@ -96,13 +91,15 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
 
   const isNewOrigin = origin !== originOf(request.url.text);
   const method = request.method.toUpperCase();
-  const dropsBody = losesBody(status, method);
+  const isPostRewrite = (status === 301 || status === 302) && method === 'POST';
+  const dropsBody = status === 303 || isPostRewrite;
+  const becomesGet = isPostRewrite || (status === 303 && method !== 'HEAD');
   const body = dropsBody ? undefined : request.body;
   const isDropped = ({ name, value }: OutgoingHeader): boolean =>
     (dropsBody && BODY_HEADERS.has(name.toLowerCase())) ||
     (isNewOrigin && (isCredentialHeader(name) || value.secrets.length > 0));
   const headers = request.headers.filter(header => !isDropped(header));
-  const url = markLocation(next.href, location, origin, input.findSecrets);
+  const url = markLocation(next.href, encoded, origin, input.findSecrets);
 
   const sent = new Set([
     ...secretNamesIn(url, ...headers.map(header => header.value)),
@@ -115,7 +112,7 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
   return {
     kind: 'follow',
     request: {
-      method: dropsBody ? 'GET' : request.method,
+      method: becomesGet ? 'GET' : request.method,
       url,
       headers,
       body,
@@ -126,9 +123,12 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
   };
 }
 
+/** What a location says of the scheme and host. A scheme needs no slashes: `http:a.test` names a host too. */
+const WRITTEN_HEAD = /^(?:[a-z][a-z0-9+.-]*:[/\\]*|[/\\]{2,})[^/\\?#]*/i;
+
 /**
  * The next address with its secrets marked. Parsing can change a secret beyond recognition (a host is lower-cased), so
- * one that shows only in what the server wrote marks everything after the origin.
+ * one that shows only in what the server wrote marks everything from where it may be: the path, or else the host.
  */
 function markLocation(
   href: string,
@@ -136,12 +136,23 @@ function markLocation(
   origin: string,
   findSecrets: SecretFinder
 ): MarkedText {
-  const marked = findSecrets(href);
-  const seen = new Set(secretNamesIn(marked));
-  const hidden = secretNamesIn(findSecrets(location)).filter(name => !seen.has(name));
-  if (hidden.length === 0) return marked;
-  return withSpans(href, [
-    ...marked.secrets,
-    { start: origin.length, end: href.length, names: hidden }
-  ]);
+  const written = location.replace(/#.*$/s, '');
+  const head = WRITTEN_HEAD.exec(written)?.[0] ?? '';
+  const missing = (text: string, parsed: string): string[] => {
+    const seen = new Set(secretNamesIn(findSecrets(parsed)));
+    return secretNamesIn(findSecrets(text)).filter(name => !seen.has(name));
+  };
+  const inPath = missing(written.slice(head.length), href.slice(origin.length));
+  const inHost = [
+    ...missing(head, origin),
+    ...missing(written, href).filter(name => !inPath.includes(name))
+  ];
+  return withSpans(
+    href,
+    [
+      ...findSecrets(href).secrets,
+      { start: origin.length, end: href.length, names: inPath },
+      { start: href.indexOf('://') + 3, end: href.length, names: [...new Set(inHost)] }
+    ].filter(span => span.names.length > 0)
+  );
 }

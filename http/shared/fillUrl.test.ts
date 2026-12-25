@@ -91,6 +91,19 @@ describe('URLs', () => {
     });
   });
 
+  it('puts one separator before a parameter, also after a variable that is empty', () => {
+    const page = fields({ page: '2' });
+    expect(url('https://a.test/?{{filter}}', { filter: '' }, {}, page)).toBe(
+      'https://a.test/?page=2'
+    );
+    expect(url('https://a.test/?a=1&{{filter}}', { filter: '' }, {}, page)).toBe(
+      'https://a.test/?a=1&page=2'
+    );
+    expect(url('https://a.test/?a={{filter}}', { filter: '' }, {}, page)).toBe(
+      'https://a.test/?a=&page=2'
+    );
+  });
+
   it('keeps a value from changing the host', () => {
     for (const host of ['evil.test/', 'evil.test?', 'evil.test#', 'x@evil.test', 'evil.test\\']) {
       expect(problem('https://{{sub}}.a.test/', { sub: host })).toEqual(['invalid-host-value']);
@@ -118,6 +131,45 @@ describe('URLs', () => {
     }
     expect(problem('file:///etc/passwd')).toEqual(['unsupported-scheme']);
     expect(problem(`https://${'a'.repeat(5000)}/`)).toEqual(['invalid-url']);
+    for (const end of [' ', '\0', '\x1f']) {
+      expect(problem(`https://a.test${end}/a`)).toEqual(['invalid-url']);
+      expect(problem('{{base}}/a', { base: `https://a.test${end}` })).toEqual(['invalid-url']);
+    }
+  });
+});
+
+describe('variables inside the one that opens a URL', () => {
+  const inBase = (baseUrl: string, run: Record<string, string>, template = '{{baseUrl}}/users') =>
+    fillUrl(
+      template,
+      [],
+      createVariableScope({
+        run: new Map(Object.entries(run)),
+        environment: { baseUrl, variables: fields({ mid: '{{x}}', api: baseUrl }), secrets: [] }
+      })
+    );
+  const TENANT = 'https://a.test/v1/{{x}}';
+
+  it.each(['{{baseUrl}}/users', '{{api}}/users'])('are values in %s', template => {
+    const text = (base: string, x: string) => {
+      const filled = inBase(base, { x }, template);
+      return filled.ok ? filled.value.url.text : filled.problems;
+    };
+    expect(text(TENANT, 'x?admin=1#')).toBe('https://a.test/v1/x%3Fadmin%3D1%23/users');
+    expect(text(TENANT, '../admin')).toBe('https://a.test/v1/..%2Fadmin/users');
+    expect(text(TENANT, '..')).toEqual([{ kind: 'dot-segment' }]);
+    expect(text('https://a.test/v1/{{mid}}', 'a/b')).toBe('https://a.test/v1/a%2Fb/users');
+    expect(text('https://a.test/?q={{x}}&u=', 'a&b')).toBe('https://a.test/?q=a%26b&u=/users');
+    expect(text('http://{{x}}/v1', 'localhost:3000')).toBe('http://localhost:3000/v1/users');
+    expect(text('https://{{x}}/v1', 'a.test/admin#')).toEqual([
+      { kind: 'invalid-host-value', names: ['x'] }
+    ]);
+    expect(text('https://{{mid}}/v1', 'u@a.test')).toEqual([
+      { kind: 'invalid-host-value', names: ['x'] }
+    ]);
+    expect(text('{{x}}/v1', 'https://a.test')).toEqual([
+      { kind: 'invalid-host-value', names: ['x'] }
+    ]);
   });
 });
 

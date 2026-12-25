@@ -208,17 +208,22 @@ export class CookieJar {
     }
   }
 
+  /**
+   * Drops the oldest cookie over a limit, a `Secure` one only when there is no other. A cookie set over `http` is never
+   * `Secure`, so at worst it makes room itself: `http` cannot push out what `https` protects.
+   */
   private makeRoom(domain: string): void {
-    const evictOldest = (cookies: StoredCookie[], limit: number): void => {
+    const evictOne = (cookies: StoredCookie[], limit: number): void => {
       if (cookies.length <= limit) return;
-      const oldest = cookies.reduce((a, b) => (a.sequence < b.sequence ? a : b));
+      const unprotected = cookies.filter(cookie => !cookie.isSecure);
+      const candidates = unprotected.length > 0 ? unprotected : cookies;
+      const oldest = candidates.reduce((a, b) => (a.sequence < b.sequence ? a : b));
       this.cookies.delete(oldest.id);
     };
-    const all = [...this.cookies.values()];
-    evictOldest(
-      all.filter(cookie => cookie.domain === domain),
+    evictOne(
+      [...this.cookies.values()].filter(cookie => cookie.domain === domain),
       MAX_COOKIES_PER_DOMAIN
     );
-    evictOldest([...this.cookies.values()], MAX_COOKIES);
+    evictOne([...this.cookies.values()], MAX_COOKIES);
   }
 }

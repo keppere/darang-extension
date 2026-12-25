@@ -1,6 +1,6 @@
 import { isRecord } from '@shared/utils/guards';
 import { utf8ByteLength } from '@shared/utils/utf8Size';
-import type { HttpCollection } from './collection.types';
+import type { HttpAuth, HttpBody, HttpCollection, HttpItem } from './collection.types';
 import { readAuth, readFields, readItems, repairParents } from './collectionReader';
 
 export const COLLECTION_TYPE = 'http-collection';
@@ -79,15 +79,46 @@ function isSameJson(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-/** The text to save. What this version could not read goes back as it was. */
+const restoreAuth = (auth: HttpAuth | undefined): unknown =>
+  auth?.kind === 'unsupported' ? auth.original : auth;
+
+function restoreBody(body: HttpBody | undefined): unknown {
+  if (body?.kind === 'unsupported') return body.original;
+  if (body?.kind !== 'multipart') return body;
+  const parts = body.parts.map(part =>
+    part.kind === 'unsupported' ? { ...part.original, id: part.id } : part
+  );
+  return { ...body, parts };
+}
+
+function restoreItem(item: HttpItem): unknown {
+  switch (item.kind) {
+    case 'folder':
+      return { ...item, auth: restoreAuth(item.auth) };
+    case 'request': {
+      const { request } = item;
+      return {
+        ...item,
+        request: { ...request, auth: restoreAuth(request.auth), body: restoreBody(request.body) }
+      };
+    }
+    case 'unsupported':
+      // It can have been given a new id, or been moved.
+      return { ...item.original, id: item.id, parentId: item.parentId };
+    default:
+      return item satisfies never;
+  }
+}
+
+/**
+ * The text to save. What this version could not read goes back as it was, from the places where the reader wraps it:
+ * anywhere else, an object that looks like a wrapper is someone's data.
+ */
 export function serializeCollection(collection: HttpCollection): string {
-  return JSON.stringify(collection, (_key, value: unknown) => {
-    if (!isRecord(value) || value.kind !== 'unsupported' || !isRecord(value.original)) return value;
-    const restored: Record<string, unknown> = { ...value.original };
-    // Items and parts can be given a new id, and an item can be moved.
-    if ('id' in value) restored.id = value.id;
-    if ('parentId' in value) restored.parentId = value.parentId;
-    return restored;
+  return JSON.stringify({
+    ...collection,
+    auth: restoreAuth(collection.auth),
+    items: collection.items.map(restoreItem)
   });
 }
 

@@ -63,6 +63,36 @@ describe('reading and writing a collection', () => {
     expect(parsed.collection.auth?.kind).toBe('unsupported');
   });
 
+  it('unwraps only what the reader wrapped', () => {
+    const lookalike = { kind: 'unsupported', original: { a: 1 }, extra: 2 };
+    const document = {
+      type: 'http-collection',
+      version: 1,
+      future: lookalike,
+      variables: [{ id: 'v', name: 'a', value: 'b', future: lookalike }],
+      auth: lookalike,
+      items: [
+        { ...folder('f'), auth: lookalike, future: lookalike },
+        request('r', 'f', {
+          auth: { kind: 'jwt', nested: lookalike },
+          body: { kind: 'multipart', parts: [{ id: 'p', ...lookalike }], future: lookalike },
+          future: lookalike
+        }),
+        request('b', undefined, { body: lookalike }),
+        { id: 's', name: 's', ...lookalike }
+      ]
+    };
+    const parsed = read(document);
+    expect(JSON.parse(serializeCollection(parsed.collection))).toEqual(
+      JSON.parse(JSON.stringify(document))
+    );
+    expect(parsed.isRepaired).toBe(false);
+    // A copy, as an editor's store or a message to another process makes, is written the same.
+    expect(serializeCollection(structuredClone(parsed.collection))).toBe(
+      serializeCollection(parsed.collection)
+    );
+  });
+
   it('reads an empty collection, and refuses what it cannot keep safe', () => {
     expect(parseCollection(serializeCollection(emptyCollection()))).toEqual({
       ok: true,

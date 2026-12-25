@@ -26,6 +26,10 @@ describe('public suffixes', () => {
     ['me.pages.example.com', 'me.pages.example.com'],
     ['a.b.unlisted', 'b.unlisted'],
     ['a.shop.xn--55qx5d.cn', 'shop.xn--55qx5d.cn'],
+    ['a.b.shop.co.uk.', 'shop.co.uk.'],
+    ['co.uk.', 'co.uk.'],
+    ['a..com', 'a..com'],
+    ['.', '.'],
     ['10.0.0.1', '10.0.0.1'],
     ['[::1]', '[::1]']
   ])('%s belongs to %s', (host, expected) => {
@@ -83,6 +87,17 @@ describe('cookies', () => {
     expect(sent(['a=1; Domain=pages.example.com'], page, other)).toBeUndefined();
     expect(sent(['a=1; Domain=0.0.1'], 'http://10.0.0.1/', 'http://10.0.0.1/')).toBeUndefined();
     expect(sent(['a=1; Domain=localhost'], 'http://localhost/', 'http://localhost/')).toBe('a=1');
+  });
+
+  it('treat a name that ends in a dot like any other', () => {
+    for (const domain of ['com.', 'pages.example.com.']) {
+      const [from, to] = [`https://a.${domain}/`, `https://b.${domain}/`];
+      expect(sent([`a=1; Domain=${domain}`], from, to)).toBeUndefined();
+      expect(sent(['a=1; SameSite=Strict'], to, to, { redirectedFrom: [from] })).toBeUndefined();
+    }
+    expect(sent(['a=1; Domain=shop.com.'], 'https://shop.com./', 'https://x.shop.com./')).toBe(
+      'a=1'
+    );
   });
 
   it('follow the path', () => {
@@ -144,9 +159,19 @@ describe('cookies', () => {
 
   it('ignore what is malformed or too large', () => {
     const shop = 'https://shop.com/';
-    const bad = ['', 'a', '=1', 'a=1\nb', `a=${'x'.repeat(5000)}`];
+    const bad = ['', 'a', '=1', 'a=1\nb', 'a=☃', `a=${'x'.repeat(5000)}`];
     expect(sent(bad, shop, shop)).toBeUndefined();
     expect(sent(['a=b=c; Max-Age=x; Path=nope'], shop, shop)).toBe('a=b=c');
+  });
+
+  it('ignore an empty Domain, which does not undo the one before it', () => {
+    const shop = 'https://shop.com/';
+    for (const empty of ['Domain=', 'Domain=.', 'Domain']) {
+      const attributes = `Domain=shop.com; ${empty}; Path=/; Secure`;
+      expect(sent([`__Host-a=1; ${attributes}`], shop, shop)).toBeUndefined();
+      expect(sent([`a=1; ${attributes}`], shop, 'https://api.shop.com/')).toBe('a=1');
+      expect(sent([`a=1; ${empty}`], shop, 'https://api.shop.com/')).toBeUndefined();
+    }
   });
 
   it('list no values, and give one on request', () => {
@@ -172,5 +197,31 @@ describe('cookies', () => {
     );
     jar.clear();
     expect(jar.list(NOW)).toEqual([]);
+  });
+
+  it('never lose a Secure one to make room for one that http set', () => {
+    const many = (count: number, attributes = '') =>
+      Array.from({ length: count }, (_, index) => `c${index}=1${attributes}`);
+    const names = (jar: CookieJar, domain: string) =>
+      jar
+        .list(NOW)
+        .filter(cookie => cookie.domain === domain)
+        .map(cookie => cookie.name);
+
+    const jar = new CookieJar(publicSuffixOf);
+    jar.store(['sid=good; Secure'], 'https://shop.com/', NOW);
+    jar.store([...many(60), 'sid=evil'], 'http://shop.com/', NOW);
+    expect(names(jar, 'shop.com')).toHaveLength(50);
+    for (let site = 0; site < 70; site++) jar.store(many(50), `http://s${site}.com/`, NOW);
+    expect(jar.list(NOW)).toHaveLength(3000);
+    expect(jar.headerFor({ url: 'https://shop.com/', method: 'GET', now: NOW })).toBe('sid=good');
+
+    const full = new CookieJar(publicSuffixOf);
+    full.store(many(50, '; Secure'), 'https://shop.com/', NOW);
+    full.store(['late=1'], 'http://shop.com/', NOW);
+    expect(names(full, 'shop.com')).toEqual(many(50).map(cookie => cookie.slice(0, -2)));
+    full.store(['new=1; Secure'], 'https://shop.com/', NOW);
+    expect(names(full, 'shop.com')).toHaveLength(50);
+    expect(names(full, 'shop.com')).toContain('new');
   });
 });

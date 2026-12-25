@@ -32,6 +32,13 @@ describe('origins', () => {
     expect([...allowedOriginsOf(environment(''))]).toEqual(['https://login.test']);
   });
 
+  it('allows no base URL that a request could not use', () => {
+    const nested = environment('{{root}}', { root: 'https://api.test/v1' });
+    expect([...allowedOriginsOf(nested)]).toEqual(['https://login.test']);
+    const stray = environment('', { baseUrl: 'https://api.test' });
+    expect([...allowedOriginsOf(stray)]).toEqual(['https://login.test']);
+  });
+
   it('asks per secret and origin', () => {
     const trust = {
       allowedOrigins: new Set(['https://api.test']),
