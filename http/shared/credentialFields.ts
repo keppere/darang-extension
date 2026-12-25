@@ -146,6 +146,12 @@ export function takeUrlLogin(
   return { url: scheme + rest, username: decoded(username), password: decoded(password) };
 }
 
+/** `https://user:pass`, before the `@` is typed: a password so far, as no port has letters. */
+export function isLoginBeingTyped(url: string): boolean {
+  const match = /^\s*[^/?#\\]*:\/\/[^/?#\\:@]*:([^/?#\\@]+)$/.exec(url);
+  return match !== null && hasLiteralText(match[1]) && !/^\d+$/.test(match[1]);
+}
+
 function decoded(text: string): string {
   try {
     return decodeURIComponent(text);

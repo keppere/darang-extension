@@ -1,50 +1,231 @@
-import { useState, type KeyboardEvent } from 'react';
-import { Button, Input, Select } from '@host/renderer/ui';
-import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
-import { editRequest, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type {
+  HttpCollection,
+  HttpRequestItem,
+  HttpRequestTemplate
+} from '@ext/http/shared/collection.types';
+import { editDocs, editRequest, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
+import type { RequestProblem } from '@ext/http/shared/send.types';
+import { Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
+import { useCollectionView } from '../collections/collectionViews.store';
+import { useEnvironmentsStore } from '../environments.store';
 import { ResponsePane } from '../response/ResponsePane';
-import { cancelSend, useRequestSend, type RequestRef } from './sends.store';
+import { SignInSection } from '../signIn/SignInSection';
+import { AskPanel } from './AskPanel';
+import { BodySection } from './BodySection';
+import { DocsSection } from './DocsSection';
+import { HeadersSection } from './HeadersSection';
+import { NameField } from './NameField';
+import { ParamsSection } from './ParamsSection';
+import { problemsIn, sectionOf, type SectionId } from './problemPlaces';
+import { RequestBar } from './RequestBar';
+import { answerSend, cancelSend, lastResult, useRequestSend, type RequestRef } from './sends.store';
 import { sendRequest } from './sendRequest';
+import { SettingsSection } from './SettingsSection';
+import { SplitView } from './SplitView';
+import { usePreview } from './usePreview';
+import { variableHints } from './variableMarks';
 
-const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+const SECTIONS: { id: SectionId; label: string }[] = [
+  { id: 'params', label: 'Params' },
+  { id: 'headers', label: 'Headers' },
+  { id: 'body', label: 'Body' },
+  { id: 'sign-in', label: 'Sign-in' },
+  { id: 'settings', label: 'Settings' },
+  { id: 'docs', label: 'Notes' }
+];
 
-interface NameFieldProps {
-  name: string;
-  onRename: (name: string) => void;
+const NO_PROBLEMS: readonly RequestProblem[] = [];
+
+const isSection = (value: string): value is SectionId => SECTIONS.some(({ id }) => id === value);
+
+/** How much a section holds, for its tab. */
+function countIn(section: SectionId, { request, docs }: HttpRequestItem): number {
+  switch (section) {
+    case 'params':
+      return request.params.filter(({ enabled }) => enabled !== false).length;
+    case 'headers':
+      return request.headers.filter(({ enabled }) => enabled !== false).length;
+    case 'body':
+      return request.body ? 1 : 0;
+    case 'docs':
+      return docs ? 1 : 0;
+    case 'sign-in':
+    case 'settings':
+      return 0;
+    default:
+      return section satisfies never;
+  }
 }
 
-/** The name is taken over when the field is left: the tree and the tab would follow every letter. */
-function NameField({ name, onRename }: NameFieldProps) {
-  const [draft, setDraft] = useState<string>();
-  const commit = () => {
-    if (draft !== undefined) onRename(draft);
-    setDraft(undefined);
+interface RequestEditorProps extends RequestRef {
+  collection: HttpCollection;
+  item: HttpRequestItem;
+}
+
+function RequestEditor({ collectionId, requestId, collection, item }: RequestEditorProps) {
+  const requestRef = { collectionId, requestId };
+  const { running } = useRequestSend(requestRef);
+  const { environmentId } = useCollectionView(collectionId);
+  const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
+  const preview = usePreview(collection, requestId, environmentId);
+  const [section, setSection] = useState<SectionId>(item.request.body ? 'body' : 'params');
+  const hintOf = useMemo(
+    () => variableHints(environment, collection.variables),
+    [environment, collection.variables]
+  );
+  const problems = preview?.ok === false ? preview.problems : NO_PROBLEMS;
+  const { request } = item;
+
+  const change = (patch: Partial<HttpRequestTemplate>) =>
+    editCollection(collectionId, current =>
+      editRequest(current, requestId, before => ({ ...before, ...patch }))
+    );
+  const send = async () => {
+    await sendRequest(requestRef);
+    const result = lastResult(requestRef);
+    if (result?.kind !== 'problems') return;
+    const place = sectionOf(result.problems[0]);
+    if (place !== 'url') setSection(place);
   };
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter') commit();
-    if (event.key === 'Escape') setDraft(undefined);
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented)
+      return;
+    event.preventDefault();
+    void send();
+  };
+
+  const sectionProblems = problemsIn(problems, section);
+  const views: Record<SectionId, () => ReactNode> = {
+    params: () => (
+      <ParamsSection
+        request={request}
+        onChange={change}
+        hintOf={hintOf}
+        problems={sectionProblems}
+      />
+    ),
+    headers: () => (
+      <HeadersSection
+        requestRef={requestRef}
+        headers={request.headers}
+        hintOf={hintOf}
+        problems={sectionProblems}
+      />
+    ),
+    body: () => (
+      <BodySection
+        requestId={requestId}
+        body={request.body}
+        onChange={body => change({ body })}
+        hintOf={hintOf}
+        problems={sectionProblems}
+        onSend={() => void send()}
+      />
+    ),
+    'sign-in': () => (
+      <SignInSection
+        place={{ collectionId, itemId: requestId }}
+        collection={collection}
+        environmentId={environmentId}
+        problem={sectionProblems.get(undefined)}
+      />
+    ),
+    settings: () => (
+      <SettingsSection settings={request.settings} onChange={settings => change({ settings })} />
+    ),
+    docs: () => (
+      <DocsSection
+        docs={item.docs}
+        onChange={docs => editCollection(collectionId, now => editDocs(now, requestId, docs))}
+      />
+    )
   };
   return (
-    <Input
-      size="sm"
-      aria-label="Request name"
-      data-testid="http-request-name"
-      value={draft ?? name}
-      onChange={event => setDraft(event.target.value)}
-      onBlur={commit}
+    <div
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      data-testid="http-request-pane"
       onKeyDown={handleKeyDown}
-    />
+    >
+      <div className="flex shrink-0 flex-col gap-1 p-3 pb-1">
+        <NameField
+          label="Request name"
+          name={item.name}
+          onRename={name =>
+            editCollection(collectionId, current => renameItem(current, requestId, name))
+          }
+        />
+        <RequestBar
+          requestRef={requestRef}
+          request={request}
+          environment={environment}
+          onChange={change}
+          hintOf={hintOf}
+          problem={request.url === '' ? undefined : problemsIn(problems, 'url').get(undefined)}
+          isRunning={running !== undefined}
+          onSend={() => void send()}
+          onCancel={() => cancelSend(requestRef)}
+        />
+        {preview?.ok && request.url.includes('{{') && (
+          <p
+            className="text-text-muted truncate px-1.5 font-mono text-xs"
+            title={preview.url}
+            data-testid="http-request-preview"
+          >
+            {preview.url}
+          </p>
+        )}
+      </div>
+      <SplitView
+        label="Resize the request and its reply"
+        top={
+          <>
+            <Tabs value={section} onChange={value => isSection(value) && setSection(value)}>
+              {SECTIONS.map(({ id, label }) => {
+                const count = countIn(id, item);
+                const hasProblem = problems.some(problem => sectionOf(problem) === id);
+                return (
+                  <Tab key={id} value={id}>
+                    {label}
+                    {count > 0 && <span className="text-text-muted ml-1 text-xs">{count}</span>}
+                    {hasProblem && (
+                      <span className="text-error ml-1" title="Something here cannot be sent">
+                        •
+                      </span>
+                    )}
+                  </Tab>
+                );
+              })}
+            </Tabs>
+            <div
+              className="flex min-h-0 flex-1 flex-col overflow-auto p-3"
+              data-testid={`http-section-${section}`}
+            >
+              {views[section]()}
+            </div>
+          </>
+        }
+        bottom={
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
+            {running?.ask && (
+              <AskPanel
+                ask={running.ask}
+                onAnswer={answer => void answerSend(requestRef, environmentId, answer)}
+              />
+            )}
+            <ResponsePane collectionId={collectionId} requestId={requestId} />
+          </div>
+        }
+      />
+    </div>
   );
 }
 
 /** One request of a collection. It reads and edits through the store, so every tab that shows the request is in step. */
 export function RequestPane({ collectionId, requestId }: RequestRef) {
-  const { running } = useRequestSend({ collectionId, requestId });
-  const item = useCollectionsStore(s => {
-    const entry = s.open[collectionId];
-    return entry && findRequest(entry.collection, requestId);
-  });
+  const collection = useCollectionsStore(s => s.open[collectionId]?.collection);
+  const item = collection && findRequest(collection, requestId);
   if (!item) {
     return (
       <div className="text-text-muted p-6 text-center text-xs" data-testid="http-request-gone">
@@ -52,65 +233,13 @@ export function RequestPane({ collectionId, requestId }: RequestRef) {
       </div>
     );
   }
-
-  const { method, url } = item.request;
-  const change = (patch: Partial<HttpRequestTemplate>) =>
-    editCollection(collectionId, collection =>
-      editRequest(collection, requestId, request => ({ ...request, ...patch }))
-    );
-  const methods = METHODS.includes(method) ? METHODS : [method, ...METHODS];
   return (
-    <div className="flex min-w-0 flex-col gap-3 p-4" data-testid="http-request-pane">
-      <NameField
-        key={requestId}
-        name={item.name}
-        onRename={name =>
-          editCollection(collectionId, collection => renameItem(collection, requestId, name))
-        }
-      />
-      <div className="flex items-center gap-2">
-        <div className="w-28 shrink-0">
-          <Select
-            size="sm"
-            aria-label="Method"
-            data-testid="http-request-method"
-            value={method}
-            options={methods.map(value => ({ value, label: value }))}
-            onChange={event => change({ method: event.target.value })}
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          <Input
-            size="sm"
-            aria-label="URL"
-            data-testid="http-request-url"
-            className="font-mono"
-            placeholder="{{baseUrl}}/path"
-            spellCheck={false}
-            value={url}
-            onChange={event => change({ url: event.target.value })}
-          />
-        </div>
-        {running ? (
-          <Button
-            size="sm"
-            data-testid="http-request-cancel"
-            onClick={() => cancelSend({ collectionId, requestId })}
-          >
-            Cancel
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            size="sm"
-            data-testid="http-request-send"
-            onClick={() => void sendRequest({ collectionId, requestId })}
-          >
-            Send
-          </Button>
-        )}
-      </div>
-      <ResponsePane collectionId={collectionId} requestId={requestId} />
-    </div>
+    <RequestEditor
+      key={requestId}
+      collectionId={collectionId}
+      requestId={requestId}
+      collection={collection}
+      item={item}
+    />
   );
 }

@@ -15,6 +15,7 @@ import {
   showCollection
 } from '../collections/collections.store';
 import { REQUEST_TAB } from '../collections/collectionTabs';
+import { dropHeldCredentials } from './heldCredentials.store';
 import { dropSends } from './sends.store';
 
 const STORAGE_PREFIX = 'darang:http:request:';
@@ -75,6 +76,7 @@ export function removeScratch(collectionId: string): void {
   forgetCollection(collectionId);
   dropCollectionView(collectionId);
   dropSends(collectionId);
+  dropHeldCredentials(collectionId);
   localStorage.removeItem(STORAGE_PREFIX + collectionId);
 }
 

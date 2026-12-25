@@ -1,0 +1,55 @@
+import { useState } from 'react';
+import type { HttpAsk } from '@ext/http/shared/send.types';
+import { Button, Checkbox } from '@host/renderer/ui';
+
+export interface AskPanelProps {
+  ask: HttpAsk;
+  onAnswer: (answer: { isAllowed: boolean; shouldRemember?: boolean }) => void;
+}
+
+/** What waits for the user: whether secrets or files may go to an address the environment does not list. */
+export function AskPanel({ ask, onAnswer }: AskPanelProps) {
+  const [shouldRemember, setShouldRemember] = useState(false);
+  const { origin, secrets, sendsFiles, isRedirect, canRemember } = ask;
+  const what = [
+    ...(secrets.length > 0
+      ? [`${secrets.length === 1 ? 'the secret' : 'the secrets'} ${secrets.join(', ')}`]
+      : []),
+    ...(sendsFiles ? ['the files of this request'] : [])
+  ].join(' and ');
+  return (
+    <div
+      role="alertdialog"
+      aria-label={`Send to ${origin}?`}
+      data-testid="http-ask"
+      className="border-warning-border bg-warning-subtle flex flex-col gap-2 rounded-md border p-3 text-xs"
+    >
+      <p>
+        {isRedirect ? 'The server sends this request on to ' : 'This request goes to '}
+        <code className="font-mono font-semibold">{origin}</code>
+        {`, which is not an address of this environment. It would get ${what || 'this request'}.`}
+      </p>
+      {canRemember && (
+        <Checkbox
+          label={`Always allow ${origin} for this environment`}
+          checked={shouldRemember}
+          onChange={event => setShouldRemember(event.target.checked)}
+        />
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" autoFocus onClick={() => onAnswer({ isAllowed: false })}>
+          Do not send
+        </Button>
+        <Button
+          size="sm"
+          variant="warning"
+          onClick={() =>
+            onAnswer({ isAllowed: true, shouldRemember: canRemember && shouldRemember })
+          }
+        >
+          Send
+        </Button>
+      </div>
+    </div>
+  );
+}

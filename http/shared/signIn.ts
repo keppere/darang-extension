@@ -5,6 +5,7 @@ import type {
   HttpOAuth2,
   HttpRequestTemplate
 } from './collection.types';
+import { ancestorIds } from './collectionEdits';
 import { basicCredentials, bearerCredentials, fillHeader, type OutgoingHeader } from './headers';
 import type { MarkedText } from './markedText';
 import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
@@ -27,6 +28,21 @@ export function signInOf(collection: HttpCollection, itemId: string): HttpAuth |
     item = item.parentId === undefined ? undefined : byId.get(item.parentId);
   }
   return inherits(collection.auth) ? undefined : collection.auth;
+}
+
+/** The item above that `signInOf` finds, `collection`, or `environment` when nothing above has a sign-in. */
+export function signInAbove(
+  collection: HttpCollection,
+  itemId: string
+): { from: string | 'collection' | 'environment'; auth?: HttpAuth } {
+  for (const id of ancestorIds(collection, itemId)) {
+    const item = collection.items.find(candidate => candidate.id === id);
+    if (item?.kind === 'folder' && !inherits(item.auth))
+      return { from: item.name, auth: item.auth };
+  }
+  return inherits(collection.auth)
+    ? { from: 'environment' }
+    : { from: 'collection', auth: collection.auth };
 }
 
 /** The id of the parameter a sign-in adds to the URL. */

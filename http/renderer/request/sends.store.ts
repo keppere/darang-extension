@@ -145,6 +145,15 @@ export async function answerSend(
   if (answer.shouldRemember) await useEnvironmentsStore.getState().load();
 }
 
+/** Says why a request was not sent, where its reply would be. */
+export function refuseSend(ref: RequestRef, message: string): void {
+  const key = keyOf(ref);
+  const { running, ended } = getSend(key);
+  if (running) return;
+  discardBody(ended?.result);
+  setSend(key, { ended: { result: { kind: 'failed', message, hops: [] }, endedAt: Date.now() } });
+}
+
 export function cancelSend(ref: RequestRef): void {
   const key = keyOf(ref);
   const { running, ended } = getSend(key);
