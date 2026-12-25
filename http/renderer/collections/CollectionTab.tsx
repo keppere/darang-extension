@@ -11,6 +11,8 @@ import { openRequestTab } from './collectionTabs';
 import { CollectionTree } from './CollectionTree';
 import { useCollectionView } from './collectionViews.store';
 import { EnvironmentPicker } from './EnvironmentPicker';
+import { importDropHandlers } from '../transfer/fileDrop';
+import { collectionTransferItems, TransferButton } from '../transfer/transferMenu';
 
 interface CollectionBodyProps {
   collectionId: string;
@@ -23,7 +25,7 @@ function CollectionBody({ collectionId, entry: { collection }, isActive }: Colle
   const { requestId } = useCollectionView(collectionId);
   const request = requestId === undefined ? undefined : findRequest(collection, requestId);
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1" {...importDropHandlers(collectionId)}>
       <div className="border-border bg-bg-surface flex h-full w-72 shrink-0 flex-col border-r">
         <div className="border-border-subtle flex items-center gap-1 border-b p-2">
           <SearchBox
@@ -50,6 +52,10 @@ function CollectionBody({ collectionId, entry: { collection }, isActive }: Colle
           >
             <FolderPlus size={14} />
           </Button>
+          <TransferButton
+            label="Import or export"
+            items={() => collectionTransferItems(collectionId)}
+          />
         </div>
         <CollectionTree
           collectionId={collectionId}

@@ -156,6 +156,15 @@ export function parseTemplate(template: string): TemplatePart[] {
   return parts;
 }
 
+/** Gives references another name, all at once: two names can swap. References `names` does not hold stay as they are. */
+export function renameReferences(template: string, names: ReadonlyMap<string, string>): string {
+  if (!template.includes('{{')) return template;
+  return template.replace(REFERENCE, (reference, name: string) => {
+    const next = names.get(name.trim());
+    return next === undefined ? reference : `{{${next}}}`;
+  });
+}
+
 /** Whether a template says something itself, rather than only through variables. */
 export function hasLiteralText(template: string): boolean {
   return parseTemplate(template).some(part => part.kind === 'text' && part.text.trim() !== '');

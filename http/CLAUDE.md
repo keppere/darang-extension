@@ -23,6 +23,10 @@ A connection kind, `http`: an environment (base URL, variables, secrets), and an
   choices) and the tree. `renderer/request/RequestPane.tsx` is one request, in the collection's tab or its own.
 - `shared/route.ts` has the route of an environment (an SSH host or a cluster), `main/tunnelDesk.ts` borrows its tunnels of the host,
   and `main/engine/tunnels.ts` is the worker's side of that.
+- `shared/transfer/` reads and writes files: `importFormats.ts` is the table of formats (a new one is a new row), `importDraft.ts` what the
+  window sees of an import and what is saved of it, `templates.ts` every place that may hold `{{name}}`. `main/engine/transferDesk.ts`
+  does it in the engine's process, so that a file of 20 MB holds up nothing; `main/transfers.ts` stores the secrets.
+  `renderer/transfer/` is the dialogs: `importPlan.ts` (what goes where, in which order), `import.store.ts`, `saveImported.ts`.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -65,4 +69,10 @@ A connection kind, `http`: an environment (base URL, variables, secrets), and an
   cannot be read is a problem shown in the tab, never an empty collection.
 - A collection holds no secret and nothing of one device: the chosen environment, the selection and closed folders are in
   `collectionViews.store.ts`.
+- **An import shows itself before it saves anything, and stores secrets first.** The window gets names, counts and sentences
+  (`ImportPreview`), never a value. References follow the names the secrets were given (`contentOf`), all at once. When the collection
+  cannot be saved after that, the dialog says where the secrets are and does not store them again.
+- A name an import refers to and does not define is the reader's: no secret moved out of it takes that name.
+- Main reads a file for an import only from its own dialog; the window sends text, never a path. A cURL command with values is filled in
+  and copied by main.
 - No other API client's product name in code, UI text, tests or fixtures.

@@ -2,6 +2,7 @@ import { Globe } from 'lucide-react';
 import type { SidebarSectionDef } from '@host/renderer/sidebarSections';
 import { editEnvironment } from '../environmentMenu';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
+import { openImport } from '../transfer/import.store';
 
 /** One environment in the sidebar, with the tabs open on it beneath. */
 export const environmentSidebarSection: SidebarSectionDef = {
@@ -20,5 +21,8 @@ export const environmentSidebarSection: SidebarSectionDef = {
     };
   },
   openItems: () => [],
-  menuItems: id => [{ label: 'Edit environment…', onClick: () => void editEnvironment(id) }]
+  menuItems: id => [
+    { label: 'Edit environment…', onClick: () => void editEnvironment(id) },
+    { label: 'Import…', onClick: () => openImport({ environmentId: id }) }
+  ]
 };

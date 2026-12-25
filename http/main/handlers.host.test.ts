@@ -7,14 +7,16 @@ interface IpcEnvelope {
   data?: unknown;
   error?: string;
 }
-const { dialogMock, openPageMock } = vi.hoisted(() => ({
+const { dialogMock, openPageMock, saveDialogMock } = vi.hoisted(() => ({
+  saveDialogMock: vi.fn(async (_options: object): Promise<object> => ({ canceled: true })),
   openPageMock: vi.fn(async (_url: string) => {}),
   dialogMock: vi.fn(async (): Promise<{ filePaths: string[] }> => ({ filePaths: [] }))
 }));
 const ipcHandlers = new Map<string, (event: unknown, req?: unknown) => Promise<IpcEnvelope>>();
 vi.mock('electron', () => ({
   app: { on: vi.fn(), getPath: () => '/tmp', getVersion: () => '9.9.9', isPackaged: false },
-  dialog: { showOpenDialog: dialogMock },
+  clipboard: { writeText: vi.fn() },
+  dialog: { showOpenDialog: dialogMock, showSaveDialog: saveDialogMock },
   shell: { openExternal: openPageMock },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   ipcMain: {
@@ -547,5 +549,38 @@ describe('http environments and the master key', () => {
     await save(change());
     await resetSecretKey(NEW_KEY, 'user-1');
     expect(await list()).toEqual([]);
+  });
+});
+
+describe('importing and exporting', () => {
+  const read = (request: object) => call('http:import-read', request);
+
+  it('reads only a file the user picked, whatever path the window names', async () => {
+    dialogMock.mockResolvedValueOnce({ filePaths: ['/picked.json'] });
+    await read({ path: '/etc/passwd' });
+    const importId = expect.any(String) as string;
+    const source = { kind: 'file', path: '/picked.json' };
+    expect(engineMock.call).toHaveBeenLastCalledWith('import-read', { importId, source });
+  });
+
+  it('answers nothing when no file was picked', async () => {
+    engineMock.call.mockClear();
+    dialogMock.mockResolvedValueOnce({ filePaths: [] });
+    expect(await read({})).toBeUndefined();
+    expect(engineMock.call).not.toHaveBeenCalled();
+  });
+
+  it('exports to where the user says, under a name that is no path', async () => {
+    const request = { content: '{}', name: '../Shop' };
+    expect(await call('http:export-save', request)).toBe(false);
+    expect(saveDialogMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ defaultPath: '.._Shop.json' })
+    );
+    saveDialogMock.mockResolvedValueOnce({ canceled: false, filePath: '/out.json' });
+    expect(await call('http:export-save', request)).toBe(true);
+    expect(engineMock.call).toHaveBeenLastCalledWith('export-write', {
+      ...request,
+      path: '/out.json'
+    });
   });
 });

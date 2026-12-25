@@ -4,6 +4,7 @@ import type { HttpItem } from '@ext/http/shared/collection.types';
 import { isRenamable } from '@ext/http/shared/collectionEdits';
 import { addItem, askToDelete, askToRename, duplicate, shift } from './collectionActions';
 import { openRequestTab } from './collectionTabs';
+import { collectionTransferItems, curlItems } from '../transfer/transferMenu';
 
 /** The menu of an item of the tree, or of the collection itself. */
 export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[] {
@@ -21,7 +22,7 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
       onClick: () => addItem(collectionId, 'folder', nearId)
     }
   ];
-  if (!item) return adding;
+  if (!item) return [...adding, { divider: true }, ...collectionTransferItems(collectionId)];
   const opening: MenuItem[] =
     item.kind === 'request'
       ? [
@@ -30,6 +31,7 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
             icon: <ExternalLink size={13} />,
             onClick: () => openRequestTab(collectionId, item.id)
           },
+          ...curlItems(collectionId, item.id),
           { divider: true }
         ]
       : [];

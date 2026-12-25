@@ -3,6 +3,13 @@ import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environmen
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
 import type { HttpRoute } from '@ext/http/shared/route';
 import type { HttpBodyPart, HttpSendOutcome } from '@ext/http/shared/send.types';
+import type {
+  ExportCheck,
+  ImportedContent,
+  ImportPreview
+} from '@ext/http/shared/transfer/import.types';
+import type { OfferedEnvironment } from '@ext/http/shared/transfer/importFormats';
+import type { ImportedEnvironment } from '@ext/http/shared/transfer/importResult';
 
 /** Everything one send needs. It holds secrets: it goes from main to the worker and nowhere else. */
 export interface EngineRequest {
@@ -20,6 +27,19 @@ export interface EngineRequest {
   userAgent: string;
 }
 
+/** A path comes from the system's file dialog, never from the window. */
+export type ImportSource = { kind: 'text'; text: string } | { kind: 'file'; path: string };
+
+/** What main needs to store the secrets of an import. It holds their values. */
+export interface DraftSecrets {
+  secrets: readonly SecretValue[];
+  /** Names the import uses for something else. */
+  reservedNames: string[];
+  /** The environment itself, when that is what is imported. */
+  environment?: ImportedEnvironment;
+  servers: readonly OfferedEnvironment[];
+}
+
 /** What main asks of the worker and waits for. */
 export interface EngineCalls {
   send: { params: { sendId: string; request: EngineRequest }; result: HttpSendOutcome };
@@ -32,6 +52,16 @@ export interface EngineCalls {
   cookies: { params: { jarId: string }; result: CookieSummary[] };
   /** `undefined` when the cookie is gone. */
   'cookie-value': { params: { jarId: string; cookieId: string }; result: string | undefined };
+  /** Reads a file or a text, and keeps what it holds until `import-forget`. */
+  'import-read': { params: { importId: string; source: ImportSource }; result: ImportPreview };
+  'import-secrets': { params: { importId: string }; result: DraftSecrets };
+  'import-take': {
+    params: { importId: string; names: (readonly [string, string])[] };
+    result: ImportedContent;
+  };
+  'import-forget': { params: { importId: string }; result: void };
+  'export-check': { params: { content: string }; result: ExportCheck };
+  'export-write': { params: { content: string; name: string; path: string }; result: void };
 }
 
 export type EngineCall = {

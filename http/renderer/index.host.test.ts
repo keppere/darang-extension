@@ -11,6 +11,7 @@ vi.hoisted(() => {
 });
 
 import type { AnyDocumentKindUi } from '@host/renderer/documentKinds';
+import type { LauncherApp } from '@host/renderer/launcherApps';
 import type { RendererContext } from '@host/renderer/lifecycle';
 import type { AnyTabKindDef } from '@host/renderer/tabKinds';
 import { httpShared } from '../shared';
@@ -22,12 +23,14 @@ it('registers the connection kind, the collection document and the tabs that sho
   const tabKinds = vi.fn<(def: AnyTabKindDef) => void>();
   const documentKinds = vi.fn<(def: AnyDocumentKindUi) => void>();
   const appEffects = vi.fn();
+  const launcherApps = vi.fn<(app: LauncherApp) => void>();
   httpRenderer.activate({
     kinds: { register: kinds },
     shared: { register: shared },
     tabKinds: { register: tabKinds },
     documentKinds: { register: documentKinds },
-    appEffects: { register: appEffects }
+    appEffects: { register: appEffects },
+    launcherApps: { register: launcherApps }
   } as unknown as RendererContext);
 
   expect(kinds).toHaveBeenCalledWith(httpRendererPack);
@@ -39,5 +42,6 @@ it('registers the connection kind, the collection document and the tabs that sho
   expect(documentKinds.mock.calls.map(([def]) => [def.id, def.tabKind])).toEqual([
     ['http-collection', 'http-collection']
   ]);
-  expect(appEffects).toHaveBeenCalledTimes(1);
+  expect(appEffects).toHaveBeenCalledTimes(2);
+  expect(launcherApps.mock.calls.map(([app]) => app.id)).toEqual(httpShared.launcherAppIds);
 });

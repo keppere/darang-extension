@@ -16,7 +16,7 @@ export type ParsedCollection =
       ok: true;
       collection: HttpCollection;
       /** The text did not hold exactly this collection: something was repaired, so saving it changes the document. */
-      isRepaired: boolean;
+      readonly isRepaired: boolean;
     }
   | { ok: false; reason: 'not-json' | 'not-a-collection' | 'newer-version' };
 
@@ -56,7 +56,10 @@ export function parseCollection(text: string): ParsedCollection {
   return {
     ok: true,
     collection,
-    isRepaired: !isSameJson(json, JSON.parse(serializeCollection(collection)))
+    // Only when asked: for a large collection it takes longer than the reading itself.
+    get isRepaired() {
+      return !isSameJson(json, JSON.parse(serializeCollection(collection)));
+    }
   };
 }
 
