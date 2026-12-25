@@ -117,7 +117,9 @@ export function prepareRequest(
   const headers = valueOf(fillHeaders(request.headers, scope), 'header');
   const body = template && valueOf(fillBody(template, scope), 'body');
   const protocols = (socket?.protocols ?? []).map(protocol => protocol.trim()).filter(Boolean);
-  if (!protocols.every(isToken)) problems.push({ kind: 'invalid-header-value', place: 'header' });
+  if (!protocols.every(isToken)) {
+    problems.push({ kind: 'invalid-protocol', place: 'settings' });
+  }
   if (problems.length > 0 || !url || !headers) return { ok: false, problems };
 
   const isContentType = ({ name }: OutgoingHeader): boolean =>

@@ -127,6 +127,17 @@ export const mapRequestTemplates = (
   params: mapFields(request.params, change),
   headers: mapFields(request.headers, change),
   ...(request.body ? { body: mapBody(request.body, change) } : {}),
+  ...(request.socket?.messages
+    ? {
+        socket: {
+          ...request.socket,
+          messages: request.socket.messages.map(message => ({
+            ...message,
+            text: change(message.text)
+          }))
+        }
+      }
+    : {}),
   ...(request.auth ? { auth: mapAuth(request.auth, change) } : {})
 });
 

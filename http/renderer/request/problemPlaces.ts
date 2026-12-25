@@ -5,6 +5,8 @@ export type SectionId =
   | 'params'
   | 'headers'
   | 'body'
+  /** Of a WebSocket, in place of the body. */
+  | 'messages'
   | 'sign-in'
   | 'checks'
   | 'captures'
@@ -27,6 +29,8 @@ export function sectionOf({ place, fieldId }: RequestProblem): SectionId | 'url'
       return 'body';
     case 'sign-in':
       return 'sign-in';
+    case 'settings':
+      return 'settings';
     default:
       return place satisfies never;
   }

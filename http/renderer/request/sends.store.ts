@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { log as rootLog } from '@host/renderer/log';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
+import type { HttpLiveChange } from '@ext/http/shared/live.types';
 import type { HttpAsk, HttpSendOutcome, HttpSendRequest } from '@ext/http/shared/send.types';
 import { confirmChange, ensureListed, environmentToConfirm } from './confirmChange';
 import { ensureScriptsAllowed } from './scripts/allowScripts';
@@ -25,6 +26,8 @@ export interface RequestSend {
     readonly environmentId?: string;
     /** Nothing more is sent until this is answered. */
     readonly ask?: HttpAsk;
+    /** Its connection is open: an event stream, or a WebSocket. */
+    readonly live?: HttpLiveChange;
   };
   readonly ended?: {
     readonly result: SendResult;
@@ -129,6 +132,21 @@ export async function startSend(
   const { ended } = getSend(key);
   setSend(key, { ended, running: { sendId, startedAt: Date.now(), environmentId } });
   settle(key, sendId, await httpApi.send({ ...sending, sendId }).catch(failure));
+}
+
+/** Takes over what main tells of the open connection of a send. */
+export function followLive(live: HttpLiveChange): void {
+  const { sends } = useSendsStore.getState();
+  const found = Object.entries(sends).find(([, { running }]) => running?.sendId === live.sendId);
+  if (!found?.[1].running) return;
+  const [key, { ended, running }] = found;
+  setSend(key, { ended, running: { ...running, live } });
+}
+
+/** Ends the open connection of a request well. Its reply comes as that of any other send. */
+export function stopLive(ref: RequestRef): void {
+  const live = getSend(keyOf(ref)).running?.live;
+  if (live) void bestEffort(httpApi.stopLive(live.liveId), 'end a connection', log);
 }
 
 export async function answerSend(

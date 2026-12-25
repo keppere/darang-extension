@@ -11,6 +11,7 @@ import type { VariableHint } from './variableMarks';
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 /** No method: a space cannot be in one. */
 const OTHER = 'other method';
+const SOCKET = 'web socket';
 
 /** One that is not in the list, such as `PROPFIND`. */
 async function askForMethod(current: string): Promise<string | undefined> {
@@ -33,11 +34,15 @@ export interface RequestBarProps {
   request: HttpRequestTemplate;
   environment: HttpEnvironmentSummary | undefined;
   onChange: (patch: Partial<HttpRequestTemplate>) => void;
+  onChooseSocket: () => void;
   unsavedUrl: UnsavedUrl | undefined;
   onUnsavedUrlChange: (unsaved: UnsavedUrl | undefined) => void;
   hintOf: VariableHint;
   problem?: string;
   isRunning: boolean;
+  /** What the button that ends the open connection says. */
+  stopLabel: string | undefined;
+  onStop: () => void;
   onSend: () => void;
   onCancel: () => void;
 }
@@ -48,17 +53,21 @@ export function RequestBar({
   request,
   environment,
   onChange,
+  onChooseSocket,
   unsavedUrl,
   onUnsavedUrlChange,
   hintOf,
   problem,
   isRunning,
+  stopLabel,
+  onStop,
   onSend,
   onCancel
 }: RequestBarProps) {
-  const { method } = request;
+  const { method, socket } = request;
   const methods = METHODS.includes(method) ? METHODS : [method, ...METHODS];
   const isMarked = isProduction(environment);
+  const sendLabel = socket ? 'Connect' : 'Send';
   return (
     <div
       data-testid="http-request-bar"
@@ -70,15 +79,21 @@ export function RequestBar({
           size="sm"
           aria-label="Method"
           data-testid="http-request-method"
-          value={method}
+          value={socket ? SOCKET : method}
           options={[
             ...methods.map(value => ({ value, label: value })),
+            { value: SOCKET, label: 'WebSocket' },
             { value: OTHER, label: 'Other…' }
           ]}
           onChange={event => {
             const { value } = event.target;
-            if (value !== OTHER) onChange({ method: value });
-            else void askForMethod(method).then(other => other && onChange({ method: other }));
+            if (value === SOCKET) onChooseSocket();
+            else if (value !== OTHER) onChange({ method: value, socket: undefined });
+            else {
+              void askForMethod(method).then(
+                other => other && onChange({ method: other, socket: undefined })
+              );
+            }
           }}
         />
       </div>
@@ -93,7 +108,11 @@ export function RequestBar({
           problem={problem}
         />
       </div>
-      {isRunning ? (
+      {stopLabel !== undefined ? (
+        <Button size="sm" data-testid="http-request-stop" onClick={onStop}>
+          {stopLabel}
+        </Button>
+      ) : isRunning ? (
         <Button size="sm" data-testid="http-request-cancel" onClick={onCancel}>
           Cancel
         </Button>
@@ -102,10 +121,10 @@ export function RequestBar({
           variant={isMarked ? 'danger' : 'primary'}
           size="sm"
           data-testid="http-request-send"
-          title="Send (Ctrl+Enter)"
+          title={`${sendLabel} (Ctrl+Enter)`}
           onClick={onSend}
         >
-          Send
+          {sendLabel}
         </Button>
       )}
     </div>

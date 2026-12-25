@@ -11,7 +11,7 @@ export interface PlannedRequest {
   path: string[];
 }
 
-/** The requests of a folder, or of the whole collection, in the order of the tree. */
+/** The requests of a folder, or of the whole collection, in the order of the tree. Nobody is there to talk over a WebSocket. */
 export function requestsInOrder(collection: HttpCollection, folderId?: string): PlannedRequest[] {
   const byParent = itemsByParent(collection.items);
   const found: PlannedRequest[] = [];
@@ -26,8 +26,9 @@ export function requestsInOrder(collection: HttpCollection, folderId?: string): 
   add(folderId, []);
   for (let next = pending.pop(); next; next = pending.pop()) {
     const { item, path } = next;
-    if (item.kind === 'request') found.push({ item, path });
-    else add(item.id, [...path, item.name]);
+    if (item.kind === 'request') {
+      if (!item.request.socket) found.push({ item, path });
+    } else add(item.id, [...path, item.name]);
   }
   return found;
 }

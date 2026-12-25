@@ -61,7 +61,8 @@ export const PROBLEM_PLACES: Record<RequestProblem['place'], string> = {
   header: 'Headers',
   body: 'Body',
   'sign-in': 'Sign-in',
-  environment: 'Environment'
+  environment: 'Environment',
+  settings: 'Settings'
 };
 
 /** What to try after a failure, when its message does not say so itself. */

@@ -1,3 +1,4 @@
+import { NO_SOCKET_COMMAND } from '@ext/http/shared/socketRequest';
 import type {
   HttpAuth,
   HttpBody,
@@ -256,6 +257,7 @@ function methodArgs(method: string, bodyArgs: readonly string[]): string[] {
  * Does not refuse literal credentials: the caller prompts the user before exporting.
  */
 export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
+  if (request.socket) return { ok: false, message: NO_SOCKET_COMMAND };
   const schemeError = checkUrlScheme(request.url);
   if (schemeError) return { ok: false, message: schemeError };
 

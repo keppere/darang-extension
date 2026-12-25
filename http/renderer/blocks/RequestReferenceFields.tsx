@@ -43,7 +43,9 @@ export function RequestReferenceFields({
     const parsed = content === undefined ? undefined : parseCollection(content);
     if (!parsed?.ok) return [];
     return parsed.collection.items.flatMap(item =>
-      item.kind === 'request' && (!isForWidget || canFeed(item.request.method))
+      item.kind === 'request' &&
+      !item.request.socket &&
+      (!isForWidget || canFeed(item.request.method))
         ? [{ value: item.id, label: `${item.request.method.toUpperCase()} ${item.name}` }]
         : []
     );

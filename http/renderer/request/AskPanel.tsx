@@ -4,6 +4,8 @@ import { Button, Checkbox } from '@host/renderer/ui';
 
 export interface AskPanelProps {
   ask: HttpAsk;
+  /** It is a message over a connection that is open already. */
+  isMessage?: boolean;
   onAnswer: (answer: { isAllowed: boolean; shouldRemember?: boolean }) => void;
 }
 
@@ -11,7 +13,7 @@ const namesText = (what: string, names: readonly string[]): string =>
   names.length === 0 ? '' : `the ${what}${names.length === 1 ? '' : 's'} ${names.join(', ')}`;
 
 /** What waits for the user: whether secrets or files may go to an address the environment does not list. */
-export function AskPanel({ ask, onAnswer }: AskPanelProps) {
+export function AskPanel({ ask, isMessage = false, onAnswer }: AskPanelProps) {
   const textId = useId();
   const [shouldRemember, setShouldRemember] = useState(false);
   const { origin, secrets, captured = [], sendsFiles, isRedirect, isSignIn, canRemember } = ask;
@@ -39,7 +41,7 @@ export function AskPanel({ ask, onAnswer }: AskPanelProps) {
           ? 'The server sends this request on to '
           : isSignIn
             ? 'The sign-in goes to '
-            : 'This request goes to '}
+            : `This ${isMessage ? 'message' : 'request'} goes to `}
         <code className="font-mono font-semibold">{origin}</code>
         {`, which is not an address of this environment. It would get ${what || (isSignIn ? 'the sign-in' : 'this request')}.`}
       </p>

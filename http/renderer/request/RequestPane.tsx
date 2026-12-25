@@ -1,11 +1,19 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { withPickedFile, type BodyDrafts } from '@ext/http/shared/bodyKinds';
 import type {
   HttpCapture,
   HttpCheck,
   HttpCollection,
   HttpRequestItem,
-  HttpRequestTemplate
+  HttpRequestTemplate,
+  HttpSocket
 } from '@ext/http/shared/collection.types';
 import {
   editDocs,
@@ -15,12 +23,16 @@ import {
   findRequest,
   renameItem
 } from '@ext/http/shared/collectionEdits';
+import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
+import type { HttpLiveChange } from '@ext/http/shared/live.types';
 import { scriptTextsOf } from '@ext/http/shared/scripts/scriptTexts';
+import { socketUrl, withSocketOfUrl } from '@ext/http/shared/socketRequest';
 import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
 import { Badge, Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
 import { useCollectionView } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
+import { MessagesSection } from '../live/MessagesSection';
 import { ResponsePane } from '../response/ResponsePane';
 import { SignInSection } from '../signIn/SignInSection';
 import { AskPanel } from './AskPanel';
@@ -37,17 +49,25 @@ import { ParamsSection } from './ParamsSection';
 import { problemsIn, sectionOf, type SectionId } from './problemPlaces';
 import { RequestBar } from './RequestBar';
 import { ScriptsSection } from './scripts/ScriptsSection';
-import { answerSend, cancelSend, lastResult, useRequestSend, type RequestRef } from './sends.store';
+import {
+  answerSend,
+  cancelSend,
+  lastResult,
+  stopLive,
+  useRequestSend,
+  type RequestRef
+} from './sends.store';
 import { sendRequest, type SendOptions } from './sendRequest';
 import { SettingsSection } from './SettingsSection';
 import { SplitView } from './SplitView';
 import { explained, type UnsavedUrl } from './UrlField';
 import { usePreview } from './usePreview';
-import { variableHints } from './variableMarks';
+import { variableHints, type VariableHint } from './variableMarks';
 
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: 'params', label: 'Params' },
   { id: 'headers', label: 'Headers' },
+  { id: 'messages', label: 'Messages' },
   { id: 'body', label: 'Body' },
   { id: 'sign-in', label: 'Sign-in' },
   { id: 'checks', label: 'Checks' },
@@ -57,6 +77,16 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: 'settings', label: 'Settings' },
   { id: 'docs', label: 'Notes' }
 ];
+
+/** What a WebSocket has, and what only the others have. */
+const OF_SOCKET: ReadonlySet<SectionId> = new Set(['messages']);
+const OF_REPLY: ReadonlySet<SectionId> = new Set(['body', 'checks', 'captures', 'examples']);
+
+const sectionsOf = ({ socket }: HttpRequestTemplate) =>
+  SECTIONS.filter(({ id }) => !(socket ? OF_REPLY : OF_SOCKET).has(id));
+
+const firstSection = ({ socket, body }: HttpRequestTemplate): SectionId =>
+  socket ? 'messages' : body ? 'body' : 'params';
 
 const NO_PROBLEMS: readonly RequestProblem[] = [];
 
@@ -77,12 +107,14 @@ function countIn(
       return request.headers.filter(({ enabled }) => enabled !== false).length;
     case 'body':
       return request.body ? 1 : 0;
+    case 'messages':
+      return request.socket?.messages?.length ?? 0;
     case 'checks':
       return checks.filter(isOn).length;
     case 'captures':
       return captures.filter(isOn).length;
     case 'scripts':
-      return scriptTextsOf(scripts).length;
+      return scriptTextsOf(request.socket ? { before: scripts?.before } : scripts).length;
     case 'examples':
       return examples.length;
     case 'docs':
@@ -105,7 +137,7 @@ interface SectionTabsProps {
 function SectionTabs({ section, onChoose, item, problems }: SectionTabsProps) {
   return (
     <Tabs value={section} onChange={value => isSection(value) && onChoose(value)}>
-      {SECTIONS.map(({ id, label }) => {
+      {sectionsOf(item.request).map(({ id, label }) => {
         const count = countIn(id, item);
         const hasProblem = problems.some(problem => sectionOf(problem) === id);
         return (
@@ -132,19 +164,21 @@ function SectionTabs({ section, onChoose, item, problems }: SectionTabsProps) {
 interface PreviewLinesProps {
   preview: Extract<HttpPreview, { ok: true }>;
   hasTemplate: boolean;
+  isSocket: boolean;
 }
 
 /** Under the URL: what it becomes, and which captured values the request uses. */
-function PreviewLines({ preview: { url, captured }, hasTemplate }: PreviewLinesProps) {
+function PreviewLines({ preview: { url, captured }, hasTemplate, isSocket }: PreviewLinesProps) {
+  const shownUrl = isSocket ? socketUrl(url) : url;
   return (
     <>
       {hasTemplate && (
         <p
           className="text-text-muted truncate px-1.5 font-mono text-xs"
-          title={url}
+          title={shownUrl}
           data-testid="http-request-preview"
         >
-          {url}
+          {shownUrl}
         </p>
       )}
       {captured.length > 0 && (
@@ -157,72 +191,77 @@ function PreviewLines({ preview: { url, captured }, hasTemplate }: PreviewLinesP
   );
 }
 
-interface RequestEditorProps extends RequestRef {
-  collection: HttpCollection;
-  item: HttpRequestItem;
-}
-
-function RequestEditor({ collectionId, requestId, collection, item }: RequestEditorProps) {
-  const requestRef = { collectionId, requestId };
-  const { running, ended } = useRequestSend(requestRef);
-  const { environmentId } = useCollectionView(collectionId);
-  const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
-  const captured = useCaptured(environmentId);
-  const preview = usePreview(collection, requestId, environmentId, captured);
-  const [section, setSection] = useState<SectionId>(item.request.body ? 'body' : 'params');
-  const [unsavedUrl, setUnsavedUrl] = useState<UnsavedUrl>();
-  const bodyDrafts = useRef<BodyDrafts>({});
-  const hintOf = useMemo(
-    () => variableHints(environment, collection.variables, captured),
-    [environment, collection.variables, captured]
-  );
-  const problems = preview?.ok === false ? preview.problems : NO_PROBLEMS;
-  const { request } = item;
-  const isUntouched = request.url === '' && ended?.result.kind !== 'problems';
-
-  const change = (patch: Partial<HttpRequestTemplate>) =>
+/** The changes a user makes to a request. */
+function useRequestEdits({ collectionId, requestId }: RequestRef, socket: HttpSocket | undefined) {
+  /** What it had as a WebSocket, for when it is one again. */
+  const socketDraft = useRef<HttpSocket>({});
+  const change = (patch: Partial<HttpRequestTemplate>) => {
+    if (socket && 'socket' in patch) socketDraft.current = socket;
     editCollection(collectionId, current =>
-      editRequest(current, requestId, before => ({ ...before, ...patch }))
+      editRequest(current, requestId, before => ({
+        ...before,
+        ...withSocketOfUrl(patch, before)
+      }))
+    );
+  };
+  const editSocket = (edit: (socket: HttpSocket) => HttpSocket) =>
+    editCollection(collectionId, current =>
+      editRequest(current, requestId, before => ({ ...before, socket: edit(before.socket ?? {}) }))
     );
   const changeItem = (patch: Pick<HttpRequestItem, 'checks'> | Pick<HttpRequestItem, 'captures'>) =>
     editCollection(collectionId, current =>
       editRequestItem(current, requestId, before => ({ ...before, ...patch }))
     );
-  const send = async (options?: SendOptions) => {
-    if (unsavedUrl) {
-      setUnsavedUrl(explained(unsavedUrl));
-      return;
-    }
-    const before = lastResult(requestRef);
-    await sendRequest(requestRef, options);
-    const result = lastResult(requestRef);
-    if (result === before || result?.kind !== 'problems') return;
-    const place = sectionOf(result.problems[0]);
-    if (place !== 'url') setSection(place);
-  };
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented)
-      return;
-    event.preventDefault();
-    void send();
-  };
+  const chooseSocket = () => change({ socket: socketDraft.current });
+  return { change, chooseSocket, editSocket, changeItem };
+}
 
-  const sectionProblems = problemsIn(problems, section);
+interface SectionViewProps {
+  section: SectionId;
+  collectionId: string;
+  collection: HttpCollection;
+  item: HttpRequestItem;
+  environmentId: string | undefined;
+  environment: HttpEnvironmentSummary | undefined;
+  captured: ReturnType<typeof useCaptured>;
+  /** The open connection. */
+  live: HttpLiveChange | undefined;
+  hintOf: VariableHint;
+  /** Those of this section. */
+  problems: ReturnType<typeof problemsIn>;
+  edits: ReturnType<typeof useRequestEdits>;
+  bodyDrafts: RefObject<BodyDrafts>;
+  onSend: () => void;
+}
+
+function SectionView({
+  section,
+  collectionId,
+  collection,
+  item,
+  environmentId,
+  environment,
+  captured,
+  live,
+  hintOf,
+  problems,
+  edits,
+  bodyDrafts,
+  onSend
+}: SectionViewProps) {
+  const { request, id: requestId } = item;
+  const { socket } = request;
+  const { change, changeItem, editSocket } = edits;
   const views: Record<SectionId, () => ReactNode> = {
     params: () => (
-      <ParamsSection
-        request={request}
-        onChange={change}
-        hintOf={hintOf}
-        problems={sectionProblems}
-      />
+      <ParamsSection request={request} onChange={change} hintOf={hintOf} problems={problems} />
     ),
     headers: () => (
       <HeadersSection
-        requestRef={requestRef}
+        requestRef={{ collectionId, requestId }}
         headers={request.headers}
         hintOf={hintOf}
-        problems={sectionProblems}
+        problems={problems}
       />
     ),
     body: () => (
@@ -240,8 +279,17 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           )
         }
         hintOf={hintOf}
-        problems={sectionProblems}
-        onSend={() => void send()}
+        problems={problems}
+        onSend={onSend}
+      />
+    ),
+    messages: () => (
+      <MessagesSection
+        socket={socket ?? {}}
+        onEdit={editSocket}
+        live={live}
+        hintOf={hintOf}
+        onConnect={onSend}
       />
     ),
     'sign-in': () => (
@@ -249,7 +297,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
         place={{ collectionId, itemId: requestId }}
         collection={collection}
         environmentId={environmentId}
-        problem={sectionProblems.get(undefined)}
+        problem={problems.get(undefined)}
       />
     ),
     checks: () => (
@@ -272,15 +320,28 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
       <ScriptsSection
         requestId={requestId}
         scripts={item.scripts}
+        isSocket={socket !== undefined}
         onChange={(phase, text) =>
           editCollection(collectionId, now => editScript(now, requestId, phase, text))
         }
-        onSend={() => void send()}
+        onSend={onSend}
       />
     ),
-    examples: () => <ExamplesSection requestRef={requestRef} examples={item.examples ?? []} />,
+    examples: () => (
+      <ExamplesSection requestRef={{ collectionId, requestId }} examples={item.examples ?? []} />
+    ),
     settings: () => (
-      <SettingsSection settings={request.settings} onChange={settings => change({ settings })} />
+      <SettingsSection
+        settings={request.settings}
+        onChange={settings => change({ settings })}
+        protocols={
+          socket && {
+            value: socket.protocols ?? [],
+            onChange: protocols => editSocket(now => ({ ...now, protocols })),
+            problem: problems.get(undefined)
+          }
+        }
+      />
     ),
     docs: () => (
       <DocsSection
@@ -289,6 +350,57 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
       />
     )
   };
+  return views[section]();
+}
+
+interface RequestEditorProps extends RequestRef {
+  collection: HttpCollection;
+  item: HttpRequestItem;
+}
+
+function RequestEditor({ collectionId, requestId, collection, item }: RequestEditorProps) {
+  const requestRef = { collectionId, requestId };
+  const { running, ended } = useRequestSend(requestRef);
+  const { environmentId } = useCollectionView(collectionId);
+  const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
+  const captured = useCaptured(environmentId);
+  const preview = usePreview(collection, requestId, environmentId, captured);
+  const [chosenSection, setSection] = useState<SectionId>(() => firstSection(item.request));
+  const [unsavedUrl, setUnsavedUrl] = useState<UnsavedUrl>();
+  const bodyDrafts = useRef<BodyDrafts>({});
+  const hintOf = useMemo(
+    () => variableHints(environment, collection.variables, captured),
+    [environment, collection.variables, captured]
+  );
+  const problems = preview?.ok === false ? preview.problems : NO_PROBLEMS;
+  const { request } = item;
+  const { socket } = request;
+  const section = sectionsOf(request).some(({ id }) => id === chosenSection)
+    ? chosenSection
+    : firstSection(request);
+  const live = running?.live;
+  const edits = useRequestEdits(requestRef, socket);
+  const isUntouched = request.url === '' && ended?.result.kind !== 'problems';
+
+  const send = async (options?: SendOptions) => {
+    if (unsavedUrl) {
+      setUnsavedUrl(explained(unsavedUrl));
+      return;
+    }
+    const before = lastResult(requestRef);
+    await sendRequest(requestRef, options);
+    const result = lastResult(requestRef);
+    if (result === before || result?.kind !== 'problems') return;
+    const place = sectionOf(result.problems[0]);
+    if (place !== 'url') setSection(place);
+  };
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented)
+      return;
+    event.preventDefault();
+    void send();
+  };
+
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -310,16 +422,25 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           requestRef={requestRef}
           request={request}
           environment={environment}
-          onChange={change}
+          onChange={edits.change}
+          onChooseSocket={edits.chooseSocket}
           unsavedUrl={unsavedUrl}
           onUnsavedUrlChange={setUnsavedUrl}
           hintOf={hintOf}
           problem={isUntouched ? undefined : problemsIn(problems, 'url').get(undefined)}
           isRunning={running !== undefined}
+          stopLabel={live && (live.kind === 'socket' ? 'Disconnect' : 'Stop')}
+          onStop={() => stopLive(requestRef)}
           onSend={() => void send()}
           onCancel={() => cancelSend(requestRef)}
         />
-        {preview?.ok && <PreviewLines preview={preview} hasTemplate={request.url.includes('{{')} />}
+        {preview?.ok && (
+          <PreviewLines
+            preview={preview}
+            hasTemplate={request.url.includes('{{')}
+            isSocket={request.socket !== undefined}
+          />
+        )}
       </div>
       <SplitView
         label="Resize the request and its reply"
@@ -337,7 +458,21 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
               className="@container flex min-h-0 flex-1 flex-col overflow-auto p-3"
               data-testid={`http-section-${section}`}
             >
-              {views[section]()}
+              <SectionView
+                section={section}
+                collectionId={collectionId}
+                collection={collection}
+                item={item}
+                environmentId={environmentId}
+                environment={environment}
+                captured={captured}
+                live={live}
+                hintOf={hintOf}
+                problems={problemsIn(problems, section)}
+                edits={edits}
+                bodyDrafts={bodyDrafts}
+                onSend={() => void send()}
+              />
             </div>
           </>
         }
@@ -352,6 +487,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
             )}
             <ResponsePane
               requestRef={requestRef}
+              isSocket={socket !== undefined}
               onSend={() => void send()}
               onDownload={() => void send({ isDownload: true })}
             />

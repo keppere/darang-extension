@@ -32,7 +32,7 @@ export function environmentToConfirm({
   const environment = environmentId === undefined ? undefined : listed(environmentId);
   return isProduction(environment) &&
     environment?.asksBeforeChanges &&
-    canChangeData(request.method)
+    (request.socket !== undefined || canChangeData(request.method))
     ? environment
     : undefined;
 }
@@ -42,6 +42,14 @@ export function confirmChange(
   { name }: HttpEnvironmentSummary,
   { request }: Sending
 ): Promise<boolean> {
+  if (request.socket) {
+    return hostDialogs.confirm({
+      title: `Connect to ${name}?`,
+      message: `${name} is a production environment, and each message you send can change data there. You are asked once, when you connect.\n\n${shownUrl(request)}`,
+      confirmText: 'Connect',
+      isDangerous: true
+    });
+  }
   return hostDialogs.confirm({
     title: `Send to ${name}?`,
     message: `${name} is a production environment, and this request can change data there.\n\n${request.method.trim()} ${shownUrl(request)}`,

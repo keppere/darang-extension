@@ -335,6 +335,7 @@ function buildItemTree(items: readonly HttpItem[], notes: ExportNote[]): unknown
   let unsupportedSkipped = 0;
   let foldersFlattened = 0;
   let requestsWithChecks = 0;
+  let sockets = 0;
 
   for (const item of items) {
     if (item.kind === 'unsupported') {
@@ -362,6 +363,10 @@ function buildItemTree(items: readonly HttpItem[], notes: ExportNote[]): unknown
       continue;
     }
 
+    if (item.request.socket) {
+      sockets++;
+      continue;
+    }
     const { checks = [], captures = [], scripts } = item;
     if (checks.length + captures.length + scriptTextsOf(scripts).length > 0) requestsWithChecks++;
     const reqNode = exportRequestItem(item);
@@ -376,6 +381,7 @@ function buildItemTree(items: readonly HttpItem[], notes: ExportNote[]): unknown
   if (foldersFlattened > 0) {
     notes.push({ kind: 'folders-flattened', count: foldersFlattened });
   }
+  if (sockets > 0) notes.push({ kind: 'sockets-omitted', count: sockets });
   if (requestsWithChecks > 0) notes.push({ kind: 'checks-omitted', count: requestsWithChecks });
   return rootItems;
 }

@@ -66,6 +66,7 @@ export type ExportNote =
   | { kind: 'unsupported-items-skipped'; count: number }
   | { kind: 'folders-flattened'; count: number }
   | { kind: 'checks-omitted'; count: number }
+  | { kind: 'sockets-omitted'; count: number }
   /** The command takes them to an address the environment does not list. */
   | { kind: 'secrets-to-other-origin'; origin: string; names: readonly string[] };
 
@@ -214,6 +215,8 @@ export function exportNoteText(note: ExportNote): string {
       return `Flattened ${plural(note.count, 'deeply nested folder', 'deeply nested folders')} at the maximum nesting depth.`;
     case 'checks-omitted':
       return `Left out the checks, captured values and scripts of ${plural(note.count, 'request', 'requests')}, which this format has no place for.`;
+    case 'sockets-omitted':
+      return `Left out ${plural(note.count, 'WebSocket request', 'WebSocket requests')}, which this format has no place for.`;
     case 'secrets-to-other-origin':
       return `Check the address before you run it: ${note.origin} is not an address of this environment, and the command sends ${note.names.join(', ')} there.`;
     default:

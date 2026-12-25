@@ -50,7 +50,9 @@ export function fillProblemText(problem: FillProblem): string {
     case 'unsupported-body':
       return 'This version of Darang cannot send this kind of body.';
     case 'unsupported-scheme':
-      return 'The URL must start with http:// or https://.';
+      return 'The URL must start with http:// or https://, or with ws:// or wss:// for a WebSocket.';
+    case 'invalid-protocol':
+      return 'A protocol of a WebSocket is one word, without spaces or commas. Check them under Settings.';
     case 'credentials-in-url':
       return 'Leave the user name and password out of the URL. Use a sign-in with a secret instead.';
     case 'invalid-host-value':

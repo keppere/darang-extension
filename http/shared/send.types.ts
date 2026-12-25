@@ -37,7 +37,7 @@ export interface HttpSendRequest {
 }
 
 export type RequestProblem = FillProblem & {
-  place: 'method' | 'url' | 'header' | 'body' | 'sign-in' | 'environment';
+  place: 'method' | 'url' | 'header' | 'body' | 'sign-in' | 'environment' | 'settings';
 };
 
 /** A question that must be answered before anything more is sent. */

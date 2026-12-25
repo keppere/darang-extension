@@ -1,3 +1,4 @@
+import { NO_SOCKET_COMMAND } from '@ext/http/shared/socketRequest';
 import type { HttpAuth, HttpBody, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { isHeaderValue } from '@ext/http/shared/headers';
 import type { ExportNote } from '@ext/http/shared/transfer/importResult';
@@ -159,6 +160,7 @@ function prepareBody(
 
 /** Validates and converts an HTTP request template into a neutral shape shared by all generators. */
 export function prepareCodeRequest(request: HttpRequestTemplate): PreparedCode {
+  if (request.socket) return { ok: false, message: NO_SOCKET_COMMAND };
   const schemeError = checkUrlScheme(request.url);
   if (schemeError) return { ok: false, message: schemeError };
 

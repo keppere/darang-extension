@@ -282,7 +282,9 @@ export function historyTemplate(request: HttpRequestTemplate): HistoryTemplate {
     params: request.params.map(param => literals.field(param)),
     headers: request.headers.map(header => literals.header(header)),
     body: request.body && literals.body(request.body),
-    auth: request.auth && literals.auth(request.auth)
+    auth: request.auth && literals.auth(request.auth),
+    // The messages it could send say nothing of what was sent, and can hold credentials.
+    ...(request.socket ? { socket: { ...request.socket, messages: undefined } } : {})
   };
   const { body } = template;
   const isBodyLeftOut =

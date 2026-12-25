@@ -1,3 +1,4 @@
+import { methodLabelOf } from '@ext/http/shared/socketRequest';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { Button, Checkbox, Input, VirtualTree } from '@host/renderer/ui';
@@ -130,7 +131,7 @@ export function RunSetup({ tab, collection, isVisible, onStarted }: RunSetupProp
                   dispatch({ type: 'include', ids: [item.id], isIncluded: event.target.checked })
                 }
               />
-              <MethodLabel method={item.request.method} />
+              <MethodLabel method={methodLabelOf(item.request)} />
               <span className="text-text-primary truncate">{item.name}</span>
               <span className="text-text-muted min-w-0 truncate">{path.join(' / ')}</span>
             </div>

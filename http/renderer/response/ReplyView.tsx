@@ -5,6 +5,7 @@ import { redirectStopText } from '@ext/http/shared/redirectStopText';
 import { totalTimeOf, type HttpReply } from '@ext/http/shared/send.types';
 import { SaveExampleButton } from '../request/examples/SaveExampleButton';
 import type { RequestRef } from '../request/sends.store';
+import { LiveLogView } from '../live/LiveLogView';
 import { BodyPanel } from './body/BodyPanel';
 import { ChecksPanel } from './ChecksPanel';
 import { checksLabelOf } from './checksLabel';
@@ -16,7 +17,7 @@ import { scriptsLabelOf } from './scriptsLabel';
 import { ScriptsPanel } from './ScriptsPanel';
 import { bodyProblemText, certificateProblemText, formatDuration, statusColor } from './replyTexts';
 
-type Panel = 'body' | 'checks' | 'scripts' | 'headers' | 'cookies' | 'details';
+type Panel = 'messages' | 'body' | 'checks' | 'scripts' | 'headers' | 'cookies' | 'details';
 
 interface ReplyViewProps {
   reply: HttpReply;
@@ -25,14 +26,18 @@ interface ReplyViewProps {
 }
 
 export function ReplyView({ reply, environmentId, requestRef }: ReplyViewProps) {
-  const [chosen, setPanel] = useState<Panel>('body');
+  const { live } = reply;
+  const first = live ? 'messages' : 'body';
+  const [chosen, setPanel] = useState<Panel>(first);
   const checksLabel = checksLabelOf(reply);
   const { scripts = [] } = reply;
   const scriptsLabel = scriptsLabelOf(scripts);
   const isGone =
+    (chosen === 'messages' && !live) ||
+    (chosen === 'body' && live?.kind === 'socket') ||
     (chosen === 'checks' && checksLabel === undefined) ||
     (chosen === 'scripts' && scriptsLabel === undefined);
-  const panel = isGone ? 'body' : chosen;
+  const panel = isGone ? first : chosen;
   const {
     replyId,
     status,
@@ -53,7 +58,15 @@ export function ReplyView({ reply, environmentId, requestRef }: ReplyViewProps) 
           value={panel}
           onChange={setPanel}
           options={[
-            { value: 'body', label: 'Body' },
+            ...(live
+              ? [
+                  {
+                    value: 'messages' as const,
+                    label: live.kind === 'socket' ? 'Messages' : 'Events'
+                  }
+                ]
+              : []),
+            ...(live?.kind === 'socket' ? [] : [{ value: 'body' as const, label: 'Body' }]),
             ...(checksLabel === undefined
               ? []
               : [{ value: 'checks' as const, label: checksLabel }]),
@@ -75,7 +88,7 @@ export function ReplyView({ reply, environmentId, requestRef }: ReplyViewProps) 
           <span className="text-text-secondary" title="Size of the body">
             {formatBytesKB(body.size)}
           </span>
-          <SaveExampleButton requestRef={requestRef} reply={reply} />
+          {live?.kind !== 'socket' && <SaveExampleButton requestRef={requestRef} reply={reply} />}
         </div>
       </div>
       {tls?.problem !== undefined && <Notice>{certificateProblemText(tls.problem)}</Notice>}
@@ -86,7 +99,19 @@ export function ReplyView({ reply, environmentId, requestRef }: ReplyViewProps) 
           Sign-in.
         </Notice>
       )}
-      {body.problem && <Notice>{bodyProblemText(body.problem)}</Notice>}
+      {body.problem && (
+        <Notice>
+          {live?.kind === 'socket' && body.problem.kind === 'incomplete'
+            ? body.problem.message
+            : bodyProblemText(body.problem)}
+        </Notice>
+      )}
+      {live?.retryMs !== undefined && (
+        <Notice>
+          The server asks to wait {formatDuration(live.retryMs)} before connecting again.
+        </Notice>
+      )}
+      {panel === 'messages' && live && <LiveLogView key={live.liveId} liveId={live.liveId} />}
       {panel === 'body' && <BodyPanel reply={reply} />}
       {panel === 'checks' && <ChecksPanel checks={reply.checks} captured={reply.captured} />}
       {panel === 'scripts' && <ScriptsPanel scripts={scripts} />}

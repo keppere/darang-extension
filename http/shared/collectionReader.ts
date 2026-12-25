@@ -6,7 +6,8 @@ import type {
   HttpItem,
   HttpPart,
   HttpRequestSettings,
-  HttpRequestTemplate
+  HttpRequestTemplate,
+  HttpSocket
 } from './collection.types';
 import { assignIds, readFields, readOptionalText, readRecords, readText } from './fieldReader';
 import { readCaptures, readChecks, readExamples, readScripts } from './replyEntries';
@@ -186,6 +187,29 @@ function readSettings(value: unknown): HttpRequestSettings | undefined {
   };
 }
 
+/** Damaged messages and protocols go, the rest stays. */
+function readSocket(value: unknown): HttpSocket | undefined {
+  if (!isRecord(value)) return undefined;
+  const { protocols, messages } = value;
+  const records = readRecords(messages);
+  const ids = assignIds(records, 'message');
+  return {
+    ...value,
+    protocols: Array.isArray(protocols)
+      ? protocols.filter(protocol => typeof protocol === 'string')
+      : undefined,
+    messages:
+      messages === undefined
+        ? undefined
+        : records.map((record, index) => ({
+            ...record,
+            id: ids[index],
+            name: readText(record.name),
+            text: readText(record.text)
+          }))
+  };
+}
+
 function readRequest(value: unknown): HttpRequestTemplate {
   const record = isRecord(value) ? value : {};
   return {
@@ -196,7 +220,9 @@ function readRequest(value: unknown): HttpRequestTemplate {
     headers: readFields(record.headers),
     body: readBody(record.body),
     auth: readAuth(record.auth),
-    settings: readSettings(record.settings)
+    settings: readSettings(record.settings),
+    // Left out where it is absent, as for checks.
+    ...(record.socket === undefined ? {} : { socket: readSocket(record.socket) })
   };
 }
 

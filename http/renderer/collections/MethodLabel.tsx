@@ -3,7 +3,8 @@ const METHOD_COLORS: Record<string, string> = {
   POST: 'text-status-warning',
   PUT: 'text-status-running',
   PATCH: 'text-ai',
-  DELETE: 'text-status-error'
+  DELETE: 'text-status-error',
+  WS: 'text-ai'
 };
 
 /** The colour goes with the word, never instead of it. */

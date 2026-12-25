@@ -1,6 +1,7 @@
 import type { HttpEnvironmentChange, NewSecrets, ProjectLink } from '../shared/environmentSummary';
 import type { HttpRowsRequest } from '../shared/blocks/rows.types';
 import type { FolderPlanRequest } from '../shared/folder/folder.types';
+import type { HttpLiveMessage } from '../shared/live.types';
 import type { HttpHistoryFilter } from '../shared/history.types';
 import type {
   HttpAnswer,
@@ -47,6 +48,12 @@ export const httpApi = {
   answer: (answer: HttpAnswer) => extensionInvoke('http:answer', answer),
   /** Of a send or a sign-in. */
   cancel: (sendId: string) => extensionInvoke('http:cancel', { sendId }),
+  /** The log of a live connection, from an entry on. */
+  readLive: (liveId: string, from: number) => extensionInvoke('http:live-read', { liveId, from }),
+  readLiveText: (liveId: string, entryId: number) =>
+    extensionInvoke('http:live-text', { liveId, entryId }),
+  sendLive: (message: HttpLiveMessage) => extensionInvoke('http:live-send', message),
+  stopLive: (liveId: string) => extensionInvoke('http:live-stop', { liveId }),
   openBodyView: (replyId: string, view: HttpBodyView) =>
     extensionInvoke('http:open-body-view', { replyId, view }),
   /** Of the first list without a `path`. */

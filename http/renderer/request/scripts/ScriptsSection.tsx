@@ -88,12 +88,20 @@ function ScriptEditor({ phase, text, onEdit, onSend }: ScriptEditorProps) {
 export interface ScriptsSectionProps {
   requestId: string;
   scripts: HttpScripts | undefined;
+  /** A WebSocket has no reply to run one after. */
+  isSocket: boolean;
   onChange: (phase: ScriptPhase, text: string) => void;
   onSend: () => void;
 }
 
 /** The code of a request. What is typed here may run on this device without a question. */
-export function ScriptsSection({ requestId, scripts, onChange, onSend }: ScriptsSectionProps) {
+export function ScriptsSection({
+  requestId,
+  scripts,
+  isSocket,
+  onChange,
+  onSend
+}: ScriptsSectionProps) {
   const editorOf = (phase: ScriptPhase) => {
     const text = scripts?.[phase]?.text ?? '';
     return (
@@ -111,7 +119,7 @@ export function ScriptsSection({ requestId, scripts, onChange, onSend }: Scripts
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       {editorOf('before')}
-      {editorOf('after')}
+      {!isSocket && editorOf('after')}
     </div>
   );
 }

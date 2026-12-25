@@ -1,3 +1,4 @@
+import { NO_SOCKET_COMMAND } from '@ext/http/shared/socketRequest';
 import type { HttpBody, HttpField, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { fillProblemText } from '@ext/http/shared/fillProblemText';
 import { secretNamesIn } from '@ext/http/shared/markedText';
@@ -49,6 +50,7 @@ export function writeCurlWithValues(
   scope: VariableScope,
   allowedOrigins: ReadonlySet<string> = new Set()
 ): CurlExportResult {
+  if (template.socket) return { ok: false, message: NO_SOCKET_COMMAND };
   const notes: ExportNote[] = [];
   let request = template;
   const auth = template.auth?.kind;

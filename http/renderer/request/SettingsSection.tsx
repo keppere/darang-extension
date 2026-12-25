@@ -1,16 +1,34 @@
 import type { HttpRequestSettings } from '@ext/http/shared/collection.types';
+import { protocolsOf } from '../live/messageEdits';
 import { Input, Toggle } from '@host/renderer/ui';
 
 export interface SettingsSectionProps {
   settings: HttpRequestSettings | undefined;
   onChange: (settings: HttpRequestSettings) => void;
+  /** Of a WebSocket. */
+  protocols?: {
+    value: readonly string[];
+    onChange: (protocols: string[] | undefined) => void;
+    problem: string | undefined;
+  };
 }
 
-export function SettingsSection({ settings, onChange }: SettingsSectionProps) {
+export function SettingsSection({ settings, onChange, protocols }: SettingsSectionProps) {
   return (
     <div className="flex max-w-sm flex-col gap-3">
+      {protocols && (
+        <Input
+          label="Protocols, separated by commas"
+          size="sm"
+          className="font-mono"
+          placeholder="None"
+          defaultValue={protocols.value.join(', ')}
+          error={protocols.problem}
+          onBlur={event => protocols.onChange(protocolsOf(event.target.value))}
+        />
+      )}
       <Input
-        label="Give up after (seconds)"
+        label={protocols ? 'Give up connecting after (seconds)' : 'Give up after (seconds)'}
         size="sm"
         type="number"
         min={0}

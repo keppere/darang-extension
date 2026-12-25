@@ -100,7 +100,7 @@ async function show(outcome: HttpSendOutcome, environmentId?: string) {
   api.send.mockResolvedValueOnce(outcome);
   render(
     <StrictMode>
-      <ResponsePane requestRef={REF} onSend={onSend} onDownload={onDownload} />
+      <ResponsePane requestRef={REF} isSocket={false} onSend={onSend} onDownload={onDownload} />
     </StrictMode>
   );
   await act(() => startSend(REF, { ...request, environmentId }));
@@ -137,7 +137,7 @@ describe('the response pane', () => {
   it('says what to do before anything was sent', () => {
     render(
       <StrictMode>
-        <ResponsePane requestRef={REF} onSend={onSend} onDownload={onDownload} />
+        <ResponsePane requestRef={REF} isSocket={false} onSend={onSend} onDownload={onDownload} />
       </StrictMode>
     );
     expect(screen.getByText('Send the request to see its reply here.')).toBeDefined();
@@ -396,7 +396,9 @@ describe('the response pane', () => {
   });
 
   it('leaves a download to the request it belongs to', () => {
-    render(<ResponsePane requestRef={REF} onSend={onSend} onDownload={onDownload} />);
+    render(
+      <ResponsePane requestRef={REF} isSocket={false} onSend={onSend} onDownload={onDownload} />
+    );
     press('Send and download');
     expect(onDownload).toHaveBeenCalledOnce();
     expect(api.send).not.toHaveBeenCalled();

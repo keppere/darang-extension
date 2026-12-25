@@ -7,6 +7,7 @@ import type { Logger } from '@shared/utils/logger';
 import type { HttpRequestTemplate } from '../shared/collection.types';
 import { historyTemplate, historyUrl } from '../shared/historyTemplate';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from '../shared/history.types';
+import { SOCKET_LABEL, socketUrl } from '../shared/socketRequest';
 import { totalTimeOf, type HttpSendRequest } from '../shared/send.types';
 import type { FinalOutcome } from './exchange';
 
@@ -80,8 +81,8 @@ function insert(
       name,
       template: JSON.stringify(template),
       isBodyLeftOut: isBodyLeftOut ? 1 : 0,
-      method: hops[0].method,
-      url: historyUrl(last.url, request, hidden),
+      method: request.socket ? SOCKET_LABEL : hops[0].method,
+      url: historyUrl(request.socket ? socketUrl(last.url) : last.url, request, hidden),
       status: outcome.kind === 'reply' ? outcome.reply.status : null,
       durationMs: Math.round(totalTimeOf(hops)),
       size: outcome.kind === 'reply' ? outcome.reply.body.size : null

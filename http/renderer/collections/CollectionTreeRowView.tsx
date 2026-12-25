@@ -1,3 +1,4 @@
+import { methodLabelOf } from '@ext/http/shared/socketRequest';
 import type { DragEvent, MouseEvent } from 'react';
 import { ChevronDown, ChevronRight, CircleHelp, Folder, FolderOpen } from 'lucide-react';
 import type { CollectionTreeRow } from '@ext/http/shared/collectionTree';
@@ -71,7 +72,7 @@ export function CollectionTreeRowView({
           aria-hidden="true"
         />
       )}
-      {item.kind === 'request' && <MethodLabel method={item.request.method} />}
+      {item.kind === 'request' && <MethodLabel method={methodLabelOf(item.request)} />}
       {item.kind === 'folder' && (
         <FolderShape size={13} className="text-text-secondary shrink-0" aria-hidden="true" />
       )}

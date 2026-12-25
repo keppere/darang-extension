@@ -1,3 +1,4 @@
+import { methodLabelOf } from '@ext/http/shared/socketRequest';
 import { create } from 'zustand';
 import type { CloudDocument } from '@shared/types/document.types';
 import { yieldToEventLoop } from '@shared/utils/async';
@@ -40,7 +41,8 @@ function requestsOf({ id, content }: IndexedDocument): IndexedRequest[] {
   if (!parsed?.ok) return [];
   return parsed.collection.items.flatMap(item => {
     if (item.kind !== 'request') return [];
-    const { method, url } = item.request;
+    const { url } = item.request;
+    const method = methodLabelOf(item.request);
     const text = `${item.name} ${method} ${url}`.toLowerCase();
     return [{ collectionId: id, requestId: item.id, name: item.name, method, url, text }];
   });

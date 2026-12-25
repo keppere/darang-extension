@@ -1,3 +1,4 @@
+import { methodLabelOf } from '@ext/http/shared/socketRequest';
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Send, Settings2, Square } from 'lucide-react';
 import { useCloudDocuments, useCloudHasLoaded } from '@host/renderer/cloudDocuments';
@@ -105,7 +106,7 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
       <div className="flex min-h-10 flex-wrap items-center gap-2 px-3 py-1.5 text-xs">
         {saved.kind === 'found' ? (
           <>
-            <MethodLabel method={saved.item.request.method} />
+            <MethodLabel method={methodLabelOf(saved.item.request)} />
             <span className="text-text-primary min-w-0 truncate font-semibold">
               {saved.item.name}
             </span>

@@ -1,3 +1,4 @@
+import { methodLabelOf } from './socketRequest';
 import type { HttpCollection, HttpItem } from './collection.types';
 import { itemsByParent, type MoveTarget } from './collectionEdits';
 
@@ -11,7 +12,9 @@ export interface CollectionTreeRow {
 /** The method, URL and name are what a request is searched by. */
 function matches(item: HttpItem, words: readonly string[]): boolean {
   const text = (
-    item.kind === 'request' ? [item.name, item.request.method, item.request.url] : [item.name]
+    item.kind === 'request'
+      ? [item.name, methodLabelOf(item.request), item.request.url]
+      : [item.name]
   )
     .join('\n')
     .toLowerCase();

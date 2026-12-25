@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { FileDown } from 'lucide-react';
 import { Button } from '@host/renderer/ui';
 import { useRequestSend, type RequestRef, type RequestSend } from '../request/sends.store';
+import { LiveLogView } from '../live/LiveLogView';
 import { Failure, Problems, ScriptsNotAllowed } from './NoReply';
 import { ReplyView } from './ReplyView';
 import { formatDuration } from './replyTexts';
 
 const TICK_MS = 100;
+const LIVE_TEXTS = { socket: 'Connected', stream: 'Receiving events' } as const;
 
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
@@ -42,13 +44,14 @@ function Ended({ requestRef, onSend, ended: { result, environmentId } }: EndedPr
 
 interface ResponsePaneProps {
   requestRef: RequestRef;
+  isSocket: boolean;
   onSend: () => void;
   /** Sends the request, and writes the reply to a file. */
   onDownload: () => void;
 }
 
 /** What the last send of a request brought. It stays, dimmed, while the next one runs. */
-export function ResponsePane({ requestRef, onSend, onDownload }: ResponsePaneProps) {
+export function ResponsePane({ requestRef, isSocket, onSend, onDownload }: ResponsePaneProps) {
   const { running, ended } = useRequestSend(requestRef);
   return (
     <section
@@ -61,10 +64,17 @@ export function ResponsePane({ requestRef, onSend, onDownload }: ResponsePanePro
         <h2 className="text-text-secondary font-semibold">Reply</h2>
         {running ? (
           <span role="status" className="text-text-secondary" data-testid="http-response-sending">
-            {running.ask ? 'Waiting for your answer' : 'Sending…'}{' '}
+            {running.ask
+              ? 'Waiting for your answer'
+              : running.live
+                ? LIVE_TEXTS[running.live.kind]
+                : isSocket
+                  ? 'Connecting…'
+                  : 'Sending…'}{' '}
+            {running.live?.protocol !== undefined && `with ${running.live.protocol} `}
             <Elapsed since={running.startedAt} />
           </span>
-        ) : (
+        ) : isSocket ? null : (
           <Button
             variant="ghost"
             size="sm"
@@ -77,7 +87,13 @@ export function ResponsePane({ requestRef, onSend, onDownload }: ResponsePanePro
           </Button>
         )}
       </div>
-      {ended ? (
+      {running?.live ? (
+        <LiveLogView
+          key={running.live.liveId}
+          liveId={running.live.liveId}
+          nextId={running.live.nextId}
+        />
+      ) : ended ? (
         <div
           className={`flex min-h-0 flex-1 flex-col ${running ? 'opacity-50' : ''}`}
           data-testid="http-response-last"
@@ -87,7 +103,9 @@ export function ResponsePane({ requestRef, onSend, onDownload }: ResponsePanePro
       ) : (
         !running && (
           <p className="text-text-muted p-6 text-center text-xs">
-            Send the request to see its reply here.
+            {isSocket
+              ? 'Connect to see the messages here.'
+              : 'Send the request to see its reply here.'}
           </p>
         )
       )}
