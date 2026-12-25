@@ -1,7 +1,7 @@
 # extensions/http/ — the HTTP client
 
-A connection kind, `http`: an environment (base URL, variables, secrets), and an engine that sends requests. The rules for collections
-and requests are in `shared/`; the collection document and its editor come next.
+A connection kind, `http`: an environment (base URL, variables, secrets), and an engine that sends requests. And a document kind,
+`http-collection`: folders and requests, synced as text like any document. The request editor and sending from it come next.
 
 ## Layout
 
@@ -12,6 +12,11 @@ and requests are in `shared/`; the collection document and its editor come next.
 - `main/http.worker.ts` is that process, `main/engine/` what it does: `engine.ts` (commands, one `ActiveSend` each), `sendRequest.ts`
   (redirects and questions), `hop.ts` (one request on `node:http`), `replyBody.ts`, `decodeBody.ts`, `bodyStore.ts` and `maskedPart.ts`
   (the body: decoded, kept as a file, read in masked parts).
+- `shared/index.ts` is the document kind and its sync policy, `shared/collectionEdits.ts` every edit of a collection (pure),
+  `shared/collectionTree.ts` the rows of its tree and where a drop goes.
+- `renderer/collections/` is the collection in the window: `collections.store.ts` (the open ones, by document id), `collectionSync.ts`
+  (loads and follows the stored documents), `collectionAutosave.ts`, `collectionTabs.ts`, `collectionViews.store.ts` (this device's
+  choices) and the tree. `renderer/request/RequestPane.tsx` is one request, in the collection's tab or its own.
 - `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
 
 ## Rules
@@ -32,4 +37,10 @@ and requests are in `shared/`; the collection document and its editor come next.
   queue. Bodies are private files under `<userData>/http-replies/`, unmasked, and go with the process that made them.
 - Tests drive the engine against servers on this machine (`main/engine/testing/`); `e2e/http-environment.spec.ts` in the host does it
   through the packaged extension.
+- **A collection has one copy in the window, whatever tabs show it.** Tabs change it with `editCollection` and an edit from
+  `shared/collectionEdits.ts`, which spreads what it copies: fields and items this version does not know survive every edit.
+- A save sends the text the edits were made on (`baseText`), and main merges it with what is stored now. While edits are unsaved, a
+  change from elsewhere is not loaded over them. A document that cannot be read is a problem shown in the tab, never an empty collection.
+- A collection holds no secret and nothing of one device: the chosen environment, the selection and closed folders are in
+  `collectionViews.store.ts`.
 - No other API client's product name in code, UI text, tests or fixtures.
