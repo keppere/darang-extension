@@ -7,6 +7,7 @@ import { looksLikeCurl } from './looksLikeCurl';
 import { parseCurl } from './parseCurl';
 import { readCollectionJson } from './readCollectionJson';
 import { readEnvironmentJson } from './readEnvironmentJson';
+import { looksLikeOpenApi, readOpenApi } from './readOpenApi';
 import { splitUrlQueryAndFragment } from './textHelpers';
 
 /** A server the file names: an environment can start from it. */
@@ -99,6 +100,20 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
       return {
         ok: true,
         draft: { kind: 'environment', name: environment.name, environment, secrets, notes }
+      };
+    }
+  },
+  {
+    label: 'OpenAPI 3 (JSON or YAML)',
+    matches: ({ text }) => looksLikeOpenApi(text),
+    read(text) {
+      const result = readOpenApi(text);
+      if (!result.ok) return result;
+      const { collection, environments, secrets, notes } = result;
+      const name = result.name || 'Imported API';
+      return {
+        ok: true,
+        draft: { kind: 'collection', name, collection, environments, secrets, notes }
       };
     }
   }

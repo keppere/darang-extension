@@ -25,6 +25,8 @@ describe('readImport', () => {
     ['collection', collectionJson({})],
     ['collection', { info: { schema: 'https://example.com/v2.1.0/collection.json' } }],
     ['environment', { values: [] }],
+    ['collection', { openapi: '3.1.0', info: { title: 'Shop' }, paths: {} }],
+    ['collection', 'openapi: 3.0.3\ninfo:\n  title: Shop\npaths: {}\n'],
     ['request', "curl 'https://api.example.com/users'"],
     ['request', '  curl.exe https://api.example.com']
   ])('knows a %s by its shape', (kind, input) => {
@@ -87,6 +89,14 @@ describe('previewOf', () => {
     });
     expect(preview.notes).toEqual([expect.stringContaining('Moved 1 secret')]);
     expect(JSON.stringify(preview)).not.toContain('sk-live-1');
+  });
+
+  it('says which server comes without its address', () => {
+    const servers = [{ url: 'https://a.test' }, { url: 'https://bob:hunter2@b.test' }];
+    const { notes } = previewOf('i', draftOf({ openapi: '3.0.3', servers, paths: {} }));
+    expect(notes.filter(note => note.includes('base URL'))).toEqual([
+      expect.stringMatching(/^b\.test: Left out the base URL/)
+    ]);
   });
 
   it('says that a collection is too large to sync', () => {

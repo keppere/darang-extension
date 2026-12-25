@@ -85,6 +85,42 @@ describe('storing the secrets of an import', () => {
     expect(JSON.stringify(taken)).not.toContain(SECRET);
   });
 
+  it('starts an environment from a server of an OpenAPI file, which follows the names too', async () => {
+    const { importId, ...preview } = await transfers.read(
+      [
+        'openapi: 3.0.3',
+        'info: { title: Shop API }',
+        'servers:',
+        '  - url: https://a.test',
+        '    description: Test',
+        '  - url: https://b.test/{token}/{version}',
+        '    description: Live',
+        '    variables:',
+        '      token: { default: hunter2, enum: [hunter2] }',
+        '      version: { default: v1, enum: [v1, v2] }',
+        'paths:',
+        '  /items:',
+        '    get:',
+        '      parameters:',
+        '        - { name: X-Api-Key, in: header, example: hunter2 }'
+      ].join('\n')
+    );
+    expect(preview).toMatchObject({
+      kind: 'collection',
+      name: 'Shop API',
+      requestCount: 1,
+      environments: [{ name: 'Test' }, { name: 'Live' }]
+    });
+    expect(JSON.stringify(preview)).not.toContain('hunter2');
+    const target = { kind: 'new-environment' as const, name: 'Live', projects: [], serverIndex: 1 };
+    await store(importId, { target });
+    const [{ baseUrl, variables, secrets }] = saveEnvironment.mock.calls[0];
+    expect(secrets).toHaveLength(1);
+    expect(secrets?.[0]).toMatchObject({ value: 'hunter2' });
+    expect(baseUrl).toBe(`https://b.test/{{${secrets?.[0].name}}}/{{version}}`);
+    expect(variables).toMatchObject([{ name: 'version', value: 'v1' }]);
+  });
+
   it('makes a new environment with them in one write', async () => {
     const { importId } = await transfers.read(collectionFile);
     const projects = [{ id: 'p1', name: 'Shop' }];

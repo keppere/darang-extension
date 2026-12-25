@@ -17,7 +17,7 @@ import type {
   StoreSecretsRequest
 } from '../shared/transfer/import.types';
 import { SecretAllocator } from '../shared/transfer/secretAllocator';
-import { createVariableScope } from '../shared/variables';
+import { createVariableScope, renameReferences } from '../shared/variables';
 import type { DraftSecrets } from './engine/protocol';
 import type { EngineClient } from './engineClient';
 import { effectiveAuth } from './signIn';
@@ -60,9 +60,15 @@ export function createTransfers({
       names = secrets.map(({ name, value }) => allocator.allocate(name, value, true));
       stored = allocator.secrets;
     }
+    const given = new Map(secrets.map(({ name }, index) => [name, names[index]]));
     const saved = environmentToSave({
-      baseUrl: environment ? undefined : servers[target.serverIndex ?? 0]?.baseUrl,
-      variables,
+      baseUrl: environment
+        ? undefined
+        : renameReferences(servers[target.serverIndex ?? 0]?.baseUrl ?? '', given),
+      variables: variables.map(variable => ({
+        ...variable,
+        value: renameReferences(variable.value, given)
+      })),
       secrets: stored
     });
     const { id } = await saveEnvironment({

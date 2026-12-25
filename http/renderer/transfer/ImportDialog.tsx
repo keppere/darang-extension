@@ -30,8 +30,9 @@ function SourceStep({ isReading }: { isReading: boolean }) {
   return (
     <>
       <p className="text-text-secondary m-0 text-sm">
-        Import a collection (JSON v2.1), an environment (JSON) or a cURL command. Nothing in it is
-        run, and nothing is saved until you have seen what it holds.
+        Import a collection (JSON v2.1), an OpenAPI 3 description (JSON or YAML), an environment
+        (JSON) or a cURL command. Nothing in it is run, and nothing is saved until you have seen
+        what it holds.
       </p>
       <div>
         <Button

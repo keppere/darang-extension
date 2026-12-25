@@ -16,7 +16,8 @@ import {
   isPlainObject,
   looksLikeOpenApi,
   neutralizeTemplateBraces,
-  parseOpenApiDocument
+  parseOpenApiDocument,
+  readOpenApiScalar
 } from './openApiDocument';
 import {
   MAX_DOC_FIELDS,
@@ -379,6 +380,7 @@ function readOpenApiInner(text: string): OpenApiImportResult {
 
   return {
     ok: true,
+    name: isPlainObject(root.info) ? readOpenApiScalar(root.info.title).trim() : '',
     collection,
     environments: envMoved.environments,
     secrets: [...allSecrets, ...envMoved.movedSecrets],

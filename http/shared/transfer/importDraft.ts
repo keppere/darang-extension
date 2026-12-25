@@ -43,6 +43,10 @@ export function previewOf(importId: string, draft: ImportDraft): ImportPreview {
       preview.requestCount = items.filter(({ kind }) => kind === 'request').length;
       preview.variableCount = variables.length;
       preview.environments = draft.environments.map(({ name, baseUrl }) => ({ name, baseUrl }));
+      for (const server of draft.environments) {
+        const saved = environmentToSave({ ...server, secrets: draft.secrets });
+        notes.push(...saved.notes.map(note => `${server.name}: ${note}`));
+      }
       if (collectionSize(serializeCollection(draft.collection)).state === 'too-large') {
         notes.push(TOO_LARGE_TO_SYNC);
       }

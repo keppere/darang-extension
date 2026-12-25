@@ -81,6 +81,8 @@ export type EnvironmentImportResult =
 export type OpenApiImportResult =
   | {
       ok: true;
+      /** What the file calls itself, or ''. */
+      name: string;
       collection: HttpCollection;
       environments: OpenApiEnvironment[];
       secrets: SecretValue[];
