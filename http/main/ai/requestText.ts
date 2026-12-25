@@ -1,7 +1,6 @@
 import { oneLine, redactSecrets } from '@host/main/aiTools';
 import type { HttpCollection, HttpRequestItem } from '@ext/http/shared/collection.types';
 import { ancestorIds } from '@ext/http/shared/collectionEdits';
-import { originOf } from '@ext/http/shared/origins';
 import { redirectStopText } from '@ext/http/shared/redirectStopText';
 import { historyTemplate } from '@ext/http/shared/historyTemplate';
 import type { HttpReply } from '@ext/http/shared/send.types';
@@ -48,32 +47,31 @@ export function requestText({ id, name, request, docs }: HttpRequestItem): strin
 }
 
 /** All that leaves, for the card on which the user approves it. */
-export function operationText({ method, url, headers, body, secrets }: ShownRequest): string {
+export function operationText({
+  method,
+  url,
+  headers,
+  body,
+  secrets,
+  goesToKnownOrigin
+}: ShownRequest): string {
   return [
     `${method} ${url}`,
     ...headers.map(({ name, value }) => `${name}: ${value}`),
     ...(secrets.length > 0 ? [`(uses the secrets: ${secrets.join(', ')})`] : []),
+    ...(goesToKnownOrigin ? ['(with the cookies the environment has for this server)'] : []),
     ...(body === undefined ? [] : ['', body])
   ].join('\n');
 }
 
 /** What says how a request went, and nothing a server could fill with data. */
-export function replyFacts(reply: HttpReply): string[] {
-  const { status, body, timings, stoppedRedirect } = reply;
+export function replyFacts({ status, body, timings, stoppedRedirect }: HttpReply): string[] {
   return [
     `status: ${status}`,
     `time: ${Math.round(timings.total)} ms`,
     `body: ${body.size} bytes${body.isText ? '' : ', not text'}`,
-    ...(stoppedRedirect ? [`${redirectStopText(stoppedRedirect)}${redirectTarget(reply)}`] : [])
+    ...(stoppedRedirect ? [redirectStopText(stoppedRedirect)] : [])
   ];
-}
-
-/** The server alone: a path can hold data. The headers have the whole address. */
-function redirectTarget({ headers, hops }: HttpReply): string {
-  const location = headers.find(({ name }) => name.toLowerCase() === 'location')?.value ?? '';
-  const base = hops.at(-1)?.url;
-  const origin = URL.canParse(location, base) ? originOf(new URL(location, base).href) : undefined;
-  return origin === undefined ? '' : ` It leads to ${origin}.`;
 }
 
 const isCookie = ({ name }: { name: string }): boolean => /^set-cookie2?$/i.test(name);

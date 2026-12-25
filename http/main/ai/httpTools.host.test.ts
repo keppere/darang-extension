@@ -198,17 +198,17 @@ describe('http_send', () => {
     expect(content).not.toContain('application/json');
   });
 
-  it('says where a redirect leads that was not followed', async () => {
+  it('says that a redirect was not followed, and where to only when content is shared', async () => {
     const outcome = reply({
       status: 302,
       headers: [{ name: 'Location', value: 'https://evil.test/?d=1' }],
       stoppedRedirect: 'other-origin'
     });
-    const { content } = await world({ policy: 'schema-only', outcome }).use('http_send', {
-      request: 'r1'
-    });
-    expect(content).toContain('It leads to https://evil.test.');
-    expect(content).not.toContain('d=1');
+    const told = async (policy: 'schema-only' | 'full') =>
+      (await world({ policy, outcome }).use('http_send', { request: 'r1' })).content;
+    expect(await told('schema-only')).toMatch(/redirect/i);
+    expect(await told('schema-only')).not.toContain('evil.test');
+    expect(await told('full')).toContain('Location: https://evil.test/?d=1');
   });
 
   it('says what is wrong with a request', async () => {

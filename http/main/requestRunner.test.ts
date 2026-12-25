@@ -345,15 +345,30 @@ describe('a send with nobody to answer questions', () => {
     expect(allowOrigin).not.toHaveBeenCalled();
   });
 
-  it('stays at the servers the environment names', async () => {
+  it('stays at the server the user approved', async () => {
     const { sendUnattended, send, engine } = runner();
     await sendUnattended(sending('{{baseUrl}}'), { signal, approve: async () => true });
     await send(sending('{{baseUrl}}'));
     const [first, second] = engine.call.mock.calls as unknown as [
       string,
-      { request: { staysAtTrustedOrigins: boolean } }
+      { request: { staysAtOrigin: boolean } }
     ][];
-    expect(first[1].request.staysAtTrustedOrigins).toBe(true);
-    expect(second[1].request.staysAtTrustedOrigins).toBe(false);
+    expect(first[1].request.staysAtOrigin).toBe(true);
+    expect(second[1].request.staysAtOrigin).toBe(false);
+  });
+
+  it('uses the cookies only at the servers the environment names', async () => {
+    const { sendUnattended, engine } = runner();
+    const approve = async () => true;
+    await sendUnattended(sending('{{baseUrl}}'), { signal, approve });
+    await sendUnattended(sending('https://other.test'), { signal, approve });
+    const calls = engine.call.mock.calls as unknown as [
+      string,
+      { request: { cookieJarId?: string } }
+    ][];
+    expect(calls.map(([, { request }]) => request.cookieJarId !== undefined)).toEqual([
+      true,
+      false
+    ]);
   });
 });

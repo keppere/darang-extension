@@ -18,7 +18,7 @@ export function assistantSendTier({
   headers: readonly ShownHeader[];
   goesToKnownOrigin: boolean;
 }): ActionTier {
-  if (!goesToKnownOrigin || headers.some(({ name }) => METHOD_OVERRIDE.test(name))) {
+  if (!goesToKnownOrigin || headers.some(({ name }) => METHOD_OVERRIDE.test(name.trim()))) {
     return 'destructive';
   }
   const verb = method.trim().toUpperCase();

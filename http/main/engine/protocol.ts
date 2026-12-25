@@ -23,7 +23,7 @@ export interface EngineRequest {
   connection: ConnectionOptions;
   allowedOrigins: readonly string[];
   /** Redirects to other ones are not followed. */
-  staysAtTrustedOrigins?: boolean;
+  staysAtOrigin?: boolean;
   /** The environment whose cookies it uses and changes. Without one, it has none. */
   cookieJarId?: string;
   /** To find them in what a server writes. */

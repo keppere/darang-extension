@@ -10,7 +10,7 @@ const { documents, openHostCloudDocumentTab, openTab, showInCollection, saveScra
     saveScratchTo: vi.fn(async () => undefined)
   }));
 vi.mock('@host/renderer/cloudDocuments', () => ({
-  getCloudSyncState: () => ({ documents }),
+  getScopedCloudDocuments: () => documents,
   openHostCloudDocumentTab
 }));
 vi.mock('@host/renderer/workspaceScope', () => ({
@@ -85,6 +85,8 @@ describe('draft_http_request', () => {
     [{ headers: [{ name: 'Authorization', value: 'Bearer abc123' }] }, 'token'],
     [{ url: 'https://a.test/?api_key=abc123' }, 'token'],
     [{ body: '{"password":"hunter2"}' }, 'token'],
+    [{ notes: 'Use ghp_123456789012345678901234567890123456' }, 'token'],
+    [{ body: `{"password":"hunter2","text":"${'x'.repeat(200_000)}"}` }, 'token'],
     [{ collectionId: 'gone' }, '"gone" was not found'],
     [{ environmentId: 'e2' }, '"e2" was not found']
   ])('opens nothing for %o', async (change, message) => {

@@ -251,7 +251,7 @@ async function exchange(
             redirectCount: hops.length - 1,
             trust,
             allowsInsecureRedirect: connection.network.allowsInsecureRedirect,
-            staysAtTrustedOrigins: sending.staysAtTrustedOrigins,
+            staysAtOrigin: sending.staysAtOrigin,
             findSecrets: secrets.find
           })
         : { kind: 'final' };

@@ -30,7 +30,7 @@ export interface RedirectInput {
   trust: OriginTrust;
   allowsInsecureRedirect: boolean;
   /** Only to the origins the environment trusts: nobody is there who could be shown another one. */
-  staysAtTrustedOrigins?: boolean;
+  staysAtOrigin?: boolean;
   /** The server wrote the address, so a secret it repeats has no mark yet. */
   findSecrets: SecretFinder;
 }
@@ -98,7 +98,7 @@ export function decideRedirect(input: RedirectInput): RedirectDecision {
     return { kind: 'stop', reason: 'https-to-http' };
 
   const isNewOrigin = origin !== originOf(request.url.text);
-  if (input.staysAtTrustedOrigins && isNewOrigin && !trust.allowedOrigins.has(origin)) {
+  if (input.staysAtOrigin && isNewOrigin) {
     return { kind: 'stop', reason: 'other-origin' };
   }
   const method = request.method.toUpperCase();

@@ -99,7 +99,7 @@ their tabs.
   and copied by main.
 - **The assistant sends only what the user could predict.** Its tools (`main/ai/`) go through `sendUnattended`, which shows the filled-in
   request, secrets masked, to the host's gate before a token is asked for. `assistantPolicy.ts` rates it: another origin than the
-  environment's is `destructive` whatever the method. A redirect to one is not followed, and a question of the engine is answered with
+  environment's is `destructive` whatever the method. A redirect to any other origin is not followed, and a question of the engine is answered with
   what the user approved, never with more. The model gets facts of a reply always, headers and body only when the user shares content.
   What it drafts opens in a tab unsent, and is refused when it holds a credential.
 - **A credential typed into a collection is not in it.** `heldCredentials.store.ts` keeps it in memory until it is a secret of the

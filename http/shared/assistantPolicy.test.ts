@@ -26,7 +26,7 @@ describe('what the assistant may send', () => {
     const input = { environment: 'staging', access: 'read-write', kind: 'http' } as const;
     expect(decide({ ...input, tier: 'destructive', mode: 'bypass' }).verdict).toBe('ask');
     expect(decide({ ...input, tier: 'destructive', mode: 'default' }).allowRemember).toBe(false);
-    const headers = [{ name: 'X-HTTP-Method-Override', value: 'DELETE' }];
+    const headers = [{ name: ' X-HTTP-Method-Override ', value: 'DELETE' }];
     expect(tier('GET', { headers })).toBe('destructive');
   });
 });

@@ -20,7 +20,11 @@ export function templateOf({
     method: method?.trim().toUpperCase() || 'GET',
     url: url.trim(),
     params: [],
-    headers: headers.map(({ name, value }) => ({ id: crypto.randomUUID(), name, value }))
+    headers: headers.map(({ name, value }) => ({
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      value
+    }))
   };
   if (!body) return template;
   return {

@@ -162,9 +162,8 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     const checked = prepareRequest(request, scope, signIn && PLACEHOLDER_TOKEN);
     if (!checked.ok) return { kind: 'problems', problems: [...checked.problems, ...problems] };
     if (problems.length > 0) return { kind: 'problems', problems };
-    if (approve && !(await approve(shownRequest(checked.request, opened)))) {
-      return { kind: 'cancelled' };
-    }
+    const shown = approve && shownRequest(checked.request, opened);
+    if (shown && !(await approve(shown))) return { kind: 'cancelled' };
     turn.signal.throwIfAborted();
 
     const downloadTo = await chooseFile?.();
@@ -189,8 +188,9 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         request: prepared.request,
         settings: request.settings,
         opened,
-        usesCookies: true,
-        staysAtTrustedOrigins: approve !== undefined,
+        // Only where the user knows that they go: the card for another server does not name them.
+        usesCookies: shown?.goesToKnownOrigin !== false,
+        staysAtOrigin: approve !== undefined,
         maxBodyBytes: clamp(
           sending.maxBodyBytes ?? DEFAULT_REPLY_BYTES,
           MIN_REPLY_BYTES,
