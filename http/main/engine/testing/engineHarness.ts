@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSecureContext } from 'node:tls';
 import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { connectionOptions, parseEnvironment } from '@ext/http/shared/environment';
 import { allowedOriginsOf } from '@ext/http/shared/origins';
@@ -13,6 +12,7 @@ import type { HttpSendOutcome } from '@ext/http/shared/send.types';
 import { createVariableScope } from '@ext/http/shared/variables';
 import { createHttpEngine } from '../engine';
 import type { EngineAnswer, EngineCalls } from '../protocol';
+import { createTrust } from '../secureContext';
 import { TEST_CA } from './certificates';
 
 export const MAX_TEST_BODY = 5 * 1024 * 1024;
@@ -20,14 +20,14 @@ export const MAX_TEST_BODY = 5 * 1024 * 1024;
 const silent = { debug() {}, info() {}, warn() {}, error() {}, child: () => silent };
 
 /** The engine with its commands as functions, and a folder of its own. */
-export async function startEngine() {
+export async function startEngine({ roots = [TEST_CA] } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'darang-http-'));
   const bodyFolder = join(folder, 'bodies');
   const waiting = new Map<number, (answer: EngineAnswer) => void>();
   let nextId = 0;
   const handle = createHttpEngine({
     post: answer => waiting.get(answer.id)?.(answer),
-    secureContext: () => createSecureContext({ ca: TEST_CA }),
+    trust: createTrust(() => roots),
     log: silent
   });
   await handle({ type: 'start', bodyFolder });

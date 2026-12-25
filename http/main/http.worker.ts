@@ -2,7 +2,7 @@
 import { log as rootLog } from '@host/main/log';
 import { createHttpEngine } from './engine/engine';
 import type { EngineAnswer, EngineCommand } from './engine/protocol';
-import { defaultSecureContext } from './engine/secureContext';
+import { defaultTrust } from './engine/secureContext';
 
 const log = rootLog.child('http-worker');
 
@@ -20,7 +20,7 @@ if (!parentPort) {
 
 const handle = createHttpEngine({
   post: answer => parentPort.postMessage(answer),
-  secureContext: defaultSecureContext,
+  trust: defaultTrust(),
   log
 });
 parentPort.on('message', ({ data }) => void handle(data));

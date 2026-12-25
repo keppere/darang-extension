@@ -3,6 +3,7 @@ import type { ConnectionTestResult } from '@shared/types/connectionTest.types';
 import { bestEffort } from '@shared/utils/async';
 import type { Logger } from '@shared/utils/logger';
 import {
+  certificateFilesOf,
   connectionOptions,
   environmentSecretValues,
   type HttpEnvironment
@@ -49,7 +50,7 @@ export interface RequestRunner {
   cancel(sendId: string): void;
   preview(request: Omit<HttpSendRequest, 'sendId'>): Promise<HttpPreview>;
   /** Whether anything answers at an environment's base URL. */
-  test(environment: HttpEnvironment): Promise<ConnectionTestResult>;
+  test(environment: HttpEnvironment, environmentId?: string): Promise<ConnectionTestResult>;
 }
 
 interface RunningSend {
@@ -96,6 +97,19 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     };
   }
 
+  /** An environment syncs, so the certificate files it names have to be picked on this device too. */
+  function ungrantedCertificates(
+    environment: HttpEnvironment | undefined,
+    environmentId: string | undefined
+  ): RequestProblem[] {
+    const paths = environment ? certificateFilesOf(environment.network) : [];
+    if (paths.length === 0) return [];
+    const granted = environmentId ? deps.grantedFiles(environmentId) : [];
+    return paths
+      .filter(path => !granted.includes(path))
+      .map(path => ({ kind: 'file-not-picked', path, place: 'environment' }));
+  }
+
   /** Waits for the next outcome of a send. A paused one stays known, for its answer. */
   async function nextOutcome(
     sendId: string,
@@ -133,6 +147,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
           return { kind: 'file-not-picked', path, place: 'body' };
         });
         const { environment, prepared } = await prepare(sending);
+        files.push(...ungrantedCertificates(environment, sending.environmentId));
         if (send.isCancelled) return { kind: 'cancelled' };
         if (!prepared.ok) return { kind: 'problems', problems: [...prepared.problems, ...files] };
         if (files.length > 0) return { kind: 'problems', problems: files };
@@ -173,11 +188,15 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       engine.cancel(sendId);
     },
 
-    async test(environment) {
+    async test(environment, environmentId) {
       const template = { method: 'GET', url: '{{baseUrl}}', params: [], headers: [] };
       if (environment.baseUrl === '') return { success: false, error: 'Enter a base URL to test.' };
       const prepared = prepareRequest(template, createVariableScope({ environment }));
-      if (!prepared.ok) return { success: false, error: fillProblemText(prepared.problems[0]) };
+      const [problem] = prepared.ok
+        ? ungrantedCertificates(environment, environmentId)
+        : prepared.problems;
+      if (problem) return { success: false, error: fillProblemText(problem) };
+      if (!prepared.ok) return { success: false, error: 'This environment cannot be tested.' };
       const settings = { timeoutMs: TEST_TIMEOUT_MS, followRedirects: false };
       const outcome = await engine.call('send', {
         sendId: randomUUID(),

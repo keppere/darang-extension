@@ -36,7 +36,7 @@ export function registerHttpHandlers({ handle }: ExtensionIpc, engine: EngineCli
     log,
     userAgent: `Darang/${app.getVersion()}`
   });
-  handle('http:env-test', async change => runner.test(await openChanged(change)));
+  handle('http:env-test', async change => runner.test(await openChanged(change), change.id));
   handle('http:send', request => runner.send(request));
   handle('http:answer', answer => runner.answer(answer));
   handle('http:cancel', async ({ sendId }) => runner.cancel(sendId));

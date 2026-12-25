@@ -1,4 +1,3 @@
-import type { SecureContext } from 'node:tls';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { Logger } from '@shared/utils/logger';
@@ -12,6 +11,7 @@ import type {
   EngineRequest
 } from './protocol';
 import { RequestQueue } from './requestQueue';
+import type { Trust } from './secureContext';
 import { sendRequest } from './sendRequest';
 
 /** A question nobody answers is taken as a no. */
@@ -84,12 +84,12 @@ class ActiveSend {
 
 export interface EngineDeps {
   post(answer: EngineAnswer): void;
-  secureContext(): SecureContext;
+  trust: Trust;
   log: Logger;
 }
 
 /** What the worker does with each command, apart from the process it runs in. */
-export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
+export function createHttpEngine({ post, trust, log }: EngineDeps) {
   const queue = new RequestQueue();
   const sends = new Map<string, ActiveSend>();
   let bodies: BodyStore | undefined;
@@ -101,7 +101,7 @@ export function createHttpEngine({ post, secureContext, log }: EngineDeps) {
 
   function start(sendId: string, request: EngineRequest): Promise<HttpSendOutcome> {
     if (sends.has(sendId)) throw new Error('This request is already being sent.');
-    const deps = { bodies: store(), queue, secureContext };
+    const deps = { bodies: store(), queue, trust };
     const send: ActiveSend = new ActiveSend(
       (self, signal) => sendRequest(request, deps, { signal, ask: question => self.ask(question) }),
       () => {

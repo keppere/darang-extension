@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { errorCode, errorMessage } from '@shared/utils/errors';
+import { ExplainedError } from './connectionErrors';
 import { baseNameOf } from '@ext/http/shared/fileGrants';
 import type { BodyPiece } from '@ext/http/shared/requestBody';
 
@@ -11,13 +12,10 @@ export interface OpenedBody {
   chunks(): AsyncGenerator<Buffer>;
 }
 
-/** Of the user's own file, not of the connection. */
-export class FileError extends Error {}
-
-function fileError(path: string, err: unknown): FileError {
-  if (err instanceof FileError) return err;
+function fileError(path: string, err: unknown): ExplainedError {
+  if (err instanceof ExplainedError) return err;
   const reason = errorCode(err) === 'ENOENT' ? 'it is not there' : errorMessage(err);
-  return new FileError(`The file "${baseNameOf(path)}" could not be read: ${reason}.`, {
+  return new ExplainedError(`The file "${baseNameOf(path)}" could not be read: ${reason}.`, {
     cause: err
   });
 }

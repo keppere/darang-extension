@@ -30,7 +30,7 @@ describe('environments', () => {
         reason: 'invalid-proxy'
       });
     }
-    expect(parseEnvironment({ network: { clientCertificate: { certificateFile: 'c' } } })).toEqual({
+    expect(parseEnvironment({ network: { clientCertificate: { keyFile: 'k' } } })).toEqual({
       ok: false,
       reason: 'invalid-client-certificate'
     });

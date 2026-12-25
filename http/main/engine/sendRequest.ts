@@ -1,4 +1,3 @@
-import type { SecureContext } from 'node:tls';
 import { errorMessage } from '@shared/utils/errors';
 import { maskHeader, type OutgoingHeader } from '@ext/http/shared/headers';
 import { maskMarked, secretNamesIn, type MarkedText } from '@ext/http/shared/markedText';
@@ -27,15 +26,17 @@ import type {
 import type { BodyStore } from './bodyStore';
 import { ACCEPTED_ENCODINGS } from './decodeBody';
 import { HopError, performHop, type HopResult, type ReplyHead } from './hop';
+import { openNetwork } from './network';
 import type { EngineRequest } from './protocol';
 import { keepBody, type KeptBody } from './replyBody';
 import { openBody, type OpenedBody } from './requestBody';
 import type { RequestQueue } from './requestQueue';
+import type { Trust } from './secureContext';
 
 export interface SendDeps {
   bodies: BodyStore;
   queue: RequestQueue;
-  secureContext(): SecureContext;
+  trust: Trust;
 }
 
 export interface SendControl {
@@ -144,7 +145,7 @@ export async function sendRequest(
 
 async function exchange(
   { request, connection, allowedOrigins, maxBodyBytes, userAgent }: EngineRequest,
-  { bodies, queue, secureContext }: SendDeps,
+  { bodies, queue, trust: trustedRoots }: SendDeps,
   { signal, ask }: SendControl,
   secrets: KnownSecrets,
   hops: HttpHop[]
@@ -169,6 +170,7 @@ async function exchange(
   const declined = ({ origin }: Pick<HttpAsk, 'origin'>): HttpSendOutcome =>
     failed(`Stopped: nothing was sent to ${origin}.`);
 
+  const network = await openNetwork(connection.network, trustedRoots);
   let hop: HopRequest = {
     method: request.method,
     url: request.url,
@@ -177,7 +179,9 @@ async function exchange(
       secrets: secretNamesIn(...textsOf(request.body)),
       hasFiles: request.body.some(({ kind }) => kind === 'file')
     },
-    usesClientCertificate: false
+    // It tells who the user is, so it goes only where the environment's secrets may.
+    usesClientCertificate:
+      connection.network.clientCertificate !== undefined && allowedOrigins.includes(request.origin)
   };
   const names = [
     ...secretNamesIn(hop.url, ...hop.headers.map(({ value }) => value)),
@@ -204,6 +208,7 @@ async function exchange(
       url: maskMarked(current.url),
       headers: headers.map(maskHeader),
       droppedHeaders,
+      proxy: network.proxyFor(new URL(current.url.text))?.url.host,
       timings: { total: 0 }
     };
     hops.push(shown);
@@ -234,7 +239,8 @@ async function exchange(
           headers,
           body,
           timeoutMs: connection.timeoutMs,
-          secureContext,
+          network,
+          usesClientCertificate: current.usesClientCertificate,
           signal
         },
         async (head, source, hopSignal) => {
