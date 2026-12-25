@@ -1,4 +1,4 @@
-import { Braces, Globe, KeyRound, Link, Network } from 'lucide-react';
+import { Braces, Globe, KeyRound, Link, LogIn, Network } from 'lucide-react';
 import type { ConnectionKind, SectionErrors } from '@host/renderer/connectionDialog';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
@@ -9,6 +9,8 @@ import {
   type EnvironmentDraft
 } from './environmentDraft';
 import { EnvironmentNetworkSection } from './EnvironmentNetworkSection';
+import { EnvironmentSignInSection } from './EnvironmentSignInSection';
+import { SIGN_IN_LABELS } from '../signIn/signInKinds';
 import { changedSettings } from './networkDraft';
 import {
   EnvironmentAddressSection,
@@ -65,6 +67,13 @@ export const HTTP_ENVIRONMENT_KIND: ConnectionKind<EnvironmentDraft> & { id: 'ht
       icon: KeyRound,
       Component: EnvironmentSecretsSection,
       summary: draft => count(draft.secrets)
+    },
+    {
+      id: 'sign-in',
+      label: 'Sign-in',
+      icon: LogIn,
+      Component: EnvironmentSignInSection,
+      summary: ({ auth }) => (auth.kind === 'none' ? undefined : SIGN_IN_LABELS[auth.kind])
     },
     {
       id: 'network',

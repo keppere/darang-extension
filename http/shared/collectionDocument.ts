@@ -16,7 +16,7 @@ export type ParsedCollection =
       ok: true;
       collection: HttpCollection;
       /** The text did not hold exactly this collection: something was repaired, so saving it changes the document. */
-      isRepaired: boolean;
+      readonly isRepaired: boolean;
     }
   | { ok: false; reason: 'not-json' | 'not-a-collection' | 'newer-version' };
 
@@ -56,7 +56,10 @@ export function parseCollection(text: string): ParsedCollection {
   return {
     ok: true,
     collection,
-    isRepaired: !isSameJson(json, JSON.parse(serializeCollection(collection)))
+    // Only when asked: for a large collection it takes longer than the reading itself.
+    get isRepaired() {
+      return !isSameJson(json, JSON.parse(serializeCollection(collection)));
+    }
   };
 }
 
@@ -134,12 +137,13 @@ export function serializeCollection(collection: HttpCollection): string {
 }
 
 export interface CollectionSize {
-  bytes: number;
   state: 'ok' | 'near-limit' | 'too-large';
 }
 
 export function collectionSize(text: string): CollectionSize {
+  // No text has fewer bytes than characters, and encoding a large one holds up the window.
+  if (text.length > COLLECTION_MAX_BYTES) return { state: 'too-large' };
   const bytes = utf8ByteLength(text);
-  if (bytes > COLLECTION_MAX_BYTES) return { bytes, state: 'too-large' };
-  return { bytes, state: bytes >= COLLECTION_WARN_BYTES ? 'near-limit' : 'ok' };
+  if (bytes > COLLECTION_MAX_BYTES) return { state: 'too-large' };
+  return { state: bytes >= COLLECTION_WARN_BYTES ? 'near-limit' : 'ok' };
 }

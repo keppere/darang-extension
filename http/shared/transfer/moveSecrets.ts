@@ -19,6 +19,7 @@ import {
   secretRef,
   toVariableName
 } from './secretAllocator';
+import { collectionReferences, requestReferences } from './templates';
 import { safeDecodePercent, splitUrlQueryAndFragment } from './textHelpers';
 
 export { isCredentialName as isCredentialQueryParam, toVariableName };
@@ -44,7 +45,7 @@ export interface MoveSecretsOptions {
 const URL_USERINFO = /^([^/?#\\]*:\/\/)([^/?#\\]+)@([\s\S]*)$/;
 const AUTH_SCHEME = /^([A-Za-z][\w-]*)(\s+)([\s\S]+)$/;
 
-function moveAuthSecrets(
+export function moveAuthSecrets(
   auth: HttpAuth | undefined,
   allocator: SecretAllocator
 ): HttpAuth | undefined {
@@ -107,7 +108,7 @@ function moveCookieHeaderValue(value: string, allocator: SecretAllocator): strin
     .join(';');
 }
 
-function moveHeaderSecret(header: HttpField, allocator: SecretAllocator): HttpField {
+export function moveHeaderSecret(header: HttpField, allocator: SecretAllocator): HttpField {
   if (!holdsLiteralCredential(header)) return header;
   const lower = header.name.trim().toLowerCase();
   if (lower === 'cookie') {
@@ -271,7 +272,8 @@ function moveVariableSecrets(
 
 /** Moves literal credentials out of a single request into environment secrets. */
 export function moveRequestSecrets(request: HttpRequestTemplate): MovedRequestSecrets {
-  const allocator = new SecretAllocator([]);
+  // A name the request already uses means a variable of the reader's, not the credential moved out here.
+  const allocator = new SecretAllocator(requestReferences(request));
   const moved = moveRequestWithAllocator(request, allocator);
   return {
     request: moved.request,
@@ -296,6 +298,21 @@ export function moveSecrets(
     )
     .map(variable => variable.name.trim())
     .filter(Boolean);
+  // A reference to a name the collection does not define means a variable of the reader's.
+  const movedNames = new Set(
+    collection.variables
+      .filter(
+        variable =>
+          variable.enabled !== false &&
+          isVariableSecret(variable, secretVariableIds) &&
+          hasLiteralText(variable.value) &&
+          !hasTemplateVariable(variable.value)
+      )
+      .map(variable => variable.name.trim())
+  );
+  for (const name of collectionReferences(collection)) {
+    if (!movedNames.has(name)) reservedNames.push(name);
+  }
   const allocator = new SecretAllocator(reservedNames);
 
   const { variables, disabledSecretsSkipped } = moveVariableSecrets(

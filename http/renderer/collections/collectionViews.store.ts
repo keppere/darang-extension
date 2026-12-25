@@ -11,6 +11,8 @@ export interface CollectionView {
   readonly selectedId?: string;
   /** The request on the right, which stays while a folder is selected. */
   readonly requestId?: string;
+  /** What the right side shows the settings of, in place of the request. Not kept for the next start. */
+  readonly settingsOf?: { readonly folderId?: string };
   readonly collapsedIds: readonly string[];
 }
 
@@ -81,8 +83,18 @@ export function selectItem(
   selectedId: string,
   { isRequest }: { isRequest: boolean }
 ): void {
-  patchView(collectionId, isRequest ? { selectedId, requestId: selectedId } : { selectedId });
+  patchView(
+    collectionId,
+    isRequest ? { selectedId, requestId: selectedId, settingsOf: undefined } : { selectedId }
+  );
 }
+
+/** Shows the settings of a folder, or of the collection itself. */
+export const showSettings = (collectionId: string, folderId?: string): void =>
+  patchView(collectionId, { settingsOf: { folderId } });
+
+export const hideSettings = (collectionId: string): void =>
+  patchView(collectionId, { settingsOf: undefined });
 
 export function setExpanded(
   collectionId: string,

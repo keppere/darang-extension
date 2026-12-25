@@ -16,6 +16,7 @@ import {
   getOpenCollection,
   hasUnsavedEdits,
   isSameVersion,
+  isScratch,
   patchCollection,
   showCollection,
   useCollectionsStore,
@@ -23,6 +24,9 @@ import {
 } from './collections.store';
 import { closeRequestTabs, syncRequestTabTitles, tabCollectionId } from './collectionTabs';
 import { dropCollectionView, getCollectionView } from './collectionViews.store';
+import { loadScratch } from '../request/scratch';
+import { dropHeldCredentials } from '../request/heldCredentials.store';
+import { dropSends } from '../request/sends.store';
 
 const READ_PROBLEMS: Record<Extract<ParsedCollection, { ok: false }>['reason'], string> = {
   'not-json': 'The saved copy of this collection is damaged. It was left as it is.',
@@ -106,10 +110,17 @@ export function reconcileCollections(): void {
   const wanted = new Set(getHostTabs().flatMap(tab => tabCollectionId(tab) ?? []));
   const { open, problems } = useCollectionsStore.getState();
   for (const collectionId of new Set([...Object.keys(open), ...Object.keys(problems)])) {
-    if (!wanted.has(collectionId)) forgetCollection(collectionId);
+    if (wanted.has(collectionId)) continue;
+    forgetCollection(collectionId);
+    dropSends(collectionId);
+    dropHeldCredentials(collectionId);
   }
   const documents = new Map(getCloudSyncState().documents.map(doc => [doc.id, doc]));
   for (const collectionId of wanted) {
+    if (isScratch(collectionId)) {
+      loadScratch(collectionId);
+      continue;
+    }
     const document = documents.get(collectionId);
     if (!document) {
       followMissing(collectionId);

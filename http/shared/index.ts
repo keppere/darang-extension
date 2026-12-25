@@ -8,6 +8,7 @@ import {
   emptyCollection,
   serializeCollection
 } from './collectionDocument';
+import { IMPORT_LAUNCHER_ID } from './launcherIds';
 
 const collectionDocumentKind: DocumentKindCore<typeof COLLECTION_TYPE> = {
   id: COLLECTION_TYPE,
@@ -31,5 +32,6 @@ const collectionDocumentKind: DocumentKindCore<typeof COLLECTION_TYPE> = {
 export const httpShared = {
   manifest,
   order: 50,
-  documentKind: collectionDocumentKind
+  documentKind: collectionDocumentKind,
+  launcherAppIds: [IMPORT_LAUNCHER_ID]
 } as const satisfies ExtensionSharedContribution;

@@ -1,0 +1,199 @@
+// @vitest-environment happy-dom
+import { renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HttpReply, HttpSendOutcome } from '@ext/http/shared/send.types';
+
+const { httpApi } = vi.hoisted(() => ({
+  httpApi: { send: vi.fn(), answer: vi.fn(), cancel: vi.fn(), discard: vi.fn() }
+}));
+vi.mock('../http.api', () => ({ httpApi }));
+const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
+vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm } }));
+
+import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
+import { useEnvironmentsStore } from '../environments.store';
+import { answerSend, cancelSend, dropSends, startSend, useRequestSend } from './sends.store';
+
+const ref = { collectionId: 'c1', requestId: 'r1' };
+const request = {
+  request: { method: 'GET', url: 'https://a.test', params: [], headers: [] },
+  collectionVariables: []
+};
+const reply = (replyId: string): HttpSendOutcome => ({
+  kind: 'reply',
+  reply: { replyId } as HttpReply
+});
+const ask = { origin: 'https://b.test', secrets: [], sendsFiles: false, isRedirect: true };
+const now = (of = ref) => renderHook(() => useRequestSend(of)).result.current;
+const sentId = (): string => httpApi.send.mock.lastCall?.[0].sendId;
+
+beforeEach(() => {
+  dropSends('c1');
+  for (const mock of Object.values(httpApi)) mock.mockReset().mockResolvedValue(undefined);
+});
+
+it('keeps the last reply until the next one, and then deletes its body', async () => {
+  useEnvironmentsStore.setState({ environments: [{ id: 'e1' } as HttpEnvironmentSummary] });
+  httpApi.send.mockResolvedValueOnce(reply('one'));
+  await startSend(ref, { ...request, environmentId: 'e1' });
+  expect(now().ended).toMatchObject({ result: reply('one'), environmentId: 'e1' });
+
+  const second = Promise.withResolvers<HttpSendOutcome>();
+  httpApi.send.mockReturnValueOnce(second.promise);
+  const sending = startSend(ref, request);
+  void startSend(ref, request);
+  await vi.waitFor(() => expect(now().running).toBeDefined());
+  void startSend(ref, request);
+  expect(httpApi.send).toHaveBeenCalledTimes(2);
+  expect(now()).toMatchObject({ running: {}, ended: { result: reply('one') } });
+  expect(httpApi.discard).not.toHaveBeenCalled();
+
+  second.resolve(reply('two'));
+  await sending;
+  expect(now()).toMatchObject({ ended: { result: reply('two') } });
+  expect(now().running).toBeUndefined();
+  expect(httpApi.discard).toHaveBeenCalledExactlyOnceWith(['one']);
+});
+
+it('waits for the answer to a question', async () => {
+  httpApi.send.mockResolvedValueOnce({ kind: 'ask', ask: { ...ask, canRemember: false } });
+  await startSend(ref, request);
+  expect(now().running?.ask?.origin).toBe('https://b.test');
+  httpApi.answer.mockResolvedValueOnce(reply('one'));
+  await answerSend(ref, { isAllowed: true });
+  expect(httpApi.answer).toHaveBeenCalledWith({ sendId: sentId(), isAllowed: true });
+  expect(now()).toMatchObject({ ended: { result: reply('one') } });
+  expect(now().running).toBeUndefined();
+});
+
+it('shows an error of the call itself as a failed send', async () => {
+  httpApi.send.mockRejectedValueOnce(new Error('Unlock your master secret key first.'));
+  await startSend(ref, request);
+  expect(now().ended?.result).toMatchObject({
+    kind: 'failed',
+    message: 'Unlock your master secret key first.'
+  });
+});
+
+it('lets go of a cancelled or dropped request, also of what still comes back for it', async () => {
+  for (const end of [() => cancelSend(ref), () => dropSends('c1', new Set(['r1']))]) {
+    const late = Promise.withResolvers<HttpSendOutcome>();
+    httpApi.send.mockReturnValueOnce(late.promise);
+    const sending = startSend(ref, request);
+    await vi.waitFor(() => expect(now().running).toBeDefined());
+    end();
+    expect(httpApi.cancel).toHaveBeenLastCalledWith(sentId());
+    expect(now().running).toBeUndefined();
+    late.resolve(reply('late'));
+    await sending;
+    expect(now().ended).toBeUndefined();
+    expect(httpApi.discard).toHaveBeenLastCalledWith(['late']);
+  }
+});
+
+it('drops the requests of one collection only', async () => {
+  const other = { collectionId: 'c10', requestId: 'r1' };
+  httpApi.send.mockResolvedValueOnce(reply('one')).mockResolvedValueOnce(reply('ten'));
+  await startSend(ref, request);
+  await startSend(other, request);
+  dropSends('c1');
+  expect(now().ended).toBeUndefined();
+  expect(now(other).ended).toBeDefined();
+  expect(httpApi.discard).toHaveBeenCalledExactlyOnceWith(['one']);
+  dropSends('c10');
+});
+
+describe('production', () => {
+  const change = {
+    ...request,
+    environmentId: 'p',
+    request: { ...request.request, method: 'post' }
+  };
+  const setEnvironment = (environment: Partial<HttpEnvironmentSummary>) =>
+    useEnvironmentsStore.setState({
+      environments: [
+        {
+          id: 'p',
+          name: 'Live',
+          environment: 'production',
+          asksBeforeChanges: true,
+          ...environment
+        }
+      ] as HttpEnvironmentSummary[]
+    });
+
+  beforeEach(() => {
+    confirm.mockReset();
+    httpApi.send.mockResolvedValue(reply('one'));
+    setEnvironment({});
+  });
+
+  it('sends a change only after a yes, and asks once at a time', async () => {
+    const answer = Promise.withResolvers<boolean>();
+    confirm.mockReturnValueOnce(answer.promise);
+    const first = startSend(ref, change);
+    await startSend(ref, change);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm.mock.lastCall?.[0]).toMatchObject({ title: 'Send to Live?' });
+    answer.resolve(false);
+    await first;
+    expect(httpApi.send).not.toHaveBeenCalled();
+    expect(now().running).toBeUndefined();
+
+    confirm.mockResolvedValueOnce(true);
+    await startSend(ref, change);
+    expect(httpApi.send).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['a request that only reads', { ...change, request: request.request }, {}],
+    ['another environment', change, { environment: 'staging' as const }],
+    ['an environment that is told not to', change, { asksBeforeChanges: false }],
+    ['no environment', { ...change, environmentId: undefined }, {}]
+  ])('does not ask for %s', async (_what, sending, environment) => {
+    setEnvironment(environment);
+    await startSend(ref, sending);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(httpApi.send).toHaveBeenCalledOnce();
+  });
+
+  it('knows production also before the window has listed the environments', async () => {
+    const [environment] = useEnvironmentsStore.getState().environments;
+    const { load } = useEnvironmentsStore.getState();
+    const listing = vi.fn(() => {
+      useEnvironmentsStore.setState({ environments: [environment] });
+      return Promise.resolve();
+    });
+    useEnvironmentsStore.setState({ environments: [], load: listing });
+    confirm.mockResolvedValueOnce(false);
+    await startSend(ref, change);
+    expect(confirm).toHaveBeenCalledOnce();
+
+    listing.mockResolvedValue(undefined);
+    useEnvironmentsStore.setState({ environments: [] });
+    await startSend(ref, change);
+    expect(now().ended?.result).toMatchObject({ kind: 'failed' });
+    expect(httpApi.send).not.toHaveBeenCalled();
+    useEnvironmentsStore.setState({ load });
+  });
+
+  it('completes a request only after a yes, and sends it nowhere once it is dropped', async () => {
+    const complete = vi.fn().mockResolvedValue({ ...change, requestId: 'completed' });
+    confirm.mockResolvedValueOnce(false);
+    await startSend(ref, change, complete);
+    expect(complete).not.toHaveBeenCalled();
+
+    confirm.mockResolvedValue(true);
+    await startSend(ref, change, complete);
+    expect(httpApi.send.mock.lastCall?.[0].requestId).toBe('completed');
+
+    httpApi.send.mockClear();
+    confirm.mockImplementationOnce(() => {
+      dropSends('c1');
+      return Promise.resolve(true);
+    });
+    await startSend(ref, change, complete);
+    expect(httpApi.send).not.toHaveBeenCalled();
+    expect(now()).toEqual({});
+  });
+});

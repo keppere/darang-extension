@@ -83,7 +83,11 @@ describe('headers', () => {
     ['Proxy-Authorization', 'Basic {{t}}', false],
     ['Cookie', 'sid={{t}}; b={{u}}', false],
     ['Cookie', 'sid={{t}}; b=1', true],
-    ['Accept', 'abc', false]
+    ['Accept', 'abc', false],
+    ['X-Acme-Token', 'abc', true],
+    ['X_Client_Secret', 'abc', true],
+    ['X-Tokens-Left', '3', false],
+    ['Idempotency-Key', 'abc', false]
   ])('says whether %s: %s holds a credential', (name, value, expected) => {
     expect(holdsLiteralCredential({ name, value })).toBe(expected);
   });

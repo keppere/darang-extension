@@ -21,6 +21,9 @@ export interface EnvironmentProblem {
 
 const REFERENCEABLE = /^[^${}\r\n][^{}\r\n]{0,199}$/;
 
+/** Whether `{{name}}` can stand for a variable or secret of an environment. */
+export const isReferenceable = (name: string): boolean => nameProblem(name) === undefined;
+
 function nameProblem(name: string): string | undefined {
   if (name === '') return 'Enter a name.';
   if (name === 'baseUrl') return 'baseUrl always means the base URL above.';

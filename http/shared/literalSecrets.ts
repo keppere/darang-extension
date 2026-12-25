@@ -35,7 +35,7 @@ function inAuth(auth: HttpAuth | undefined): LiteralSecret['field'] | undefined 
  * `https://user:password@host`, which cannot be sent and should not be saved. As in a URL parser, the password starts
  * at the first colon and ends at the last `@`.
  */
-const URL_PASSWORD = /^[^/?#\\]*:\/\/[^/?#\\:]*:([^/?#\\]*)@/;
+export const URL_PASSWORD = /^[^/?#\\]*:\/\/[^/?#\\:]*:([^/?#\\]*)@/;
 
 function inRequest(request: HttpRequestTemplate): Omit<LiteralSecret, 'itemId'>[] {
   const found: Omit<LiteralSecret, 'itemId'>[] = request.headers

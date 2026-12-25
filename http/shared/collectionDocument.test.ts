@@ -108,7 +108,8 @@ describe('reading and writing a collection', () => {
   });
 
   it('measures the UTF-8 size against the sync limit', () => {
-    expect(collectionSize('é')).toEqual({ bytes: 2, state: 'ok' });
+    expect(collectionSize('é').state).toBe('ok');
+    expect(collectionSize('x'.repeat(COLLECTION_MAX_BYTES + 1)).state).toBe('too-large');
     expect(collectionSize('x'.repeat(COLLECTION_WARN_BYTES)).state).toBe('near-limit');
     expect(collectionSize('x'.repeat(COLLECTION_MAX_BYTES)).state).toBe('near-limit');
     expect(collectionSize('é'.repeat(COLLECTION_MAX_BYTES / 2 + 1)).state).toBe('too-large');

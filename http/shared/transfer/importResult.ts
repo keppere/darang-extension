@@ -60,7 +60,14 @@ export type ExportNote =
   | { kind: 'folders-flattened'; count: number };
 
 export type CollectionImportResult =
-  | { ok: true; collection: HttpCollection; secrets: SecretValue[]; notes: ImportNote[] }
+  | {
+      ok: true;
+      /** What the file calls the collection; empty when it does not say. */
+      name: string;
+      collection: HttpCollection;
+      secrets: SecretValue[];
+      notes: ImportNote[];
+    }
   | { ok: false; message: string };
 
 export type RequestImportResult =

@@ -274,6 +274,7 @@ export function readCollectionJson(text: unknown): CollectionImportResult {
   );
   return {
     ok: true,
+    name: readScalarText(root.info.name).trim(),
     collection,
     secrets,
     notes: buildNotes(ctx, secrets.length, disabledSecretsSkipped, credentialsInBody)
