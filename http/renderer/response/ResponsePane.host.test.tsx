@@ -376,6 +376,7 @@ describe('the response pane', () => {
     confirm.mockResolvedValueOnce(true);
     press('Save the body to a file');
     await waitFor(() => expect(api.saveBody).toHaveBeenCalledOnce());
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeTruthy();
   });
 
   it('leaves a download to the request it belongs to', () => {
