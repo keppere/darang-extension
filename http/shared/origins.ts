@@ -10,6 +10,14 @@ export function originOf(url: string): string | undefined {
   return protocol === 'http:' || protocol === 'https:' ? origin : undefined;
 }
 
+/** Where an environment's base URL leads, or `undefined` when it has none that can be used. */
+export function baseOriginOf(
+  environment: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets'>
+): string | undefined {
+  const base = fillUrl('{{baseUrl}}', [], createVariableScope({ environment }));
+  return base.ok ? base.value.origin : undefined;
+}
+
 /**
  * The origins an environment's secrets may go to. The base URL is filled in from the environment alone: a collection or
  * a row that could supply part of it would choose where the secrets go. It is read as requests read it, so what cannot
@@ -19,8 +27,8 @@ export function allowedOriginsOf(
   environment: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets' | 'allowedOrigins'>
 ): Set<string> {
   const origins = new Set<string>();
-  const base = fillUrl('{{baseUrl}}', [], createVariableScope({ environment }));
-  if (base.ok) origins.add(base.value.origin);
+  const base = baseOriginOf(environment);
+  if (base) origins.add(base);
   for (const entry of environment.allowedOrigins) {
     const origin = originOf(entry.trim());
     if (origin) origins.add(origin);

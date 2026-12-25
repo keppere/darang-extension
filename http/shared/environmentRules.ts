@@ -6,12 +6,14 @@ import { fillProblemText } from './fillProblemText';
 import { fillUrl } from './fillUrl';
 import { hasProxyProblem, PROXY_URL_HINT, type HttpNetworkForm } from './networkForm';
 import { originOf } from './origins';
+import { routeProblems, type RouteProblem } from './route';
 import { createVariableScope } from './variables';
 
 export interface EnvironmentProblem {
   /** The part of the entry that is wrong; its name, when absent. */
   entryPart?: 'value';
-  field: 'baseUrl' | 'variables' | 'secrets' | 'allowedOrigins' | 'proxyUrl';
+  field:
+    'baseUrl' | 'variables' | 'secrets' | 'allowedOrigins' | 'proxyUrl' | RouteProblem['field'];
   /** The variable or secret it is about. */
   entryId?: string;
   message: string;
@@ -85,6 +87,12 @@ export function environmentProblems({
 
   const url = baseUrlProblem(baseUrl, variables, secrets);
   if (url) problems.push({ field: 'baseUrl', message: url });
+  if (network.route?.kubeTunnel && baseUrl.trim() === '') {
+    problems.push({
+      field: 'baseUrl',
+      message: 'Enter the address of the server: a route into a cluster leads only there.'
+    });
+  }
   const badOrigin = allowedOrigins.find(entry => originOf(entry) === undefined);
   if (badOrigin !== undefined) {
     problems.push({
@@ -93,6 +101,7 @@ export function environmentProblems({
     });
   }
   if (hasProxyProblem(network)) problems.push({ field: 'proxyUrl', message: PROXY_URL_HINT });
+  if (network.route) problems.push(...routeProblems(network.route));
   return problems;
 }
 
@@ -115,10 +124,14 @@ export function changedSecrets(
   return { ok: true, secrets: result };
 }
 
-/** Whether its base URL names this machine, which is another machine on every other device. */
+/**
+ * Whether its base URL names this machine, which is another machine on every other device. With a route, the address is
+ * read at the far end, which is the same everywhere.
+ */
 export function isLocalOnlyEnvironment(
-  environment: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets'>
+  environment: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets' | 'network'>
 ): boolean {
+  if (environment.network.route) return false;
   // A secret cannot be part of the host, but its value could make the rest of the URL invalid.
   const secrets = withPlaceholders(environment.secrets);
   const scope = createVariableScope({ environment: { ...environment, secrets } });

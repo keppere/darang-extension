@@ -3,6 +3,7 @@ import { Button, Input, Toggle } from '@host/renderer/ui';
 import { log as rootLog } from '@host/renderer/log';
 import { httpApi } from '../http.api';
 import type { EnvironmentDraft } from './environmentDraft';
+import { EnvironmentRouteFields } from './EnvironmentRouteFields';
 import { hasSavedProxyPassword, type NetworkDraft } from './networkDraft';
 
 const log = rootLog.child('http-environment');
@@ -65,6 +66,8 @@ export function EnvironmentNetworkSection({
   errors
 }: SectionProps<EnvironmentDraft>) {
   const { network, unpickedFiles } = draft;
+  const hasRoute = network.route.through !== undefined;
+  const usesProxy = network.usesProxy && !hasRoute;
   const change = (next: Partial<NetworkDraft>) => patch({ network: { ...network, ...next } });
   const isUnpicked = (path: string | undefined): boolean =>
     path !== undefined && unpickedFiles.includes(path);
@@ -81,13 +84,23 @@ export function EnvironmentNetworkSection({
     });
   return (
     <div className="flex flex-col gap-3">
+      <SectionHeading title="Route" />
+      <EnvironmentRouteFields
+        route={network.route}
+        errors={errors}
+        onChange={route => change({ route: { ...network.route, ...route } })}
+      />
       <SectionHeading title="Proxy" />
       <Toggle
         label="Send through a proxy"
-        checked={network.usesProxy}
+        checked={usesProxy}
+        disabled={hasRoute}
         onChange={e => change({ usesProxy: e.target.checked })}
       />
-      {network.usesProxy && (
+      {hasRoute && (
+        <span className="field__hint">Not with a route: requests go through one or the other.</span>
+      )}
+      {usesProxy && (
         <>
           <Input
             label="Proxy address"

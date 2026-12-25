@@ -9,6 +9,7 @@ import {
   type OriginTrust
 } from '@ext/http/shared/origins';
 import { textsOf } from '@ext/http/shared/requestBody';
+import { routeRefusal } from '@ext/http/shared/route';
 import {
   decideRedirect,
   type HopRequest,
@@ -33,11 +34,13 @@ import { openBody, type OpenedBody } from './requestBody';
 import type { CookieJar } from '@ext/http/shared/cookieJar';
 import type { RequestQueue } from './requestQueue';
 import type { Trust } from './secureContext';
+import type { TunnelClient } from './tunnels';
 
 export interface SendDeps {
   bodies: BodyStore;
   queue: RequestQueue;
   trust: Trust;
+  tunnels: Pick<TunnelClient, 'open'>;
   jarOf(id: string): CookieJar;
 }
 
@@ -148,12 +151,13 @@ export async function sendRequest(
 }
 
 async function exchange(
-  { request, connection, allowedOrigins, cookieJarId, maxBodyBytes, userAgent }: EngineRequest,
-  { bodies, queue, trust: trustedRoots, jarOf }: SendDeps,
+  sending: EngineRequest,
+  { bodies, queue, trust: trustedRoots, tunnels, jarOf }: SendDeps,
   { signal, ask }: SendControl,
   secrets: KnownSecrets,
   hops: HttpHop[]
 ): Promise<HttpSendOutcome> {
+  const { request, connection, allowedOrigins, cookieJarId, userAgent } = sending;
   const approvals: OriginApproval[] = [];
   const trust: OriginTrust = { allowedOrigins: new Set(allowedOrigins), approvals };
   const failed = (message: string): HttpSendOutcome => ({
@@ -174,7 +178,14 @@ async function exchange(
   const declined = ({ origin }: Pick<HttpAsk, 'origin'>): HttpSendOutcome =>
     failed(`Stopped: nothing was sent to ${origin}.`);
 
-  const network = await openNetwork(connection.network, trustedRoots);
+  const { route } = connection.network;
+  /** Asked before any question to the user: there is no point in allowing what cannot be sent. */
+  const refusalOf = (origin: string): string | undefined =>
+    route && routeRefusal(route, connection.baseOrigin, origin);
+  const refusal = refusalOf(request.origin);
+  if (refusal) return failed(refusal);
+
+  const network = await openNetwork(connection.network, trustedRoots, tunnels);
   let hop: HopRequest = {
     method: request.method,
     url: request.url,
@@ -253,9 +264,10 @@ async function exchange(
           timeoutMs: connection.timeoutMs,
           network,
           usesClientCertificate: current.usesClientCertificate,
-          signal
+          signal,
+          onRoute: name => (shown.route = name)
         },
-        async (head, source, hopSignal) => {
+        async (head, source, hop) => {
           jar?.store(head.headers['set-cookie'] ?? [], current.url.text, Date.now());
           const decision = decide(head);
           if (decision.kind === 'follow' || decision.kind === 'ask') return { decision };
@@ -265,11 +277,12 @@ async function exchange(
             kept: await keepBody(head, source, {
               bodies,
               method: current.method,
-              maxBodyBytes,
+              maxBodyBytes: sending.maxBodyBytes,
+              isInMemory: sending.keepsBodyInMemory ?? false,
               secrets: secrets.values,
               findSecrets: secrets.find,
               signal,
-              hopSignal
+              hop
             })
           };
         }
@@ -304,9 +317,12 @@ async function exchange(
     }
 
     let decision: RedirectDecision = value.decision;
+    const nextUrl = decision.kind === 'ask' ? decision.url : decision.request.url;
+    secrets.learnHost(nextUrl);
+    const redirectRefusal = refusalOf(originOf(nextUrl.text) ?? '');
+    if (redirectRefusal) return failed(redirectRefusal);
     while (decision.kind === 'ask') {
       const { origin, secrets: asked, sendsFiles } = decision;
-      secrets.learnHost(decision.url);
       const question = { origin, secrets: asked, sendsFiles, isRedirect: true };
       if (!(await approve(question))) return declined(question);
       decision = decide(head);
@@ -315,6 +331,5 @@ async function exchange(
     visited.push(current.url.text);
     droppedHeaders = decision.droppedHeaders;
     hop = decision.request;
-    secrets.learnHost(hop.url);
   }
 }

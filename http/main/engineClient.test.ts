@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { UtilityProcess } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import type { EngineCommand } from './engine/protocol';
+import type { EngineCommand, TunnelRequest } from './engine/protocol';
 import { createEngineClient } from './engineClient';
 
 class FakeProcess extends EventEmitter {
@@ -15,6 +15,7 @@ class FakeProcess extends EventEmitter {
 function client() {
   const processes: FakeProcess[] = [];
   const removeFolder = vi.fn();
+  const desk = { onRequest: vi.fn(), closeAll: vi.fn() };
   const log = { debug() {}, info() {}, warn() {}, error() {}, child: () => log };
   const engine = createEngineClient({
     fork: () => {
@@ -24,9 +25,13 @@ function client() {
     },
     newBodyFolder: () => `/bodies/${processes.length + 1}`,
     removeFolder,
+    openDesk: post => {
+      desk.onRequest.mockImplementation(({ dialId }: TunnelRequest) => post({ dialId }));
+      return desk;
+    },
     log
   });
-  return { engine, processes, removeFolder };
+  return { engine, processes, removeFolder, desk };
 }
 const read = { replyId: 'r', start: 0, length: 1 };
 
@@ -53,6 +58,18 @@ describe('createEngineClient', () => {
     expect(removeFolder).toHaveBeenCalledWith('/bodies/1');
     void engine.call('read', read);
     expect(processes[1].posted[0]).toEqual({ type: 'start', bodyFolder: '/bodies/2' });
+  });
+
+  it('passes on what the process asks of tunnels, and gives them back when it ends or is closed', () => {
+    const { engine, processes, desk } = client();
+    void engine.call('read', read).catch(() => undefined);
+    processes[0].emit('message', { type: 'hang-up', dialId: 7 });
+    expect(processes[0].posted.at(-1)).toEqual({ type: 'tunnel', dialId: 7 });
+    processes[0].emit('exit', 1);
+    expect(desk.closeAll).toHaveBeenCalledTimes(1);
+    void engine.call('read', read).catch(() => undefined);
+    engine.close();
+    expect(desk.closeAll).toHaveBeenCalledTimes(2);
   });
 
   it('removes the bodies at once when closed, and keeps the new process when the old one ends late', async () => {

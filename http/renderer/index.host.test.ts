@@ -1,0 +1,43 @@
+// @vitest-environment happy-dom
+import { expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  // The host's stores read the bridge when they load; nothing here calls it.
+  const handler: ProxyHandler<() => void> = {
+    get: (_target, name) => (name === 'then' ? undefined : new Proxy(() => undefined, handler)),
+    apply: () => Promise.resolve(null)
+  };
+  Object.assign(window, { electron: new Proxy(() => undefined, handler) });
+});
+
+import type { AnyDocumentKindUi } from '@host/renderer/documentKinds';
+import type { RendererContext } from '@host/renderer/lifecycle';
+import type { AnyTabKindDef } from '@host/renderer/tabKinds';
+import { httpShared } from '../shared';
+import { httpRenderer, httpRendererPack } from './index';
+
+it('registers the connection kind, the collection document and the tabs that show it', () => {
+  const kinds = vi.fn();
+  const shared = vi.fn();
+  const tabKinds = vi.fn<(def: AnyTabKindDef) => void>();
+  const documentKinds = vi.fn<(def: AnyDocumentKindUi) => void>();
+  const appEffects = vi.fn();
+  httpRenderer.activate({
+    kinds: { register: kinds },
+    shared: { register: shared },
+    tabKinds: { register: tabKinds },
+    documentKinds: { register: documentKinds },
+    appEffects: { register: appEffects }
+  } as unknown as RendererContext);
+
+  expect(kinds).toHaveBeenCalledWith(httpRendererPack);
+  expect(shared).toHaveBeenCalledWith(httpShared);
+  expect(tabKinds.mock.calls.map(([def]) => [def.id, def.persisted])).toEqual([
+    ['http-collection', true],
+    ['http-request', true]
+  ]);
+  expect(documentKinds.mock.calls.map(([def]) => [def.id, def.tabKind])).toEqual([
+    ['http-collection', 'http-collection']
+  ]);
+  expect(appEffects).toHaveBeenCalledTimes(1);
+});

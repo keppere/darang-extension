@@ -96,6 +96,12 @@ export async function listEnvironments(): Promise<HttpEnvironmentSummary[]> {
   ];
 }
 
+/** What a saved connection of any kind is called. */
+export async function savedConnectionName(id: string): Promise<string | undefined> {
+  const rows = SealedConnectionStore.list(await requireUserId(), { except: [] });
+  return rows.find(row => row.id === id)?.name;
+}
+
 interface OpenedEnvironment {
   row: SealedConnectionRow;
   fields: SealedFields;

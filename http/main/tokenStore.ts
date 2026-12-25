@@ -47,6 +47,8 @@ export function createTokenStore(): TokenStore {
       const userId = await requireUserId();
       const tokens = readTokens(await connectionSecrets.read(userId, environmentId, SECRET_NAME));
       const changed = edit(tokens);
+      // Nothing is read either while the master key is locked, and what is stored then must stay.
+      if (tokens.length === 0 && changed.length === 0) return;
       if (changed.length === 0) {
         connectionSecrets.remove(userId, environmentId, SECRET_NAME);
         return;

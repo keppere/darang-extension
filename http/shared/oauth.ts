@@ -53,6 +53,9 @@ export function fillOAuth(auth: HttpOAuth2, variables: VariableScope): Filled<Fi
     const all = [authorizationUrl, token, clientId, clientSecret, scope];
     return { ok: false, problems: all.flatMap(filled => (filled.ok ? [] : filled.problems)) };
   }
+  if (clientId.value.text.trim() === '') {
+    return { ok: false, problems: [{ kind: 'sign-in-incomplete', missing: 'client-id' }] };
+  }
   return {
     ok: true,
     value: {
@@ -165,8 +168,9 @@ export function parseTokenReply(status: number, text: string, now: number): Toke
     return { ok: false, message: `The token server answered ${status}, without a token.` };
   }
   const { access_token: accessToken, token_type: tokenType, error, error_description } = reply;
-  if (typeof error === 'string') {
-    const reason = typeof error_description === 'string' ? error_description : error;
+  if (typeof error === 'string' && error !== '') {
+    const description = typeof error_description === 'string' ? error_description.trim() : '';
+    const reason = description || error;
     return {
       ok: false,
       error,
@@ -176,20 +180,24 @@ export function parseTokenReply(status: number, text: string, now: number): Toke
   if (status >= 300 || typeof accessToken !== 'string' || accessToken === '') {
     return { ok: false, message: `The token server answered ${status}, without a token.` };
   }
-  if (!isHeaderValue(accessToken)) {
+  if (!isHeaderValue(accessToken) || /\s/.test(accessToken)) {
     return { ok: false, message: 'The token server sent a token that no header can hold.' };
   }
   // The standard demands a type, and many servers leave it out.
   if (typeof tokenType === 'string' && tokenType.toLowerCase() !== 'bearer') {
     return { ok: false, message: 'The token server gave a kind of token Darang cannot use.' };
   }
-  const seconds = Number(reply.expires_in);
+  const { expires_in: expiresIn, refresh_token: refreshToken } = reply;
+  // Some servers send the number as text.
+  const seconds = typeof expiresIn === 'boolean' ? 0 : Number(expiresIn ?? 0);
+  const expiresAt = now + seconds * 1000;
   return {
     ok: true,
     token: {
       accessToken,
-      expiresAt: Number.isFinite(seconds) && seconds > 0 ? now + seconds * 1000 : undefined,
-      refreshToken: typeof reply.refresh_token === 'string' ? reply.refresh_token : undefined
+      expiresAt: seconds > 0 && Number.isFinite(expiresAt) ? expiresAt : undefined,
+      refreshToken:
+        typeof refreshToken === 'string' && refreshToken !== '' ? refreshToken : undefined
     }
   };
 }

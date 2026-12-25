@@ -21,6 +21,7 @@ function toItem(environment: HttpEnvironmentSummary): KindItem {
     projects: environment.projects,
     environment: environment.environment,
     locked: environment.problem !== undefined,
+    route: environment.network.route,
     matches: query => environmentMatches(environment, query)
   };
 }

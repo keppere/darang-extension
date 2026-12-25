@@ -5,17 +5,19 @@ import type { TLSSocket } from 'node:tls';
 import type { OutgoingHeader } from '@ext/http/shared/headers';
 import type { MarkedText } from '@ext/http/shared/markedText';
 import type { HttpTimings, HttpTlsInfo } from '@ext/http/shared/send.types';
-import { connectionErrorText, ExplainedError } from './connectionErrors';
+import { connectionErrorText, ExplainedError, routedErrorText } from './connectionErrors';
 import type { SendNetwork } from './network';
 import {
   connectThrough,
   dialledHost,
+  identityOptions,
   proxyError,
   proxyRequestOptions,
   requesterFor,
   type Closable
 } from './proxy';
 import type { OpenedBody } from './requestBody';
+import type { Tunnel } from './tunnels';
 
 /** Enough for any real server; Node's own limit of 16 KB is not. */
 const MAX_HEADER_BYTES = 256 * 1024;
@@ -30,6 +32,8 @@ export interface HopOptions {
   network: SendNetwork;
   usesClientCertificate: boolean;
   signal: AbortSignal;
+  /** Told the name of the saved host or cluster once the way through it is open. */
+  onRoute?(name: string): void;
 }
 
 export interface ReplyHead {
@@ -120,15 +124,23 @@ function headerLists(headers: readonly OutgoingHeader[]): http.OutgoingHttpHeade
   );
 }
 
+/** What `read` gets of a hop besides its reply. */
+export interface HopControl {
+  /** Aborts at a cancel and at the time limit. */
+  signal: AbortSignal;
+  /** What to say when the way to the server is what cut the body off. */
+  explainLoss(failure: unknown): Promise<string | undefined>;
+}
+
 /**
  * Sends one request on a connection of its own, and hands the reply to `read`. When `read` ends, the connection does too,
  * whether or not the body was read. An abort or the time limit ends it at once: `signal` then has the reason.
  */
 export async function performHop<T>(
   options: HopOptions,
-  read: (head: ReplyHead, body: AsyncIterable<Buffer>, signal: AbortSignal) => Promise<T>
+  read: (head: ReplyHead, body: AsyncIterable<Buffer>, control: HopControl) => Promise<T>
 ): Promise<HopResult<T>> {
-  const { url, timeoutMs } = options;
+  const { url, timeoutMs, network } = options;
   const clock = new Clock();
   const limit = new AbortController();
   const timer = timeoutMs
@@ -145,10 +157,18 @@ export async function performHop<T>(
   };
   const stop = (): void => opened.forEach(closable => closable.destroy(signal.reason as Error));
   signal.addEventListener('abort', stop, { once: true });
+  let tunnel: Tunnel | undefined;
   try {
     signal.throwIfAborted();
     const target = new URL(url.text);
-    const request = await startRequest(options, target, clock, open);
+    let request: http.ClientRequest;
+    if (network.openTunnel) {
+      tunnel = await network.openTunnel(target, signal);
+      options.onRoute?.(tunnel.name);
+      request = startRoutedRequest(options, target, tunnel);
+    } else {
+      request = await startRequest(options, target, clock, open);
+    }
     open(request);
     const { response, tls } = await replyTo(request, options.body, clock);
     open(response);
@@ -161,40 +181,81 @@ export async function performHop<T>(
       // To an HTTPS proxy, plain HTTP goes over TLS that is not the server's.
       tls: target.protocol === 'https:' ? tls : undefined
     };
-    const value = await read(head, response as AsyncIterable<Buffer>, signal);
+    const value = await read(head, response as AsyncIterable<Buffer>, {
+      signal,
+      explainLoss: async failure => tunnel?.explain(failure, options.signal)
+    });
     clock.mark('end');
     return { head, timings: clock.timings(), value };
   } catch (err) {
     options.signal.throwIfAborted();
-    const reason = limit.signal.aborted ? limit.signal.reason : err;
+    const timings = clock.timings();
+    if (limit.signal.aborted && network.openTunnel && !tunnel) {
+      const what = 'The saved host or cluster this environment goes through';
+      throw new HopError(`${what} could not be reached within ${timeoutMs} ms.`, timings);
+    }
+    const reason: unknown = limit.signal.aborted ? limit.signal.reason : err;
     throw new HopError(
-      reason instanceof ExplainedError
-        ? reason.message
-        : connectionErrorText(reason, new URL(url.text).host),
-      clock.timings()
+      await failureText(reason, new URL(url.text).host, tunnel, options.signal),
+      timings
     );
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);
     opened.forEach(closable => closable.destroy());
+    tunnel?.hangUp();
   }
+}
+
+async function failureText(
+  reason: unknown,
+  host: string,
+  tunnel: Tunnel | undefined,
+  signal: AbortSignal
+): Promise<string> {
+  if (reason instanceof ExplainedError) return reason.message;
+  if (!tunnel) return connectionErrorText(reason, host);
+  return (await tunnel.explain(reason, signal)) ?? routedErrorText(reason, host, tunnel.name);
+}
+
+/** What every request of a hop has, whichever way it goes. */
+const commonOptions = ({ method, headers }: HopOptions, target: URL): http.RequestOptions => ({
+  path: `${target.pathname}${target.search}`,
+  method,
+  headers: headerLists(headers),
+  maxHeaderSize: MAX_HEADER_BYTES
+});
+
+/** Sends into a tunnel. The server is still the URL's: its name is what TLS asks for and checks. */
+function startRoutedRequest(
+  options: HopOptions,
+  target: URL,
+  { socketPath }: Tunnel
+): http.ClientRequest {
+  const { network, usesClientCertificate } = options;
+  return requesterFor(target).request({
+    ...commonOptions(options, target),
+    socketPath,
+    agent: false,
+    ...(target.protocol === 'https:' && {
+      ...identityOptions(dialledHost(target)),
+      rejectUnauthorized: network.verifiesCertificates,
+      secureContext: network.secureContext(usesClientCertificate)
+    })
+  });
 }
 
 /** Opens the way to the server: directly, or through the proxy, and then never around it. */
 async function startRequest(
-  { method, headers, network, usesClientCertificate }: HopOptions,
+  options: HopOptions,
   target: URL,
   clock: Clock,
   open: (closable: Closable) => void
 ): Promise<http.ClientRequest> {
+  const { network, usesClientCertificate } = options;
   const isSecure = target.protocol === 'https:';
   const proxy = network.proxyFor(target);
-  const common = {
-    path: `${target.pathname}${target.search}`,
-    method,
-    headers: headerLists(headers),
-    maxHeaderSize: MAX_HEADER_BYTES
-  };
+  const common = commonOptions(options, target);
   if (proxy && isSecure) {
     const { socket, connectedAt } = await connectThrough(
       proxy,

@@ -1,7 +1,20 @@
 import type { HttpNetworkForm } from '@ext/http/shared/networkForm';
+import { parseKubePort, routeItemId, type HttpRoute } from '@ext/http/shared/route';
+
+/** The route of the form. What only a cluster needs stays filled in while a host is chosen. */
+export interface RouteDraft {
+  /** The kind of route, or `undefined` to connect directly. */
+  through?: 'sshTunnel' | 'kubeTunnel';
+  itemId: string;
+  namespace: string;
+  targetKind: 'service' | 'pod';
+  targetName: string;
+  port: string;
+}
 
 /** The fields of the Network section. What a switch hides stays filled in until the dialog closes. */
 export interface NetworkDraft {
+  route: RouteDraft;
   usesProxy: boolean;
   proxyUrl: string;
   proxyUsername: string;
@@ -20,7 +33,52 @@ export interface NetworkDraft {
   allowsInsecureRedirect: boolean;
 }
 
+const emptyRouteDraft = (): RouteDraft => ({
+  itemId: '',
+  namespace: '',
+  targetKind: 'service',
+  targetName: '',
+  port: ''
+});
+
+function routeDraftOf(route: HttpRoute | undefined): RouteDraft {
+  if (!route) return emptyRouteDraft();
+  const itemId = routeItemId(route);
+  if (route.sshTunnel) return { ...emptyRouteDraft(), through: 'sshTunnel', itemId };
+  const { namespace, kind, name, port } = route.kubeTunnel;
+  return {
+    through: 'kubeTunnel',
+    itemId,
+    namespace,
+    targetKind: kind,
+    targetName: name,
+    port: String(port)
+  };
+}
+
+function routeFromDraft(draft: RouteDraft): HttpRoute | undefined {
+  switch (draft.through) {
+    case undefined:
+      return undefined;
+    case 'sshTunnel':
+      return { sshTunnel: { hostId: draft.itemId } };
+    case 'kubeTunnel':
+      return {
+        kubeTunnel: {
+          clusterId: draft.itemId,
+          namespace: draft.namespace.trim(),
+          kind: draft.targetKind,
+          name: draft.targetName.trim(),
+          port: parseKubePort(draft.port)
+        }
+      };
+    default:
+      return draft.through satisfies never;
+  }
+}
+
 export const emptyNetworkDraft = (): NetworkDraft => ({
+  route: emptyRouteDraft(),
   usesProxy: false,
   proxyUrl: '',
   proxyUsername: '',
@@ -31,6 +89,7 @@ export const emptyNetworkDraft = (): NetworkDraft => ({
 });
 
 export function networkDraftOf({
+  route,
   proxy,
   clientCertificate,
   verifiesCertificates,
@@ -38,6 +97,7 @@ export function networkDraftOf({
   allowsInsecureRedirect
 }: HttpNetworkForm): NetworkDraft {
   return {
+    route: routeDraftOf(route),
     usesProxy: proxy !== undefined,
     proxyUrl: proxy?.url ?? '',
     proxyUsername: proxy?.username ?? '',
@@ -69,17 +129,20 @@ const linesOf = (text: string): string[] =>
 
 export function networkFormFromDraft(draft: NetworkDraft): HttpNetworkForm {
   const username = draft.proxyUsername.trim() || undefined;
+  const route = routeFromDraft(draft.route);
   return {
-    proxy: draft.usesProxy
-      ? {
-          url: draft.proxyUrl.trim(),
-          username,
-          // A password without a user name is of no use, and nothing would show that it is still there.
-          hasPassword: hasSavedProxyPassword(draft) && username !== undefined,
-          password: username && draft.proxyPassword ? draft.proxyPassword : undefined,
-          bypass: linesOf(draft.proxyBypass)
-        }
-      : undefined,
+    route,
+    proxy:
+      draft.usesProxy && !route
+        ? {
+            url: draft.proxyUrl.trim(),
+            username,
+            // A password without a user name is of no use, and nothing would show that it is still there.
+            hasPassword: hasSavedProxyPassword(draft) && username !== undefined,
+            password: username && draft.proxyPassword ? draft.proxyPassword : undefined,
+            bypass: linesOf(draft.proxyBypass)
+          }
+        : undefined,
     verifiesCertificates: draft.verifiesCertificates,
     caFile: draft.caFile,
     clientCertificate: draft.certificateFile
@@ -97,7 +160,7 @@ export function networkFormFromDraft(draft: NetworkDraft): HttpNetworkForm {
 /** How many settings differ from the default, for the section's summary. */
 export const changedSettings = (draft: NetworkDraft): string | undefined => {
   const changed = [
-    draft.usesProxy && 'proxy',
+    draft.route.through ? 'route' : draft.usesProxy && 'proxy',
     !draft.verifiesCertificates && 'unchecked certificates',
     draft.caFile && 'CA file',
     draft.certificateFile && 'client certificate',

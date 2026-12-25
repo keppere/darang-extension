@@ -11,6 +11,7 @@ import { PROXY_URL_HINT } from '@ext/http/shared/networkForm';
 import { bypassesProxy, parseProxyUrl } from '@ext/http/shared/proxy';
 import { ExplainedError } from './connectionErrors';
 import type { Trust } from './secureContext';
+import type { Tunnel, TunnelClient } from './tunnels';
 
 export interface ProxyServer {
   url: URL;
@@ -21,6 +22,8 @@ export interface ProxyServer {
 /** How one send connects, with its files read. */
 export interface SendNetwork {
   verifiesCertificates: boolean;
+  /** Set when the environment has a route: every connection then goes through what this opens, or is not made. */
+  openTunnel?: (url: URL, signal: AbortSignal) => Promise<Tunnel>;
   /** The proxy for this address, or `undefined` when it is reached directly. */
   proxyFor(url: URL): ProxyServer | undefined;
   secureContext(usesClientCertificate: boolean): SecureContext;
@@ -81,9 +84,10 @@ function createContext(options: SecureContextOptions, problem: string): SecureCo
 /** Reads what an environment says of its connections. What cannot be read stops the send: nothing goes without it. */
 export async function openNetwork(
   settings: Readonly<HttpNetworkSettings>,
-  trust: Trust
+  trust: Trust,
+  tunnels: Pick<TunnelClient, 'open'>
 ): Promise<SendNetwork> {
-  const { caFile, clientCertificate, verifiesCertificates } = settings;
+  const { route, caFile, clientCertificate, verifiesCertificates } = settings;
   const proxy = readProxy(settings.proxy);
   const ca = [...trust.certificates()];
   if (caFile) ca.push(await readAuthority(caFile));
@@ -96,6 +100,7 @@ export async function openNetwork(
     );
   return {
     verifiesCertificates,
+    openTunnel: route && ((url, signal) => tunnels.open(route, url, signal)),
     proxyFor: url => (proxy && !bypassesProxy(url, proxy.bypass) ? proxy.server : undefined),
     secureContext: usesClientCertificate =>
       usesClientCertificate && withClient ? withClient : shared

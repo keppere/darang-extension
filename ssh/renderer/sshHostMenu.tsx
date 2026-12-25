@@ -1,4 +1,6 @@
 import type { MenuItem } from '@host/renderer/ui';
+import { connectionsTunnelledThrough } from '@host/renderer/query';
+import { throughHost } from './connection/throughHost';
 import { useSshStore } from './ssh.store';
 import { closeTabs, listTabs } from '@host/renderer/tabs';
 import { editSavedConnection, hostDialogs, newConnectionOfKind } from '@host/renderer/uiState';
@@ -20,10 +22,10 @@ export async function deleteSshHost(hostId: string): Promise<void> {
   const tabs = Object.values(SSH_TAB_KIND)
     .flatMap(kind => listTabs(kind))
     .filter(t => t.payload.hostId === hostId);
-  const dependents = useSshStore
-    .getState()
-    .hosts.filter(h => h.jumpHostId === hostId)
-    .map(h => h.name);
+  const dependents = [
+    ...useSshStore.getState().hosts.filter(h => h.jumpHostId === hostId),
+    ...connectionsTunnelledThrough(throughHost(hostId))
+  ].map(({ name }) => name);
   const ok = await hostDialogs.confirm({
     title: `Delete ${host.name}?`,
     message:

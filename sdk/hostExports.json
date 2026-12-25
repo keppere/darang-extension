@@ -12,6 +12,7 @@
       "getHostDocumentTab",
       "getHostTabs",
       "isCloudDocumentBeingDeleted",
+      "isCloudDocumentDeletedHere",
       "isHostExtensionTabOpen",
       "isHostSwitchingWorkspace",
       "isHostSyncOrAuthBusy",
@@ -37,6 +38,7 @@
       "useCloudDocumentsAndFolders",
       "useCloudHasLoaded",
       "useCloudSyncStatus",
+      "useHostSyncOrAuthBusy",
       "useHostTab",
       "useHostTabByDocId",
       "useHostTabs",
@@ -260,7 +262,8 @@
       "useConnectionsTunnelledThrough",
       "useHostConnectionStatuses",
       "useHostConnections",
-      "useHostScopedConnectionsKeeping"
+      "useHostScopedConnectionsKeeping",
+      "useTunnelHosts"
     ],
     "@host/renderer/recentConnections": [
       "forgetConnection",

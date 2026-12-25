@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
 import type { HttpSendRequest } from '../shared/send.types';
-import { createExchange } from './exchange';
+import { createExchange, createOriginMemory } from './exchange';
 import { createRequestRunner } from './requestRunner';
 import type { TokenOutcome } from './tokens';
 
@@ -36,8 +36,7 @@ function runner(openEnvironment = async () => environment()) {
   const accessToken = vi.fn(async (): Promise<TokenOutcome> => ({ kind: 'cancelled' }));
   const sendThroughEngine = createExchange({
     engine,
-    allowOrigin,
-    log: { debug() {} },
+    rememberOrigin: createOriginMemory(allowOrigin, { debug() {} }),
     userAgent: 'Darang/1'
   });
   return {
@@ -138,6 +137,20 @@ describe('createRequestRunner', () => {
     allowOrigin.mockRejectedValueOnce(new Error('locked'));
     expect(await answer(yes)).toMatchObject({ kind: 'reply' });
     expect(allowOrigin).toHaveBeenCalledWith('e1', 'https://other.example');
+  });
+
+  it('says that a problem with a key in the address is one of the sign-in', async () => {
+    const { send } = runner();
+    const auth = { kind: 'api-key', placement: 'query', name: 'key', value: '{{typo}}' } as const;
+    const url = 'https://api.example.com/{{other}}';
+    const request = { method: 'GET', url, params: [], headers: [], auth };
+    expect(await send(sending(url, { request }))).toMatchObject({
+      kind: 'problems',
+      problems: [
+        { place: 'url', name: 'other' },
+        { place: 'sign-in', name: 'typo' }
+      ]
+    });
   });
 
   it('sends a file only for the request it was picked for', async () => {

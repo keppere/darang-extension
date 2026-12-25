@@ -30,8 +30,6 @@ export type TokenOutcome =
 
 /** One OAuth 2.0 sign-in with everything it needs. */
 export interface SignInUse {
-  /** Of the send or the sign-in it is for. */
-  id: string;
   auth: HttpOAuth2;
   opened: OpenEnvironment | undefined;
   scope: VariableScope;
@@ -85,7 +83,7 @@ export function createTokens({ engine, sendThroughEngine, store }: TokenDeps): T
   const lineOf = ({ opened, filled }: ReadyUse): string => `${opened.id} ${filled.identity}`;
 
   async function askForToken(
-    { id, opened, filled }: ReadyUse,
+    { opened, filled }: ReadyUse,
     fields: TokenFields,
     turn: Turn
   ): Promise<TokenOutcome> {
@@ -94,13 +92,13 @@ export function createTokens({ engine, sendThroughEngine, store }: TokenDeps): T
     );
     const outcome = await sendThroughEngine(
       {
-        id: `${id}:token`,
         request: tokenRequest(filled, fields),
         // A redirect would hand the client's secret on to another address.
         settings: { timeoutMs: TOKEN_TIMEOUT_MS, followRedirects: false },
         opened,
         usesCookies: false,
         maxBodyBytes: MAX_TOKEN_REPLY_BYTES,
+        keepsBodyInMemory: true,
         moreSecrets
       },
       turn

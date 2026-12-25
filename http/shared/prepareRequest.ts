@@ -3,7 +3,7 @@ import { fillForm } from './fillForm';
 import { fillMultipart } from './fillMultipart';
 import { fillUrl } from './fillUrl';
 import { fillHeaders, isHeaderValue, type OutgoingHeader } from './headers';
-import { fillSignIn, tokenSignInOf } from './signIn';
+import { fillSignIn, SIGN_IN_PARAM, tokenSignInOf } from './signIn';
 import { plainText, type MarkedText } from './markedText';
 import type { BodyPiece } from './requestBody';
 import type { RequestProblem } from './send.types';
@@ -81,7 +81,12 @@ export function prepareRequest(
   const problems: RequestProblem[] = [];
   const valueOf = <T>(filled: Filled<T>, place: RequestProblem['place']): T | undefined => {
     if (filled.ok) return filled.value;
-    problems.push(...filled.problems.map((problem: FillProblem) => ({ ...problem, place })));
+    problems.push(
+      ...filled.problems.map((problem: FillProblem): RequestProblem => ({
+        ...problem,
+        place: problem.fieldId === SIGN_IN_PARAM ? 'sign-in' : place
+      }))
+    );
     return undefined;
   };
 

@@ -3,6 +3,7 @@ import type { KindRendererPack } from '@host/renderer/kindPacks';
 import { manifest } from '../manifest';
 import { httpKindCore } from '../shared/kindCore';
 import { environmentConnectionKind } from './connection/environmentConnectionKind';
+import { registerCollections } from './collections/registerCollections';
 import { httpConnectionInput } from './connection/httpConnectionInput';
 import { environmentItems } from './environmentItems';
 import { environmentHomeResource } from './home/environmentHomeResource';
@@ -23,5 +24,6 @@ export const httpRendererPack: KindRendererPack = {
 export const httpRenderer = defineRendererExtension({
   kind: 'connection-kind',
   manifest,
-  pack: httpRendererPack
+  pack: httpRendererPack,
+  activate: registerCollections
 });

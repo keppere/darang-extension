@@ -29,6 +29,8 @@ describe('the address the browser comes back to', () => {
     ['http://localhost.example.com:8080/cb', undefined],
     ['http://me@localhost:8080/cb', undefined],
     ['http://localhost:8080/cb?x=1', undefined],
+    ['http://localhost:0/cb', undefined],
+    ['http://localhost:8080/{{secret}}', undefined],
     ['nonsense', undefined]
   ])('%s', (text, expected) => {
     const address = readCallbackAddress(text);
@@ -45,7 +47,7 @@ describe('the address the browser comes back to', () => {
 
 describe('waiting for the browser', () => {
   it('takes the code once, and only with the right state', async () => {
-    const { redirectUrl, result, close } = await waitFor();
+    const { redirectUrl, wait } = await waitFor();
     const get = async (query: string) => (await fetch(`${redirectUrl}${query}`)).status;
     expect(await get('?code=x&state=wrong')).toBe(400);
     expect(await get('?code=x')).toBe(400);
@@ -57,20 +59,18 @@ describe('waiting for the browser', () => {
     expect(page.status).toBe(200);
     expect(page.headers.get('cache-control')).toBe('no-store');
     expect(await page.text()).not.toContain('good');
-    expect(await result).toEqual({ ok: true, code: 'good' });
-    expect(await get('?code=second&state=right')).toBe(400);
-    close();
+    expect(await wait()).toEqual({ ok: true, code: 'good' });
     await expect(fetch(redirectUrl)).rejects.toThrow();
   });
 
   it('passes on why the provider refused, and never as markup', async () => {
-    const { redirectUrl, result } = await waitFor();
+    const { redirectUrl, wait } = await waitFor();
     const reason = encodeURIComponent('<b>No access</b>');
     const page = await fetch(
       `${redirectUrl}?error=access_denied&error_description=${reason}&state=right`
     );
     expect(await page.text()).not.toContain('No access');
-    expect(await result).toEqual({
+    expect(await wait()).toEqual({
       ok: false,
       message: 'The provider refused the sign-in: <b>No access</b>'
     });
@@ -83,17 +83,27 @@ describe('waiting for the browser', () => {
     );
   });
 
-  it('ends when it is cancelled, and by itself after 5 minutes', async () => {
-    const { controller, redirectUrl, result } = await waitFor();
+  it('ends when it is cancelled, and by itself 5 minutes after the browser was opened', async () => {
+    const { controller, redirectUrl, wait } = await waitFor();
     controller.abort(new Error('cancelled'));
-    await expect(result).rejects.toThrow('cancelled');
+    await expect(wait()).rejects.toThrow('cancelled');
     await expect(fetch(redirectUrl)).rejects.toThrow();
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const second = await waitFor();
+    vi.advanceTimersByTime(9 * 60_000);
+    const result = second.wait();
+    vi.advanceTimersByTime(5 * 60_000 - 1);
+    vi.useRealTimers();
+    expect((await fetch(second.redirectUrl)).status).toBe(400);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const third = await waitFor();
+    const late = third.wait();
     vi.advanceTimersByTime(5 * 60_000);
     vi.useRealTimers();
-    expect(await second.result).toMatchObject({ ok: false });
-    await expect(fetch(second.redirectUrl)).rejects.toThrow();
+    expect(await late).toMatchObject({ ok: false });
+    await expect(fetch(third.redirectUrl)).rejects.toThrow();
+    second.controller.abort(new Error('over'));
+    await expect(result).rejects.toThrow('over');
   });
 });

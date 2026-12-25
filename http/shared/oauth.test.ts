@@ -8,7 +8,10 @@ import { createVariableScope } from './variables';
 const scope = createVariableScope({
   environment: {
     baseUrl: '',
-    variables: [{ id: 'v', name: 'tenant', value: 'acme' }],
+    variables: [
+      { id: 'v', name: 'tenant', value: 'acme' },
+      { id: 'n', name: 'nothing', value: ' ' }
+    ],
     secrets: [{ id: 's', name: 'pin', value: 'p+n&%' }]
   },
   collection: { variables: [] }
@@ -40,6 +43,7 @@ describe('an OAuth 2.0 sign-in', () => {
         : result.problems.map(problem => 'missing' in problem && problem.missing);
     };
     expect(missing(empty)).toEqual(['sign-in-address', 'token-address', 'client-id']);
+    expect(missing({ clientId: '{{nothing}}' })).toEqual(['client-id']);
     expect(missing({ ...empty, grant: 'client-credentials' })).toEqual([
       'token-address',
       'client-id'
@@ -118,6 +122,8 @@ describe('a token reply', () => {
     ['nothing', {}, 200, 'without a token'],
     ['a token with an error status', { access_token: 'a' }, 500, 'answered 500'],
     ['an error with status 200', { error: 'invalid_grant' }, 200, 'invalid_grant'],
+    ['a space for a token', { access_token: ' ' }, 200, 'no header can hold'],
+    ['an empty description', { error: 'denied', error_description: ' ' }, 200, 'refused: denied'],
     ['a line break in the token', { access_token: 'a\r\nX: 1' }, 200, 'no header can hold'],
     ['another type', { access_token: 'a', token_type: 'mac' }, 200, 'cannot use']
   ])('is refused for %s', (_what, reply, status, message) => {
@@ -126,6 +132,18 @@ describe('a token reply', () => {
       message: expect.stringContaining(message)
     });
   });
+
+  it.each([[1e308], [true], [-5], ['soon'], [null]])(
+    'has no end when the server says %s',
+    expiresIn => {
+      expect(
+        read({ access_token: 'a', expires_in: expiresIn, refresh_token: '', error: '' })
+      ).toEqual({
+        ok: true,
+        token: { accessToken: 'a', expiresAt: undefined, refreshToken: undefined }
+      });
+    }
+  );
 
   it('is over shortly before its end, and never without one', () => {
     const token = { accessToken: 'a', expiresAt: 100_000 };
