@@ -208,6 +208,7 @@ Extensions are first-party and run in-process with no sandbox; the host only kee
   the imports that predate the rule are recorded in `eslint-suppressions.json` and only go down. What extensions share is
   re-exported there: `@host/renderer/ui` (the primitives), `icons`, `log`, `terminal`, `settings` (with `matchesShortcut`),
   `sqlEditor` and `textEditor` (JSON, XML, HTML; both async: `import()` them), `dialects` (query-mode types), `sqlCompletion` / `sqlKeywords` (column docs, snippets);
+  `tableImport` (rows into a table of a connected database; the host picks the connections and asks on production);
   `@host/shared/sql` (the SQL helpers, every process); `@host/main/keyPath` and `@host/main/log` (both also in the worker
   table, for utility-process code in a `main/` half); `@host/main/testing/adapters` (a fake adapter for tests). Need something
   else? Re-export it from the matching `@host/*` module, add it to the host module tables, bump `HOST_API_VERSION` and run

@@ -13,13 +13,14 @@ import { useBriefly } from '../useBriefly';
 import { BodyPreview } from '../preview/BodyPreview';
 import { previewKindOf } from '../preview/previewKind';
 import { suggestedFileName } from '../replyTexts';
+import { ReplyTable } from '../table/ReplyTable';
 import { BodySearchBar } from './BodySearchBar';
 import { BodyText } from './BodyText';
 import { readWholeBody } from './readWholeBody';
 import { useBodySearch } from './useBodySearch';
 import { useBodyView } from './useBodyView';
 
-type Mode = 'pretty' | 'raw' | 'preview';
+type Mode = 'pretty' | 'raw' | 'table' | 'preview';
 
 const HOLDS_SECRET = {
   title: 'Save a body that holds a secret?',
@@ -67,7 +68,7 @@ function SaveButton({ reply }: { reply: HttpReply }) {
   );
 }
 
-function modesOf(reply: HttpReply, canFormat: boolean) {
+function modesOf(reply: HttpReply, canFormat: boolean, isJson: boolean) {
   const { body } = reply;
   const isTooLong = body.size > MAX_FORMATTED_BYTES;
   return [
@@ -83,7 +84,19 @@ function modesOf(reply: HttpReply, canFormat: boolean) {
                 ? `Only bodies up to ${formatBytesKB(MAX_FORMATTED_BYTES)} are formatted`
                 : 'Only JSON, XML and HTML are formatted'
           },
-          { value: 'raw' as const, label: 'Raw', title: 'As it came' }
+          { value: 'raw' as const, label: 'Raw', title: 'As it came' },
+          ...(isJson
+            ? [
+                {
+                  value: 'table' as const,
+                  label: 'Table',
+                  disabled: isTooLong,
+                  title: isTooLong
+                    ? `Only bodies up to ${formatBytesKB(MAX_FORMATTED_BYTES)} are shown as a table`
+                    : undefined
+                }
+              ]
+            : [])
         ]
       : []),
     ...(previewKindOf(body) ? [{ value: 'preview' as const, label: 'Preview' }] : [])
@@ -101,7 +114,7 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
 
   const format = bodyFormatOf(body.contentType, body.firstPart?.text ?? '');
   const canFormat = format !== undefined && body.size <= MAX_FORMATTED_BYTES;
-  const modes = modesOf(reply, canFormat);
+  const modes = modesOf(reply, canFormat, format === 'json');
   const mode =
     modes.find(({ value, disabled }) => value === chosen && !disabled)?.value ??
     modes.find(({ disabled }) => !disabled)?.value;
@@ -219,6 +232,7 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
           current={search.matches[at]}
         />
       )}
+      {mode === 'table' && <ReplyTable key={replyId} replyId={replyId} />}
       {mode === 'preview' && kind && <BodyPreview key={replyId} reply={reply} kind={kind} />}
       {mode === undefined && (
         <p className="text-text-secondary p-4 text-xs" data-testid="http-body-binary">

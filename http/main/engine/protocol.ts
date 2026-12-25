@@ -3,6 +3,7 @@ import type { PreparedCapture, PreparedCheck } from '@ext/http/shared/checks/pre
 import type { CookieSummary } from '@ext/http/shared/cookieJar';
 import type { ConnectionOptions, SecretValue } from '@ext/http/shared/environment';
 import type { PreparedRequest } from '@ext/http/shared/prepareRequest';
+import type { HttpReplyTable } from '@ext/http/shared/replyTable';
 import type { HttpRoute } from '@ext/http/shared/route';
 import type {
   HttpBodyPart,
@@ -65,6 +66,7 @@ export interface EngineCalls {
   answer: { params: { sendId: string; isAllowed: boolean }; result: EngineOutcome };
   read: { params: { replyId: string; start: number; length: number }; result: HttpBodyPart };
   'open-view': { params: { replyId: string; view: HttpBodyView }; result: HttpOpenedBodyView };
+  'read-table': { params: { replyId: string; path?: string }; result: HttpReplyTable };
   /** `id` is a reply's or a view's, as in `read`. */
   index: { params: { id: string; from: number }; result: BodyIndexStep };
   search: { params: { id: string; from: number; query: string }; result: BodySearchStep };

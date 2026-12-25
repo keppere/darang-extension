@@ -155,6 +155,7 @@ export function registerHttpHandlers(
   );
 
   handle('http:open-body-view', ({ replyId, view }) => engine.call('open-view', { replyId, view }));
+  handle('http:read-table', ({ replyId, path }) => engine.call('read-table', { replyId, path }));
   handle('http:index-body', ({ replyId, from }) =>
     engine.call('index', { id: replyId, from: offsetOf(from) })
   );
