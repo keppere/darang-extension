@@ -30,6 +30,7 @@ vi.mock('@renderer/bridge/api', () => ({
 
 import { getCloudSyncState } from '@host/renderer/cloudDocuments';
 import { registerTabKind } from '@host/renderer/tabKinds';
+import { listTabs } from '@host/renderer/tabs';
 import { resetDocuments, setStoredDocuments } from '@host/renderer/testing/documents';
 import { emptyCollection, serializeCollection } from '@ext/http/shared/collectionDocument';
 import { addRequest, editRequest, findRequest } from '@ext/http/shared/collectionEdits';
@@ -39,7 +40,6 @@ import {
   showCollection,
   useCollectionsStore
 } from '../collections/collections.store';
-import { getCollectionView } from '../collections/collectionViews.store';
 import {
   connectToFolder,
   disconnectFolder,
@@ -50,13 +50,15 @@ import {
 import { FolderDialogHost } from './FolderDialogHost';
 import { collectionFolderItems, folderFileActions } from './folderMenu';
 
-registerTabKind({
-  id: 'http-collection',
-  title: 'c',
-  component: vi.fn() as never,
-  icon: () => null,
-  persisted: true
-});
+for (const id of ['http-collection', 'http-request'] as const) {
+  registerTabKind({
+    id,
+    title: 'c',
+    component: vi.fn() as never,
+    icon: () => null,
+    persisted: true
+  });
+}
 
 const ID = 'doc-1';
 const PATH = '/work/api';
@@ -192,7 +194,9 @@ describe('writing to the folder', () => {
   it('goes to where a credential is', async () => {
     await open(planOf({ secrets: [{ key: 'item:r1', label: 'One', itemId: 'r1' }] }), 'write');
     await press('Show');
-    expect(getCollectionView(ID).requestId).toBe('r1');
+    expect(listTabs('http-request').map(({ payload }) => payload)).toEqual([
+      { collectionId: ID, requestId: 'r1' }
+    ]);
     expect(useFolderStore.getState().session).toBeUndefined();
   });
 

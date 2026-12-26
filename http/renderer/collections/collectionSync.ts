@@ -22,11 +22,9 @@ import {
   useCollectionsStore,
   type OpenCollection
 } from './collections.store';
-import { closeRequestTabs, syncRequestTabTitles, tabCollectionId } from './collectionTabs';
+import { dropCollectionTabs, syncTabTitles, tabCollectionId } from './collectionTabs';
 import { dropCollectionView, getCollectionView } from './collectionViews.store';
 import { loadScratch } from '../request/scratch';
-import { closeMockTabs } from '../mock/mockTabs';
-import { closeRunTabs } from '../run/runTabs';
 import { dropHeldCredentials } from '../request/heldCredentials.store';
 import { dropSends } from '../request/sends.store';
 
@@ -89,9 +87,7 @@ function followMissing(collectionId: string): void {
   if (isCloudDocumentDeletedHere(collectionId)) {
     forgetCollection(collectionId);
     dropCollectionView(collectionId);
-    closeRequestTabs(collectionId);
-    closeRunTabs(collectionId);
-    closeMockTabs(collectionId);
+    dropCollectionTabs(collectionId);
     return;
   }
   const { hasLoaded, error } = getCloudSyncState();
@@ -156,6 +152,6 @@ export function reconcileCollections(): void {
     }
     follow(collectionId, document);
   }
-  syncRequestTabTitles();
+  syncTabTitles();
   for (const listener of [...reconcileListeners]) listener();
 }

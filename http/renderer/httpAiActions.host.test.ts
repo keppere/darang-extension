@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { documents, openHostCloudDocumentTab, openTab, showInCollection, saveScratchTo } =
-  vi.hoisted(() => ({
+const { documents, openHostCloudDocumentTab, openTab, openRequestTab, saveScratchTo } = vi.hoisted(
+  () => ({
     documents: [] as { id: string; type: string; name: string; content: string }[],
     openHostCloudDocumentTab: vi.fn(),
     openTab: vi.fn(),
-    showInCollection: vi.fn(),
+    openRequestTab: vi.fn(),
     saveScratchTo: vi.fn(async () => undefined)
-  }));
+  })
+);
 vi.mock('@host/renderer/cloudDocuments', () => ({
   getScopedCloudDocuments: () => documents,
   openHostCloudDocumentTab
@@ -18,7 +19,7 @@ vi.mock('@host/renderer/workspaceScope', () => ({
 }));
 vi.mock('@host/renderer/tabs', () => ({ openTab }));
 vi.mock('./collections/collectionTabs', () => ({
-  showInCollection,
+  openRequestTab,
   REQUEST_TAB: 'http-request'
 }));
 vi.mock('./request/saveScratch', () => ({ saveScratchTo }));
@@ -100,7 +101,7 @@ describe('open_http_request', () => {
     runOpenHttpRequest({ type: 'open_http_request', collectionId: 'c1' });
     expect(openHostCloudDocumentTab).toHaveBeenCalledWith('c1', 'Shop', 'http-collection', 'text');
     runOpenHttpRequest({ type: 'open_http_request', collectionId: 'c1', requestId: 'r1' });
-    expect(showInCollection).toHaveBeenCalledWith('c1', 'r1');
+    expect(openRequestTab).toHaveBeenCalledWith('c1', 'r1');
     expect(() => runOpenHttpRequest({ type: 'open_http_request', collectionId: 'no' })).toThrow(
       'not found'
     );

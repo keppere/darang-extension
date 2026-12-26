@@ -1,18 +1,24 @@
 import { useEffect, useId, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { ContextMenu, VirtualTree, type MenuItem } from '@host/renderer/ui';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
-import { canMoveTo, isRenamable, type MoveTarget } from '@ext/http/shared/collectionEdits';
+import {
+  canMoveTo,
+  findItem,
+  isRenamable,
+  type MoveTarget
+} from '@ext/http/shared/collectionEdits';
 import {
   collectionTreeRows,
   dropTargetOf,
+  WHOLE_COLLECTION,
   type CollectionTreeRow
 } from '@ext/http/shared/collectionTree';
 import { askToDelete, askToRename, move, shift } from './collectionActions';
 import { collectionMenu } from './collectionMenu';
 import { openRequestTab } from './collectionTabs';
-import { selectItem, setExpanded, useCollectionView } from './collectionViews.store';
-import { CollectionTreeRowView, type DropMark } from './CollectionTreeRowView';
-import { treeCommand } from './treeKeys';
+import { selectItem, setExpanded, showInSidebar, useCollectionView } from './collectionViews.store';
+import { CollectionRootRow, CollectionTreeRowView, type DropMark } from './CollectionTreeRowView';
+import { isMenuKey, treeCommand } from './treeKeys';
 
 const DRAG_TYPE = 'application/x-darang-http-item';
 const ROW_PX = 28;
@@ -25,6 +31,7 @@ interface Drop {
 
 export interface CollectionTreeProps {
   collectionId: string;
+  collectionName: string;
   collection: HttpCollection;
   search: string;
   isVisible: boolean;
@@ -44,15 +51,16 @@ function dropOn(
   return { rowId: row.item.id, target, mark };
 }
 
-/** The items of a collection: folders and requests, walked with the arrows, moved with Alt and the arrows or by dragging. */
+/** A collection with its folders and requests, walked with the arrows, moved with Alt and the arrows or by dragging. */
 export function CollectionTree({
   collectionId,
+  collectionName,
   collection,
   search,
   isVisible
 }: CollectionTreeProps) {
   const treeId = useId();
-  const { selectedId, collapsedIds } = useCollectionView(collectionId);
+  const { selectedId, collapsedIds, sidebar } = useCollectionView(collectionId);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
   const [draggedId, setDraggedId] = useState<string>();
   const [drop, setDrop] = useState<Drop>();
@@ -61,10 +69,11 @@ export function CollectionTree({
     [collection, collapsedIds, search]
   );
   const selectedIndex = rows.findIndex(({ item }) => item.id === selectedId);
-  const rowDomId = (itemId: string) => `${treeId}-${itemId}`;
+  // An item that is gone leaves the collection selected, as the details beside the tree say.
+  const isRootSelected = selectedId === undefined || !findItem(collection, selectedId);
+  const rowDomId = (itemId = WHOLE_COLLECTION) => `${treeId}-${itemId}`;
 
-  const select = ({ item }: CollectionTreeRow) =>
-    selectItem(collectionId, item.id, { isRequest: item.kind === 'request' });
+  const select = (row?: CollectionTreeRow) => selectItem(collectionId, row?.item.id);
   // A search opens every folder it found something in.
   const toggle = ({ item, isExpanded }: CollectionTreeRow) => {
     if (search.trim() === '') setExpanded(collectionId, [item.id], !isExpanded);
@@ -87,14 +96,20 @@ export function CollectionTree({
   }, [draggedId]);
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    if (isRootSelected && isMenuKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const box = document.getElementById(rowDomId())?.getBoundingClientRect();
+      setMenu({ x: box?.left ?? 0, y: box?.bottom ?? 0, items: collectionMenu(collectionId) });
+      return;
+    }
     const command = treeCommand(rows, selectedId, event);
     if (!command) return;
     event.preventDefault();
     event.stopPropagation();
+    if (command.kind === 'select') return select(command.row);
     const { row } = command;
     switch (command.kind) {
-      case 'select':
-        return select(row);
       case 'expand':
       case 'collapse':
         return toggle(row);
@@ -125,7 +140,7 @@ export function CollectionTree({
         role="tree"
         aria-label="Requests"
         aria-activedescendant={
-          selectedId !== undefined && selectedIndex !== -1 ? rowDomId(selectedId) : undefined
+          isRootSelected ? rowDomId() : selectedIndex === -1 ? undefined : rowDomId(selectedId)
         }
         tabIndex={0}
         data-testid="http-tree"
@@ -154,6 +169,14 @@ export function CollectionTree({
           endDrag();
         }}
       >
+        <CollectionRootRow
+          id={rowDomId()}
+          name={collectionName}
+          isSelected={isRootSelected}
+          isInSidebar={sidebar?.shownIds.includes(WHOLE_COLLECTION) ?? false}
+          onSelect={() => select()}
+          onToggleInSidebar={isShown => showInSidebar(collectionId, WHOLE_COLLECTION, isShown)}
+        />
         <VirtualTree
           rows={rows}
           getRowId={({ item }) => item.id}
@@ -171,6 +194,11 @@ export function CollectionTree({
               id={rowDomId(row.item.id)}
               row={row}
               isSelected={row.item.id === selectedId}
+              isInSidebar={sidebar?.shownIds.includes(row.item.id) ?? false}
+              onToggleInSidebar={isShown => showInSidebar(collectionId, row.item.id, isShown)}
+              onOpen={() => {
+                if (row.item.kind === 'request') openRequestTab(collectionId, row.item.id);
+              }}
               dropMark={drop?.rowId === row.item.id ? drop.mark : undefined}
               onSelect={() => {
                 select(row);

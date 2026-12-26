@@ -68,3 +68,35 @@ export function dropTargetOf(
   const next = siblings[siblings.findIndex(({ id }) => id === item.id) + 1];
   return { parentId: item.parentId, beforeId: next?.id };
 }
+
+/** Stands for the whole collection among the folders that the sidebar shows. */
+export const WHOLE_COLLECTION = '';
+
+/**
+ * The rows of what the sidebar shows: the whole tree, or each folder that was chosen, in the order of the collection. A folder
+ * inside another one that is shown has its place there, and one that is gone has none.
+ */
+export function sidebarTreeRows(
+  collection: HttpCollection,
+  shownIds: readonly string[],
+  foldedIds: ReadonlySet<string>
+): CollectionTreeRow[] {
+  if (shownIds.includes(WHOLE_COLLECTION)) return collectionTreeRows(collection, foldedIds);
+  const shown = new Set(shownIds);
+  const byParent = itemsByParent(collection.items);
+  const below = (
+    parentId: string | undefined,
+    depth: number,
+    isShown: boolean
+  ): CollectionTreeRow[] =>
+    (byParent.get(parentId) ?? []).flatMap(item => {
+      if (!isShown && !shown.has(item.id)) return below(item.id, depth, false);
+      const hasChildren = byParent.has(item.id);
+      const isExpanded = item.kind !== 'request' && !foldedIds.has(item.id);
+      return [
+        { item, depth, hasChildren, isExpanded },
+        ...(isExpanded ? below(item.id, depth + 1, true) : [])
+      ];
+    });
+  return below(undefined, 0, false);
+}

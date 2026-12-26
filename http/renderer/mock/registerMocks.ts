@@ -3,6 +3,7 @@ import { Server } from 'lucide-react';
 import type { RendererContext } from '@host/renderer/lifecycle';
 import { MockSync } from './MockSync';
 import { MOCK_TAB } from './mockTabs';
+import { collectionSectionKey } from '../sidebar/collectionSection';
 
 const LazyMockTab = lazy(() => import('./MockTab').then(({ MockTab }) => ({ default: MockTab })));
 
@@ -13,7 +14,8 @@ export function registerMocks(ctx: RendererContext): void {
     title: 'Mock Server',
     component: LazyMockTab,
     icon: () => createElement(Server, { size: 14 }),
-    persisted: true
+    persisted: true,
+    sectionKey: ({ collectionId }) => collectionSectionKey(collectionId)
   });
   ctx.appEffects.register(MockSync);
 }

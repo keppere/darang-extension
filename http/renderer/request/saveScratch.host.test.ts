@@ -5,7 +5,7 @@ const host = vi.hoisted(() => ({
   documents: [] as { id: string; name: string; content: string }[],
   openHostCloudDocumentTab: vi.fn()
 }));
-const tabs = vi.hoisted(() => ({ closeRequestTabs: vi.fn(), showInCollection: vi.fn() }));
+const tabs = vi.hoisted(() => ({ closeRequestTabs: vi.fn(), openRequestTab: vi.fn() }));
 vi.mock('@host/renderer/cloudDocuments', () => ({
   getCloudSyncState: () => ({ documents: host.documents }),
   openHostCloudDocumentTab: host.openHostCloudDocumentTab,
@@ -72,7 +72,7 @@ it('moves a request with its typed credential and its environment, and leaves no
   expect(getCollectionView('c1').environmentId).toBe('e1');
   expect(getOpenCollection(from.collectionId)).toBeUndefined();
   expect(localStorage.getItem(`darang:http:request:${from.collectionId}`)).toBeNull();
-  expect(tabs.showInCollection).toHaveBeenCalledWith('c1', from.requestId);
+  expect(tabs.openRequestTab).toHaveBeenCalledWith('c1', from.requestId);
 });
 
 it('keeps the environment a collection has, and the request when there is no collection', async () => {

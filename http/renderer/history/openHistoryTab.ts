@@ -22,6 +22,6 @@ export function openHistoryTab(collection?: { id: string; name: string }): void 
   openTab(
     HISTORY_TAB,
     { collectionId: collection?.id },
-    { title: collection ? `History of ${collection.name}` : 'HTTP history' }
+    { title: collection ? `History of ${collection.name}` : 'API history' }
   );
 }

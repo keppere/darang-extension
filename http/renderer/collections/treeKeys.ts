@@ -3,7 +3,8 @@ import type { Shift } from '@ext/http/shared/collectionEdits';
 
 /** What a key does in the tree. */
 export type TreeCommand =
-  | { kind: 'select'; row: CollectionTreeRow }
+  /** Without a row, the collection itself, which is above them all. */
+  | { kind: 'select'; row: CollectionTreeRow | undefined }
   | { kind: 'expand' | 'collapse' | 'open' | 'rename' | 'delete' | 'menu'; row: CollectionTreeRow }
   | { kind: 'shift'; row: CollectionTreeRow; direction: Shift };
 
@@ -22,13 +23,17 @@ const SHIFTS: Record<string, Shift> = {
   ArrowLeft: 'out'
 };
 
+export const isMenuKey = ({ key, shiftKey }: Pick<TreeKey, 'key' | 'shiftKey'>): boolean =>
+  key === 'ContextMenu' || (key === 'F10' && shiftKey);
+
 /** The arrows walk the tree as in any other; with Alt they move the item. Undefined: the key is not the tree's. */
 export function treeCommand(
   rows: readonly CollectionTreeRow[],
   selectedId: string | undefined,
-  { key, altKey, shiftKey, ctrlKey, metaKey }: TreeKey
+  pressed: TreeKey
 ): TreeCommand | undefined {
-  if (ctrlKey || metaKey || rows.length === 0) return undefined;
+  const { key, altKey, ctrlKey, metaKey } = pressed;
+  if (ctrlKey || metaKey) return undefined;
   const index = rows.findIndex(({ item }) => item.id === selectedId);
   const row = rows[index];
   if (altKey) {
@@ -37,27 +42,27 @@ export function treeCommand(
   }
   const select = (to: number): TreeCommand => ({
     kind: 'select',
-    row: rows[Math.min(Math.max(to, 0), rows.length - 1)]
+    row: rows[Math.min(to, rows.length - 1)]
   });
   switch (key) {
     case 'ArrowDown':
       return select(index + 1);
     case 'ArrowUp':
-      return select(index === -1 ? rows.length - 1 : index - 1);
+      return select(index - 1);
     case 'Home':
-      return select(0);
+      return select(-1);
     case 'End':
       return select(rows.length - 1);
   }
-  if (!row) return undefined;
+  if (!row) return key === 'ArrowRight' && rows.length > 0 ? select(0) : undefined;
+  if (isMenuKey(pressed)) return { kind: 'menu', row };
   switch (key) {
     case 'ArrowRight':
       if (row.item.kind === 'request' || !row.hasChildren) return undefined;
       return row.isExpanded ? select(index + 1) : { kind: 'expand', row };
     case 'ArrowLeft': {
       if (row.isExpanded && row.hasChildren) return { kind: 'collapse', row };
-      const parent = rows.findIndex(({ item }) => item.id === row.item.parentId);
-      return parent === -1 ? undefined : select(parent);
+      return select(rows.findIndex(({ item }) => item.id === row.item.parentId));
     }
     case 'Enter':
       return { kind: 'open', row };
@@ -65,10 +70,6 @@ export function treeCommand(
       return { kind: 'rename', row };
     case 'Delete':
       return { kind: 'delete', row };
-    case 'ContextMenu':
-      return { kind: 'menu', row };
-    case 'F10':
-      return shiftKey ? { kind: 'menu', row } : undefined;
     default:
       return undefined;
   }

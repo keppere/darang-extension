@@ -25,6 +25,7 @@ import {
   getCollectionView,
   selectItem
 } from '../collections/collectionViews.store';
+import { openRequestTab } from '../collections/collectionTabs';
 import { editCollection, getOpenCollection, isScratch } from '../collections/collections.store';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { openScratch } from '../request/scratch';
@@ -122,10 +123,8 @@ async function addToCollection(
     });
     upsertCloudDocument(document);
   }
-  selectItem(collectionId, id, { isRequest: true });
-  if (document) {
-    openHostCloudDocumentTab(collectionId, document.name, COLLECTION_TYPE, document.content ?? '');
-  }
+  selectItem(collectionId, id);
+  openRequestTab(collectionId, id);
 }
 
 /** Always a new document: a second import is a second copy. */

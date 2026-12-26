@@ -1,5 +1,5 @@
 import { getCloudSyncState } from '@host/renderer/cloudDocuments';
-import { closeTabs, focusTab, listTabs, openTab } from '@host/renderer/tabs';
+import { focusTab, listTabs, openTab } from '@host/renderer/tabs';
 import { findItem } from '@ext/http/shared/collectionEdits';
 import { getOpenCollection } from '../collections/collections.store';
 
@@ -36,12 +36,4 @@ export function openRunTab(collectionId: string, folderId?: string): void {
   }
   const payload = { collectionId, folderId };
   openTab(RUN_TAB, payload, { title: `Run of ${nameOf(payload)}` });
-}
-
-/** For a collection that was deleted. */
-export function closeRunTabs(collectionId: string): void {
-  const ids = listTabs(RUN_TAB)
-    .filter(({ payload }) => payload.collectionId === collectionId)
-    .map(({ tabId }) => tabId);
-  if (ids.length > 0) void closeTabs(ids);
 }

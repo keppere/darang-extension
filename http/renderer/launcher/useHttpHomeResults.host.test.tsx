@@ -3,9 +3,9 @@ import { StrictMode } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const { state, showInCollection, openScratch, openHistoryTab, parse } = vi.hoisted(() => ({
+const { state, openRequestTab, openScratch, openHistoryTab, parse } = vi.hoisted(() => ({
   state: { documents: [] as { id: string; type: string; name: string; content: string }[] },
-  showInCollection: vi.fn(),
+  openRequestTab: vi.fn(),
   openScratch: vi.fn(),
   openHistoryTab: vi.fn(),
   parse: vi.fn()
@@ -13,7 +13,7 @@ const { state, showInCollection, openScratch, openHistoryTab, parse } = vi.hoist
 vi.mock('@host/renderer/cloudDocuments', () => ({
   useScopedCloudDocuments: () => state.documents
 }));
-vi.mock('../collections/collectionTabs', () => ({ showInCollection }));
+vi.mock('../collections/collectionTabs', () => ({ openRequestTab }));
 vi.mock('../request/scratch', () => ({ openScratch }));
 vi.mock('../history/openHistoryTab', () => ({ openHistoryTab }));
 vi.mock('../response/copyText', () => ({ copyText: vi.fn() }));
@@ -86,16 +86,16 @@ it('finds by URL and opens the request in its collection', async () => {
   const [result] = hook.result.current;
   expect(result).toMatchObject({ badge: 'GET', detail: 'Collection b / https://status.test/ping' });
   result.open();
-  expect(showInCollection).toHaveBeenCalledWith('b', 'Health');
+  expect(openRequestTab).toHaveBeenCalledWith('b', 'Health');
 });
 
 it('offers a new request and the history', () => {
   const [create] = search('new req').result.current;
-  expect(create.title).toBe('New HTTP request');
+  expect(create.title).toBe('New API request');
   create.open();
   expect(openScratch).toHaveBeenCalledOnce();
   const [history] = search('hist').result.current;
   history.open();
   expect(openHistoryTab).toHaveBeenCalledOnce();
-  expect(titles(search('n'))).not.toContain('New HTTP request');
+  expect(titles(search('n'))).not.toContain('New API request');
 });

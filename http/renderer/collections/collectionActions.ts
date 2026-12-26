@@ -15,7 +15,7 @@ import {
   type Shift
 } from '@ext/http/shared/collectionEdits';
 import { editCollection, getOpenCollection } from './collections.store';
-import { closeRequestTabs } from './collectionTabs';
+import { closeRequestTabs, openRequestTab } from './collectionTabs';
 import { copyHeldCredentials, dropHeldCredentials } from '../request/heldCredentials.store';
 import { dropSends } from '../request/sends.store';
 import { getCollectionView, selectItem, setExpanded } from './collectionViews.store';
@@ -28,11 +28,11 @@ const itemOf = (collectionId: string, itemId: string): HttpItem | undefined => {
 const NEW_NAMES = { folder: 'New folder', request: 'New request' } as const;
 
 /** Adds an item under a name that is free there, in the folder `near` names or beside the item it names, and selects it. */
-export function addItem(
+function addItem(
   collectionId: string,
   kind: keyof typeof NEW_NAMES,
-  nearId = getCollectionView(collectionId).selectedId
-): void {
+  nearId: string | undefined
+): string {
   const near = nearId === undefined ? undefined : itemOf(collectionId, nearId);
   const parentId = near?.kind === 'folder' ? near.id : near?.parentId;
   const id = crypto.randomUUID();
@@ -41,7 +41,24 @@ export function addItem(
     add(collection, { id, parentId, name: freeName(collection, parentId, NEW_NAMES[kind]) })
   );
   if (parentId !== undefined) setExpanded(collectionId, [parentId], true);
-  selectItem(collectionId, id, { isRequest: kind === 'request' });
+  selectItem(collectionId, id);
+  return id;
+}
+
+/** Without an item to be near, it goes beside what is selected. An empty id is near nothing: the top level. */
+export function addFolderHere(
+  collectionId: string,
+  nearId = getCollectionView(collectionId).selectedId
+): void {
+  addItem(collectionId, 'folder', nearId);
+}
+
+/** As `addFolderHere`, and opens it: there is nothing to see of a new request but its editor. */
+export function addRequestHere(
+  collectionId: string,
+  nearId = getCollectionView(collectionId).selectedId
+): void {
+  openRequestTab(collectionId, addItem(collectionId, 'request', nearId));
 }
 
 export async function askToRename(collectionId: string, item: HttpItem): Promise<void> {
@@ -65,9 +82,7 @@ export function duplicate(collectionId: string, item: HttpItem): void {
     return result.collection;
   });
   copyHeldCredentials(collectionId, copyIds);
-  if (copyId !== undefined) {
-    selectItem(collectionId, copyId, { isRequest: item.kind === 'request' });
-  }
+  if (copyId !== undefined) selectItem(collectionId, copyId);
 }
 
 export async function askToDelete(collectionId: string, item: HttpItem): Promise<void> {

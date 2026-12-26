@@ -242,8 +242,8 @@ export function RunReportView({ report, isVisible, onRunAgain }: RunReportViewPr
       ) : (
         <SplitView
           label="Resize the list and the details"
-          top={list}
-          bottom={<RunEntryDetail key={selected} report={report} index={selected} />}
+          first={list}
+          second={<RunEntryDetail key={selected} report={report} index={selected} />}
         />
       )}
     </div>

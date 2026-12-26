@@ -14,6 +14,7 @@ import type { AnyDocumentKindUi } from '@host/renderer/documentKinds';
 import type { LauncherApp } from '@host/renderer/launcherApps';
 import type { RendererContext } from '@host/renderer/lifecycle';
 import type { NotebookBlockDef } from '@host/renderer/notebookBlocks';
+import type { SidebarSectionDef } from '@host/renderer/sidebarSections';
 import type { WidgetSourceDef } from '@host/renderer/widgetSources';
 import type { AnyTabKindDef } from '@host/renderer/tabKinds';
 import { httpShared } from '../shared';
@@ -25,6 +26,7 @@ it('registers the connection kind, the collection document and the tabs that sho
   const tabKinds = vi.fn<(def: AnyTabKindDef) => void>();
   const documentKinds = vi.fn<(def: AnyDocumentKindUi) => void>();
   const appEffects = vi.fn();
+  const sidebarSections = vi.fn<(def: SidebarSectionDef) => void>();
   const launcherApps = vi.fn<(app: LauncherApp) => void>();
   const aiActions = vi.fn();
   const notebookBlocks = vi.fn<(def: NotebookBlockDef) => void>();
@@ -35,6 +37,7 @@ it('registers the connection kind, the collection document and the tabs that sho
     tabKinds: { register: tabKinds },
     documentKinds: { register: documentKinds },
     appEffects: { register: appEffects },
+    sidebarSections: { register: sidebarSections },
     launcherApps: { register: launcherApps },
     aiActions: { register: aiActions },
     notebookBlocks: { register: notebookBlocks },
@@ -60,9 +63,29 @@ it('registers the connection kind, the collection document and the tabs that sho
   expect(documentKinds.mock.calls.map(([def]) => [def.id, def.tabKind])).toEqual([
     ['http-collection', 'http-collection']
   ]);
+  expect(sidebarSections.mock.calls.map(([def]) => def.prefix)).toEqual(['http-collection:']);
   // Saved in notebooks and dashboards.
   expect(notebookBlocks.mock.calls.map(([def]) => def.id)).toEqual(['request']);
   expect(widgetSources.mock.calls.map(([def]) => def.id)).toEqual(['request']);
   expect(appEffects).toHaveBeenCalledTimes(8);
   expect(launcherApps.mock.calls.map(([app]) => app.id)).toEqual(httpShared.launcherAppIds);
+});
+
+it('lists what is open of a collection in the section of that collection', () => {
+  const tabKinds = vi.fn<(def: AnyTabKindDef) => void>();
+  const others = { register: vi.fn() };
+  httpRenderer.activate(
+    new Proxy({} as RendererContext, {
+      get: (_target, name) => (name === 'tabKinds' ? { register: tabKinds } : others)
+    })
+  );
+  const kinds = new Map(tabKinds.mock.calls.map(([def]) => [def.id as string, def]));
+  const sectionOf = (kind: string, payload: object) =>
+    kinds.get(kind)?.sectionKey?.(payload as never);
+  expect(sectionOf('http-collection', { docId: 'c1' })).toBe('http-collection:c1');
+  for (const kind of ['http-request', 'http-run', 'http-mock', 'http-history']) {
+    expect(sectionOf(kind, { collectionId: 'c1' })).toBe('http-collection:c1');
+  }
+  expect(sectionOf('http-request', { collectionId: 'scratch:1' })).toBeUndefined();
+  expect(sectionOf('http-history', {})).toBeUndefined();
 });

@@ -8,19 +8,22 @@ const load = async () => {
 
 beforeEach(() => localStorage.clear());
 
-it('remembers the environment, the open request and the closed folders for the next start', async () => {
+it('remembers the environment, what is selected, closed and in the sidebar for the next start', async () => {
   const before = await load();
   before.chooseEnvironment('c1', 'e1');
-  before.selectItem('c1', 'r1', { isRequest: true });
-  before.selectItem('c1', 'f1', { isRequest: false });
+  before.selectItem('c1', 'f1');
+  before.showInSidebar('c1', 'f1', true);
+  before.showInSidebar('c1', 'f2', true);
+  before.showInSidebar('c1', 'f1', false);
+  before.foldInSidebar('c1', 'f2', true);
   before.setExpanded('c1', ['f1'], false);
 
   const after = await load();
   expect(after.getCollectionView('c1')).toEqual({
     environmentId: 'e1',
     selectedId: 'f1',
-    requestId: 'r1',
-    collapsedIds: ['f1']
+    collapsedIds: ['f1'],
+    sidebar: { shownIds: ['f2'], foldedIds: ['f2'] }
   });
   expect(after.getCollectionView('c2')).toEqual({ collapsedIds: [] });
 
@@ -30,8 +33,14 @@ it('remembers the environment, the open request and the closed folders for the n
 
 it('starts anew from a stored view that is damaged', async () => {
   localStorage.setItem('darang:http:collection:c1', '{');
-  localStorage.setItem('darang:http:collection:c2', '{"environmentId":3,"collapsedIds":["a",1]}');
+  localStorage.setItem(
+    'darang:http:collection:c2',
+    '{"environmentId":3,"collapsedIds":["a",1],"sidebar":{"shownIds":3}}'
+  );
   const views = await load();
   expect(views.getCollectionView('c1')).toEqual({ collapsedIds: [] });
-  expect(views.getCollectionView('c2')).toEqual({ collapsedIds: ['a'] });
+  expect(views.getCollectionView('c2')).toEqual({
+    collapsedIds: ['a'],
+    sidebar: { shownIds: [], foldedIds: [] }
+  });
 });

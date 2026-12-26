@@ -13,7 +13,7 @@ import { signInOf } from '@ext/http/shared/signIn';
 import { errorMessage } from '@shared/utils/errors';
 import { getOpenCollection } from '../collections/collections.store';
 import { whenLoaded } from '../collections/collectionSync';
-import { showInCollection } from '../collections/collectionTabs';
+import { openRequestTab } from '../collections/collectionTabs';
 import { currentItemEnvironment } from '../collections/itemEnvironments';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
@@ -114,7 +114,7 @@ async function open(id: string, shouldSend: boolean): Promise<void> {
   const collection = collectionId === undefined ? undefined : readCollection(collectionId);
 
   if (collection && collectionId && requestId && isUnchanged(collection, requestId, entry)) {
-    showInCollection(collectionId, requestId);
+    openRequestTab(collectionId, requestId);
     if (!shouldSend) return;
     await whenLoaded(collectionId);
     const isStopped = await tellGaps(NOT_SENT, [

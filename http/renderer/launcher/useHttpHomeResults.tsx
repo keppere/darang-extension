@@ -3,13 +3,13 @@ import { History, Plus, Send } from 'lucide-react';
 import { useScopedCloudDocuments } from '@host/renderer/cloudDocuments';
 import type { LauncherKindResult } from '@host/renderer/launcherKinds';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
-import { showInCollection } from '../collections/collectionTabs';
+import { openRequestTab } from '../collections/collectionTabs';
 import { openHistoryTab } from '../history/openHistoryTab';
 import { openScratch } from '../request/scratch';
 import { copyText } from '../response/copyText';
 import { findRequests, indexRequests, useRequestIndex, type IndexedRequest } from './requestIndex';
 
-const SECTION = 'HTTP';
+const SECTION = 'API Client';
 const ICON_PX = 13;
 
 function commandResult(
@@ -24,12 +24,12 @@ function commandResult(
 
 const COMMANDS = [
   commandResult(
-    'New HTTP request',
+    'New API request',
     'In no collection',
     <Plus size={ICON_PX} />,
     () => void openScratch()
   ),
-  commandResult('HTTP history', 'Requests sent from this device', <History size={ICON_PX} />, () =>
+  commandResult('API history', 'Requests sent from this device', <History size={ICON_PX} />, () =>
     openHistoryTab()
   )
 ];
@@ -37,7 +37,8 @@ const COMMANDS = [
 /** Every typed word begins one of the title's. */
 function isTyped({ title }: LauncherKindResult, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const titleWords = title.toLowerCase().split(' ');
+  // Also found by the name of what it sends.
+  const titleWords = `${title} http`.toLowerCase().split(' ');
   return (
     query.trim().length > 1 && words.every(word => titleWords.some(other => other.startsWith(word)))
   );
@@ -45,7 +46,7 @@ function isTyped({ title }: LauncherKindResult, query: string): boolean {
 
 function requestResult(request: IndexedRequest, collectionName: string): LauncherKindResult {
   const { collectionId, requestId, name, method, url } = request;
-  const open = () => showInCollection(collectionId, requestId);
+  const open = () => openRequestTab(collectionId, requestId);
   return {
     key: `http:${collectionId}/${requestId}`,
     section: SECTION,

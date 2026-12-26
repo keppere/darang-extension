@@ -12,18 +12,15 @@ vi.hoisted(() => {
   Object.assign(window, { electron: new Proxy(() => undefined, handler) });
 });
 
-const { api, events, dialogs, documents, tabs, sendRequest, openTab, openDocument } = vi.hoisted(
-  () => ({
-    api: { listHistory: vi.fn(), readHistory: vi.fn(), clearHistory: vi.fn(async () => {}) },
-    events: new Set<() => void>(),
-    dialogs: { alert: vi.fn(), confirm: vi.fn() },
-    documents: [] as { id: string; type: string; name: string; content: string }[],
-    tabs: [] as object[],
-    sendRequest: vi.fn(async () => {}),
-    openTab: vi.fn(),
-    openDocument: vi.fn()
-  })
-);
+const { api, events, dialogs, documents, tabs, sendRequest, openTab } = vi.hoisted(() => ({
+  api: { listHistory: vi.fn(), readHistory: vi.fn(), clearHistory: vi.fn(async () => {}) },
+  events: new Set<() => void>(),
+  dialogs: { alert: vi.fn(), confirm: vi.fn() },
+  documents: [] as { id: string; type: string; name: string; content: string }[],
+  tabs: [] as object[],
+  sendRequest: vi.fn(async () => {}),
+  openTab: vi.fn()
+}));
 vi.mock('../http.api', () => ({ httpApi: api }));
 vi.mock('../request/sendRequest', () => ({ sendRequest }));
 vi.mock('@host/renderer/uiState', () => ({ hostDialogs: dialogs }));
@@ -33,8 +30,7 @@ vi.mock('@host/renderer/cloudDocuments', () => ({
   getCloudSyncState: () => ({ documents, hasLoaded: true }),
   getHostTabs: () => tabs,
   isHostSyncOrAuthBusy: () => false,
-  isCloudDocumentDeletedHere: () => true,
-  openHostCloudDocumentTab: openDocument
+  isCloudDocumentDeletedHere: () => true
 }));
 vi.mock('@host/renderer/ipc', () => ({
   onExtensionEvent: (_event: string, listener: () => void) => {
@@ -62,7 +58,8 @@ import { addRequest, editRequest } from '@ext/http/shared/collectionEdits';
 import {
   getOpenCollection,
   showCollection,
-  useCollectionsStore
+  useCollectionsStore,
+  type OpenCollection
 } from '../collections/collections.store';
 import { reconcileCollections } from '../collections/collectionSync';
 import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
@@ -86,7 +83,12 @@ const entry = (fields: Partial<HttpHistoryEntry> = {}): HttpHistoryEntry => ({
   ...fields
 });
 
-const COLLECTION_TAB = { extension: { kind: 'http-collection', payload: { docId: 'c1' } } };
+/** The saved request as `openTab` gets it. */
+const ownTab = ['http-request', { collectionId: 'c1', requestId: 'r1' }, expect.anything()];
+/** What the tab of a request in the collection brings into the window. */
+const loaded = {
+  collection: addRequest(emptyCollection(), { id: 'r1', name: 'List users' })
+} as OpenCollection;
 const setEnvironments = (...environments: object[]) =>
   useEnvironmentsStore.setState({ environments: environments as never });
 const message = () => (dialogs.alert.mock.calls[0]?.[0] as { message: string }).message;
@@ -115,7 +117,9 @@ beforeEach(() => {
   useCollectionsStore.setState({ open: {}, problems: {} });
   useEnvironmentsStore.setState({ environments: [] });
   chooseEnvironment('c1', undefined);
-  openDocument.mockImplementation(() => tabs.splice(0, 1, COLLECTION_TAB));
+  openTab.mockImplementation((kind: string, payload: object) =>
+    tabs.splice(0, 1, { extension: { kind, payload } })
+  );
   tabs.length = 0;
   const collection = editRequest(
     addRequest(emptyCollection(), { id: 'r1', name: 'List users' }),
@@ -154,15 +158,14 @@ it('lists earlier requests, follows new ones and searches', async () => {
 it('goes to the request itself while it is unchanged, and sends that one again', async () => {
   await show(entry());
   press('Open List users');
-  await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
-  expect(openTab).not.toHaveBeenCalled();
+  await waitFor(() => expect(openTab.mock.calls).toEqual([ownTab]));
   expect(sendRequest).not.toHaveBeenCalled();
 
   press('Send List users again');
-  await waitFor(() => expect(openDocument).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(openTab.mock.calls).toEqual([ownTab, ownTab]));
   // Its tab loads the collection first.
   expect(sendRequest).not.toHaveBeenCalled();
-  act(() => showCollection('c1', {} as never));
+  act(() => showCollection('c1', loaded));
   await waitFor(() =>
     expect(sendRequest).toHaveBeenCalledWith({ collectionId: 'c1', requestId: 'r1' })
   );
@@ -177,7 +180,7 @@ it('opens a copy in no collection when the request changed since', async () => {
   expect(ref.collectionId).toMatch(/^scratch:/);
   expect(variables).toEqual([{ id: 'v', name: 'page', value: '1' }]);
   expect(item).toMatchObject({ name: 'List users', request: { method: 'DELETE' } });
-  expect(openDocument).not.toHaveBeenCalled();
+  expect(openTab.mock.calls).not.toContainEqual(ownTab);
 });
 
 it('sends nothing with a gap where a password was', async () => {
@@ -195,8 +198,8 @@ it('sends an unchanged request only in the environment of its row', async () => 
   chooseEnvironment('c1', 'e2');
   await show(entry({ environmentId: 'e1' }));
   press('Send List users again');
-  await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
-  act(() => showCollection('c1', {} as never));
+  await waitFor(() => expect(openTab).toHaveBeenCalledOnce());
+  act(() => showCollection('c1', loaded));
   await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
   expect(message()).toMatch(/“Staging”.*“Live”/);
   expect(sendRequest).not.toHaveBeenCalled();
@@ -241,8 +244,8 @@ it('sends an unchanged request not at once when the history does not have all of
   documents[0].content = serializeCollection(collection);
   await show(entry({ isBodyLeftOut: true }));
   press('Send List users again');
-  await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
-  act(() => showCollection('c1', {} as never));
+  await waitFor(() => expect(openTab).toHaveBeenCalledOnce());
+  act(() => showCollection('c1', loaded));
   await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
   expect(message()).toContain('may have changed');
   expect(sendRequest).not.toHaveBeenCalled();
@@ -251,7 +254,7 @@ it('sends an unchanged request not at once when the history does not have all of
 it('does not send when its collection cannot be shown, or its tab was closed', async () => {
   await show(entry());
   press('Send List users again');
-  await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
+  await waitFor(() => expect(openTab).toHaveBeenCalledOnce());
   act(() => useCollectionsStore.setState({ problems: { c1: 'The saved copy is damaged.' } }));
   await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
   expect(message()).toBe('The saved copy is damaged.');
@@ -259,7 +262,7 @@ it('does not send when its collection cannot be shown, or its tab was closed', a
   dialogs.alert.mockClear();
   useCollectionsStore.setState({ problems: {} });
   press('Send List users again');
-  await waitFor(() => expect(openDocument).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(openTab.mock.calls).toEqual([ownTab, ownTab]));
   tabs.length = 0;
   act(() => reconcileCollections());
   await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());

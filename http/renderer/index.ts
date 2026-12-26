@@ -17,7 +17,6 @@ import { registerLive } from './live/registerLive';
 import { registerMocks } from './mock/registerMocks';
 import { registerRuns } from './run/registerRuns';
 import { registerScripts } from './request/scripts/registerScripts';
-import { environmentSidebarSection } from './sidebar/environmentSidebarSection';
 import { registerTransfers } from './transfer/registerTransfers';
 
 /** HTTP environments in the renderer: every surface the kind adds. */
@@ -27,7 +26,6 @@ export const httpRendererPack: KindRendererPack = {
   connectionKind: environmentConnectionKind,
   items: environmentItems,
   homeResource: environmentHomeResource,
-  sidebarSection: environmentSidebarSection,
   launcher: httpLauncherKind,
   settingsPages: [httpSettingsPage],
   appWindows: {}

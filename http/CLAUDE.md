@@ -35,10 +35,12 @@ their tabs.
   `shared/collectionTree.ts` the rows of its tree and where a drop goes.
 - `renderer/collections/` is the collection in the window: `collections.store.ts` (the open ones, by document id), `collectionSync.ts`
   (loads and follows the stored documents), `collectionAutosave.ts`, `collectionTabs.ts`, `collectionViews.store.ts` (this device's
-  choices) and the tree.
+  choices), and the Requests tab: `RequestsTab.tsx`, its tree, `RequestPreview.tsx` and `CollectionSettings.tsx`.
+- `renderer/sidebar/` is the section of a collection: `collectionSidebarSection.tsx`, `CollectionSidebarRows.tsx` (its rows, with the folders shown
+  there) and `closeCollection.ts`. The tab kind `http-collection` is its Requests tab: sticky, and saved with the section.
 - `shared/itemEnvironment.ts` says which environment a request or folder uses, and `shared/valueRules.ts` what a request's own values may hold.
   `renderer/collections/itemEnvironments.ts` asks it for the open collection, `renderer/request/EnvironmentSection.tsx` edits both.
-- `renderer/request/` is one request: `RequestPane.tsx` (in the collection's tab or its own), a file per section, `sends.store.ts` (what
+- `renderer/request/` is one request in its tab: `RequestPane.tsx`, a file per section (`requestSections.ts` lists them), `sends.store.ts` (what
   runs and what it brought), `heldCredentials.store.ts`, `usePreview.ts` (what is wrong, asked of main while the user types) and `scratch.ts`
   (requests in no collection). `renderer/signIn/` is the sign-in of a request, folder, collection or environment.
 - `shared/route.ts` has the route of an environment (an SSH host or a cluster), `main/tunnelDesk.ts` borrows its tunnels of the host,
@@ -75,7 +77,7 @@ their tabs.
   `http-mock.worker.ts` (one process for all of them), `mockHost.ts` (its commands), `mockServer.ts` (one server) and `mockReply.ts`.
   `renderer/mock/` is the tab, and `MockSync.tsx` gives a running server the changes of its collection.
 - `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
-- `renderer/connection/` is the connection dialog's kind, `renderer/home/` and `renderer/sidebar/` its card and section.
+- `renderer/connection/` is the connection dialog's kind, `renderer/home/` its card.
 
 ## Rules
 
@@ -115,8 +117,11 @@ their tabs.
 - A save sends the text the edits were made on (`baseText`), and main merges it with what is stored now. While edits are unsaved, a
   change from elsewhere is not loaded over them. Once nothing is unsaved, it follows the list again (`reconcileCollections`). A document that
   cannot be read is a problem shown in the tab, never an empty collection.
-- A collection holds no secret and nothing of one device: the chosen environment, the selection and closed folders are in
+- A collection holds no secret and nothing of one device: the chosen environment, the selection, closed folders and what the sidebar shows are in
   `collectionViews.store.ts`.
+- **A request is edited and sent in its own tab only.** The Requests tab shows what it is and would be sent with; nothing there changes or sends one.
+- A tab that belongs to a collection gives `collectionSectionKey` as its `sectionKey` and is found by `tabCollectionId`, or closing the section
+  leaves it behind. In `CollectionSidebarRows` every tab has a row: its own, or the tree row of its request while that is in sight.
 - **`resolveItemEnvironment` alone says which environment is used**: the request's own, that of the closest folder, then the outer one (of the
   collection, or the block, widget or assistant that sends). Whatever asks, judges or saves takes the effective one, never `collectionViews`. One that is
   not on this device is an error where it is named, never a reason to try the next: that could be production.

@@ -7,14 +7,18 @@ import { isRecord } from '@shared/utils/guards';
 export interface CollectionView {
   /** The environment its requests are sent with. */
   readonly environmentId?: string;
-  /** The item the tree is at. */
+  /** The item the tree is at. Left out, it is at the collection itself. */
   readonly selectedId?: string;
-  /** The request on the right, which stays while a folder is selected. */
-  readonly requestId?: string;
-  /** What the right side shows the settings of, in place of the request. Not kept for the next start. */
-  readonly settingsOf?: { readonly folderId?: string };
   readonly collapsedIds: readonly string[];
+  readonly sidebar?: SidebarView;
   readonly mock?: MockView;
+}
+
+/** What of the tree is shown in the sidebar. */
+export interface SidebarView {
+  /** Folders, or `WHOLE_COLLECTION`. */
+  readonly shownIds: readonly string[];
+  readonly foldedIds: readonly string[];
 }
 
 /** How its mock server is started here. */
@@ -32,6 +36,7 @@ export interface MockView {
 const log = rootLog.child('http-collection-views');
 const STORAGE_PREFIX = 'darang:http:collection:';
 const EMPTY_VIEW: CollectionView = { collapsedIds: [] };
+export const EMPTY_SIDEBAR_VIEW: SidebarView = { shownIds: [], foldedIds: [] };
 export const EMPTY_MOCK_VIEW: MockView = {
   port: '',
   delay: '',
@@ -41,6 +46,9 @@ export const EMPTY_MOCK_VIEW: MockView = {
 
 const readId = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
+
+const readTexts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter(entry => typeof entry === 'string') : [];
 
 const readText = (value: unknown): string => (typeof value === 'string' ? value : '');
 
@@ -66,10 +74,13 @@ function loadView(collectionId: string): CollectionView {
     return {
       environmentId: readId(stored.environmentId),
       selectedId: readId(stored.selectedId),
-      requestId: readId(stored.requestId),
-      collapsedIds: Array.isArray(stored.collapsedIds)
-        ? stored.collapsedIds.flatMap(id => readId(id) ?? [])
-        : [],
+      collapsedIds: readTexts(stored.collapsedIds),
+      sidebar: isRecord(stored.sidebar)
+        ? {
+            shownIds: readTexts(stored.sidebar.shownIds),
+            foldedIds: readTexts(stored.sidebar.foldedIds)
+          }
+        : undefined,
       mock: readMockView(stored.mock)
     };
   } catch (err) {
@@ -113,23 +124,26 @@ function patchView(collectionId: string, patch: Partial<CollectionView>): void {
 export const chooseEnvironment = (collectionId: string, environmentId?: string): void =>
   patchView(collectionId, { environmentId });
 
-export function selectItem(
-  collectionId: string,
-  selectedId: string,
-  { isRequest }: { isRequest: boolean }
-): void {
-  patchView(
-    collectionId,
-    isRequest ? { selectedId, requestId: selectedId, settingsOf: undefined } : { selectedId }
-  );
+/** Without an item, the collection itself. */
+export const selectItem = (collectionId: string, selectedId: string | undefined): void =>
+  patchView(collectionId, { selectedId });
+
+/** Shows a folder in the sidebar, or the whole tree (`WHOLE_COLLECTION`), or stops to. */
+export function showInSidebar(collectionId: string, id: string, isShown: boolean): void {
+  const { sidebar = EMPTY_SIDEBAR_VIEW } = getCollectionView(collectionId);
+  const others = sidebar.shownIds.filter(other => other !== id);
+  patchView(collectionId, {
+    sidebar: { ...sidebar, shownIds: isShown ? [...others, id] : others }
+  });
 }
 
-/** Shows the settings of a folder, or of the collection itself. */
-export const showSettings = (collectionId: string, folderId?: string): void =>
-  patchView(collectionId, { settingsOf: { folderId } });
-
-export const hideSettings = (collectionId: string): void =>
-  patchView(collectionId, { settingsOf: undefined });
+export function foldInSidebar(collectionId: string, folderId: string, isFolded: boolean): void {
+  const { sidebar = EMPTY_SIDEBAR_VIEW } = getCollectionView(collectionId);
+  const others = sidebar.foldedIds.filter(id => id !== folderId);
+  patchView(collectionId, {
+    sidebar: { ...sidebar, foldedIds: isFolded ? [...others, folderId] : others }
+  });
+}
 
 export function changeMockView(collectionId: string, patch: Partial<MockView>): void {
   const { mock = EMPTY_MOCK_VIEW } = getCollectionView(collectionId);

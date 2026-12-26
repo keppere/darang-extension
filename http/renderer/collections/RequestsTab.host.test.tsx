@@ -21,7 +21,12 @@ vi.hoisted(() => {
 });
 
 const { confirm, prompt } = vi.hoisted(() => ({ confirm: vi.fn(), prompt: vi.fn() }));
-vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm, prompt } }));
+vi.mock('@host/renderer/uiState', async importOriginal => ({
+  ...(await importOriginal<typeof UiState>()),
+  hostDialogs: { confirm, prompt }
+}));
+// happy-dom cannot draw the editor of the notes.
+vi.mock('@host/renderer/textEditor', () => ({ TextBox: () => null }));
 // happy-dom has no layout, so the virtual list would draw no rows.
 vi.mock('@host/renderer/ui', async importOriginal => ({
   ...(await importOriginal<typeof HostUi>()),
@@ -42,20 +47,32 @@ vi.mock('@ext/http/shared/collectionDocument', async importOriginal => {
 });
 
 import type * as CollectionDocument from '@ext/http/shared/collectionDocument';
+import { dropTabs, listTabs } from '@host/renderer/tabs';
+import { registerTabKind } from '@host/renderer/tabKinds';
 import type * as HostUi from '@host/renderer/ui';
+import type * as UiState from '@host/renderer/uiState';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
-import { addFolder, addRequest, findRequest } from '@ext/http/shared/collectionEdits';
+import { addFolder, addRequest, editRequest, findRequest } from '@ext/http/shared/collectionEdits';
 import { RequestTab } from '../request/RequestTab';
 import { useEnvironmentsStore } from '../environments.store';
-import { CollectionTab } from './CollectionTab';
+import { RequestsTab } from './RequestsTab';
+import { REQUEST_TAB } from './collectionTabs';
 import {
   editCollection,
   getOpenCollection,
   showCollection,
   useCollectionsStore
 } from './collections.store';
-import { chooseEnvironment, dropCollectionView } from './collectionViews.store';
+import { chooseEnvironment, dropCollectionView, getCollectionView } from './collectionViews.store';
+
+registerTabKind({
+  id: REQUEST_TAB,
+  title: 'Request',
+  component: vi.fn() as never,
+  icon: () => null,
+  persisted: true
+});
 
 const ID = 'doc-1';
 
@@ -79,15 +96,18 @@ const sample = () => {
 const renderTab = () =>
   render(
     <StrictMode>
-      <CollectionTab payload={{ docId: ID }} isActive />
+      <RequestsTab payload={{ docId: ID }} isActive />
     </StrictMode>
   );
-const rowNames = () => screen.queryAllByRole('treeitem').map(row => row.dataset.itemName);
+const rowNames = () => screen.queryAllByTestId('http-tree-row').map(row => row.dataset.itemName);
+const root = () => screen.getByTestId('http-tree-root');
+const detailsTitle = () =>
+  within(screen.getByTestId('http-request-details')).getByRole('heading').textContent;
+const openRequests = () => listTabs(REQUEST_TAB).map(({ payload }) => payload.requestId);
 const row = (name: string) =>
   screen.getAllByRole('treeitem').find(({ dataset }) => dataset.itemName === name)!;
 const press = (key: string, options = {}) =>
   fireEvent.keyDown(screen.getByRole('tree'), { key, ...options });
-const nameField = () => screen.getByLabelText<HTMLInputElement>('Request name');
 
 beforeEach(() => {
   localStorage.clear();
@@ -97,37 +117,80 @@ beforeEach(() => {
   useEnvironmentsStore.setState({ environments: [] });
   useCollectionsStore.setState({ open: {}, problems: {} });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  dropTabs(listTabs(REQUEST_TAB).map(({ tabId }) => tabId));
+});
 
-describe('the collection tab', () => {
+describe('the Requests tab', () => {
   it('adds a request beside or in what is selected, and opens it', () => {
     show(emptyCollection());
     renderTab();
-    expect(screen.getByText('Add a request to start.')).toBeDefined();
+    expect(screen.getByText('No requests yet.')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
     fireEvent.click(screen.getByRole('button', { name: 'New request' }));
     fireEvent.click(screen.getByRole('button', { name: 'New request' }));
     expect(rowNames()).toEqual(['New folder', 'New request', 'New request 2']);
-    expect(row('New request 2').getAttribute('aria-level')).toBe('2');
-    expect(nameField().value).toBe('New request 2');
+    expect(row('New request 2').getAttribute('aria-level')).toBe('3');
+    expect(detailsTitle()).toBe('New request 2');
+    expect(openRequests()).toHaveLength(2);
   });
 
-  it('closes and opens a folder, and keeps the request on the right meanwhile', () => {
+  it('shows the collection first, and the settings of what is clicked beside the tree', () => {
+    show(sample());
+    renderTab();
+    expect(root().textContent).toBe('API');
+    expect(root().getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('http-environment-picker')).toBeDefined();
+    fireEvent.click(row('Users'));
+    expect(rowNames()).toEqual(['Users', 'Health']);
+    expect(screen.getByLabelText<HTMLInputElement>('Folder name').value).toBe('Users');
+    fireEvent.click(row('Users'));
+    expect(rowNames()).toEqual(['Users', 'List', 'Health']);
+    fireEvent.click(root());
+    expect(screen.getByTestId('http-environment-picker')).toBeDefined();
+  });
+
+  it('shows a request without a way to change or send it, and opens it on a double click or Enter', () => {
     show(sample());
     renderTab();
     fireEvent.click(row('Health'));
-    fireEvent.click(row('Users'));
-    expect(rowNames()).toEqual(['Users', 'Health']);
-    expect(nameField().value).toBe('Health');
-    fireEvent.click(row('Users'));
+    expect(detailsTitle()).toBe('Health');
+    const details = within(screen.getByTestId('http-request-details'));
+    expect(details.queryByRole('textbox')).toBeNull();
+    expect(details.getAllByRole('button').map(button => button.textContent)).toEqual(['Open']);
+    expect(openRequests()).toEqual([]);
+    fireEvent.doubleClick(row('Health'));
+    expect(openRequests()).toEqual(['r2']);
+    fireEvent.click(row('List'));
+    press('Enter');
+    expect(openRequests()).toEqual(['r2', 'r1']);
+  });
+
+  it('shows the URL with its parameters while it cannot be filled in', () => {
+    const params = [{ id: 'p', name: 'page', value: '2' }];
+    show(editRequest(sample(), 'r2', request => ({ ...request, url: '/health', params })));
+    renderTab();
+    fireEvent.click(row('Health'));
+    expect(screen.getByTestId('http-details-url').textContent).toBe('/health?page=2');
+  });
+
+  it('shows a folder, or all of it, in the sidebar', () => {
+    show(sample());
+    renderTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Users in the sidebar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show API in the sidebar' }));
+    expect(getCollectionView(ID).sidebar?.shownIds).toEqual(['f', '']);
+    // Neither click was one on the row.
     expect(rowNames()).toEqual(['Users', 'List', 'Health']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show Users in the sidebar' }));
+    expect(getCollectionView(ID).sidebar?.shownIds).toEqual(['']);
   });
 
   it('shows the scripts an import kept with it', () => {
     const importedScripts = [{ listen: 'prerequest', text: 'forAll()' }];
     show({ ...sample(), importedScripts } as HttpCollection);
     renderTab();
-    fireEvent.click(screen.getByRole('button', { name: 'Collection settings' }));
     expect(screen.getByTestId('http-imported-scripts').textContent).toContain('forAll()');
   });
 
@@ -142,13 +205,14 @@ describe('the collection tab', () => {
     show(sample());
     renderTab();
     press('End');
-    expect(nameField().value).toBe('Health');
+    expect(detailsTitle()).toBe('Health');
     press('ArrowRight', { altKey: true });
-    expect(row('Health').getAttribute('aria-level')).toBe('2');
+    expect(row('Health').getAttribute('aria-level')).toBe('3');
     prompt.mockResolvedValue('Ping');
     press('F2');
     await vi.waitFor(() => expect(rowNames()).toEqual(['Users', 'List', 'Ping']));
     press('Home');
+    press('ArrowDown');
     confirm.mockResolvedValue(true);
     press('Delete');
     await vi.waitFor(() => expect(rowNames()).toEqual([]));
@@ -159,6 +223,7 @@ describe('the collection tab', () => {
     show(sample());
     renderTab();
     press('Home');
+    press('ArrowDown');
     confirm.mockResolvedValue(false);
     press('Delete');
     await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
@@ -174,7 +239,7 @@ describe('the collection tab', () => {
     users.getBoundingClientRect = () => ({ top: 0, height: 28 }) as DOMRect;
     fireEvent.dragOver(users, { dataTransfer, clientY: 14 });
     fireEvent.drop(users, { dataTransfer, clientY: 14 });
-    expect(row('Health').getAttribute('aria-level')).toBe('2');
+    expect(row('Health').getAttribute('aria-level')).toBe('3');
   });
 
   describe('a drag', () => {
@@ -251,8 +316,11 @@ describe('the collection tab', () => {
 
   it('counts the size of the collection once per saved text, not per edit', () => {
     show(sample());
-    renderTab();
-    fireEvent.click(row('Health'));
+    render(
+      <StrictMode>
+        <RequestTab payload={{ collectionId: ID, requestId: 'r2' }} />
+      </StrictMode>
+    );
     collectionSize.mockClear();
     fireEvent.change(screen.getByLabelText('URL'), { target: { value: '/a' } });
     expect(collectionSize).not.toHaveBeenCalled();
@@ -260,7 +328,9 @@ describe('the collection tab', () => {
 
   it('shows the environment chosen on this device, and says when it is gone', () => {
     show(sample());
-    useEnvironmentsStore.setState({ environments: [{ id: 'e1', name: 'Staging' } as never] });
+    useEnvironmentsStore.setState({
+      environments: [{ id: 'e1', name: 'Staging', variables: [], secrets: [] } as never]
+    });
     renderTab();
     const picker = screen.getByTestId('http-environment-picker');
     expect(picker.textContent).toContain('No environment');

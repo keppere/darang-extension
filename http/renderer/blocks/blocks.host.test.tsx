@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HttpRowsOutcome } from '@ext/http/shared/blocks/rows.types';
 
-const { httpApi, confirm, cloud, showInCollection } = vi.hoisted(() => ({
+const { httpApi, confirm, cloud, openRequestTab } = vi.hoisted(() => ({
   httpApi: {
     send: vi.fn(),
     answer: vi.fn(),
@@ -20,7 +20,7 @@ const { httpApi, confirm, cloud, showInCollection } = vi.hoisted(() => ({
     documents: [] as { id: string; type: string; name: string; content: string }[],
     hasLoaded: true
   },
-  showInCollection: vi.fn()
+  openRequestTab: vi.fn()
 }));
 vi.mock('../http.api', () => ({ httpApi }));
 vi.mock('@host/renderer/ipc', async original => ({
@@ -38,7 +38,7 @@ vi.mock('@host/renderer/cloudDocuments', () => ({
     cloud.hasLoaded = true;
   })
 }));
-vi.mock('../collections/collectionTabs', () => ({ showInCollection }));
+vi.mock('../collections/collectionTabs', () => ({ openRequestTab }));
 vi.mock('../response/body/BodyPanel', () => ({
   BodyPanel: ({ reply }: { reply: { replyId: string } }) => <p>body of {reply.replyId}</p>
 }));

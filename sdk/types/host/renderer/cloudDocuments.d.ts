@@ -1,11 +1,21 @@
-import { CloudDocument, CloudDocumentType, DocumentKind, FolderTreeData } from '@shared/types/document.types';
+import { DocumentKind, CloudDocument, CloudDocumentType, FolderTreeData } from '@shared/types/document.types';
 import { DocumentConflictEvent } from '@shared/types/ipc.events';
+import { MenuItem } from './ui.js';
 import { E as EditorTab } from '../../chunks/tabs.types-B7_XyxD7.js';
 import { ExtensionTabState, ExtensionTabKind, TabPayloads } from '@host/renderer/tabKinds';
+import 'react';
 import '@shared/types/query.types';
 import '@shared/types/connection.types';
 import '@host/shared/dialects/queryExecution';
 import '@shared/types/planDiff.types';
+
+/** A saved query is a document too, but no extension's kind. */
+type SavedDocumentKind = DocumentKind | 'query';
+interface SavedDocument {
+    id: string;
+    name: string;
+    kind: SavedDocumentKind;
+}
 
 interface DocumentFlusherLabel {
     singular: string;
@@ -135,5 +145,8 @@ declare function createCloudDocumentRecord(input: CreateCloudDocumentInput): Pro
 declare function updateCloudDocumentRecord(input: UpdateCloudDocumentInput): Promise<CloudDocument>;
 declare function pushDocumentConflictNotice(event: DocumentConflictEvent): void;
 
-export { closeHostTab, createCloudDocumentInStore, createCloudDocumentRecord, deleteHostCloudDocument, focusHostTab, getActiveHostTabId, getCloudSyncState, getHostCloudDocuments, getHostDocumentTab, getHostTabs, getScopedCloudDocuments, isCloudDocumentBeingDeleted, isCloudDocumentDeletedHere, isHostExtensionTabOpen, isHostSwitchingWorkspace, isHostSyncOrAuthBusy, listHostExtensionTabs, loadCloudDocuments, openHostCloudDocumentTab, openHostExtensionTab, pushDocumentConflictNotice, registerDocumentFlusher, renameHostTab, setHostTabCloudDocumentId, setHostTabFilePath, setHostTabSaved, switchHostTabCloudDocument, updateCloudDocumentRecord, updateHostExtensionTabPayload, updateHostTabConnectionAndDatabase, upsertCloudDocument, useActiveHostTabId, useAuthLoading, useCloudDocumentById, useCloudDocuments, useCloudDocumentsAndFolders, useCloudHasLoaded, useCloudSyncStatus, useHostSyncOrAuthBusy, useHostTab, useHostTabByDocId, useHostTabs, useHostTabsSummary, useScopedCloudDocuments };
+/** The menu items that rename and delete a saved document, with the host's questions. */
+declare function documentChangeItems(document: SavedDocument): MenuItem[];
+
+export { closeHostTab, createCloudDocumentInStore, createCloudDocumentRecord, deleteHostCloudDocument, documentChangeItems, focusHostTab, getActiveHostTabId, getCloudSyncState, getHostCloudDocuments, getHostDocumentTab, getHostTabs, getScopedCloudDocuments, isCloudDocumentBeingDeleted, isCloudDocumentDeletedHere, isHostExtensionTabOpen, isHostSwitchingWorkspace, isHostSyncOrAuthBusy, listHostExtensionTabs, loadCloudDocuments, openHostCloudDocumentTab, openHostExtensionTab, pushDocumentConflictNotice, registerDocumentFlusher, renameHostTab, setHostTabCloudDocumentId, setHostTabFilePath, setHostTabSaved, switchHostTabCloudDocument, updateCloudDocumentRecord, updateHostExtensionTabPayload, updateHostTabConnectionAndDatabase, upsertCloudDocument, useActiveHostTabId, useAuthLoading, useCloudDocumentById, useCloudDocuments, useCloudDocumentsAndFolders, useCloudHasLoaded, useCloudSyncStatus, useHostSyncOrAuthBusy, useHostTab, useHostTabByDocId, useHostTabs, useHostTabsSummary, useScopedCloudDocuments };
 export type { CloudSyncState, CreateCloudDocumentInput, DocumentFlusher, HostDocumentTab, UpdateCloudDocumentInput };

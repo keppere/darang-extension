@@ -10,7 +10,7 @@ import {
   type RequestReference
 } from '@ext/http/shared/blocks/requestReference';
 import { resolveItemEnvironment } from '@ext/http/shared/itemEnvironment';
-import { showInCollection } from '../collections/collectionTabs';
+import { openRequestTab } from '../collections/collectionTabs';
 import { MethodLabel } from '../collections/MethodLabel';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { LiveLogView } from '../live/LiveLogView';
@@ -149,7 +149,7 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
               icon={<ExternalLink size={13} />}
               aria-label="Edit in its collection"
               title="Edit in its collection"
-              onClick={() => showInCollection(saved.collectionId, saved.item.id)}
+              onClick={() => openRequestTab(saved.collectionId, saved.item.id)}
             />
           )}
           {running ? (

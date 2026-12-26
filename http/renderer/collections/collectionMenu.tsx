@@ -2,6 +2,7 @@ import {
   Copy,
   ExternalLink,
   FolderPlus,
+  PanelLeft,
   Pencil,
   Play,
   Plus,
@@ -12,12 +13,20 @@ import {
 import type { MenuItem } from '@host/renderer/ui';
 import type { HttpItem } from '@ext/http/shared/collection.types';
 import { isRenamable } from '@ext/http/shared/collectionEdits';
-import { addItem, askToDelete, askToRename, duplicate, shift } from './collectionActions';
-import { openRequestTab } from './collectionTabs';
+import { WHOLE_COLLECTION } from '@ext/http/shared/collectionTree';
+import {
+  addFolderHere,
+  addRequestHere,
+  askToDelete,
+  askToRename,
+  duplicate,
+  shift
+} from './collectionActions';
+import { openRequestTab, showInCollection } from './collectionTabs';
 import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { collectionTransferItems, requestCopyItems } from '../transfer/transferMenu';
-import { showSettings } from './collectionViews.store';
+import { getCollectionView, showInSidebar } from './collectionViews.store';
 
 /** The menu of an item of the tree, or of the collection itself. */
 export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[] {
@@ -27,18 +36,26 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
     {
       label: 'New Request',
       icon: <Plus size={13} />,
-      onClick: () => addItem(collectionId, 'request', nearId)
+      onClick: () => addRequestHere(collectionId, nearId)
     },
     {
       label: 'New Folder',
       icon: <FolderPlus size={13} />,
-      onClick: () => addItem(collectionId, 'folder', nearId)
+      onClick: () => addFolderHere(collectionId, nearId)
     }
   ];
   const settings: MenuItem = {
     label: item ? 'Folder Settings' : 'Collection Settings',
     icon: <Settings size={13} />,
-    onClick: () => showSettings(collectionId, item?.id)
+    onClick: () => showInCollection(collectionId, item?.id)
+  };
+  const sidebarId = item?.id ?? WHOLE_COLLECTION;
+  const isInSidebar =
+    getCollectionView(collectionId).sidebar?.shownIds.includes(sidebarId) ?? false;
+  const inSidebar: MenuItem = {
+    label: isInSidebar ? 'Hide from Sidebar' : 'Show in Sidebar',
+    icon: <PanelLeft size={13} />,
+    onClick: () => showInSidebar(collectionId, sidebarId, !isInSidebar)
   };
   const running: MenuItem = {
     label: 'Run…',
@@ -58,13 +75,14 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
       { divider: true },
       ...collectionTransferItems(collectionId),
       { divider: true },
+      inSidebar,
       settings
     ];
   const opening: MenuItem[] =
     item.kind === 'request'
       ? [
           {
-            label: 'Open in Own Tab',
+            label: 'Open',
             icon: <ExternalLink size={13} />,
             onClick: () => openRequestTab(collectionId, item.id)
           },
@@ -72,7 +90,7 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
           { divider: true }
         ]
       : item.kind === 'folder'
-        ? [running, settings, { divider: true }]
+        ? [running, inSidebar, settings, { divider: true }]
         : [];
   return [
     ...opening,

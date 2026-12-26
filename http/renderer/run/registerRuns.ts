@@ -7,6 +7,7 @@ import { readTabPayload } from '@host/renderer/tabs';
 import { bestEffort } from '@shared/utils/async';
 import { dropRun, followRun, isRunning } from './runs.store';
 import { RUN_TAB } from './runTabs';
+import { collectionSectionKey } from '../sidebar/collectionSection';
 
 const log = rootLog.child('http-runs');
 
@@ -35,6 +36,7 @@ export function registerRuns(ctx: RendererContext): void {
     pinned: true,
     // Its report is not saved, so there would be nothing to show after a restart.
     persisted: false,
+    sectionKey: ({ collectionId }) => collectionSectionKey(collectionId),
     onClosed: dropRun,
     unsavedEdits: {
       count(tabId) {

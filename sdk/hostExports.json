@@ -5,6 +5,7 @@
       "createCloudDocumentInStore",
       "createCloudDocumentRecord",
       "deleteHostCloudDocument",
+      "documentChangeItems",
       "focusHostTab",
       "getActiveHostTabId",
       "getCloudSyncState",

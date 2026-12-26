@@ -8,7 +8,7 @@ import {
 import { startCollectionAutosave } from './collectionAutosave';
 import { hasUnsavedEdits, useCollectionsStore } from './collections.store';
 import { reconcileCollections } from './collectionSync';
-import { syncRequestTabTitles } from './collectionTabs';
+import { syncTabTitles } from './collectionTabs';
 
 /** Loads the collections the open tabs show, keeps them in step with what is stored, and saves their edits. */
 export function useCollectionSync(authInitialized: boolean): void {
@@ -23,7 +23,7 @@ export function useCollectionSync(authInitialized: boolean): void {
     () =>
       useCollectionsStore.subscribe(({ open }, previous) => {
         if (open === previous.open) return;
-        syncRequestTabTitles();
+        syncTabTitles();
         // While it had unsaved edits, it did not follow what came from elsewhere.
         const isAnySaved = Object.entries(previous.open).some(
           ([id, entry]) => hasUnsavedEdits(entry) && open[id] && !hasUnsavedEdits(open[id])

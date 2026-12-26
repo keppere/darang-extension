@@ -1,12 +1,14 @@
 import {
   getCloudSyncState,
   getHostDocumentTab,
+  getHostTabs,
   openHostCloudDocumentTab,
   type HostDocumentTab
 } from '@host/renderer/cloudDocuments';
-import { closeTabs, focusTab, listTabs, openTab, renameTab } from '@host/renderer/tabs';
+import { closeTabs, dropTabs, focusTab, listTabs, openTab, renameTab } from '@host/renderer/tabs';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { ancestorIds, findRequest, renameItem } from '@ext/http/shared/collectionEdits';
+import { HISTORY_TAB } from '../history/openHistoryTab';
 import { MOCK_TAB } from '../mock/mockTabs';
 import { RUN_TAB } from '../run/runTabs';
 import { editCollection, getOpenCollection, useCollectionsStore } from './collections.store';
@@ -27,13 +29,14 @@ declare module '@host/renderer/tabKinds' {
   }
 }
 
-/** The collection a tab shows, shows a request of, runs or serves. */
+/** The collection a tab belongs to. */
 export function tabCollectionId({
   extension
 }: Pick<HostDocumentTab, 'extension'>): string | undefined {
   if (extension?.kind === COLLECTION_TYPE) return extension.payload.docId;
   if (
     extension?.kind === REQUEST_TAB ||
+    extension?.kind === HISTORY_TAB ||
     extension?.kind === RUN_TAB ||
     extension?.kind === MOCK_TAB
   ) {
@@ -57,18 +60,28 @@ export function openRequestTab(collectionId: string, requestId: string): void {
   }
   const entry = getOpenCollection(collectionId);
   const request = entry && findRequest(entry.collection, requestId);
-  if (request) openTab(REQUEST_TAB, { collectionId, requestId }, { title: request.name });
+  if (entry && !request) return;
+  // A collection that is not open is loaded for the tab, which then gets the name of its request.
+  openTab(REQUEST_TAB, { collectionId, requestId }, { title: request?.name ?? 'Request' });
 }
 
-/** Opens the collection's tab at one of its requests. */
-export function showInCollection(collectionId: string, requestId: string): void {
+/** Opens the collection's Requests tab at one of its items, or at the collection itself. */
+export function showInCollection(collectionId: string, itemId?: string): void {
   const document = getCloudSyncState().documents.find(({ id }) => id === collectionId);
   if (!document) return;
   const entry = getOpenCollection(collectionId);
-  if (entry) setExpanded(collectionId, ancestorIds(entry.collection, requestId), true);
-  selectItem(collectionId, requestId, { isRequest: true });
+  if (entry && itemId !== undefined) {
+    setExpanded(collectionId, ancestorIds(entry.collection, itemId), true);
+  }
+  selectItem(collectionId, itemId);
   openHostCloudDocumentTab(collectionId, document.name, COLLECTION_TYPE, document.content ?? '');
 }
+
+const tabIdsOf = (collectionId: string): string[] =>
+  getHostTabs().flatMap(tab => (tabCollectionId(tab) === collectionId ? [tab.id] : []));
+
+/** Its document is gone, so there is nothing to ask or save. */
+export const dropCollectionTabs = (collectionId: string): void => dropTabs(tabIdsOf(collectionId));
 
 /** Closes the tabs of a collection's requests: all of them, or those that show one of `requestIds`. */
 export function closeRequestTabs(collectionId: string, requestIds?: ReadonlySet<string>): void {
@@ -89,9 +102,13 @@ export function renameTabRequest(
   editCollection(collectionId, collection => renameItem(collection, requestId, name));
 }
 
-/** Gives every request tab its request's name. */
-export function syncRequestTabTitles(): void {
+/** Gives every request tab its request's name, and a Requests tab that of its collection. */
+export function syncTabTitles(): void {
   const { open } = useCollectionsStore.getState();
+  for (const { tabId, payload } of listTabs(COLLECTION_TYPE)) {
+    const name = open[payload.docId]?.name;
+    if (name !== undefined && getHostDocumentTab(tabId)?.title !== name) renameTab(tabId, name);
+  }
   for (const { tabId, payload } of listTabs(REQUEST_TAB)) {
     const entry = open[payload.collectionId];
     const name = entry && findRequest(entry.collection, payload.requestId)?.name;

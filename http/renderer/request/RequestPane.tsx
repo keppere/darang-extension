@@ -8,8 +8,6 @@ import {
 } from 'react';
 import { withPickedFile, type BodyDrafts } from '@ext/http/shared/bodyKinds';
 import type {
-  HttpCapture,
-  HttpCheck,
   HttpCollection,
   HttpRequestItem,
   HttpRequestTemplate,
@@ -25,7 +23,6 @@ import {
 } from '@ext/http/shared/collectionEdits';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import type { HttpLiveChange } from '@ext/http/shared/live.types';
-import { scriptTextsOf } from '@ext/http/shared/scripts/scriptTexts';
 import { socketUrl, withSocketOfUrl } from '@ext/http/shared/socketRequest';
 import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
 import { importedScriptsOf } from '@ext/http/shared/transfer/importedScripts';
@@ -51,6 +48,7 @@ import { NameField } from './NameField';
 import { ParamsSection } from './ParamsSection';
 import { problemsIn, sectionOf, type SectionId } from './problemPlaces';
 import { RequestBar } from './RequestBar';
+import { countIn, firstSection, isSection, sectionsOf } from './requestSections';
 import { ScriptsSection } from './scripts/ScriptsSection';
 import {
   answerSend,
@@ -67,79 +65,7 @@ import { explained, type UnsavedUrl } from './UrlField';
 import { usePreview } from './usePreview';
 import { variableHints, type VariableHint } from './variableMarks';
 
-const SECTIONS: { id: SectionId; label: string }[] = [
-  { id: 'messages', label: 'Messages' },
-  { id: 'params', label: 'Params' },
-  { id: 'headers', label: 'Headers' },
-  { id: 'body', label: 'Body' },
-  { id: 'sign-in', label: 'Sign-in' },
-  { id: 'environment', label: 'Environment' },
-  { id: 'checks', label: 'Checks' },
-  { id: 'captures', label: 'Capture' },
-  { id: 'scripts', label: 'Scripts' },
-  { id: 'examples', label: 'Examples' },
-  { id: 'settings', label: 'Settings' },
-  { id: 'docs', label: 'Notes' }
-];
-
-/** What a WebSocket has, and what only the others have. */
-const OF_SOCKET: ReadonlySet<SectionId> = new Set(['messages']);
-const OF_REPLY: ReadonlySet<SectionId> = new Set(['body', 'checks', 'captures', 'examples']);
-
-const sectionsOf = ({ socket }: HttpRequestTemplate) =>
-  SECTIONS.filter(({ id }) => !(socket ? OF_REPLY : OF_SOCKET).has(id));
-
-/** Of one that is no WebSocket. */
-const firstSection = ({ body }: HttpRequestTemplate): SectionId => (body ? 'body' : 'params');
-
 const NO_PROBLEMS: readonly RequestProblem[] = [];
-
-const isSection = (value: string): value is SectionId => SECTIONS.some(({ id }) => id === value);
-
-const isOn = (entry: HttpCheck | HttpCapture): boolean =>
-  entry.kind === 'unsupported' || entry.enabled !== false;
-
-/** How much a section holds, for its tab. */
-function countIn(
-  section: SectionId,
-  {
-    request,
-    docs,
-    checks = [],
-    captures = [],
-    scripts,
-    examples = [],
-    environment
-  }: HttpRequestItem
-): number {
-  switch (section) {
-    case 'params':
-      return request.params.filter(({ enabled }) => enabled !== false).length;
-    case 'headers':
-      return request.headers.filter(({ enabled }) => enabled !== false).length;
-    case 'body':
-      return request.body ? 1 : 0;
-    case 'messages':
-      return request.socket?.messages?.length ?? 0;
-    case 'checks':
-      return checks.filter(isOn).length;
-    case 'captures':
-      return captures.filter(isOn).length;
-    case 'scripts':
-      return scriptTextsOf(request.socket ? { before: scripts?.before } : scripts).length;
-    case 'examples':
-      return examples.length;
-    case 'environment':
-      return (environment?.values ?? []).filter(({ enabled }) => enabled !== false).length;
-    case 'docs':
-      return docs ? 1 : 0;
-    case 'sign-in':
-    case 'settings':
-      return 0;
-    default:
-      return section satisfies never;
-  }
-}
 
 interface SectionTabsProps {
   section: SectionId;
@@ -491,7 +417,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
       </div>
       <SplitView
         label="Resize the request and its reply"
-        top={
+        first={
           <>
             <div className="shrink-0 overflow-x-auto">
               <SectionTabs
@@ -523,7 +449,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
             </div>
           </>
         }
-        bottom={
+        second={
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
             {running?.ask && (
               <AskPanel

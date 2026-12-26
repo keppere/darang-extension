@@ -30,7 +30,7 @@ vi.mock('@host/renderer/query', () => ({
 vi.mock('@host/renderer/dialects', () => ({
   isQueriedInSql: (dialect: string) => dialect === 'postgres'
 }));
-vi.mock('../collections/collectionTabs', () => ({ showInCollection: vi.fn() }));
+vi.mock('../collections/collectionTabs', () => ({ openRequestTab: vi.fn() }));
 vi.mock('../collections/collectionSync', () => ({ whenLoaded: async () => undefined }));
 vi.mock('../collections/collectionAutosave', () => ({ flushCollection }));
 

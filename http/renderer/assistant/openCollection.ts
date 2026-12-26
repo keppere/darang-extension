@@ -4,7 +4,7 @@ import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import { getOpenCollection } from '../collections/collections.store';
 import { whenLoaded } from '../collections/collectionSync';
-import { showInCollection } from '../collections/collectionTabs';
+import { openRequestTab } from '../collections/collectionTabs';
 import { collectionNamed } from './namedCollection';
 
 /** The request as it is on screen now. */
@@ -25,6 +25,6 @@ export async function showRequest(
   openHostCloudDocumentTab(collectionId, name, COLLECTION_TYPE, content ?? '');
   await whenLoaded(collectionId);
   const item = requestNow(collectionId, requestId);
-  showInCollection(collectionId, requestId);
+  openRequestTab(collectionId, requestId);
   return item;
 }

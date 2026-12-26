@@ -13,11 +13,13 @@ import { HISTORY_TAB } from '../history/openHistoryTab';
 import { isScratchWorthKeeping, removeScratch } from '../request/scratch';
 import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
+import { collectionSectionKey } from '../sidebar/collectionSection';
+import { collectionSidebarSection } from '../sidebar/collectionSidebarSection';
 import { openExport } from '../transfer/export.store';
 import { useCollectionSync } from './useCollectionSync';
 
-const LazyCollectionTab = lazy(() =>
-  import('./CollectionTab').then(({ CollectionTab }) => ({ default: CollectionTab }))
+const LazyRequestsTab = lazy(() =>
+  import('./RequestsTab').then(({ RequestsTab }) => ({ default: RequestsTab }))
 );
 const LazyRequestTab = lazy(() =>
   import('../request/RequestTab').then(({ RequestTab }) => ({ default: RequestTab }))
@@ -38,9 +40,11 @@ export function registerCollections(ctx: RendererContext): void {
   ctx.tabKinds.register({
     id: COLLECTION_TYPE,
     title: 'Untitled Collection',
-    component: LazyCollectionTab,
+    component: LazyRequestsTab,
     icon: () => createElement(FolderTree, { size: 14 }),
-    persisted: true
+    persisted: true,
+    sticky: true,
+    sectionKey: ({ docId }) => collectionSectionKey(docId)
   });
   ctx.tabKinds.register({
     id: REQUEST_TAB,
@@ -48,6 +52,8 @@ export function registerCollections(ctx: RendererContext): void {
     component: LazyRequestTab,
     icon: () => createElement(FileText, { size: 14 }),
     persisted: true,
+    sectionKey: ({ collectionId }) =>
+      isScratch(collectionId) ? undefined : collectionSectionKey(collectionId),
     onRenamed: renameTabRequest,
     onClosed({ collectionId }) {
       if (isScratch(collectionId)) removeScratch(collectionId);
@@ -64,10 +70,12 @@ export function registerCollections(ctx: RendererContext): void {
 
   ctx.tabKinds.register({
     id: HISTORY_TAB,
-    title: 'HTTP history',
+    title: 'API history',
     component: LazyHistoryTab,
     icon: () => createElement(History, { size: 14 }),
-    persisted: true
+    persisted: true,
+    sectionKey: ({ collectionId }) =>
+      collectionId === undefined ? undefined : collectionSectionKey(collectionId)
   });
 
   ctx.documentKinds.register({
@@ -101,5 +109,6 @@ export function registerCollections(ctx: RendererContext): void {
     }
   });
 
+  ctx.sidebarSections.register(collectionSidebarSection);
   ctx.appEffects.register(CollectionSync);
 }

@@ -23,17 +23,22 @@ function press(
     ctrlKey: false,
     metaKey: false
   });
-  return command && [command.kind, command.row.item.id];
+  return command && [command.kind, command.row?.item.id];
 }
 
 describe('the keys of the tree', () => {
   it('walks the rows and stays at the ends', () => {
     expect(press('ArrowDown')).toEqual(['select', 'f']);
-    expect(press('ArrowUp')).toEqual(['select', 'z']);
     expect(press('ArrowDown', 'r')).toEqual(['select', 'z']);
     expect(press('ArrowDown', 'z')).toEqual(['select', 'z']);
-    expect(press('Home', 'z')).toEqual(['select', 'f']);
     expect(press('End', 'f')).toEqual(['select', 'z']);
+  });
+
+  it('has the collection above the first row', () => {
+    expect(press('ArrowUp', 'f')).toEqual(['select', undefined]);
+    expect(press('Home', 'z')).toEqual(['select', undefined]);
+    expect(press('ArrowLeft', 'z')).toEqual(['select', undefined]);
+    expect(press('ArrowRight')).toEqual(['select', 'f']);
   });
 
   it('opens and closes folders, and steps in and out of them', () => {
@@ -41,7 +46,6 @@ describe('the keys of the tree', () => {
     expect(press('ArrowRight', 'f')).toEqual(['select', 'r']);
     expect(press('ArrowLeft', 'r')).toEqual(['select', 'f']);
     expect(press('ArrowLeft', 'f')).toEqual(['collapse', 'f']);
-    expect(press('ArrowLeft', 'z')).toBeUndefined();
   });
 
   it('acts on the selected row only', () => {

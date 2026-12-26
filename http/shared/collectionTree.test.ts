@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { HttpCollection } from './collection.types';
 import { emptyCollection } from './collectionDocument';
 import { addFolder, addRequest, editRequest } from './collectionEdits';
-import { collectionTreeRows, dropTargetOf } from './collectionTree';
+import {
+  collectionTreeRows,
+  dropTargetOf,
+  sidebarTreeRows,
+  WHOLE_COLLECTION
+} from './collectionTree';
 
 function sample(): HttpCollection {
   let collection = addFolder(emptyCollection(), { id: 'users', name: 'Users' });
@@ -60,5 +65,35 @@ describe('where a drop goes', () => {
     expect(target('users', 0.5)).toEqual({ parentId: 'users' });
     expect(target('users', 0.9, ['users'])).toEqual({ parentId: undefined, beforeId: 'health' });
     expect(target('users', 0.9)).toEqual({ parentId: 'users' });
+  });
+});
+
+describe('what the sidebar shows', () => {
+  const collection = [
+    (c: HttpCollection) => addFolder(c, { id: 'a', name: 'A' }),
+    (c: HttpCollection) => addRequest(c, { id: 'a1', name: 'A1', parentId: 'a' }),
+    (c: HttpCollection) => addFolder(c, { id: 'b', name: 'B', parentId: 'a' }),
+    (c: HttpCollection) => addRequest(c, { id: 'b1', name: 'B1', parentId: 'b' }),
+    (c: HttpCollection) => addRequest(c, { id: 'z', name: 'Z' })
+  ].reduce((c, edit) => edit(c), emptyCollection());
+  const shown = (shownIds: string[], foldedIds: string[] = []) =>
+    sidebarTreeRows(collection, shownIds, new Set(foldedIds)).map(
+      ({ item, depth }) => `${depth}${item.id}`
+    );
+
+  it('is nothing, a folder with what is in it, or the whole tree', () => {
+    expect(shown([])).toEqual([]);
+    expect(shown(['b'])).toEqual(['0b', '1b1']);
+    expect(shown([WHOLE_COLLECTION])).toEqual(['0a', '1a1', '1b', '2b1', '0z']);
+  });
+
+  it('has a folder once that is in another one, and none that is gone', () => {
+    expect(shown(['b', 'a', 'gone'])).toEqual(['0a', '1a1', '1b', '2b1']);
+    expect(shown(['b', WHOLE_COLLECTION])).toEqual(shown([WHOLE_COLLECTION]));
+  });
+
+  it('leaves out what is in a folded folder', () => {
+    expect(shown(['a'], ['b'])).toEqual(['0a', '1a1', '1b']);
+    expect(shown(['a', 'b'], ['a'])).toEqual(['0a']);
   });
 });

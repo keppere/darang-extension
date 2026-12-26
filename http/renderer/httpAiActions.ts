@@ -7,7 +7,7 @@ import { historyTemplate } from '@ext/http/shared/historyTemplate';
 import { holdsKnownToken } from '@ext/http/shared/transfer/credentialNames';
 import { templateOf } from '@ext/http/shared/writtenRequest';
 import { collectionNamed, TYPED_CREDENTIAL } from './assistant/namedCollection';
-import { showInCollection } from './collections/collectionTabs';
+import { openRequestTab } from './collections/collectionTabs';
 import { findEnvironment, useEnvironmentsStore } from './environments.store';
 import { saveScratchTo } from './request/saveScratch';
 import { openScratch } from './request/scratch';
@@ -17,7 +17,7 @@ export function runOpenHttpRequest({
   requestId
 }: OpenHttpRequestAction): ExtensionAiOutcome {
   const { name, content } = collectionNamed(collectionId);
-  if (requestId) showInCollection(collectionId, requestId);
+  if (requestId) openRequestTab(collectionId, requestId);
   else openHostCloudDocumentTab(collectionId, name, COLLECTION_TYPE, content ?? '');
   return { collectionId, ...(requestId && { requestId }) };
 }

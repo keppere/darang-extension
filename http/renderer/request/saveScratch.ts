@@ -22,7 +22,7 @@ import {
   getOpenCollection,
   useCollectionsStore
 } from '../collections/collections.store';
-import { closeRequestTabs, showInCollection } from '../collections/collectionTabs';
+import { closeRequestTabs, openRequestTab } from '../collections/collectionTabs';
 import { moveHeldCredentials } from './heldCredentials.store';
 import { removeScratch } from './scratch';
 import type { RequestRef } from './sends.store';
@@ -103,7 +103,7 @@ export async function saveScratchTo(from: RequestRef, collectionId: string): Pro
   if (environmentId !== undefined && getCollectionView(collectionId).environmentId === undefined) {
     chooseEnvironment(collectionId, environmentId);
   }
-  showInCollection(collectionId, requestId);
+  openRequestTab(collectionId, requestId);
   // Before the tab closes, which would ask about a request that is in no collection.
   removeScratch(from.collectionId);
   closeRequestTabs(from.collectionId);
