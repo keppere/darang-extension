@@ -591,6 +591,30 @@ describe('the card of a variable in the URL', () => {
     expect(card()).toBeNull();
     // Pressed without a move, too.
     move(50);
+  it('comes for a hand that trembles, but not for a very slow crossing', () => {
+    open({ url: '{{baseUrl}}/x' });
+    show();
+    const field = screen.getByLabelText('URL');
+    for (const [x, y] of [
+      [50, 10],
+      [51, 10],
+      [50, 12],
+      [47, 11],
+      [50, 10]
+    ]) {
+      fireEvent.mouseMove(field, { clientX: x, clientY: y });
+      wait(60);
+    }
+    expect(card()).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    // 25 px in a second, down through the field.
+    for (let y = 0; y <= 26; y++) {
+      fireEvent.mouseMove(field, { clientX: 50, clientY: y });
+      wait(40);
+      expect(card()).toBeNull();
+    }
+  });
+
     fireEvent.mouseDown(field, { clientX: 50, buttons: 1 });
     wait(1000);
     expect(card()).toBeNull();

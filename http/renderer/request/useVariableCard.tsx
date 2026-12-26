@@ -8,6 +8,8 @@ const MAX_CARD_WIDTH = 320;
 const MARGIN = 8;
 /** The card lies over the sections, so it comes only for a pointer that rests on the variable, not for one on its way there. */
 const OPEN_AFTER_MS = 300;
+/** How far a hand that means to hold still may move the pointer meanwhile. */
+const TREMBLE_PX = 4;
 /** For the way from the text to the card. */
 const CLOSE_AFTER_MS = 200;
 
@@ -60,8 +62,13 @@ export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: V
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const shown = found?.text === text ? found : undefined;
   const isShown = shown !== undefined;
+  /** Where the pointer came to rest, while the card waits to open. */
+  const rest = useRef<{ name: string; left: number; x: number; y: number }>(undefined);
 
-  const stay = () => clearTimeout(timer.current);
+  const stay = () => {
+    clearTimeout(timer.current);
+    rest.current = undefined;
+  };
   const close = () => {
     stay();
     setFound(undefined);
@@ -94,11 +101,24 @@ export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: V
       closeSoon();
       return;
     }
-    stay();
     if (!isShown) {
-      timer.current = setTimeout(() => setFound(next), OPEN_AFTER_MS);
+      const { clientX: x, clientY: y } = event;
+      const { name, left } = next;
+      const from = rest.current;
+      const isResting =
+        from?.name === name &&
+        from.left === left &&
+        Math.hypot(x - from.x, y - from.y) <= TREMBLE_PX;
+      if (isResting) return;
+      stay();
+      rest.current = { name, left, x, y };
+      timer.current = setTimeout(() => {
+        rest.current = undefined;
+        setFound(next);
+      }, OPEN_AFTER_MS);
       return;
     }
+    stay();
     if (next.name !== shown?.name || next.left !== shown.left) setFound(next);
   };
 
