@@ -10,7 +10,7 @@ export function MissingEnvironment({
   const isMissing = useIsMissing(environmentId);
   if (!isMissing) return null;
   return (
-    <p role="note" className="text-error px-1.5 text-xs" data-testid="http-environment-missing">
+    <p role="note" className="text-error text-xs" data-testid="http-environment-missing">
       {missingInCollectionText(source)}
     </p>
   );

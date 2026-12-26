@@ -59,7 +59,7 @@ export interface RequestBarProps {
   onCancel: () => void;
 }
 
-/** What is sent and where to, and Send. It is marked while that is production. */
+/** What is sent and where to, and Send, which is red while that is production. */
 export function RequestBar({
   requestRef,
   request,
@@ -82,21 +82,13 @@ export function RequestBar({
   const { method, socket } = request;
   const methods = METHODS.includes(method) ? METHODS : [method, ...METHODS];
   const isMarked = isProduction(environment);
-  const error = unsavedUrl ? unsavedUrl.error : problem;
   const sendLabel = socket ? 'Connect' : 'Send';
   return (
     <div
       data-testid="http-request-bar"
       data-production={isMarked || undefined}
-      className="relative isolate flex flex-wrap items-start justify-between gap-2 px-[7px] pt-[7px]"
+      className="flex flex-wrap items-start justify-between gap-2"
     >
-      {isMarked && (
-        // Behind the row, and not its own frame: that would be empty where the URL field keeps room for its error.
-        <div
-          aria-hidden
-          className={`border-error bg-error-subtle pointer-events-none absolute inset-x-0 top-0 -z-10 rounded-md border ${error ? 'bottom-0' : 'bottom-[9px]'}`}
-        />
-      )}
       <div className="w-28 shrink-0">
         <Select
           size="sm"
@@ -129,7 +121,7 @@ export function RequestBar({
           onUnsavedChange={onUnsavedUrlChange}
           hintOf={hintOf}
           variableCards={variableCards}
-          error={error}
+          error={unsavedUrl ? unsavedUrl.error : problem}
           onSignInTaken={onSignInTaken}
           onEnter={isRunning || stopLabel !== undefined ? undefined : onSend}
         />
