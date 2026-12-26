@@ -29,6 +29,7 @@ import {
   COLLECTION,
   failed,
   MAX_LISTED,
+  ownEnvironmentOf,
   readCollection,
   sendingOf,
   type Read,
@@ -62,7 +63,13 @@ const httpRequests: AgentTool = {
     if (requestId) {
       const item = findRequest(collection, requestId);
       if (!item) return toolError(`That collection has no request with the id "${requestId}".`);
-      return { content: withSource(source, requestText(item)), summary: oneLine(item.name, 80) };
+      return {
+        content: withSource(
+          source,
+          requestText(item, ownEnvironmentOf(collection, requestId)?.environmentId)
+        ),
+        summary: oneLine(item.name, 80)
+      };
     }
     const words = str(args.search).toLowerCase().split(/\s+/).filter(Boolean);
     const lines = collection.items.flatMap(item => {
@@ -109,7 +116,10 @@ async function requestToSend(
   if (!requestId) {
     const written = writtenRequest(args);
     if (!written.ok) return written;
-    return { ok: true, value: { request: written.value, collectionVariables: [] } };
+    return {
+      ok: true,
+      value: { request: written.value, collectionVariables: [], ownEnvironment: undefined }
+    };
   }
   // It would send something else than the user saved under that name.
   if (['method', 'url', 'headers', 'body'].some(name => args[name] !== undefined)) {

@@ -4,12 +4,14 @@ import {
   ancestorIds,
   capturedNames,
   editRequest,
+  editValues,
   findRequest
 } from '@ext/http/shared/collectionEdits';
 import {
   credentialOf,
   gateCredential,
   gateHeader,
+  gateValue,
   headerField,
   headerToSave,
   ownSignIn,
@@ -17,14 +19,20 @@ import {
   SIGN_IN_CREDENTIALS,
   signInToSave,
   withCredential,
+  valueField,
+  valueToSave,
   type CredentialField,
+  type Gated,
   type SecretsToSave,
   type SignInCredential
 } from '@ext/http/shared/credentialFields';
 import { holdsLiteralCredential } from '@ext/http/shared/headers';
+import { resolveItemEnvironment, valueNames } from '@ext/http/shared/itemEnvironment';
 import { inheritsSignIn } from '@ext/http/shared/signIn';
+import { holdsLiteralValue, secretNamesOf } from '@ext/http/shared/valueRules';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { editCollection, getOpenCollection } from '../collections/collections.store';
+import { currentItemEnvironment } from '../collections/itemEnvironments';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 import {
@@ -189,57 +197,110 @@ export const heldSignIn = (
     SIGN_IN_CREDENTIALS.map(field => [field, heldOf(held, field, credentialOf(auth, field))])
   );
 
+export const heldValue = (held: HeldCredentials, { id, value }: HttpField): string | undefined =>
+  heldOf(held, valueField(id), value);
+
 /** The headers as they were typed. */
 export const shownHeaders = (headers: readonly HttpField[], held: HeldCredentials): HttpField[] =>
   headers.map(header => ({ ...header, value: heldHeader(held, header) ?? header.value }));
 
+/** The request's own values as they were typed. */
+export const shownValues = (values: readonly HttpField[], held: HeldCredentials): HttpField[] =>
+  values.map(value => ({ ...value, value: heldValue(held, value) ?? value.value }));
+
+interface FieldList {
+  /** As they are saved now. */
+  savedBefore: readonly HttpField[];
+  fieldOf(id: string): CredentialField;
+  gate(field: HttpField): Gated<HttpField>;
+}
+
 /**
- * Takes over the headers as the user sees them, and holds back the credentials among those that changed. What is held
- * back stays so under any name, until it is cleared: a name is retyped letter by letter.
+ * Takes over a list as the user sees it, and holds back the credentials among what changed. What is held back stays so
+ * under any name, until it is cleared: a name is retyped letter by letter. Answers with what may be saved.
  */
+function holdBack(
+  place: CredentialPlace,
+  next: readonly HttpField[],
+  { savedBefore, fieldOf, gate }: FieldList
+): HttpField[] {
+  const held = getHeld(place);
+  const savedById = new Map(savedBefore.map(row => [row.id, row]));
+  const nextHeld: Partial<Record<CredentialField, string>> = { ...held };
+  for (const { id } of savedBefore) nextHeld[fieldOf(id)] = undefined;
+
+  const saved = next.map(row => {
+    const field = fieldOf(row.id);
+    const before = savedById.get(row.id);
+    const heldBefore = before && heldOf(held, field, before.value);
+    const shownValue = heldBefore ?? before?.value;
+    if (shownValue !== row.value) clearForgotten(place, [field]);
+    if (before?.name === row.name && shownValue === row.value) {
+      nextHeld[field] = heldBefore;
+      return { ...row, value: before.value };
+    }
+    if (heldBefore !== undefined && hasLiteralText(row.value)) {
+      nextHeld[field] = row.value;
+      return { ...row, value: '' };
+    }
+    const gated = gate(row);
+    nextHeld[field] = gated.held;
+    return gated.saved;
+  });
+  const isLeft = new Set(next.map(({ id }) => id));
+  clearForgotten(
+    place,
+    savedBefore.flatMap(({ id }) => (isLeft.has(id) ? [] : [fieldOf(id)]))
+  );
+  setHeld(place, nextHeld);
+  return saved;
+}
+
+const requestIn = (collectionId: string, requestId: string) => {
+  const collection = getOpenCollection(collectionId)?.collection;
+  return collection && findRequest(collection, requestId);
+};
+
 export function changeHeaders(
   collectionId: string,
   requestId: string,
   headers: readonly HttpField[]
 ): void {
-  const collection = getOpenCollection(collectionId)?.collection;
-  const request = collection && findRequest(collection, requestId)?.request;
-  if (!request) return;
-  const place = { collectionId, itemId: requestId };
-  const held = getHeld(place);
-  const savedById = new Map(request.headers.map(header => [header.id, header]));
-  const shownById = new Map(shownHeaders(request.headers, held).map(row => [row.id, row]));
-  const nextHeld: Partial<Record<CredentialField, string>> = Object.fromEntries(
-    SIGN_IN_CREDENTIALS.map(field => [field, held[field]])
-  );
-
-  const saved = headers.map(header => {
-    const field = headerField(header.id);
-    const before = shownById.get(header.id);
-    const savedBefore = savedById.get(header.id);
-    const heldBefore = savedBefore && heldHeader(held, savedBefore);
-    if (before?.value !== header.value) clearForgotten(place, [field]);
-    if (savedBefore && before?.name === header.name && before.value === header.value) {
-      nextHeld[field] = heldBefore;
-      return { ...header, value: savedBefore.value };
-    }
-    if (heldBefore !== undefined && hasLiteralText(header.value)) {
-      nextHeld[field] = header.value;
-      return { ...header, value: '' };
-    }
-    const gated = gateHeader(header);
-    nextHeld[field] = gated.held;
-    return gated.saved;
+  const item = requestIn(collectionId, requestId);
+  if (!item) return;
+  const saved = holdBack({ collectionId, itemId: requestId }, headers, {
+    savedBefore: item.request.headers,
+    fieldOf: headerField,
+    gate: gateHeader
   });
-  const isLeft = new Set(headers.map(({ id }) => id));
-  clearForgotten(
-    place,
-    request.headers.flatMap(({ id }) => (isLeft.has(id) ? [] : [headerField(id)]))
-  );
-  setHeld(place, nextHeld);
   editCollection(collectionId, current =>
     editRequest(current, requestId, before => ({ ...before, headers: saved }))
   );
+}
+
+/** The names of the secrets that a place's environment has. */
+const secretNamesAt = ({ collectionId, itemId }: CredentialPlace): Set<string> => {
+  const { environmentId } = currentItemEnvironment(collectionId, itemId);
+  const { environments } = useEnvironmentsStore.getState();
+  return secretNamesOf(environments.find(({ id }) => id === environmentId));
+};
+
+/** Changes the values a request has of its own. */
+export function changeValues(
+  collectionId: string,
+  requestId: string,
+  values: readonly HttpField[]
+): void {
+  const item = requestIn(collectionId, requestId);
+  if (!item) return;
+  const place = { collectionId, itemId: requestId };
+  const secretNames = secretNamesAt(place);
+  const saved = holdBack(place, values, {
+    savedBefore: item.environment?.values ?? [],
+    fieldOf: valueField,
+    gate: value => gateValue(value, secretNames)
+  });
+  editCollection(collectionId, current => editValues(current, requestId, saved));
 }
 
 /** Changes everything of a sign-in but its credentials. */
@@ -290,6 +351,13 @@ function unsavedOf(collection: HttpCollection, place: CredentialPlace, held: Hel
     if (typedHeader === undefined && !holdsLiteralCredential(header)) continue;
     unsaved.push({ field: headerField(header.id), text: header.value, ...headerToSave(header) });
   }
+  const secretNames = secretNamesAt(place);
+  for (const saved of request?.environment?.values ?? []) {
+    const typedValue = heldValue(held, saved);
+    const value = { ...saved, value: typedValue ?? saved.value };
+    if (typedValue === undefined && !holdsLiteralValue(value, secretNames)) continue;
+    unsaved.push({ field: valueField(value.id), text: value.value, ...valueToSave(value) });
+  }
   return unsaved;
 }
 
@@ -307,6 +375,14 @@ function writeTemplate(
       : collection;
   }
   if (itemId === undefined) return collection;
+  const values = findRequest(collection, itemId)?.environment?.values;
+  if (values?.some(({ id }) => valueField(id) === field)) {
+    return editValues(
+      collection,
+      itemId,
+      values.map(value => (valueField(value.id) === field ? { ...value, value: template } : value))
+    );
+  }
   return editRequest(collection, itemId, request => ({
     ...request,
     headers: request.headers.map(header =>
@@ -343,7 +419,12 @@ async function save(place: CredentialPlace, environmentId: string, which: Which)
   const names = await httpApi.addSecrets({
     environmentId,
     secrets: unsaved.flatMap(({ secrets }) => secrets),
-    reservedNames: [...collection.variables.map(({ name }) => name), ...capturedNames(collection)]
+    reservedNames: [
+      ...collection.variables.map(({ name }) => name),
+      ...capturedNames(collection),
+      // A value under the name of its own secret would refer to itself.
+      ...valueNames(collection)
+    ]
   });
   let position = 0;
   for (const { field, text, secrets, template } of unsaved) {
@@ -432,7 +513,10 @@ function forgottenIn(collection: HttpCollection, place: CredentialPlace): string
     ...(isGone('sign-in-token', credentialOf(auth, 'sign-in-token')) ? ['token'] : []),
     ...(request?.request.headers ?? [])
       .filter(({ id, value, enabled }) => enabled !== false && isGone(headerField(id), value))
-      .map(({ name }) => `value of the header ${name}`)
+      .map(({ name }) => `value of the header ${name}`),
+    ...(request?.environment?.values ?? [])
+      .filter(({ id, value, enabled }) => enabled !== false && isGone(valueField(id), value))
+      .map(({ name }) => `value of {{${name.trim()}}}`)
   ];
 }
 
@@ -451,13 +535,25 @@ export function forgottenCredential(collectionId: string, requestId: string): st
   return undefined;
 }
 
-/** Saves what a request is about to need. What the collection was saved with elsewhere is left as it is. */
+export const NO_ENVIRONMENT_FOR_CREDENTIAL =
+  'Choose an environment first. The password, token or key you typed is saved in it before the request is sent.';
+
+/**
+ * Saves what a request is about to need, each in the environment of the item that holds it. What the collection was
+ * saved with elsewhere is left as it is.
+ */
 export function saveHeldCredentials(
   collectionId: string,
   requestId: string,
-  environmentId: string
+  outerId: string | undefined
 ): Promise<void> {
   return inTurn(async () => {
-    for (const place of placesOf(collectionId, requestId)) await save(place, environmentId, 'held');
+    for (const place of placesOf(collectionId, requestId)) {
+      const collection = getOpenCollection(collectionId)?.collection;
+      if (!collection || secretsToSave(place, 'held').length === 0) continue;
+      const { environmentId } = resolveItemEnvironment(collection, place.itemId, outerId);
+      if (environmentId === undefined) throw new Error(NO_ENVIRONMENT_FOR_CREDENTIAL);
+      await save(place, environmentId, 'held');
+    }
   });
 }

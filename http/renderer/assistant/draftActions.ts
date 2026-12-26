@@ -18,7 +18,7 @@ import { holdsKnownToken } from '@ext/http/shared/transfer/credentialNames';
 import { holdsQuotedCredential } from '@ext/http/shared/transfer/quotedCredential';
 import { flushCollection } from '../collections/collectionAutosave';
 import { editCollection, getOpenCollection } from '../collections/collections.store';
-import { getCollectionView } from '../collections/collectionViews.store';
+import { currentItemEnvironment } from '../collections/itemEnvironments';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { noteForeign } from '../request/scripts/typedScripts';
 import { askAboutDraft } from './drafts.store';
@@ -53,15 +53,18 @@ function refuseConnections(checks: readonly KnownCheck[]): void {
   }
 }
 
-function refuseVariables(collectionId: string, captures: readonly KnownCapture[]): void {
-  const { environmentId } = getCollectionView(collectionId);
+function refuseVariables(
+  { collectionId, requestId }: Pick<DraftHttpChecksAction, 'collectionId' | 'requestId'>,
+  captures: readonly KnownCapture[]
+): void {
+  const { environmentId, values } = currentItemEnvironment(collectionId, requestId);
   const { environments } = useEnvironmentsStore.getState();
   const environment =
     (environmentId === undefined ? undefined : findEnvironment(environments, environmentId)) ??
     ANY_ENVIRONMENT;
   const collectionVariables = getOpenCollection(collectionId)?.collection.variables ?? [];
   for (const { variable } of captures) {
-    const problem = captureProblem(variable, { environment, collectionVariables });
+    const problem = captureProblem(variable, { environment, collectionVariables, values });
     if (problem) throw new Error(`The variable "${variable}" cannot take a value. ${problem}`);
   }
 }
@@ -96,7 +99,7 @@ export async function runDraftHttpChecks({
     if (item.request.socket) {
       throw new Error('This request opens a WebSocket, which has no reply to check.');
     }
-    refuseVariables(collectionId, added.captures);
+    refuseVariables({ collectionId, requestId }, added.captures);
     refuseTooMany(item, added);
   };
   const item = await showRequest(collectionId, requestId);

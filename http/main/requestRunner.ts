@@ -32,6 +32,7 @@ import type {
 } from '../shared/send.types';
 import { tokenSignInOf } from '../shared/signIn';
 import { createVariableScope, type VariableScope } from '../shared/variables';
+import { valueProblems } from '../shared/valueRules';
 import { prepareCaptures, prepareChecks } from '../shared/checks/prepareChecks';
 import type { CapturedValues } from './capturedValues';
 import { withDatabaseChecks, type RunReadOnlyQuery } from './checks/databaseChecks';
@@ -221,7 +222,7 @@ type KeptValues = Pick<CapturedValues, 'valuesOf' | 'secretsOf'>;
 function scopeOf(
   kept: KeptValues,
   opened: OpenEnvironment | undefined,
-  variables: HttpSendRequest['collectionVariables'],
+  { collectionVariables, values }: Pick<HttpSendRequest, 'collectionVariables' | 'values'>,
   inRun?: SendInRun,
   /** Set by scripts of this send, and kept nowhere else. */
   own: ReadonlyMap<string, string | undefined> = new Map()
@@ -229,9 +230,11 @@ function scopeOf(
   return createVariableScope({
     // Without an environment, nothing a script could read is a secret, and neither is what it sets.
     run: opened ? inRun?.row : withValues([...own, ...withValues(inRun?.row ?? [])]),
+    scripted: withValues(own),
+    values,
     captured: opened && withValues([...kept.valuesOf(opened.id), ...own]),
     environment: opened?.environment,
-    collection: { variables }
+    collection: { variables: collectionVariables }
   });
 }
 
@@ -271,10 +274,11 @@ const replyLimitOf = ({ maxBodyBytes = DEFAULT_REPLY_BYTES }: Omit<HttpSendReque
   clamp(maxBodyBytes, MIN_REPLY_BYTES, MAX_REPLY_BYTES);
 
 const capturesOf = (
-  { captures, collectionVariables }: Omit<HttpSendRequest, 'sendId'>,
+  { captures, collectionVariables, values }: Omit<HttpSendRequest, 'sendId'>,
   opened: OpenEnvironment | undefined
 ) =>
-  captures && prepareCaptures(captures, { environment: opened?.environment, collectionVariables });
+  captures &&
+  prepareCaptures(captures, { environment: opened?.environment, collectionVariables, values });
 
 type Run = (
   given: Omit<HttpSendRequest, 'sendId'>,
@@ -322,17 +326,16 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     return id ? { id, environment: await deps.openEnvironment(id) } : undefined;
   }
 
-  async function open(
-    { environmentId, request, collectionVariables }: Omit<HttpSendRequest, 'sendId'>,
-    inRun?: SendInRun
-  ) {
+  async function open(sending: Omit<HttpSendRequest, 'sendId'>, inRun?: SendInRun) {
+    const { environmentId, request, values } = sending;
     const opened = inRun ? inRun.opened : await openSaved(environmentId);
     const environment = opened?.environment;
     const captured = opened && deps.captured.valuesOf(opened.id);
     return {
       opened,
       captured,
-      scope: scopeOf(deps.captured, opened, collectionVariables, inRun),
+      scope: scopeOf(deps.captured, opened, sending, inRun),
+      valueProblems: valueProblems(values, environment),
       request: { ...request, auth: effectiveAuth(request.auth, environment) }
     };
   }
@@ -354,24 +357,27 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       return { kind: 'failed', message: ONLY_IN_ITS_TAB, hops: [] };
     }
     const sending = isSocket ? withoutReplyWork(given) : given;
-    const { requestId, collectionVariables, scripts = {} } = sending;
+    const { requestId, collectionVariables, values, scripts = {} } = sending;
     if (!scriptTextsOf(scripts).every(deps.scripts.isAllowed)) {
       return { kind: 'scripts-not-allowed' };
     }
-    const { opened, request: template } = await open(sending, inRun);
+    const { opened, request: template, valueProblems: wrong } = await open(sending, inRun);
     turn.signal.throwIfAborted();
+    // Before a script could see one.
+    if (wrong.length > 0) return { kind: 'problems', problems: wrong };
     const moreSecrets: SecretValue[] = [];
     const sendScripts = new SendScripts(
       {
         scripts,
         opened,
         collectionVariables,
+        values,
         name: sending.name,
         iteration: inRun?.iteration,
         row: inRun?.row,
         moreSecrets,
         keepsVariables,
-        scopeWith: own => scopeOf(deps.captured, opened, collectionVariables, inRun, own),
+        scopeWith: own => scopeOf(deps.captured, opened, sending, inRun, own),
         signal: turn.signal
       },
       {
@@ -499,7 +505,8 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     test: (environment, grantedFiles) => testEnvironment(environment, grantedFiles, deps),
 
     async preview(previewed) {
-      const { opened, captured, scope, request } = await open(previewed);
+      const { opened, captured, scope, request, valueProblems: wrong } = await open(previewed);
+      if (wrong.length > 0) return { ok: false, problems: wrong };
       const token = tokenSignInOf(request) && PLACEHOLDER_TOKEN;
       const prepared = prepareRequest(request, scope, token);
       const problems = fileProblems(previewed.requestId, request.body, opened, deps.grantedFiles);

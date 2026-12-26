@@ -2,7 +2,7 @@ import { oneLine, redactSecrets } from '@host/main/aiTools';
 import type { HttpCollection, HttpRequestItem } from '@ext/http/shared/collection.types';
 import { ancestorIds } from '@ext/http/shared/collectionEdits';
 import { redirectStopText } from '@ext/http/shared/redirectStopText';
-import { historyTemplate } from '@ext/http/shared/historyTemplate';
+import { historyTemplate, historyValues } from '@ext/http/shared/historyTemplate';
 import type { HttpReply } from '@ext/http/shared/send.types';
 import { methodLabelOf, socketUrl } from '@ext/http/shared/socketRequest';
 import type { ShownRequest } from '../requestRunner';
@@ -28,7 +28,10 @@ export function requestLine(collection: HttpCollection, item: HttpRequestItem): 
 }
 
 /** A saved request for the model: variables by name, and without the credentials that were typed into it. */
-export function requestText({ id, name, request, docs }: HttpRequestItem): string {
+export function requestText(
+  { id, name, request, docs, environment }: HttpRequestItem,
+  ownEnvironmentId?: string
+): string {
   const { template, isBodyLeftOut } = historyTemplate(request);
   const rows = (fields: typeof template.params) =>
     fields
@@ -46,6 +49,9 @@ export function requestText({ id, name, request, docs }: HttpRequestItem): strin
       ? { messages: (socket.messages ?? []).map(message => message.name) }
       : { body: isBodyLeftOut ? 'left out: it is long, or holds a credential' : body }),
     signIn: auth?.kind ?? 'inherit',
+    // Only what differs from the environment it is sent in.
+    environment: ownEnvironmentId,
+    values: environment?.values?.length ? rows(historyValues(environment.values)) : undefined,
     notes: docs?.markdown
   };
   return redactSecrets(JSON.stringify(shown, null, 2));

@@ -5,6 +5,7 @@ import { exportNoteText } from '@ext/http/shared/transfer/importResult';
 import { parseTemplate } from '@ext/http/shared/variables';
 import { LazyTextBox } from '../request/LazyTextBox';
 import { CopyButton } from '../response/CopyButton';
+import { ownValuesNote } from './exportRequest';
 import {
   chooseCodeTarget,
   closeRequestCode,
@@ -22,7 +23,9 @@ export function RequestCodeDialog({ session }: { session: RequestCodeSession }) 
     () => generateCode(target, session.request, session.scripts),
     [target, session]
   );
-  const notes = result.ok ? [...new Set(result.notes.map(exportNoteText))] : [];
+  const notes = result.ok
+    ? [...new Set([...result.notes.map(exportNoteText), ...ownValuesNote(session.values)])]
+    : [];
   return (
     <Dialog isOpen onClose={closeRequestCode} title={`“${session.name}” as code`} size="xl">
       <Dialog.Body>

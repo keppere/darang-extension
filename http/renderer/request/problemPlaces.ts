@@ -8,6 +8,7 @@ export type SectionId =
   /** Of a WebSocket, in place of the body. */
   | 'messages'
   | 'sign-in'
+  | 'environment'
   | 'checks'
   | 'captures'
   | 'scripts'
@@ -19,8 +20,9 @@ export type SectionId =
 export function sectionOf({ place, fieldId }: RequestProblem): SectionId | 'url' {
   switch (place) {
     case 'method':
-    case 'environment':
       return 'url';
+    case 'environment':
+      return fieldId === undefined ? 'url' : 'environment';
     case 'url':
       return fieldId === undefined ? 'url' : 'params';
     case 'header':

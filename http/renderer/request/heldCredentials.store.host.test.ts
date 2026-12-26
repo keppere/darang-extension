@@ -6,7 +6,11 @@ const { httpApi } = vi.hoisted(() => ({ httpApi: { addSecrets: vi.fn() } }));
 vi.mock('../http.api', () => ({ httpApi }));
 
 import { serializeCollection } from '@ext/http/shared/collectionDocument';
-import { duplicateItem } from '@ext/http/shared/collectionEdits';
+import {
+  chooseItemEnvironment,
+  duplicateItem,
+  findRequest
+} from '@ext/http/shared/collectionEdits';
 import {
   editCollection,
   getOpenCollection,
@@ -16,6 +20,7 @@ import {
   changeCredential,
   changeHeaders,
   changeSignIn,
+  changeValues,
   copyHeldCredentials,
   dropHeldCredentials,
   forgottenCredential,
@@ -322,5 +327,50 @@ describe('after a restart', () => {
     changeCredential(place, auth, 'kept');
     await saveHeldCredentials('c1', 'r1', 'e1');
     expect((await restart()).forgottenCredential('c1', 'r1')).toBeUndefined();
+  });
+});
+
+describe('a value of the request itself', () => {
+  const setOwn = (id: string, environmentId: string) =>
+    editCollection('c1', now => chooseItemEnvironment(now, id, environmentId));
+
+  it('is held back under the name of a credential, and refers to its secret after', async () => {
+    changeHeaders('c1', 'r1', [{ id: 'h1', name: 'X-Api-Key', value: 'sk-header' }]);
+    changeValues('c1', 'r1', [
+      { id: 'v1', name: 'password', value: 'hunter2' },
+      { id: 'v2', name: 'limit', value: '5' }
+    ]);
+    expect(text()).not.toContain('hunter2');
+    expect(text()).toContain('"5"');
+    expect(hasHeldCredentials('c1', 'r1')).toBe(true);
+
+    await saveHeldCredentials('c1', 'r1', 'e1');
+    const saved = httpApi.addSecrets.mock.calls.map(([change]) => change);
+    expect(saved.flatMap(({ secrets }) => secrets.map(({ value }: HttpField) => value))).toEqual([
+      'sk-header',
+      'hunter2'
+    ]);
+    // A value that refers to its own name would never end.
+    expect(saved[0].reservedNames).toContain('password');
+    const item = findRequest(collection(), 'r1');
+    expect(item?.environment?.values?.[0].value).toMatch(/^\{\{\w+_new\}\}$/);
+    expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+  });
+
+  it('goes to the environment of the item that holds it', async () => {
+    setOwn('f1', 'folders');
+    setOwn('r1', 'requests');
+    changeSignIn(place, { kind: 'inherit' });
+    changeCredential({ collectionId: 'c1', itemId: 'f1' }, bearer(''), 'sk-folder');
+    changeHeaders('c1', 'r1', [{ id: 'h1', name: 'X-Api-Key', value: 'sk-header' }]);
+    await saveHeldCredentials('c1', 'r1', 'e1');
+    const where = httpApi.addSecrets.mock.calls.map(([change]) => [
+      change.environmentId,
+      change.secrets[0].value
+    ]);
+    expect(where.sort()).toEqual([
+      ['folders', 'sk-folder'],
+      ['requests', 'sk-header']
+    ]);
   });
 });

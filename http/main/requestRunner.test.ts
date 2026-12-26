@@ -136,6 +136,42 @@ describe('createRequestRunner', () => {
     expect(recordEnd).not.toHaveBeenCalled();
   });
 
+  it('does not make another server its own through the values of a request', async () => {
+    const { send, engine } = runner(async () => ({
+      ...environment(),
+      baseUrl: 'https://{{host}}',
+      variables: [{ id: 'h', name: 'host', value: 'api.example.com' }]
+    }));
+    const values = [{ id: 'v1', name: 'host', value: 'elsewhere.example' }];
+    await send(sending('{{baseUrl}}/a', { values }));
+    const [, params] = engine.call.mock.calls[0] as unknown as [string, { request: EngineRequest }];
+    expect(params.request.request.url.text).toBe('https://elsewhere.example/a');
+    expect(JSON.stringify(params.request)).toContain('"https://api.example.com"');
+    expect(JSON.stringify({ ...params.request, request: undefined })).not.toContain(
+      'elsewhere.example'
+    );
+  });
+
+  it('refuses a credential among the values of a request, for a send, a run and a preview', async () => {
+    const { send, sendInRun, preview, engine } = runner();
+    const wrong = sending('{{baseUrl}}', {
+      values: [{ id: 'v1', name: 'key', value: 'typed' }]
+    });
+    const problems = [
+      { kind: 'literal-credential', name: 'key', fieldId: 'v1', place: 'environment' }
+    ];
+    expect(await send(wrong)).toEqual({ kind: 'problems', problems });
+    expect(await preview(wrong)).toEqual({ ok: false, problems });
+    expect(
+      await sendInRun(wrong, {
+        turn: { signal: new AbortController().signal, ask: async () => ({ isAllowed: false }) },
+        opened: { id: 'e1', environment: environment() },
+        row: undefined
+      })
+    ).toEqual({ kind: 'problems', problems });
+    expect(engine.call).not.toHaveBeenCalled();
+  });
+
   it('asks the database once the reply is there, with the values it has by then', async () => {
     const { send, engine, runQuery, captured } = runner();
     const reply = { kind: 'reply', reply: { replyId: 'r', status: 200, checks: [] } };

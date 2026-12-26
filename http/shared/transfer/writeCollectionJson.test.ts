@@ -10,7 +10,12 @@ import type {
   HttpRequestItem,
   HttpRequestTemplate
 } from '@ext/http/shared/collection.types';
-import { COLLECTION_TYPE, COLLECTION_VERSION } from '@ext/http/shared/collectionDocument';
+import {
+  COLLECTION_TYPE,
+  COLLECTION_VERSION,
+  emptyCollection
+} from '@ext/http/shared/collectionDocument';
+import { addRequest, chooseItemEnvironment, editValues } from '@ext/http/shared/collectionEdits';
 import { MAX_IMPORT_DEPTH } from './bounds';
 import {
   readCollectionJson,
@@ -423,6 +428,15 @@ describe('writeCollectionJson round-trip', () => {
     expect(reimported.ok).toBe(true);
     if (!reimported.ok) return;
     expect(normalizeCollection(reimported.collection)).toEqual(normalizeCollection(collection));
+  });
+
+  it('says that environments and values of single items are not in the file', () => {
+    let collection = addRequest(emptyCollection(), { id: 'r1', name: 'One' });
+    collection = addRequest(collection, { id: 'r2', name: 'Two' });
+    collection = chooseItemEnvironment(collection, 'r1', 'e1');
+    collection = editValues(collection, 'r2', [{ id: 'v', name: 'limit', value: '1' }]);
+    const { notes } = writeCollectionJson(collection);
+    expect(notes).toContainEqual({ kind: 'own-environments-omitted', count: 2 });
   });
 
   it('cuts only the edge closing a folder cycle, flattens folders beyond MAX_IMPORT_DEPTH, and notes skipped unsupported items', () => {

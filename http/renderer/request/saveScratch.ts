@@ -66,14 +66,30 @@ export async function saveScratchTo(from: RequestRef, collectionId: string): Pro
   if (!item) return;
   // Under the same id: the files that were picked for it are remembered by that.
   const { requestId } = from;
-  const { request, docs, checks = [], captures = [], scripts = {}, examples = [] } = item;
+  const {
+    request,
+    docs,
+    checks = [],
+    captures = [],
+    scripts = {},
+    examples = [],
+    environment
+  } = item;
   // Throws when the collection has no room for the examples: the request then stays where it is.
   editCollection(collectionId, collection =>
     addExamples(
       editRequestItem(
         addRequest(collection, { id: requestId, name: freeName(collection, undefined, item.name) }),
         requestId,
-        added => ({ ...added, request, docs, checks, captures, scripts })
+        added => ({
+          ...added,
+          request,
+          docs,
+          checks,
+          captures,
+          scripts,
+          environment: environment ?? added.environment
+        })
       ),
       requestId,
       examples

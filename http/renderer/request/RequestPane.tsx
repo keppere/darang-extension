@@ -31,7 +31,7 @@ import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
 import { importedScriptsOf } from '@ext/http/shared/transfer/importedScripts';
 import { Badge, Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
-import { useCollectionView } from '../collections/collectionViews.store';
+import { useItemEnvironment } from '../collections/itemEnvironments';
 import { useEnvironmentsStore } from '../environments.store';
 import { MessagesSection } from '../live/MessagesSection';
 import { ResponsePane } from '../response/ResponsePane';
@@ -43,6 +43,8 @@ import { ChecksSection } from './checks/ChecksSection';
 import { useCaptured } from './checks/useCaptured';
 import { isProduction } from './confirmChange';
 import { DocsSection } from './DocsSection';
+import { EnvironmentNote } from './EnvironmentNote';
+import { EnvironmentSection } from './EnvironmentSection';
 import { ExamplesSection } from './examples/ExamplesSection';
 import { HeadersSection } from './HeadersSection';
 import { NameField } from './NameField';
@@ -71,6 +73,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: 'headers', label: 'Headers' },
   { id: 'body', label: 'Body' },
   { id: 'sign-in', label: 'Sign-in' },
+  { id: 'environment', label: 'Environment' },
   { id: 'checks', label: 'Checks' },
   { id: 'captures', label: 'Capture' },
   { id: 'scripts', label: 'Scripts' },
@@ -99,7 +102,15 @@ const isOn = (entry: HttpCheck | HttpCapture): boolean =>
 /** How much a section holds, for its tab. */
 function countIn(
   section: SectionId,
-  { request, docs, checks = [], captures = [], scripts, examples = [] }: HttpRequestItem
+  {
+    request,
+    docs,
+    checks = [],
+    captures = [],
+    scripts,
+    examples = [],
+    environment
+  }: HttpRequestItem
 ): number {
   switch (section) {
     case 'params':
@@ -118,6 +129,8 @@ function countIn(
       return scriptTextsOf(request.socket ? { before: scripts?.before } : scripts).length;
     case 'examples':
       return examples.length;
+    case 'environment':
+      return (environment?.values ?? []).filter(({ enabled }) => enabled !== false).length;
     case 'docs':
       return docs ? 1 : 0;
     case 'sign-in':
@@ -315,6 +328,16 @@ function SectionView({
         problem={problems.get(undefined)}
       />
     ),
+    environment: () => (
+      <EnvironmentSection
+        requestRef={{ collectionId, requestId }}
+        collection={collection}
+        values={item.environment?.values ?? []}
+        environment={environment}
+        hintOf={hintOf}
+        problems={problems}
+      />
+    ),
     checks: () => (
       <ChecksSection
         checks={item.checks ?? []}
@@ -328,6 +351,7 @@ function SectionView({
         onChange={captures => changeItem({ captures })}
         environment={environment}
         collectionVariables={collection.variables}
+        values={item.environment?.values}
         captured={captured}
       />
     ),
@@ -378,16 +402,17 @@ interface RequestEditorProps extends RequestRef {
 function RequestEditor({ collectionId, requestId, collection, item }: RequestEditorProps) {
   const requestRef = { collectionId, requestId };
   const { running, ended } = useRequestSend(requestRef);
-  const { environmentId } = useCollectionView(collectionId);
+  const chosenEnvironment = useItemEnvironment(collectionId, requestId);
+  const { environmentId, values } = chosenEnvironment;
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const captured = useCaptured(environmentId);
-  const preview = usePreview(requestRef, collection, environmentId, captured);
+  const preview = usePreview(requestRef, collection, chosenEnvironment, captured);
   const [chosen, setChosen] = useState<{ section: SectionId; isSocket: boolean }>();
   const [unsavedUrl, setUnsavedUrl] = useState<UnsavedUrl>();
   const bodyDrafts = useRef<BodyDrafts>({});
   const hintOf = useMemo(
-    () => variableHints(environment, collection.variables, captured),
-    [environment, collection.variables, captured]
+    () => variableHints(environment, collection.variables, captured, values),
+    [environment, collection.variables, captured, values]
   );
   const problems = preview?.ok === false ? preview.problems : NO_PROBLEMS;
   const { request } = item;
@@ -455,6 +480,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           onSend={() => void send()}
           onCancel={() => cancelSend(requestRef)}
         />
+        <EnvironmentNote chosen={chosenEnvironment} />
         {preview?.ok && (
           <PreviewLines
             preview={preview}

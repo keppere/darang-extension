@@ -205,6 +205,31 @@ describe('http_send', () => {
     expect(access.send).not.toHaveBeenCalled();
   });
 
+  it('says which environment a request names itself, with its values, and sends them', async () => {
+    const [folder, newest, ...others] = collection.items;
+    const values = [
+      { id: 'v1', name: 'limit', value: '9' },
+      { id: 'v2', name: 'password', value: 'typed-in' }
+    ];
+    const own = {
+      ...collection,
+      items: [
+        { ...folder, environment: { environmentId: 'e9' } },
+        { ...newest, environment: { values } },
+        ...others
+      ] as HttpCollection['items']
+    };
+    const { use, access } = world({ collections: { c1: own } });
+    const read = JSON.stringify(await use('http_requests', { request: 'r1' }));
+    expect(read).toContain('e9');
+    expect(read).not.toContain('typed-in');
+    await use('http_send', { request: 'r1' });
+    expect(access.send.mock.calls[0][0]).toMatchObject({
+      values,
+      ownEnvironment: { environmentId: 'e9', source: { kind: 'folder' } }
+    });
+  });
+
   it('says that the user declined', async () => {
     const { use, finish } = world({ isAllowed: false });
     const { content, isError } = await use('http_send', { request: 'r1' });

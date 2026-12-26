@@ -27,10 +27,10 @@ const start = (more: Partial<HttpRunStart> = {}): HttpRunStart => ({
 });
 const failed: FinalOutcome = { kind: 'failed', message: 'No.', hops: [] };
 
-function make(openEnvironment = async () => environment()) {
+function make(openEnvironment = async (_id: string) => environment()) {
   const sending = Promise.withResolvers<FinalOutcome>();
   const onChange = vi.fn();
-  const sendInRun = vi.fn(() => sending.promise);
+  const sendInRun = vi.fn((..._sent: unknown[]) => sending.promise);
   const desk = new RunDesk({
     sendInRun,
     openEnvironment,
@@ -134,4 +134,20 @@ it('keeps the last reports only', async () => {
     ...Array(3).fill(false),
     ...Array(5).fill(true)
   ]);
+});
+
+it('opens every environment of its requests, and stops when any of them is deleted', async () => {
+  const openEnvironment = vi.fn(async (_id: string) => environment());
+  const { desk, sendInRun } = make(openEnvironment);
+  const [request] = start().requests;
+  const other = { ...request, id: 's', environment: { id: 'f', name: 'Live' } };
+  const runId = await desk.start(start({ requests: [other, request] }), undefined);
+  expect(openEnvironment.mock.calls.flat().sort()).toEqual(['e', 'f']);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sendInRun).toHaveBeenCalledOnce();
+  expect(sendInRun.mock.calls[0]).toMatchObject([{ requestId: 's' }, { opened: { id: 'f' } }]);
+  desk.stopEnvironment('other');
+  expect(desk.find('c', undefined).runningId).toBe(runId);
+  desk.stopEnvironment('f');
+  expect(desk.find('c', undefined).runningId).toBeUndefined();
 });

@@ -147,7 +147,12 @@ export function randomCollection(random: Random, size: number): HttpCollection {
     const kind = random();
     if (kind < 0.35) {
       folders.push(common.id);
-      return { ...common, kind: 'folder', docs: { markdown: randomText(random) } };
+      return {
+        ...common,
+        kind: 'folder',
+        docs: { markdown: randomText(random) },
+        ...(random() < 0.3 && { environment: { environmentId: 'e1' } })
+      };
     }
     if (kind < 0.45) {
       if (random() < 0.5) folders.push(common.id);
@@ -157,6 +162,13 @@ export function randomCollection(random: Random, size: number): HttpCollection {
       ...common,
       kind: 'request',
       request: randomRequest(random),
+      ...(random() < 0.3 && {
+        environment: {
+          environmentId: 'e2',
+          values: [{ id: 'v', name: 'limit', value: randomText(random) }],
+          later: true
+        }
+      }),
       ...(random() < 0.4 && {
         checks: [
           { kind: 'status', id: 'c', operator: 'equals', expected: '200' },

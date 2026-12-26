@@ -1,4 +1,4 @@
-import type { HttpRequestTemplate } from './collection.types';
+import type { HttpField, HttpRequestTemplate } from './collection.types';
 
 /** One earlier send as the list shows it. Credentials are masked. */
 export interface HttpHistoryRow {
@@ -21,6 +21,8 @@ export interface HttpHistoryRow {
 
 export interface HttpHistoryEntry extends HttpHistoryRow {
   template: HttpRequestTemplate;
+  /** The values the request had of its own. */
+  values?: HttpField[];
   /** The body was too long to keep, or held a credential that could not be masked. */
   isBodyLeftOut: boolean;
 }

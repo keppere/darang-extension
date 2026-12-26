@@ -1,21 +1,19 @@
-import type { CreateRemoteAccessResult } from '@host/main/aiTools';
+import { oneLine, type CreateRemoteAccessResult } from '@host/main/aiTools';
 import type { DbEnvironment } from '@shared/types/connection.types';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
-import type { HttpSendRequest } from '@ext/http/shared/send.types';
 import type { LivePage } from '@ext/http/shared/live.types';
 import type { EngineClient } from '../engineClient';
 import type { FinalOutcome } from '../exchange';
 import type { LiveConnection, LiveSends } from '../liveSends';
 import type { RequestRunner, UnattendedSend } from '../requestRunner';
+import type { Sending } from './collections';
 
 /** An environment as the assistant's tools use it. They get neither its secrets nor a way around its questions. */
 export interface HttpAccess {
   readonly name: string;
   readonly environment?: DbEnvironment;
-  send(
-    request: Omit<HttpSendRequest, 'sendId' | 'download' | 'environmentId'>,
-    options: UnattendedSend
-  ): Promise<FinalOutcome>;
+  /** Rejects for a request that names another environment itself. */
+  send(request: Sending, options: UnattendedSend): Promise<FinalOutcome>;
   /** The live connections the user has open with this environment. */
   liveConnections(): LiveConnection[];
   /** A part of the log of one of them. Rejects for any other. */
@@ -51,16 +49,31 @@ export async function openHttpAccess(
     return { ok: false, kind: 'unreachable', error: 'This version of Darang cannot read it.' };
   }
   const closing = new AbortController();
+  const { name: savedName } = saved;
+  /** Decides by what the request uses: to send it in the environment of the access would be another request. */
+  async function refuseOther(own: Sending['ownEnvironment']): Promise<void> {
+    if (own === undefined || own.environmentId === environmentId) return;
+    const other = (await listEnvironments()).find(({ id }) => id === own.environmentId);
+    const who =
+      own.source.kind === 'folder' ? `Its folder "${oneLine(own.source.name)}"` : 'The request';
+    throw new Error(
+      other
+        ? `${who} names the environment "${oneLine(other.name)}" (${other.id}), not "${oneLine(savedName)}". Send it with that one.`
+        : `${who} names an environment that is not on this device. The user has to choose another one.`
+    );
+  }
   return {
     ok: true,
     access: {
       name: saved.name,
       environment: saved.environment,
-      send: (request, { signal, ...options }) =>
-        runner.sendUnattended(
+      async send({ ownEnvironment, ...request }, { signal, ...options }) {
+        await refuseOther(ownEnvironment);
+        return runner.sendUnattended(
           { ...request, environmentId },
           { signal: AbortSignal.any([signal, closing.signal]), ...options }
-        ),
+        );
+      },
       liveConnections: () => live.openIn(environmentId),
       async readLive(liveId, from) {
         if (!live.openIn(environmentId).some(connection => connection.liveId === liveId)) {

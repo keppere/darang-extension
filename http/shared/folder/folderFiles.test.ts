@@ -8,8 +8,10 @@ import {
 import {
   addFolder,
   addRequest,
+  chooseItemEnvironment,
   deleteItem,
   editRequest,
+  editValues,
   moveItem,
   renameItem
 } from '@ext/http/shared/collectionEdits';
@@ -106,6 +108,17 @@ describe('a collection as files', () => {
 
   it('writes the same files each time', () => {
     expect([...started()]).toEqual([...started()]);
+  });
+
+  it('has the environment and values of each request and folder, and finds them again', () => {
+    let own = chooseItemEnvironment(shop, 'f', 'e1');
+    own = chooseItemEnvironment(own, 'a', 'e2');
+    own = editValues(own, 'a', [{ id: 'v', name: 'limit', value: '5' }]);
+    const files = new Map<string, string>();
+    write(files, snap(own));
+    expect(files.get('Users/folder.yaml')).toContain('environmentId: e1');
+    expect(files.get('Users/List.yaml')).toContain('environmentId: e2');
+    expect(contents(files).snapshot).toEqual(snap(own));
   });
 
   it('leaves out the paths of files on this device, and finds them again', () => {

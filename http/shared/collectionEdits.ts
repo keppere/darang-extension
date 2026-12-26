@@ -1,6 +1,7 @@
 import type {
   HttpDocs,
   HttpCollection,
+  HttpField,
   HttpFolder,
   HttpItem,
   HttpRequestItem,
@@ -19,12 +20,13 @@ import type { ScriptPhase } from './scripts/script.types';
  */
 export const emptyLists = (): Pick<
   HttpRequestItem,
-  'checks' | 'captures' | 'scripts' | 'examples'
+  'checks' | 'captures' | 'scripts' | 'examples' | 'environment'
 > => ({
   checks: [],
   captures: [],
   scripts: {},
-  examples: []
+  examples: [],
+  environment: { values: [] }
 });
 
 const withItems = (collection: HttpCollection, items: HttpItem[]): HttpCollection => ({
@@ -68,7 +70,8 @@ export function subtreeIds(items: readonly HttpItem[], id: string): Set<string> 
 export function ancestorIds(collection: HttpCollection, id: string): string[] {
   const ids: string[] = [];
   let parentId = findItem(collection, id)?.parentId;
-  while (parentId !== undefined) {
+  // Two devices that move folders into each other can make a ring of them.
+  while (parentId !== undefined && !ids.includes(parentId)) {
     ids.push(parentId);
     parentId = findItem(collection, parentId)?.parentId;
   }
@@ -124,6 +127,34 @@ export function editRequestItem(
     collection.items.map(candidate => (candidate === item ? next : candidate))
   );
 }
+
+/** The environment a folder or a request names itself. Without an id, that of what is around it is used. */
+export function chooseItemEnvironment(
+  collection: HttpCollection,
+  id: string,
+  environmentId: string | undefined
+): HttpCollection {
+  const change = <T extends HttpFolder | HttpRequestItem>(item: T): T => ({
+    ...item,
+    environment: { ...item.environment, environmentId }
+  });
+  return withItems(
+    collection,
+    collection.items.map(item =>
+      item.id === id && item.kind !== 'unsupported' ? change(item) : item
+    )
+  );
+}
+
+export const editValues = (
+  collection: HttpCollection,
+  id: string,
+  values: HttpField[]
+): HttpCollection =>
+  editRequestItem(collection, id, item => ({
+    ...item,
+    environment: { ...item.environment, values }
+  }));
 
 /** Changes the text of a script. An emptied one stays, so that two devices still edit the same text. */
 export const editScript = (

@@ -1,5 +1,6 @@
 import type {
   HttpCapture,
+  HttpField,
   HttpScripts,
   HttpCheck,
   HttpRequestTemplate,
@@ -46,6 +47,14 @@ export interface HttpRunRequest {
   checks?: HttpCheck[];
   captures?: HttpCapture[];
   scripts?: HttpScripts;
+  /** Where it differs from the run's. */
+  environment?: HttpRunEnvironment;
+  values?: HttpField[];
+}
+
+export interface HttpRunEnvironment {
+  id: string;
+  name: string;
 }
 
 export interface HttpRunOptions {
@@ -125,10 +134,14 @@ export interface HttpRunTotals {
 /** A question of a run that waits. */
 export interface HttpRunAsk extends HttpAsk {
   askId: number;
+  /** Of the request that asks, where it is not the run's. */
+  environmentName?: string;
 }
 
 /** A request of a run in its report. */
-export type HttpRunRequestName = Pick<HttpRunRequest, 'id' | 'name' | 'path'> & { method: string };
+export type HttpRunRequestName = Pick<HttpRunRequest, 'id' | 'name' | 'path' | 'environment'> & {
+  method: string;
+};
 
 /** What does not change while a run goes on. */
 export interface HttpRunInfo {

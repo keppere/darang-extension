@@ -41,6 +41,8 @@ export interface ScriptedSend {
   scripts: HttpScripts;
   opened: OpenEnvironment | undefined;
   collectionVariables: readonly HttpVariable[];
+  /** Of the request itself. */
+  values?: readonly HttpVariable[];
   /** The request's name, to say later where a value is from. */
   name?: string;
   iteration?: number;
@@ -71,7 +73,10 @@ const failureText = (
 /** Runs the scripts of one send, keeps what they set, and says what became of them. */
 export class SendScripts {
   readonly reports: HttpScriptReport[] = [];
-  /** Set by the scripts, where there is no environment to keep it with or nothing is to be kept. */
+  /**
+   * Set by the scripts, where there is no environment to keep it with, nothing is to be kept, or the request has a value
+   * of its own for it, which would come before a kept one.
+   */
   private readonly own = new Map<string, string | undefined>();
   /**
    * Every value a script of this send could read or has set, and that is not for every server. They stay here when the
@@ -123,7 +128,7 @@ export class SendScripts {
 
   /** What the scripts get of the variables, and the names they get instead of a value. */
   private look(scope: VariableScope) {
-    const { opened, collectionVariables, row } = this.send;
+    const { opened, collectionVariables, values = [], row } = this.send;
     if (opened) {
       const captured = [...this.deps.captured.valuesOf(opened.id)];
       this.learn(captured.map(([name, value]) => ({ name, value })));
@@ -133,7 +138,7 @@ export class SendScripts {
       ...(row?.keys() ?? []),
       ...this.known.map(({ name }) => name),
       ...this.own.keys(),
-      ...[...(opened?.environment.variables ?? []), ...collectionVariables]
+      ...[...(opened?.environment.variables ?? []), ...collectionVariables, ...values]
         .filter(({ enabled, name }) => enabled !== false && name.trim() !== '')
         .map(({ name }) => name.trim())
     ];
@@ -153,12 +158,14 @@ export class SendScripts {
 
   /** Keeps what a script set. Answers with the values, and notes what was not kept. */
   private keep(changes: readonly ScriptVariableChange[], notes: string[]): SecretValue[] {
-    const { opened, collectionVariables, name: from, keepsVariables } = this.send;
+    const { opened, collectionVariables, values, name: from, keepsVariables } = this.send;
+    const isOwnValue = (name: string): boolean =>
+      values?.some(value => value.enabled !== false && value.name.trim() === name) ?? false;
     const environment = opened?.environment;
     const kept: SecretValue[] = [];
     for (const change of changes) {
       // Without an environment, a value still serves the rest of this send.
-      const place = { environment: environment ?? EMPTY_PLACE, collectionVariables };
+      const place = { environment: environment ?? EMPTY_PLACE, collectionVariables, values };
       const problem = captureProblem(change.name, place);
       if (problem !== undefined) {
         notes.push(`${change.name} was not changed: ${problem}`);
@@ -166,8 +173,12 @@ export class SendScripts {
       }
       const name = change.name.trim();
       if (change.kind === 'remove') {
-        if (opened && keepsVariables) this.deps.captured.remove(opened.id, name);
-        else this.own.set(name, undefined);
+        if (opened && keepsVariables) {
+          this.deps.captured.remove(opened.id, name);
+          this.own.delete(name);
+        } else {
+          this.own.set(name, undefined);
+        }
         continue;
       }
       const value = { name, value: change.value };
@@ -176,6 +187,7 @@ export class SendScripts {
           notes.push(`${name} was not saved: ${NO_ROOM}`);
           continue;
         }
+        if (isOwnValue(name)) this.own.set(name, change.value);
       } else {
         this.own.set(name, change.value);
       }

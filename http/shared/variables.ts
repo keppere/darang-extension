@@ -41,6 +41,8 @@ export type FillProblem = (
   /** The sign-in address has a parameter that Darang sets. */
   | { kind: 'sign-in-field-in-address'; name: string }
   | { kind: 'invalid-redirect-address' }
+  /** A value of the request itself that is a credential, and no reference to a secret. */
+  | { kind: 'literal-credential'; name: string }
 ) & {
   /** The header, parameter or form field it is in. */
   fieldId?: string;
@@ -83,6 +85,10 @@ export interface VariableSources {
    * under it is not what the row meant.
    */
   run?: ReadonlyMap<string, string | undefined>;
+  /** What scripts of this send set. They are treated like captured values. */
+  scripted?: ReadonlyMap<string, string>;
+  /** The values of the request itself, `baseUrl` included. */
+  values?: readonly HttpVariable[];
   /** Values captured from earlier replies. One may be a token, so what is made from them is marked like a secret. */
   captured?: ReadonlyMap<string, string>;
   environment?: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets'>;
@@ -124,62 +130,89 @@ function byName(variables: readonly HttpVariable[]): Map<string, string> {
 }
 
 /** `{{baseUrl}}/users` should not become `//users`. */
-const ownBaseUrl = (environment: Pick<HttpEnvironment, 'baseUrl'> | undefined) =>
-  environment?.baseUrl.trim().replace(/\/$/, '') || undefined;
+const withoutEndSlash = (baseUrl: string): string => baseUrl.trim().replace(/\/$/, '');
 
-/** The names a base URL is made of, those inside its variables too: a reply that supplied one would choose the server. */
+const ownBaseUrl = (environment: Pick<HttpEnvironment, 'baseUrl'> | undefined) =>
+  withoutEndSlash(environment?.baseUrl ?? '') || undefined;
+
+/** The names the base URL of a request is made of, those inside its variables too: a reply that supplied one would choose the server. */
 export function baseUrlNames({
   environment,
-  collection
+  collection,
+  values
 }: {
+  values?: VariableSources['values'];
   environment?: Pick<HttpEnvironment, 'baseUrl' | 'variables'>;
   collection?: VariableSources['collection'];
 }): Set<string> {
   const environmentVariables = byName(environment?.variables ?? []);
   const collectionVariables = byName(collection?.variables ?? []);
+  const own = byName(values ?? []);
   const names = new Set(['baseUrl']);
-  const pending = [ownBaseUrl(environment) ?? collectionVariables.get('baseUrl') ?? ''];
+  const pending = [
+    own.get('baseUrl') ?? ownBaseUrl(environment) ?? collectionVariables.get('baseUrl') ?? ''
+  ];
   for (let template = pending.pop(); template !== undefined; template = pending.pop()) {
     for (const part of parseTemplate(template)) {
       if (part.kind !== 'variable' || names.has(part.name)) continue;
       names.add(part.name);
-      pending.push(environmentVariables.get(part.name) ?? collectionVariables.get(part.name) ?? '');
+      pending.push(
+        own.get(part.name) ??
+          environmentVariables.get(part.name) ??
+          collectionVariables.get(part.name) ??
+          ''
+      );
     }
   }
   return names;
 }
 
 /**
- * Where a name gets its value: the run's own values, values captured from replies, the environment, then the collection.
- * Two exceptions keep secrets safe. A secret's name always means the secret, whatever a row or a reply calls its values.
+ * Where a name gets its value: the run's own values, what a script of this send set, the request's own values, values
+ * captured from replies, the environment, then the collection.
+ * Two exceptions keep secrets safe. A secret's name always means the secret, whatever a row or a reply calls its values;
+ * only the request's own value replaces it, and `valueProblems` sees to it that this one is a reference.
  * And a run's value, a captured one or a secret is never searched for variables: a reply that says `{{apiToken}}` must not receive the token, and a password
  * that holds braces must not turn up in an error.
  *
- * A name that starts with `$` is a built-in value and nothing else. `baseUrl` is the environment's own setting. Without
- * one, the collection may supply it, as imported collections do, but never a run or a reply, which must not choose the
+ * A name that starts with `$` is a built-in value and nothing else. `baseUrl` is the request's own value or the
+ * environment's setting. Without one, the collection may supply it, as imported collections do, but never a run or a reply, which must not choose the
  * server. A reply supplies none of the variables the base URL is made of either.
  */
 export function createVariableScope(sources: VariableSources): VariableScope {
-  const { run, captured, environment, collection, builtIns = SYSTEM_BUILT_INS } = sources;
+  const { run, scripted, values, captured, environment, collection } = sources;
+  const { builtIns = SYSTEM_BUILT_INS } = sources;
+  const own = byName(values ?? []);
   const secrets = byName(environment?.secrets ?? []);
   const environmentVariables = byName(environment?.variables ?? []);
   const collectionVariables = byName(collection?.variables ?? []);
   const baseUrl = ownBaseUrl(environment);
 
-  const reserved = captured?.size ? baseUrlNames({ environment, collection }) : undefined;
+  const reserved =
+    captured?.size || scripted?.size
+      ? baseUrlNames({ environment, collection, values })
+      : undefined;
 
   return name => {
     if (name.startsWith('$')) {
       const value = builtInValue(name, builtIns);
       return value === undefined ? undefined : { value, kind: 'text' };
     }
-    const secret = secrets.get(name);
-    if (secret !== undefined) return { value: secret, kind: 'secret' };
     const isBaseUrl = name === 'baseUrl';
+    const written = own.get(name);
+    const ofRequest: ScopedVariable | undefined =
+      written === undefined
+        ? undefined
+        : { value: isBaseUrl ? withoutEndSlash(written) : written, kind: 'template' };
+    const secret = secrets.get(name);
+    if (secret !== undefined) return ofRequest ?? { value: secret, kind: 'secret' };
     if (!isBaseUrl && run?.has(name)) {
-      const own = run.get(name);
-      return own === undefined ? undefined : { value: own, kind: 'text' };
+      const ofRow = run.get(name);
+      return ofRow === undefined ? undefined : { value: ofRow, kind: 'text' };
     }
+    const fromScript = reserved?.has(name) ? undefined : scripted?.get(name);
+    if (fromScript !== undefined) return { value: fromScript, kind: 'captured' };
+    if (ofRequest) return ofRequest;
     const fromReply = reserved?.has(name) ? undefined : captured?.get(name);
     if (fromReply !== undefined) return { value: fromReply, kind: 'captured' };
     const fromEnvironment = isBaseUrl ? baseUrl : environmentVariables.get(name);

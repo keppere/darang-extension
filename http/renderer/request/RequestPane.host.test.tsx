@@ -44,6 +44,7 @@ vi.mock('@host/renderer/textEditor', () => ({
 }));
 
 import { serializeCollection } from '@ext/http/shared/collectionDocument';
+import { chooseItemEnvironment } from '@ext/http/shared/collectionEdits';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import {
   editCollection,
@@ -344,4 +345,51 @@ it('marks the scripts part when an import kept some, and shows them there', asyn
   expect(screen.getByRole('img', { name: /scripts from an import/ })).toBeTruthy();
   goTo(/Scripts/);
   expect((await screen.findByTestId('http-imported-scripts')).textContent).toContain('kept()');
+});
+
+describe('the environment', () => {
+  const live = { ...environment, id: 'e2', name: 'Live', environment: 'production' };
+  const item = () => {
+    const found = getOpenCollection('c1')?.collection.items[0];
+    return found?.kind === 'request' ? found : undefined;
+  };
+
+  it('can be one of its own, which the pane then uses', async () => {
+    useEnvironmentsStore.setState({ environments: [environment, live as never], hasLoaded: true });
+    chooseEnvironment('c1', 'e1');
+    show();
+    goTo(/Environment/);
+    const picker = screen.getByTestId('http-item-environment');
+    expect(picker.textContent).toContain('As the collection says (Staging)');
+    act(() => editCollection('c1', now => chooseItemEnvironment(now, 'r1', 'e2')));
+    expect(picker.textContent).toContain('Live');
+    expect(item()?.environment?.environmentId).toBe('e2');
+    expect(screen.getByTestId('http-environment-note').textContent).toContain('Live');
+    expect(screen.getByTestId('http-request-bar').dataset.production).toBe('true');
+    await waitFor(() =>
+      expect(httpApi.preview.mock.lastCall?.[0]).toMatchObject({ environmentId: 'e2' })
+    );
+  });
+
+  it('says when it is not on this device, and asks main nothing about it', () => {
+    editCollection('c1', now => chooseItemEnvironment(now, 'r1', 'gone'));
+    useEnvironmentsStore.setState({ hasLoaded: true });
+    chooseEnvironment('c1', 'e1');
+    show();
+    expect(screen.getByTestId('http-environment-missing').textContent).toContain(
+      'not on this device'
+    );
+    expect(httpApi.preview).not.toHaveBeenCalled();
+  });
+
+  it('customises values, and keeps a credential out of them', () => {
+    chooseEnvironment('c1', 'e1');
+    show();
+    goTo(/Environment/);
+    fireEvent.click(screen.getByRole('button', { name: /^Add/ }));
+    type('Value name', 'password');
+    type('Value of password', 'hunter2');
+    expect(JSON.stringify(getOpenCollection('c1')?.collection)).not.toContain('hunter2');
+    expect(screen.getByTestId('http-environment-note').textContent).toContain('{{password}}');
+  });
 });

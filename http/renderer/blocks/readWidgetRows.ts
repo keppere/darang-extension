@@ -7,7 +7,7 @@ import { chartValue } from '@ext/http/shared/tableValues';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 import { forgottenCredential, hasHeldCredentials } from '../request/heldCredentials.store';
-import { sendingOf } from '../request/sendingOf';
+import { sendingOf, type Sending } from '../request/sendingOf';
 import { gridOfRows } from '../response/table/gridOfRows';
 import { rememberLists } from './knownLists.store';
 import { rowsProblem } from './rowsProblem';
@@ -20,6 +20,19 @@ async function hasEnvironment(environmentId: string): Promise<boolean> {
     findEnvironment(useEnvironmentsStore.getState().environments, environmentId) !== undefined;
   if (!isListed()) await useEnvironmentsStore.getState().load();
   return isListed();
+}
+
+/** A widget cannot ask, so it sends only where its own environment says. */
+function otherEnvironment({ environmentId = '', chosen }: Sending): string {
+  const { environments } = useEnvironmentsStore.getState();
+  const name = findEnvironment(environments, environmentId)?.name;
+  const who =
+    chosen?.source.kind === 'folder'
+      ? `The folder “${chosen.source.name}” of this request`
+      : 'This request';
+  return name === undefined
+    ? `${who} names an environment that is not on this device, so the widget did not send it.`
+    : `${who} names the environment “${name}”, which is not the one of this widget, so it was not sent. Choose “${name}” for the widget.`;
 }
 
 /** The rows of a saved request's reply. Every reason not to have them is an error, whose message the widget shows. */
@@ -40,6 +53,7 @@ export const readWidgetRows: WidgetSourceDef['read'] = async (config, { signal, 
   if (forgotten !== undefined) throw new Error(forgotten);
   const sending = sendingOf(collection, { collectionId, requestId: item.id }, environmentId);
   if (!sending) throw new Error('Choose a request for this widget.');
+  if (sending.environmentId !== environmentId) throw new Error(otherEnvironment(sending));
   signal.throwIfAborted();
 
   const sendId = crypto.randomUUID();
@@ -47,13 +61,14 @@ export const readWidgetRows: WidgetSourceDef['read'] = async (config, { signal, 
   signal.addEventListener('abort', stop, { once: true });
   try {
     // Its checks, captures and scripts are left out: a refresh must not replace a value that was captured by hand.
-    const { request, requestId, collectionVariables } = sending;
+    const { request, requestId, collectionVariables, values } = sending;
     const outcome = await httpApi.readRows({
       sendId,
       environmentId,
       request,
       requestId,
       collectionVariables,
+      values,
       path,
       maxRows
     });

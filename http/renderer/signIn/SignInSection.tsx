@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import type { HttpAuth, HttpCollection } from '@ext/http/shared/collection.types';
+import { findRequest } from '@ext/http/shared/collectionEdits';
 import { credentialOf, ownSignIn, SIGN_IN_CREDENTIALS } from '@ext/http/shared/credentialFields';
 import { signInAbove, type SignInSource } from '@ext/http/shared/signIn';
 import { hasLiteralText } from '@ext/http/shared/variables';
@@ -26,6 +27,7 @@ const log = rootLog.child('http-sign-in');
 export interface SignInSectionProps {
   place: CredentialPlace;
   collection: HttpCollection;
+  /** The one that `place` uses. */
   environmentId: string | undefined;
   problem?: string;
 }
@@ -108,7 +110,11 @@ export function SignInSection({ place, collection, environmentId, problem }: Sig
           target={{
             environmentId,
             auth: isFromEnvironment ? undefined : used,
-            collectionVariables: collection.variables
+            collectionVariables: collection.variables,
+            values:
+              itemId === undefined
+                ? undefined
+                : findRequest(collection, itemId)?.environment?.values
           }}
           isSecretUnsaved={typedFields.length > 0}
         />

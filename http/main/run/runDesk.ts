@@ -3,7 +3,8 @@ import type { HttpEnvironment } from '@ext/http/shared/environment';
 import type { HttpRunStart, RunRows } from '@ext/http/shared/run/run.types';
 import { startProblem } from '@ext/http/shared/run/runLimits';
 import type { RequestRunner } from '../requestRunner';
-import { CollectionRun, type CollectionRunDeps } from './collectionRun';
+import type { OpenEnvironment } from '../exchange';
+import { CollectionRun, environmentIdsOf, type CollectionRunDeps } from './collectionRun';
 
 /** A window that was reloaded lost the tabs of its reports, and never says it let go of them. */
 const MAX_REPORTS = 5;
@@ -31,7 +32,7 @@ export class RunDesk {
   constructor(private readonly deps: RunDeskDeps) {}
 
   async start(start: HttpRunStart, rows: RunRows | undefined): Promise<string> {
-    const { collectionId, environmentId, options } = start;
+    const { collectionId, options } = start;
     const problem = startProblem(start, rows ? rows.rows.length : options.iterations);
     if (problem) throw new Error(problem);
     if (this.starting.has(collectionId) || this.runningOf(collectionId) !== undefined) {
@@ -39,15 +40,17 @@ export class RunDesk {
     }
     this.starting.add(collectionId);
     const { closings } = this;
-    let opened;
+    const environmentIds = [...environmentIdsOf(start)];
+    let opened: Map<string, OpenEnvironment>;
     try {
-      opened = environmentId
-        ? { id: environmentId, environment: await this.deps.openEnvironment(environmentId) }
-        : undefined;
+      const all = await Promise.all(
+        environmentIds.map(async id => ({ id, environment: await this.deps.openEnvironment(id) }))
+      );
+      opened = new Map(all.map(one => [one.id, one]));
     } finally {
       this.starting.delete(collectionId);
     }
-    const isDeleted = environmentId !== undefined && this.deletedEnvironments.has(environmentId);
+    const isDeleted = environmentIds.some(id => this.deletedEnvironments.has(id));
     if (closings !== this.closings || isDeleted)
       throw new Error('The run was stopped before it began.');
     const runId = randomUUID();
@@ -96,7 +99,7 @@ export class RunDesk {
   stopEnvironment(environmentId: string): void {
     this.deletedEnvironments.add(environmentId);
     for (const run of this.runs.values()) {
-      if (run.info.environmentId === environmentId) run.cancel();
+      if (environmentIdsOf(run.info).has(environmentId)) run.cancel();
     }
   }
 

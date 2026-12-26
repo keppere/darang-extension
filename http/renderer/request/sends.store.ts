@@ -4,8 +4,9 @@ import { log as rootLog } from '@host/renderer/log';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpAskingDatabase, HttpLiveChange } from '@ext/http/shared/live.types';
-import type { HttpAsk, HttpSendOutcome, HttpSendRequest } from '@ext/http/shared/send.types';
-import { confirmChange, ensureListed, environmentToConfirm } from './confirmChange';
+import type { HttpAsk, HttpSendOutcome } from '@ext/http/shared/send.types';
+import { confirmSend, ensureListed } from './confirmChange';
+import type { Sending } from './sendingOf';
 import { ensureScriptsAllowed } from './scripts/allowScripts';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
@@ -104,8 +105,6 @@ const failure = (err: unknown): HttpSendOutcome => ({
 /** Requests that were told to be sent and are not yet. Each has a mark of its own, so that a dropped one is known. */
 const starting = new Map<string, symbol>();
 
-type Sending = Omit<HttpSendRequest, 'sendId'>;
-
 /**
  * Sends a request, unless it is being sent already, or the user keeps it from production or its scripts from running.
  * `complete` does what must wait for those answers, and gives the request as it is then sent; its error is shown as the
@@ -124,8 +123,7 @@ export async function startSend(
   let sending = request;
   try {
     await ensureListed(request);
-    const environment = environmentToConfirm(request);
-    if (environment && !(await confirmChange(environment, request))) return;
+    if (!(await confirmSend(request))) return;
     if (!isWanted() || !(await ensureScriptsAllowed([request], 'send')) || !isWanted()) return;
     if (complete) sending = await complete();
     if (!isWanted()) return;
@@ -135,11 +133,12 @@ export async function startSend(
   } finally {
     if (isWanted()) starting.delete(key);
   }
-  const { environmentId } = sending;
+  const { chosen: _, ...sent } = sending;
+  const { environmentId } = sent;
   const sendId = crypto.randomUUID();
   const { ended } = getSend(key);
   setSend(key, { ended, running: { sendId, startedAt: Date.now(), environmentId } });
-  settle(key, sendId, await httpApi.send({ ...sending, sendId }).catch(failure));
+  settle(key, sendId, await httpApi.send({ ...sent, sendId }).catch(failure));
 }
 
 type Running = NonNullable<RequestSend['running']>;

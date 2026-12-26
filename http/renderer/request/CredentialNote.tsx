@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { errorMessage } from '@shared/utils/errors';
 import type { CredentialField } from '@ext/http/shared/credentialFields';
 import { Button } from '@host/renderer/ui';
-import { useCollectionView } from '../collections/collectionViews.store';
+import { useItemEnvironment } from '../collections/itemEnvironments';
 import { useEnvironmentsStore } from '../environments.store';
 import { saveCredential, type CredentialPlace } from './heldCredentials.store';
 
@@ -24,7 +24,7 @@ export interface CredentialNoteProps {
 
 /** Under a field with a credential that is no secret yet: where it is, and the way to make it one. */
 export function CredentialNote({ place, field, isInCollection }: CredentialNoteProps) {
-  const { environmentId } = useCollectionView(place.collectionId);
+  const { environmentId } = useItemEnvironment(place.collectionId, place.itemId);
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const [failed, setFailed] = useState<{ environmentId: string; message: string }>();
   const save = async (id: string) => {

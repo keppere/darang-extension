@@ -87,6 +87,8 @@ export interface CaptureSectionProps {
   onChange: (captures: HttpCapture[]) => void;
   environment: HttpEnvironmentSummary | undefined;
   collectionVariables: readonly HttpVariable[];
+  /** Of the request itself. */
+  values?: readonly HttpVariable[];
   captured: readonly HttpCapturedValue[];
 }
 
@@ -96,6 +98,7 @@ export function CaptureSection({
   onChange,
   environment,
   collectionVariables,
+  values,
   captured
 }: CaptureSectionProps) {
   const remove = (id: string) => onChange(captures.filter(capture => capture.id !== id));
@@ -126,7 +129,7 @@ export function CaptureSection({
               problem={
                 capture.enabled === false || capture.variable === ''
                   ? undefined
-                  : captureProblem(capture.variable, { environment, collectionVariables })
+                  : captureProblem(capture.variable, { environment, collectionVariables, values })
               }
               onChange={next =>
                 onChange(captures.map(other => (other.id === next.id ? next : other)))

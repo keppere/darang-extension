@@ -80,12 +80,14 @@ export interface CapturePlace {
     | (Pick<HttpEnvironment, 'baseUrl' | 'variables'> & { secrets: readonly { name: string }[] })
     | undefined;
   collectionVariables: readonly HttpVariable[];
+  /** Of the request. */
+  values?: readonly HttpVariable[];
 }
 
 /** Why a variable cannot take a captured value: a reply must not replace a secret, nor choose the server. */
 export function captureProblem(
   variable: string,
-  { environment, collectionVariables }: CapturePlace
+  { environment, collectionVariables, values }: CapturePlace
 ): string | undefined {
   const name = variable.trim();
   if (name === '') return 'Enter a name for the variable.';
@@ -97,7 +99,9 @@ export function captureProblem(
   if (environment.secrets.some(secret => secret.name.trim() === name)) {
     return `{{${name}}} is a secret of the environment, and nothing replaces it.`;
   }
-  if (baseUrlNames({ environment, collection: { variables: collectionVariables } }).has(name)) {
+  if (
+    baseUrlNames({ environment, collection: { variables: collectionVariables }, values }).has(name)
+  ) {
     return `The base URL uses {{${name}}}, and only you decide where requests go.`;
   }
   return undefined;

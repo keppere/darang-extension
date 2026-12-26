@@ -153,6 +153,14 @@ export function mapCollectionTemplates(collection: HttpCollection, change: Chang
       return {
         ...item,
         request: mapRequestTemplates(item.request, change),
+        ...(item.environment?.values
+          ? {
+              environment: {
+                ...item.environment,
+                values: mapVariableTemplates(item.environment.values, change)
+              }
+            }
+          : {}),
         checks: item.checks?.map(check =>
           check.kind === 'unsupported' ? check : { ...check, expected: change(check.expected) }
         )

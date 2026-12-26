@@ -43,7 +43,8 @@ vi.mock('../response/body/BodyPanel', () => ({
   BodyPanel: ({ reply }: { reply: { replyId: string } }) => <p>body of {reply.replyId}</p>
 }));
 
-import { serializeCollection } from '@ext/http/shared/collectionDocument';
+import { parseCollection, serializeCollection } from '@ext/http/shared/collectionDocument';
+import { chooseItemEnvironment } from '@ext/http/shared/collectionEdits';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import { useEnvironmentsStore } from '../environments.store';
 import { readWidgetRows } from './readWidgetRows';
@@ -88,6 +89,16 @@ const reply = {
     body: { size: 2, isText: true }
   }
 };
+
+/** Makes the saved request name an environment itself. */
+function nameOwn(environmentId: string): void {
+  const [document] = cloud.documents;
+  const parsed = parseCollection(document.content);
+  if (!parsed.ok) throw new Error('not readable');
+  document.content = serializeCollection(
+    chooseItemEnvironment(parsed.collection, 'read', environmentId)
+  );
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -178,6 +189,16 @@ describe('the request block', () => {
     await act(async () => void fireEvent.click(again));
     expect(httpApi.send).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('http-block-status')).toBeTruthy();
+  });
+
+  it('sends a request that names its own environment there', async () => {
+    nameOwn('e2');
+    const environments = [environment(), environment({ id: 'e2', name: 'Other' })];
+    useEnvironmentsStore.setState({ environments });
+    httpApi.listEnvironments.mockResolvedValue(environments);
+    show();
+    await send();
+    expect(httpApi.send.mock.lastCall?.[0]).toMatchObject({ environmentId: 'e2' });
   });
 
   it('says that a script failed, though a reply came', async () => {
@@ -310,6 +331,18 @@ describe('the rows of a widget', () => {
   ])('names what is missing: %s', async (what, config) => {
     await expect(readWidgetRows(config, options())).rejects.toThrow(what);
     expect(httpApi.readRows).not.toHaveBeenCalled();
+  });
+
+  it('refuses a request that names another environment, and says which', async () => {
+    nameOwn('e2');
+    const environments = [environment(), environment({ id: 'e2', name: 'Live' })];
+    useEnvironmentsStore.setState({ environments });
+    httpApi.listEnvironments.mockResolvedValue(environments);
+    await expect(readWidgetRows(CONFIG, options())).rejects.toThrow('“Live”');
+    expect(httpApi.readRows).not.toHaveBeenCalled();
+    httpApi.readRows.mockResolvedValue(rows());
+    await readWidgetRows({ ...CONFIG, environmentId: 'e2' }, options());
+    expect(httpApi.readRows).toHaveBeenCalledOnce();
   });
 
   it('stops the request when the dashboard lets go of it', async () => {

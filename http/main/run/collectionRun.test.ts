@@ -47,6 +47,7 @@ function make(
       start: {
         collectionId: 'c',
         name: 'API',
+        environmentId: 'e',
         collectionVariables: [],
         requests: ids.map(request),
         options: {
@@ -57,7 +58,7 @@ function make(
           ...options
         }
       },
-      opened: { id: 'e', environment: parsed.environment },
+      opened: new Map([['e', { id: 'e', environment: parsed.environment }]]),
       rows
     },
     {
@@ -258,4 +259,56 @@ describe('CollectionRun', () => {
     expect(second.info).toBeUndefined();
     expect(first.entries.length + second.entries.length).toBe(3000);
   });
+});
+
+it('asks about an address once for each environment', async () => {
+  const parsed = parseEnvironment({ baseUrl: 'https://a.test' });
+  if (!parsed.ok) throw new Error(parsed.reason);
+  const { environment } = parsed;
+  const base = request('a');
+  const run = new CollectionRun(
+    {
+      start: {
+        collectionId: 'c',
+        name: 'API',
+        environmentId: 'e',
+        environmentName: 'Staging',
+        collectionVariables: [],
+        requests: [
+          base,
+          { ...base, id: 'b' },
+          { ...base, id: 'x', environment: { id: 'f', name: 'Live' } }
+        ],
+        options: { iterations: 1, pauseMs: 0, stopsAtFailure: false, failsOnErrorStatus: true }
+      },
+      opened: new Map([
+        ['e', { id: 'e', environment }],
+        ['f', { id: 'f', environment }]
+      ]),
+      rows: undefined
+    },
+    {
+      sendInRun: async (_request, { turn }) => {
+        await turn.ask(ask);
+        return reply();
+      },
+      discard: vi.fn(),
+      onChange: () => undefined,
+      log: { error: vi.fn() }
+    }
+  );
+  const done = run.run();
+  await vi.waitFor(() => expect(run.read(0).ask).toMatchObject({ askId: 0 }));
+  expect(run.read(0).ask?.environmentName).toBeUndefined();
+  run.answer({ askId: 0, isAllowed: true });
+  await vi.waitFor(() => expect(run.read(0).ask).toMatchObject({ askId: 1 }));
+  expect(run.read(0).ask?.environmentName).toBe('Live');
+  expect(run.read(0).entries).toHaveLength(2);
+  run.answer({ askId: 1, isAllowed: true });
+  await done;
+  expect(run.read(0).info?.requests.map(({ environment: own }) => own?.name)).toEqual([
+    undefined,
+    undefined,
+    'Live'
+  ]);
 });

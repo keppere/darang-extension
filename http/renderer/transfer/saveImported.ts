@@ -18,6 +18,7 @@ import {
   findRequest,
   freeName
 } from '@ext/http/shared/collectionEdits';
+import { valueNames } from '@ext/http/shared/itemEnvironment';
 import type { ImportPreview } from '@ext/http/shared/transfer/import.types';
 import {
   chooseEnvironment,
@@ -61,13 +62,17 @@ export function startEnvironmentOf(context: ImportContext): string | undefined {
 const targetCollection = ({ ref }: ImportContext, form: ImportForm): string =>
   ref?.collectionId ?? form.collectionId;
 
-/** The variables of the collection a request goes to. A secret of the same name would come before them everywhere. */
+/** The variables of the collection a request goes to, and the values its requests have of their own. A secret of the same name would come before them everywhere. */
 export function reservedNamesIn(context: ImportContext, form: ImportForm): string[] {
   const collectionId = targetCollection(context, form);
   if (collectionId === NO_COLLECTION) return [];
   const collection = collectionOf(collectionId);
   if (!collection) return [];
-  return [...collection.variables.map(({ name }) => name.trim()), ...capturedNames(collection)];
+  return [
+    ...collection.variables.map(({ name }) => name.trim()),
+    ...capturedNames(collection),
+    ...valueNames(collection)
+  ];
 }
 
 /** A collection that has an environment keeps it: its other requests are sent with it. */

@@ -36,6 +36,8 @@ their tabs.
 - `renderer/collections/` is the collection in the window: `collections.store.ts` (the open ones, by document id), `collectionSync.ts`
   (loads and follows the stored documents), `collectionAutosave.ts`, `collectionTabs.ts`, `collectionViews.store.ts` (this device's
   choices) and the tree.
+- `shared/itemEnvironment.ts` says which environment a request or folder uses, and `shared/valueRules.ts` what a request's own values may hold.
+  `renderer/collections/itemEnvironments.ts` asks it for the open collection, `renderer/request/EnvironmentSection.tsx` edits both.
 - `renderer/request/` is one request: `RequestPane.tsx` (in the collection's tab or its own), a file per section, `sends.store.ts` (what
   runs and what it brought), `heldCredentials.store.ts`, `usePreview.ts` (what is wrong, asked of main while the user types) and `scratch.ts`
   (requests in no collection). `renderer/signIn/` is the sign-in of a request, folder, collection or environment.
@@ -115,6 +117,13 @@ their tabs.
   cannot be read is a problem shown in the tab, never an empty collection.
 - A collection holds no secret and nothing of one device: the chosen environment, the selection and closed folders are in
   `collectionViews.store.ts`.
+- **`resolveItemEnvironment` alone says which environment is used**: the request's own, that of the closest folder, then the outer one (of the
+  collection, or the block, widget or assistant that sends). Whatever asks, judges or saves takes the effective one, never `collectionViews`. One that is
+  not on this device is an error where it is named, never a reason to try the next: that could be production.
+- When the effective environment is not the outer one and either is production, every send asks, with both names (`confirmChange.ts`), in the one
+  question there is. A run asks once for all its environments (`prepareRun.ts`), before anything else and after it has found every one of them.
+- **A request's own values never widen what an environment allows.** Its origin, route and the assistant's policy come from the environment's own
+  `baseUrl` and variables. A credential among them is a problem in main (`valueProblems`) and held back in the window (`changeValues`).
 - **The window never holds a whole body.** It asks for an index of pages, then for the pages in view. Index, search and drawing cut a
   body with the same `eachRow` and the same page ends, so a position means the same place in all three. A body can be 100 MB: a step of the
   engine ends after about 100 ms or 1 000 matches, and cancelling is not asking for the next one.
@@ -157,8 +166,8 @@ their tabs.
   what the user approved, never with more. The model gets facts of a reply always, headers and body only when the user shares content.
   What it drafts opens in a tab unsent, and is refused when it holds a credential.
 - **A credential typed into a collection is not in it.** `heldCredentials.store.ts` keeps it in memory until it is a secret of the
-  environment and the field a reference; Send does that first, and sends nothing without an environment. Change a sign-in or a header only
-  through `changeSignIn`, `changeCredential` and `changeHeaders`. A credential that is in the document already is left there, with a warning,
+  environment and the field a reference; Send does that first, in the environment of the item that holds it, and sends nothing without one. Change a sign-in, a
+  header or a request's own value only through `changeSignIn`, `changeCredential`, `changeHeaders` and `changeValues`. A credential that is in the document already is left there, with a warning,
   until the user makes it a secret.
 - A URL without a scheme is `http` (`fillUrl`), a base URL too. Never test the text of a template for one: read what `fillUrl` or `baseOriginOf` makes of it.
 - The URL field shows the URL and `params` as one (`shared/urlParams.ts`). A pair that would not be sent as it is written stays in the URL.

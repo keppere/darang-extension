@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => {
   // The host's stores read the bridge when they load; nothing here calls it.
@@ -59,7 +59,13 @@ vi.mock('@host/renderer/ui', async importOriginal => ({
 import type * as HostUi from '@host/renderer/ui';
 import type { QueryFields } from '../database/QueryFields';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
-import { addFolder, addRequest, editRequest, editScript } from '@ext/http/shared/collectionEdits';
+import {
+  addFolder,
+  addRequest,
+  chooseItemEnvironment,
+  editRequest,
+  editScript
+} from '@ext/http/shared/collectionEdits';
 import type { HttpRunPage } from '@ext/http/shared/run/run.types';
 import {
   editCollection,
@@ -391,4 +397,71 @@ it('keeps the entries of a report that main no longer has', async () => {
   api.readRun.mockResolvedValue(undefined);
   await act(() => followRun('run-1'));
   expect(screen.getByTestId('http-run-report').textContent).toContain('ended from outside');
+});
+
+describe('requests with their own environment', () => {
+  const useOwn = (id: string, environmentId: string) =>
+    editCollection('c1', now => chooseItemEnvironment(now, id, environmentId));
+  const list = (kind: 'production' | 'staging') => {
+    const base = { baseUrl: 'https://api.test', secrets: [], variables: [] };
+    const environments = [
+      { ...base, id: 'e1', name: 'Staging', environment: 'staging' },
+      { ...base, id: 'e2', name: 'Other', environment: kind }
+    ];
+    useEnvironmentsStore.setState({ environments: environments as never });
+    api.listEnvironments.mockResolvedValue(environments);
+  };
+
+  it('asks one question that names every environment and its number of requests', async () => {
+    list('production');
+    useOwn('two', 'e2');
+    dialogs.confirm.mockResolvedValue(true);
+    show();
+    start();
+    await screen.findByTestId('http-run-report');
+    expect(dialogs.confirm).toHaveBeenCalledTimes(1);
+    const { message } = dialogs.confirm.mock.calls[0][0];
+    expect(message).toContain('Staging: 1 request\nOther (production): 1 request, 1 of them');
+    expect(api.startRun.mock.calls[0][0]).toMatchObject({
+      environmentId: 'e1',
+      environmentName: 'Staging',
+      requests: [{ id: 'one' }, { id: 'two', environment: { id: 'e2', name: 'Other' } }]
+    });
+    expect(api.startRun.mock.calls[0][0].requests[0].environment).toBeUndefined();
+  });
+
+  it('asks nothing without production, and calls the run by the one they share', async () => {
+    list('staging');
+    useOwn('f', 'e2');
+    show();
+    start();
+    await screen.findByTestId('http-run-report');
+    expect(dialogs.confirm).not.toHaveBeenCalled();
+    const started = api.startRun.mock.calls[0][0];
+    expect(started).toMatchObject({ environmentId: 'e2', environmentName: 'Other' });
+    expect(started.requests[1].environment).toBeUndefined();
+  });
+
+  it('stops before any question when one is not on this device', async () => {
+    list('production');
+    useOwn('one', 'gone');
+    show();
+    start();
+    expect((await screen.findByRole('alert')).textContent).toContain('One: The environment that');
+    expect(dialogs.confirm).not.toHaveBeenCalled();
+    expect(api.startRun).not.toHaveBeenCalled();
+  });
+
+  it('does not start when an environment changed behind the question', async () => {
+    list('production');
+    useOwn('two', 'e2');
+    dialogs.confirm.mockImplementationOnce(async () => {
+      useOwn('one', 'e2');
+      return true;
+    });
+    show();
+    start();
+    expect((await screen.findByRole('alert')).textContent).toContain('was changed while');
+    expect(api.startRun).not.toHaveBeenCalled();
+  });
 });

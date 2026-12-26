@@ -37,6 +37,7 @@ const LISTS = new Set([
   'captures',
   'examples',
   'variables',
+  'values',
   'fields',
   'parts'
 ]);
@@ -45,6 +46,7 @@ const RECORDS = new Set([
   'body',
   'auth',
   'docs',
+  'environment',
   'settings',
   'scripts',
   'before',

@@ -59,6 +59,15 @@ function EntryRow({ entry, request, hasIterations, isSelected, onSelect }: Entry
         <span className="text-text-primary max-w-[40%] shrink-0 truncate">
           {[...request.path, request.name].join(' / ')}
         </span>
+        {request.environment && (
+          <span
+            className="text-text-muted max-w-[20%] shrink-0 truncate"
+            title="Its own environment"
+            data-testid="http-run-entry-environment"
+          >
+            {request.environment.name}
+          </span>
+        )}
         <span className="text-text-secondary min-w-0 flex-1 truncate">
           {failureText(entry) || entry.notes?.[0]}
         </span>
@@ -200,6 +209,8 @@ export function RunReportView({ report, isVisible, onRunAgain }: RunReportViewPr
             }
           />
           <p className="text-text-secondary mt-2 mb-0 text-xs">
+            {ask.environmentName !== undefined &&
+              `The request uses the environment ${ask.environmentName}. `}
             Your answer holds for the rest of this run.
           </p>
         </div>

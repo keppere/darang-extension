@@ -1,11 +1,15 @@
 import { openTab } from '@host/renderer/tabs';
-import type { HttpRequestTemplate, HttpVariable } from '@ext/http/shared/collection.types';
+import type {
+  HttpField,
+  HttpRequestTemplate,
+  HttpVariable
+} from '@ext/http/shared/collection.types';
 import {
   emptyCollection,
   parseCollection,
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
-import { addRequest, editDocs, editRequest } from '@ext/http/shared/collectionEdits';
+import { addRequest, editDocs, editRequest, editValues } from '@ext/http/shared/collectionEdits';
 import { holdsSomething } from '@ext/http/shared/requestContent';
 import { scriptTextsOf } from '@ext/http/shared/scripts/scriptTexts';
 import { errorMessage } from '@shared/utils/errors';
@@ -57,6 +61,7 @@ export function openScratch({
   request,
   environmentId,
   variables,
+  values,
   notes
 }: {
   name?: string;
@@ -64,13 +69,15 @@ export function openScratch({
   environmentId?: string;
   /** Of the collection it was made in. */
   variables?: HttpVariable[];
+  /** Of its own. */
+  values?: HttpField[];
   /** In Markdown. */
   notes?: string;
 } = {}): RequestRef {
   const collectionId = newScratchId();
   const requestId = crypto.randomUUID();
   const blankCollection = emptyCollection();
-  const collection = editDocs(
+  const requested = editDocs(
     editRequest(
       addRequest(
         { ...blankCollection, variables: variables ?? blankCollection.variables },
@@ -82,6 +89,7 @@ export function openScratch({
     requestId,
     notes ? { markdown: notes } : undefined
   );
+  const collection = values ? editValues(requested, requestId, values) : requested;
   const text = serializeCollection(collection);
   let saveError: string | undefined;
   try {
@@ -111,10 +119,12 @@ export function isScratchWorthKeeping(collectionId: string): boolean {
     ? getOpenCollection(collectionId)?.collection.items[0]
     : undefined;
   if (item?.kind !== 'request') return false;
-  const { request, docs, checks = [], captures = [], scripts, examples = [] } = item;
+  const { request, docs, checks = [], captures = [], scripts, examples = [], environment } = item;
   return (
     holdsSomething(request) ||
     Boolean(docs) ||
-    checks.length + captures.length + scriptTextsOf(scripts).length + examples.length > 0
+    checks.length + captures.length + scriptTextsOf(scripts).length + examples.length > 0 ||
+    environment?.environmentId !== undefined ||
+    (environment?.values ?? []).length > 0
   );
 }

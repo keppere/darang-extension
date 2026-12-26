@@ -5,6 +5,7 @@ import { suggestedFileName } from '../response/replyTexts';
 import {
   forgottenCredential,
   hasHeldCredentials,
+  NO_ENVIRONMENT_FOR_CREDENTIAL,
   saveHeldCredentials
 } from './heldCredentials.store';
 import { sendingOf, type Sending } from './sendingOf';
@@ -21,24 +22,37 @@ function currentRequest(ref: RequestRef): Sending | undefined {
 /** The same request, once the credentials that were typed into it are secrets of its environment. */
 async function withSavedCredentials(ref: RequestRef, sending: Sending): Promise<Sending> {
   const { collectionId, requestId } = ref;
-  if (sending.environmentId === undefined) {
-    throw new Error(
-      'Choose an environment first. The password, token or key you typed is saved in it before the request is sent.'
-    );
-  }
+  if (sending.environmentId === undefined) throw new Error(NO_ENVIRONMENT_FOR_CREDENTIAL);
   try {
-    await saveHeldCredentials(collectionId, requestId, sending.environmentId);
+    await saveHeldCredentials(collectionId, requestId, sending.chosen?.outerId);
   } catch (err) {
     throw new Error(`The credential could not be saved in the environment: ${errorMessage(err)}`, {
       cause: err
     });
   }
   const saved = currentRequest(ref);
-  if (!saved || hasHeldCredentials(collectionId, requestId)) {
+  const isSame =
+    saved?.environmentId === sending.environmentId && hasSameValues(sending.values, saved?.values);
+  if (!saved || !isSame || hasHeldCredentials(collectionId, requestId)) {
     throw new Error('The request was changed while it was being sent. Send it again.');
   }
   const { headers, auth } = saved.request;
-  return { ...sending, request: { ...sending.request, headers, auth } };
+  return { ...sending, values: saved.values, request: { ...sending.request, headers, auth } };
+}
+
+/** Whether only empty values were filled in: those had a typed credential, and now refer to its secret. */
+export function hasSameValues(
+  before: Sending['values'] = [],
+  after: Sending['values'] = []
+): boolean {
+  return (
+    before.length === after.length &&
+    before.every(({ id, name, value, enabled }, index) => {
+      const now = after[index];
+      const isSameValue = now.value === value || value === '';
+      return now.id === id && now.name === name && now.enabled === enabled && isSameValue;
+    })
+  );
 }
 
 export interface SendOptions {

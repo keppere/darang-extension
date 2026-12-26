@@ -6,6 +6,7 @@ import { log as rootLog } from '@host/renderer/log';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import type { HttpRunData } from '@ext/http/shared/run/run.types';
 import { columnNotes, requestsInOrder } from '@ext/http/shared/run/runPlan';
+import { resolveItemEnvironment } from '@ext/http/shared/itemEnvironment';
 import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import { MethodLabel } from '../collections/MethodLabel';
@@ -44,8 +45,22 @@ export function RunSetup({ tab, collection, isVisible, onStarted }: RunSetupProp
   const included = requests.filter(({ item }) => !setup.excludedIds.has(item.id));
   const { choice, iterations, problem } = choiceOf(setup, included.length);
   const { data } = setup;
-  const environment = environmentId ? findEnvironment(environments, environmentId) : undefined;
-  const notes = data ? columnNotes(data.columns, environment, collection) : [];
+  const usedIds = new Set(
+    included.map(
+      ({ item }) => resolveItemEnvironment(collection, item.id, environmentId).environmentId
+    )
+  );
+  const notes = data
+    ? new Set(
+        [...usedIds].flatMap(id =>
+          columnNotes(
+            data.columns,
+            id === undefined ? undefined : findEnvironment(environments, id),
+            collection
+          )
+        )
+      )
+    : [];
 
   // The rows wait in main until their tab closes.
   const kept = useRef(data);
@@ -174,7 +189,7 @@ export function RunSetup({ tab, collection, isVisible, onStarted }: RunSetupProp
         />
         <RunDataSection
           data={data}
-          notes={notes}
+          notes={[...notes]}
           isBusy={isBusy}
           onPickFile={() => void takeData(httpApi.pickRunData)}
           onAsk={query => void takeData(() => httpApi.queryRunData(query))}

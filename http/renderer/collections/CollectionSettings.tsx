@@ -14,7 +14,9 @@ import { ImportedScripts } from '../request/scripts/ImportedScripts';
 import { variableHints } from '../request/variableMarks';
 import { SignInSection } from '../signIn/SignInSection';
 import { editCollection } from './collections.store';
-import { hideSettings, useCollectionView } from './collectionViews.store';
+import { hideSettings } from './collectionViews.store';
+import { ItemEnvironmentPicker } from './ItemEnvironmentPicker';
+import { useItemEnvironment } from './itemEnvironments';
 
 export interface CollectionSettingsProps {
   collectionId: string;
@@ -33,7 +35,7 @@ export function CollectionSettings({
   collection,
   folderId
 }: CollectionSettingsProps) {
-  const { environmentId } = useCollectionView(collectionId);
+  const { environmentId } = useItemEnvironment(collectionId, folderId);
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const hintOf = useMemo(
     () => variableHints(environment, collection.variables),
@@ -65,13 +67,22 @@ export function CollectionSettings({
       ) : (
         <>
           {folder ? (
-            <NameField
-              label="Folder name"
-              name={folder.name}
-              onRename={name =>
-                editCollection(collectionId, current => renameItem(current, folder.id, name))
-              }
-            />
+            <>
+              <NameField
+                label="Folder name"
+                name={folder.name}
+                onRename={name =>
+                  editCollection(collectionId, current => renameItem(current, folder.id, name))
+                }
+              />
+              <div className="max-w-xl">
+                <ItemEnvironmentPicker
+                  collectionId={collectionId}
+                  collection={collection}
+                  itemId={folder.id}
+                />
+              </div>
+            </>
           ) : (
             <>
               <Heading>Variables</Heading>

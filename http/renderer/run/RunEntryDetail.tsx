@@ -51,6 +51,11 @@ export function RunEntryDetail({ report, index }: { report: RunReport; index: nu
         <p className="text-text-primary m-0 font-semibold">
           {failure ? failureText(entry) : `Passed${status === undefined ? '' : ` with ${status}`}`}
         </p>
+        {request.environment && (
+          <p className="text-text-secondary m-0">
+            Sent with the environment {request.environment.name}.
+          </p>
+        )}
         {hint !== undefined && <p className="text-text-secondary m-0">{hint}</p>}
         {failure?.url !== undefined && (
           <p className="text-text-secondary m-0 font-mono break-all">{failure.url}</p>
@@ -80,7 +85,7 @@ export function RunEntryDetail({ report, index }: { report: RunReport; index: nu
         <ReplyView
           key={reply.replyId}
           reply={reply}
-          environmentId={info.environmentId}
+          environmentId={request.environment?.id ?? info.environmentId}
           requestRef={{ collectionId: info.collectionId, requestId: request.id }}
         />
       ) : (

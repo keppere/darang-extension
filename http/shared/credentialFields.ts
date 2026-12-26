@@ -3,19 +3,23 @@ import type { SecretValue } from './environment';
 import { holdsLiteralCredential } from './headers';
 import { moveAuthSecrets, moveHeaderSecret } from './transfer/moveSecrets';
 import { replaceLiteralStretches, SecretAllocator, secretRef } from './transfer/secretAllocator';
+import { holdsLiteralValue } from './valueRules';
 import { hasLiteralText, parseTemplate, VARIABLE_REFERENCE } from './variables';
 
 /**
  * A collection is synced and exported as plain text, so a credential typed into one of its fields is held back from it
- * until it is a secret of an environment. These are the fields that have one: that of a sign-in, and headers by id.
+ * until it is a secret of an environment. These are the fields that have one: that of a sign-in, headers and a request's
+ * own values by id.
  */
-export type CredentialField = SignInCredential | `header:${string}`;
+export type CredentialField = SignInCredential | `header:${string}` | `value:${string}`;
 
 /** Most sign-ins have one. That of AWS has a session token too, and that of OAuth 1.0 the secret of its token. */
 export const SIGN_IN_CREDENTIALS = ['sign-in', 'sign-in-token'] as const;
 export type SignInCredential = (typeof SIGN_IN_CREDENTIALS)[number];
 
 export const headerField = (id: string): CredentialField => `header:${id}`;
+/** A value that a request has of its own for a variable. */
+export const valueField = (id: string): CredentialField => `value:${id}`;
 
 /** The template in a field of a sign-in that takes a credential; `undefined` when it has no such field. */
 export function credentialOf(
@@ -104,6 +108,11 @@ export const gateHeader = (header: HttpField): Gated<HttpField> =>
     ? { saved: { ...header, value: '' }, held: header.value }
     : { saved: header };
 
+export const gateValue = (value: HttpField, secretNames: ReadonlySet<string>): Gated<HttpField> =>
+  holdsLiteralValue(value, secretNames)
+    ? { saved: { ...value, value: '' }, held: value.value }
+    : { saved: value };
+
 /** What names a template mentions. */
 const namesIn = (template: string): string[] =>
   parseTemplate(template).flatMap(part => (part.kind === 'variable' ? [part.name] : []));
@@ -152,6 +161,9 @@ export const headerToSave = (header: HttpField): SecretsToSave =>
       ? moveHeaderSecret(header, allocator).value
       : replaceLiteralStretches(header.value.trim(), header.name, allocator)
   );
+
+export const valueToSave = ({ name, value }: HttpField): SecretsToSave =>
+  toSave(value, allocator => replaceLiteralStretches(value.trim(), name, allocator));
 
 /** The sign-in an item says itself, or that of the collection without an item. */
 export function ownSignIn(collection: HttpCollection, itemId?: string): HttpAuth | undefined {

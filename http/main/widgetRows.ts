@@ -53,6 +53,7 @@ export function createWidgetRows({ runner, engine }: WidgetRowsDeps): WidgetRows
         requestId: request.requestId,
         request: request.request,
         collectionVariables: request.collectionVariables,
+        values: request.values,
         maxBodyBytes: MAX_FORMATTED_BYTES
       },
       {

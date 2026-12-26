@@ -5,7 +5,7 @@ import type { HttpBodyProblem, HttpSendRequest, RequestProblem } from '../send.t
 /** For a widget: nobody is there to answer a question, and nothing of it is kept but the rows. */
 export type HttpRowsRequest = Pick<
   HttpSendRequest,
-  'request' | 'requestId' | 'collectionVariables'
+  'request' | 'requestId' | 'collectionVariables' | 'values'
 > & {
   /** Made by the window, so that it can cancel. */
   sendId: string;

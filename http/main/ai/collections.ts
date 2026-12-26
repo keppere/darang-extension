@@ -2,6 +2,7 @@ import { oneLine, redactSecrets, type AgentToolContext } from '@host/main/aiTool
 import type { HttpCollection, HttpRequestItem } from '@ext/http/shared/collection.types';
 import { COLLECTION_TYPE, parseCollection } from '@ext/http/shared/collectionDocument';
 import type { HttpSendRequest } from '@ext/http/shared/send.types';
+import { resolveItemEnvironment, type ItemEnvironment } from '@ext/http/shared/itemEnvironment';
 import { signInOf } from '@ext/http/shared/signIn';
 
 /** Lines of one list for the model. */
@@ -12,7 +13,18 @@ export type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 export const failed = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
 /** What a tool sends. The environment comes with the access. */
-export type Sending = Omit<HttpSendRequest, 'sendId' | 'download' | 'environmentId'>;
+export type Sending = Omit<HttpSendRequest, 'sendId' | 'download' | 'environmentId'> & {
+  /** The one that the request or a folder around it names itself. The access refuses any but its own. */
+  ownEnvironment: Pick<ItemEnvironment, 'environmentId' | 'source'> | undefined;
+};
+
+export function ownEnvironmentOf(
+  collection: HttpCollection,
+  requestId: string
+): Sending['ownEnvironment'] {
+  const { environmentId, source } = resolveItemEnvironment(collection, requestId, undefined);
+  return source.kind === 'outer' ? undefined : { environmentId, source };
+}
 
 export interface SavedCollection {
   id: string;
@@ -69,8 +81,10 @@ export async function readCollection(
 /** A saved request as it is sent, with the sign-in it uses. */
 export const sendingOf = (
   { id: collectionId, collection }: SavedCollection,
-  { id, name, request }: HttpRequestItem
+  { id, name, request, environment }: HttpRequestItem
 ): Sending => ({
+  ownEnvironment: ownEnvironmentOf(collection, id),
+  values: environment?.values,
   request: { ...request, auth: signInOf(collection, id) },
   requestId: id,
   collectionVariables: collection.variables,

@@ -2,6 +2,7 @@ import { hostDialogs, writeHostClipboardText } from '@host/renderer/uiState';
 import { errorMessage } from '@shared/utils/errors';
 import type {
   HttpCollection,
+  HttpField,
   HttpRequestTemplate,
   HttpScripts
 } from '@ext/http/shared/collection.types';
@@ -11,7 +12,7 @@ import type { CopiedCurl } from '@ext/http/shared/transfer/curlWithValues';
 import { exportNoteText } from '@ext/http/shared/transfer/importResult';
 import { writeCurl } from '@ext/http/shared/transfer/writeCurl';
 import { getOpenCollection } from '../collections/collections.store';
-import { getCollectionView } from '../collections/collectionViews.store';
+import { currentItemEnvironment } from '../collections/itemEnvironments';
 import { httpApi } from '../http.api';
 import type { RequestRef } from '../request/sends.store';
 
@@ -22,6 +23,7 @@ export function standaloneRequest({ collectionId, requestId }: RequestRef):
       collection: HttpCollection;
       request: HttpRequestTemplate;
       scripts?: HttpScripts;
+      values?: HttpField[];
     }
   | undefined {
   const collection = getOpenCollection(collectionId)?.collection;
@@ -31,8 +33,17 @@ export function standaloneRequest({ collectionId, requestId }: RequestRef):
     name: item.name,
     collection,
     request: { ...item.request, auth: signInOf(collection, requestId) },
-    scripts: item.scripts
+    scripts: item.scripts,
+    values: item.environment?.values
   };
+}
+
+/** Of a request that is written with its variables as names, which mean something else in it. */
+export function ownValuesNote(values: readonly HttpField[] = []): string[] {
+  const names = values
+    .filter(({ enabled, name }) => enabled !== false && name.trim() !== '')
+    .map(({ name }) => name.trim());
+  return names.length > 0 ? [exportNoteText({ kind: 'own-values', names })] : [];
 }
 
 async function copyWithReferences(ref: RequestRef): Promise<CopiedCurl | undefined> {
@@ -42,17 +53,21 @@ async function copyWithReferences(ref: RequestRef): Promise<CopiedCurl | undefin
   if (!result.ok) return result;
   const { success, error } = await writeHostClipboardText(result.command);
   if (!success) return { ok: false, message: error ?? 'The clipboard could not be used.' };
-  return { ok: true, notes: result.notes.map(exportNoteText) };
+  return {
+    ok: true,
+    notes: [...result.notes.map(exportNoteText), ...ownValuesNote(found.values)]
+  };
 }
 
 async function copyWithValues(ref: RequestRef): Promise<CopiedCurl | undefined> {
   const found = standaloneRequest(ref);
   if (!found) return undefined;
   return httpApi.copyCurlWithValues({
-    environmentId: getCollectionView(ref.collectionId).environmentId,
+    environmentId: currentItemEnvironment(ref.collectionId, ref.requestId).environmentId,
     requestId: ref.requestId,
     request: found.request,
-    collectionVariables: found.collection.variables
+    collectionVariables: found.collection.variables,
+    values: found.values
   });
 }
 

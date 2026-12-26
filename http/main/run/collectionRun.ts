@@ -39,12 +39,29 @@ export interface CollectionRunDeps {
 
 export interface CollectionRunInput {
   start: HttpRunStart;
-  opened: OpenEnvironment | undefined;
+  /** Every environment it uses, by id. */
+  opened: ReadonlyMap<string, OpenEnvironment>;
   rows: RunRows | undefined;
 }
 
 const lengthOf = ({ failure, notes }: Pick<HttpRunEntry, 'failure' | 'notes'>): number =>
   failure || notes ? JSON.stringify([failure, notes]).length : 0;
+
+/** The user allowed it for the environment, and the run has a copy of that. */
+function allow(opened: OpenEnvironment | undefined, origin: string): void {
+  if (!opened) return;
+  const { environment } = opened;
+  opened.environment = { ...environment, allowedOrigins: [...environment.allowedOrigins, origin] };
+}
+
+/** The environments that the requests of a run are sent in. */
+export const environmentIdsOf = ({
+  environmentId,
+  requests
+}: Pick<HttpRunStart | HttpRunInfo, 'environmentId'> & {
+  requests: readonly Pick<HttpRunRequest, 'environment'>[];
+}): Set<string> =>
+  new Set(requests.flatMap(({ environment }) => environment?.id ?? environmentId ?? []));
 
 /** One run: sends its requests one after another, and holds its report. */
 export class CollectionRun {
@@ -54,7 +71,8 @@ export class CollectionRun {
   private readonly controller = new AbortController();
   private readonly entries: HttpRunEntry[] = [];
   private readonly totals: HttpRunTotals;
-  private readonly approvals = new RunApprovals();
+  /** What the user said about an address counts for one environment. */
+  private readonly approvals = new Map<string | undefined, RunApprovals>();
   private readonly replies = new Map<number, HttpReply>();
   private detailChars = 0;
   private question?: { ask: HttpRunAsk; settle(answer: Answer): void };
@@ -74,10 +92,11 @@ export class CollectionRun {
       folderName,
       environmentId,
       environmentName,
-      requests: start.requests.map(({ id, name: requestName, path, request }) => ({
+      requests: start.requests.map(({ id, name: requestName, path, request, environment }) => ({
         id,
         name: requestName,
         path,
+        environment,
         method: request.method.trim().toUpperCase()
       })),
       iterations,
@@ -108,7 +127,7 @@ export class CollectionRun {
       this.end('cancelled');
     }
     // The report stays, and needs neither the secrets nor the rows.
-    this.input = { ...this.input, opened: undefined, rows: undefined };
+    this.input = { ...this.input, opened: new Map(), rows: undefined };
   }
 
   private async sendAll(): Promise<HttpRunState> {
@@ -131,13 +150,18 @@ export class CollectionRun {
   }
 
   private async send(
-    { id, name, request, checks, captures, scripts }: HttpRunRequest,
+    { id, name, request, checks, captures, scripts, values, environment }: HttpRunRequest,
     { row, iteration }: { row: SendInRun['row']; iteration: number }
   ): Promise<FinalOutcome> {
     const { signal } = this.controller;
     signal.throwIfAborted();
-    const { collectionId, collectionVariables, maxBodyBytes } = this.input.start;
-    const { opened } = this.input;
+    const { start } = this.input;
+    const { collectionId, collectionVariables, maxBodyBytes } = start;
+    const environmentId = environment?.id ?? start.environmentId;
+    const opened = environmentId === undefined ? undefined : this.input.opened.get(environmentId);
+    if (environmentId !== undefined && !opened) {
+      throw new Error('The environment of a request was not opened.');
+    }
     const sending = this.deps.sendInRun(
       {
         requestId: id,
@@ -148,10 +172,11 @@ export class CollectionRun {
         scripts,
         collectionId,
         collectionVariables,
+        values,
         maxBodyBytes
       },
       {
-        turn: { signal, ask: ask => this.ask(ask) },
+        turn: { signal, ask: ask => this.ask(ask, { opened, name: environment?.name }) },
         // A copy: remembering an address changes it.
         opened: opened && { ...opened },
         row,
@@ -216,35 +241,37 @@ export class CollectionRun {
     return this.replies.size < MAX_KEPT_REPLIES && body.size <= MAX_KEPT_REPLY_BYTES;
   }
 
-  private async ask(ask: HttpAsk): Promise<Answer> {
-    const known = this.approvals.decide(ask);
+  private approvalsIn(opened: OpenEnvironment | undefined): RunApprovals {
+    const known = this.approvals.get(opened?.id) ?? new RunApprovals();
+    this.approvals.set(opened?.id, known);
+    return known;
+  }
+
+  private async ask(
+    ask: HttpAsk,
+    { opened, name }: { opened: OpenEnvironment | undefined; name?: string }
+  ): Promise<Answer> {
+    const approvals = this.approvalsIn(opened);
+    const known = approvals.decide(ask);
     if (known !== undefined) return { isAllowed: known };
     const { signal } = this.controller;
     const { promise, resolve } = Promise.withResolvers<Answer>();
-    this.question = { ask: { ...ask, askId: this.nextAskId++ }, settle: resolve };
+    this.question = {
+      ask: { ...ask, askId: this.nextAskId++, environmentName: name },
+      settle: resolve
+    };
     this.deps.onChange();
     const timer = setTimeout(() => resolve({ isAllowed: false }), ANSWER_TIMEOUT_MS);
     try {
       const answer = await untilAborted(promise, signal);
-      this.approvals.note(ask, answer);
-      if (answer.isAllowed && answer.shouldRemember && ask.canRemember) this.allow(ask.origin);
+      approvals.note(ask, answer);
+      if (answer.isAllowed && answer.shouldRemember && ask.canRemember) allow(opened, ask.origin);
       return answer;
     } finally {
       clearTimeout(timer);
       this.question = undefined;
       this.deps.onChange();
     }
-  }
-
-  /** The user allowed it for the environment, and this run has a copy of that. */
-  private allow(origin: string): void {
-    const { opened } = this.input;
-    if (!opened) return;
-    const { environment } = opened;
-    opened.environment = {
-      ...environment,
-      allowedOrigins: [...environment.allowedOrigins, origin]
-    };
   }
 
   /** An answer to another question than the one that waits is too late, and counts for nothing. */

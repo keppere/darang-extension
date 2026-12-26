@@ -376,6 +376,15 @@ function buildItemTree(items: readonly HttpItem[], notes: ExportNote[]): unknown
     notes.push({ kind: 'folders-flattened', count: foldersFlattened });
   }
   if (sockets > 0) notes.push({ kind: 'sockets-omitted', count: sockets });
+  const ownEnvironments = items.filter(
+    item =>
+      item.kind !== 'unsupported' &&
+      (item.environment?.environmentId !== undefined ||
+        (item.kind === 'request' && (item.environment?.values ?? []).length > 0))
+  ).length;
+  if (ownEnvironments > 0) {
+    notes.push({ kind: 'own-environments-omitted', count: ownEnvironments });
+  }
   if (requestsWithChecks > 0) notes.push({ kind: 'checks-omitted', count: requestsWithChecks });
   return rootItems;
 }

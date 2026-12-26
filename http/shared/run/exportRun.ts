@@ -55,12 +55,13 @@ function* jsonParts({ info, state, endedAt, totals, entries, checks }: EndedRun)
   yield `${JSON.stringify(head, null, 2).slice(0, -2)},\n  "requests": [`;
   let isFirst = true;
   for (const { iteration, request, status, timeMs, failure, notes, ...counts } of entries) {
-    const { name, path, method } = info.requests[request];
+    const { name, path, method, environment } = info.requests[request];
     const row = {
       iteration,
       name,
       folders: path,
       method,
+      environment: environment?.name,
       isPassed: failure === undefined,
       status,
       timeMs: roundMs(timeMs),

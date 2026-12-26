@@ -18,6 +18,8 @@ import type {
   StoreSecretsRequest
 } from '../shared/transfer/import.types';
 import { SecretAllocator } from '../shared/transfer/secretAllocator';
+import { fillProblemText } from '../shared/fillProblemText';
+import { valueProblems } from '../shared/valueRules';
 import { createVariableScope, renameReferences } from '../shared/variables';
 import type { CapturedValues } from './capturedValues';
 import type { DraftSecrets } from './engine/protocol';
@@ -140,10 +142,14 @@ export function createTransfers({
     async copyCurl({
       environmentId,
       request,
-      collectionVariables
+      collectionVariables,
+      values
     }: CopyCurlRequest): Promise<CopiedCurl> {
       const environment = environmentId ? await openEnvironment(environmentId) : undefined;
+      const [wrong] = valueProblems(values, environment);
+      if (wrong) return { ok: false, message: fillProblemText(wrong) };
       const scope = createVariableScope({
+        values,
         captured: environmentId ? captured.valuesOf(environmentId) : undefined,
         environment,
         collection: { variables: collectionVariables }

@@ -299,6 +299,15 @@ export function historyTemplate(request: HttpRequestTemplate): HistoryTemplate {
   };
 }
 
+/** The request's own values as the history keeps them. */
+export function historyValues(values: readonly HttpField[]): HttpField[] {
+  const literals = new LiteralMask();
+  return values.map(value => {
+    const masked = literals.field(value);
+    return { ...masked, value: maskKnownTokens(masked.value) };
+  });
+}
+
 /** Masks the credentials typed into a request wherever a text holds them. */
 export const maskHidden = (text: string, hidden: readonly string[]): string =>
   maskSecrets(text, createSecretFinder(hidden.map(value => ({ name: '', value }))));
@@ -342,5 +351,7 @@ export function maskedReplyText(text: string, hidden: readonly string[]): string
 }
 
 /** Whether an earlier request has gaps where its credentials were. */
-export const hasHiddenValues = (template: HttpRequestTemplate): boolean =>
-  JSON.stringify(template).includes(SECRET_MASK);
+export const hasHiddenValues = (
+  template: HttpRequestTemplate,
+  values: readonly HttpField[] = []
+): boolean => JSON.stringify([template, values]).includes(SECRET_MASK);

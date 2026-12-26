@@ -25,6 +25,18 @@ export interface HttpFolder {
   name: string;
   auth?: HttpAuth;
   docs?: HttpDocs;
+  /** For what is in it, in place of the collection's. */
+  environment?: HttpOwnEnvironment;
+}
+
+/** The environment that a folder or a request names itself. */
+export interface HttpOwnEnvironment {
+  environmentId?: string;
+}
+
+export interface HttpRequestEnvironment extends HttpOwnEnvironment {
+  /** Variables that have another value for this request, `baseUrl` included. */
+  values?: HttpField[];
 }
 
 export interface HttpRequestItem {
@@ -39,6 +51,7 @@ export interface HttpRequestItem {
   captures?: HttpCapture[];
   scripts?: HttpScripts;
   examples?: HttpExample[];
+  environment?: HttpRequestEnvironment;
 }
 
 /** An item of a kind this version does not know. It is shown by name and written back as it was. */

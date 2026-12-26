@@ -11,9 +11,11 @@ export type VariableHint = (name: string) => string | undefined;
 export function variableHints(
   environment: HttpEnvironmentSummary | undefined,
   collectionVariables: readonly HttpVariable[],
-  captured: readonly Pick<HttpCapturedValue, 'name'>[] = []
+  captured: readonly Pick<HttpCapturedValue, 'name'>[] = [],
+  values: readonly HttpVariable[] = []
 ): VariableHint {
   const scope = createVariableScope({
+    values,
     captured: new Map(captured.map(({ name }) => [name, ''])),
     environment: environment && {
       baseUrl: environment.baseUrl,

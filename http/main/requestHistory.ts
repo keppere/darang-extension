@@ -5,7 +5,7 @@ import { requireUserId } from '@host/main/sealedConnections';
 import { bestEffort } from '@shared/utils/async';
 import type { Logger } from '@shared/utils/logger';
 import type { HttpRequestTemplate } from '../shared/collection.types';
-import { historyTemplate, historyUrl } from '../shared/historyTemplate';
+import { historyTemplate, historyUrl, historyValues } from '../shared/historyTemplate';
 import type { HttpHistoryEntry, HttpHistoryFilter, HttpHistoryRow } from '../shared/history.types';
 import { SOCKET_LABEL, socketUrl } from '../shared/socketRequest';
 import { totalTimeOf, type HttpSendRequest } from '../shared/send.types';
@@ -53,9 +53,10 @@ const rowOf = (row: StoredRow): HttpHistoryRow => ({
 function insert(
   userId: string,
   sentAt: number,
-  { environmentId, collectionId, requestId, name = '', request }: Omit<HttpSendRequest, 'sendId'>,
+  sending: Omit<HttpSendRequest, 'sendId'>,
   outcome: Extract<FinalOutcome, { kind: 'reply' | 'failed' }>
 ): void {
+  const { environmentId, collectionId, requestId, name = '', request, values } = sending;
   const hops = outcome.kind === 'reply' ? outcome.reply.hops : outcome.hops;
   const last = hops.at(-1);
   // Nothing was sent.
@@ -79,7 +80,7 @@ function insert(
       collectionId: collectionId ?? null,
       requestId: requestId ?? null,
       name,
-      template: JSON.stringify(template),
+      template: JSON.stringify({ ...template, values: values && historyValues(values) }),
       isBodyLeftOut: isBodyLeftOut ? 1 : 0,
       method: request.socket ? SOCKET_LABEL : hops[0].method,
       url: historyUrl(request.socket ? socketUrl(last.url) : last.url, request, hidden),
@@ -150,13 +151,11 @@ export async function readHistory(id: string): Promise<HttpHistoryEntry | undefi
       `SELECT ${ROW_COLUMNS}, template, isBodyLeftOut FROM http_history WHERE userId = ? AND id = ?`
     )
     .get(userId, id) as (StoredRow & { template: string; isBodyLeftOut: number }) | undefined;
-  return (
-    row && {
-      ...rowOf(row),
-      template: JSON.parse(row.template) as HttpRequestTemplate,
-      isBodyLeftOut: row.isBodyLeftOut === 1
-    }
-  );
+  if (!row) return undefined;
+  // The values are kept with the template: the table was made before a request could have any.
+  const { values, ...template } = JSON.parse(row.template) as HttpRequestTemplate &
+    Pick<HttpHistoryEntry, 'values'>;
+  return { ...rowOf(row), template, values, isBodyLeftOut: row.isBodyLeftOut === 1 };
 }
 
 /** Forgets the requests of one collection, or all of them. */

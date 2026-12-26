@@ -2,6 +2,7 @@ import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { historyTemplate } from '@ext/http/shared/historyTemplate';
 import { findLiteralSecrets } from '@ext/http/shared/literalSecrets';
 import { hasLiteralText } from '@ext/http/shared/variables';
+import { holdsLiteralValue } from '@ext/http/shared/valueRules';
 import { holdsKnownToken, isCredentialName } from './credentialNames';
 
 /** A credential written out in a collection. `itemId` is the folder or request it is in, `key` is its own in the collection. */
@@ -27,7 +28,9 @@ export function findPlacesOfSecrets(collection: HttpCollection): PlaceOfSecret[]
   for (const item of collection.items) {
     const isFound =
       literals.has(item.id) ||
-      (item.kind === 'request' && historyTemplate(item.request).hidden.length > 0) ||
+      (item.kind === 'request' &&
+        (historyTemplate(item.request).hidden.length > 0 ||
+          (item.environment?.values ?? []).some(value => holdsLiteralValue(value, new Set())))) ||
       holdsKnownToken(JSON.stringify(item));
     if (isFound) {
       places.push({ key: `item:${item.id}`, label: item.name || 'Untitled', itemId: item.id });

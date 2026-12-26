@@ -291,3 +291,11 @@ it('is cleared after a yes', async () => {
   press('Clear history');
   await waitFor(() => expect(api.clearHistory).toHaveBeenCalledWith(undefined));
 });
+
+it('opens a copy with the values it was sent with, when those of the request are others now', async () => {
+  const values = [{ id: 'v1', name: 'page', value: '7' }];
+  await show(entry({ values }));
+  press('Open List users');
+  await waitFor(() => expect(openTab).toHaveBeenCalled());
+  expect(openedCopy().item).toMatchObject({ environment: { values } });
+});

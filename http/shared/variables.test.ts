@@ -232,3 +232,45 @@ describe('fillJson', () => {
     expect(maskMarked(filled)).toBe('{"key":"••••"}');
   });
 });
+
+describe('the values of a request itself', () => {
+  const sources: VariableSources = {
+    environment: {
+      baseUrl: 'https://a.test',
+      variables: fields({ host: 'env', limit: '1' }),
+      secrets: fields({ key: 'hidden-value' })
+    },
+    collection: { variables: fields({ limit: '2', only: 'collection' }) }
+  };
+  const read = (template: string, more: VariableSources) => {
+    const filled = fillText(template, createVariableScope({ ...sources, ...more }));
+    if (!filled.ok) throw new Error(JSON.stringify(filled.problems));
+    return filled.value;
+  };
+
+  it('win over the environment, the collection and captured values, `baseUrl` too', () => {
+    const values = fields({ limit: '9', only: 'mine', baseUrl: 'https://b.test/' });
+    const captured = new Map([['limit', 'captured']]);
+    expect(read('{{baseUrl}}/{{only}}/{{limit}}/{{host}}', { values, captured }).text).toBe(
+      'https://b.test/mine/9/env'
+    );
+  });
+
+  it('lose to the row of a run and to a script of the same send', () => {
+    const values = fields({ limit: '9', only: 'mine' });
+    const run = new Map([['limit', 'row']]);
+    const scripted = new Map([['only', 'scripted']]);
+    expect(read('{{limit}} {{only}}', { values, run, scripted }).text).toBe('row scripted');
+  });
+
+  it('stay marked when they refer to a secret, also under its name', () => {
+    const values = fields({ shown: '{{key}}' });
+    expect(maskMarked(read('{{shown}}', { values }))).not.toContain('hidden-value');
+    expect(read('{{key}}', { values: fields({ key: '{{limit}}' }) }).text).toBe('1');
+  });
+
+  it('say which names their own base URL is made of', () => {
+    const values = fields({ baseUrl: 'https://{{only}}.test' });
+    expect(baseUrlNames({ ...sources, values })).toEqual(new Set(['baseUrl', 'only']));
+  });
+});

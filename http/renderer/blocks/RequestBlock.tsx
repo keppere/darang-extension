@@ -9,6 +9,7 @@ import {
   withReference,
   type RequestReference
 } from '@ext/http/shared/blocks/requestReference';
+import { resolveItemEnvironment } from '@ext/http/shared/itemEnvironment';
 import { showInCollection } from '../collections/collectionTabs';
 import { MethodLabel } from '../collections/MethodLabel';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
@@ -90,7 +91,14 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
     () => savedRequest({ collectionId, requestId }, { documents, hasLoaded }),
     [collectionId, requestId, documents, hasLoaded]
   );
-  const environment = useEnvironmentName(environmentId);
+  const usedId = useMemo(
+    () =>
+      saved.kind === 'found'
+        ? resolveItemEnvironment(saved.collection, saved.item.id, environmentId).environmentId
+        : environmentId,
+    [saved, environmentId]
+  );
+  const environment = useEnvironmentName(usedId);
   const { blockRef, running, ended } = useBlockSend(reference);
   const [isChoosing, setIsChoosing] = useState(false);
 
@@ -114,7 +122,7 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
             </span>
             <span className="text-text-secondary min-w-0 truncate">
               {saved.collectionName}
-              {environmentId === undefined
+              {usedId === undefined
                 ? ''
                 : ` · ${environment.name ?? (environment.isMissing ? 'missing environment' : '…')}`}
             </span>

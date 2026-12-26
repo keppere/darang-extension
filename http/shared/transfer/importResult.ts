@@ -69,6 +69,9 @@ export type ExportNote =
   | { kind: 'sockets-omitted'; count: number }
   /** Of a request written as code. */
   | { kind: 'scripts-not-run' }
+  /** The request has its own values for these variables, which stay names. */
+  | { kind: 'own-values'; names: readonly string[] }
+  | { kind: 'own-environments-omitted'; count: number }
   /** The command takes them to an address the environment does not list. */
   | { kind: 'secrets-to-other-origin'; origin: string; names: readonly string[] };
 
@@ -213,6 +216,10 @@ export function exportNoteText(note: ExportNote): string {
       return `Omitted header "${note.name}" because the target HTTP client refuses to set it.`;
     case 'unsupported-items-skipped':
       return `Skipped ${plural(note.count, 'unsupported item', 'unsupported items')} during export.`;
+    case 'own-values':
+      return `The request has its own values for ${note.names.map(name => `{{${name}}}`).join(', ')}, which are not in what was written.`;
+    case 'own-environments-omitted':
+      return `Left out the environment or the values that ${plural(note.count, 'folder or request has', 'folders and requests have')} of their own: other programs do not know them.`;
     case 'folders-flattened':
       return `Flattened ${plural(note.count, 'deeply nested folder', 'deeply nested folders')} at the maximum nesting depth.`;
     case 'checks-omitted':

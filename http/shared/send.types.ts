@@ -4,6 +4,7 @@ import type {
   HttpAuth,
   HttpCapture,
   HttpCheck,
+  HttpField,
   HttpRequestTemplate,
   HttpScripts,
   HttpVariable
@@ -23,6 +24,8 @@ export interface HttpSendRequest {
   /** Its `auth` is the one it uses, inherited ones resolved (`signInOf`). Without one, the environment's applies. */
   request: HttpRequestTemplate;
   collectionVariables: HttpVariable[];
+  /** Its own values for variables, which never add to where the environment lets it go. */
+  values?: HttpField[];
   /** What to look at in the reply, and what to take from it for later requests. */
   checks?: HttpCheck[];
   captures?: HttpCapture[];
@@ -236,6 +239,8 @@ export interface HttpSignInTarget {
   /** Without one, the environment's. */
   auth?: HttpAuth;
   collectionVariables: HttpVariable[];
+  /** Of the request it is for. */
+  values?: HttpField[];
 }
 
 export interface HttpSignInRequest extends HttpSignInTarget {

@@ -1,0 +1,29 @@
+import { expect, it } from 'vitest';
+import { holdsLiteralValue, valueProblems } from './valueRules';
+
+const environment = { secrets: [{ name: 'key' }] };
+const field = (name: string, value: string, enabled?: boolean) => ({
+  id: name,
+  name,
+  value,
+  enabled
+});
+
+it.each([
+  ['key', 'abc', true],
+  [' key ', 'x{{other}}', true],
+  ['key', '{{other}}', false],
+  ['key', '', false],
+  ['password', 'hunter2', true],
+  ['limit', '20', false],
+  ['baseUrl', 'https://b.test', false]
+])('%s = %s holds a credential: %s', (name, value, expected) => {
+  expect(holdsLiteralValue({ name, value }, new Set(['key']))).toBe(expected);
+});
+
+it('names each field that is wrong, and leaves out what is switched off', () => {
+  const values = [field('key', 'abc'), field('password', 'hunter2', false), field('limit', '1')];
+  expect(valueProblems(values, environment)).toEqual([
+    { kind: 'literal-credential', name: 'key', fieldId: 'key', place: 'environment' }
+  ]);
+});

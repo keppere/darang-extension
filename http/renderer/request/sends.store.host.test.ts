@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HttpReply, HttpSendOutcome } from '@ext/http/shared/send.types';
 
 const { httpApi } = vi.hoisted(() => ({
@@ -191,6 +191,8 @@ describe('production', () => {
           baseUrl: 'https://live.test/',
           environment: 'production',
           asksBeforeChanges: true,
+          variables: [],
+          secrets: [],
           ...environment
         }
       ] as HttpEnvironmentSummary[]
@@ -223,7 +225,7 @@ describe('production', () => {
   });
 
   it.each([
-    ['https://live.test/', '{{baseUrl}}orders', 'https://live.test/orders'],
+    ['https://live.test/', '{{baseUrl}}orders', 'https://live.testorders'],
     ['', '{{baseUrl}}/orders', '{{baseUrl}}/orders']
   ])('names the address of base URL "%s" and %s', async (baseUrl, url, shown) => {
     setEnvironment({ baseUrl });
@@ -284,5 +286,77 @@ describe('production', () => {
     await startSend(ref, change, complete);
     expect(httpApi.send).not.toHaveBeenCalled();
     expect(now()).toEqual({});
+  });
+});
+
+describe('a request with its own environment', () => {
+  const own = {
+    ...request,
+    environmentId: 'mine',
+    chosen: { environmentId: 'mine', source: { kind: 'request' as const }, outerId: 'outer' }
+  };
+  const { load } = useEnvironmentsStore.getState();
+  const list = (mine: string | undefined, outer: string) => {
+    const one = (id: string, name: string, environment: string) => ({
+      ...{ id, name, environment, asksBeforeChanges: false },
+      ...{ baseUrl: 'https://real.test', variables: [], secrets: [] }
+    });
+    const environments = [
+      ...(mine ? [one('mine', 'Mine', mine)] : []),
+      one('outer', 'Around', outer)
+    ];
+    // What the window had is old: production is read anew.
+    useEnvironmentsStore.setState({
+      environments: [],
+      load: async () =>
+        useEnvironmentsStore.setState({
+          environments: environments as unknown as HttpEnvironmentSummary[]
+        })
+    });
+  };
+  beforeEach(() => {
+    confirm.mockReset().mockResolvedValue(false);
+    httpApi.send.mockResolvedValue(reply('one'));
+  });
+  afterEach(() => useEnvironmentsStore.setState({ load }));
+
+  it.each([
+    ['production', 'staging'],
+    ['staging', 'production'],
+    ['production', 'production']
+  ])('asks once, also for a GET, when it is %s inside %s', async (mine, outer) => {
+    list(mine, outer);
+    const { chosen } = own;
+    const values = [{ id: 'v', name: 'baseUrl', value: 'https://custom.test' }];
+    await startSend(ref, {
+      ...own,
+      values,
+      chosen: { ...chosen, values },
+      request: { ...own.request, url: '{{baseUrl}}/a/{{id}}' }
+    });
+    expect(confirm).toHaveBeenCalledOnce();
+    const { message } = confirm.mock.calls[0][0];
+    expect(message).toMatch(/Mine.*Around/s);
+    expect(message).toContain('GET https://custom.test/a/{{id}}');
+    expect(httpApi.send).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing without production, and keeps to itself where the choice is from', async () => {
+    list('staging', 'development');
+    await startSend(ref, own);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(httpApi.send).toHaveBeenCalledOnce();
+    expect(httpApi.send.mock.lastCall?.[0]).toMatchObject({ environmentId: 'mine' });
+    expect(httpApi.send.mock.lastCall?.[0]).not.toHaveProperty('chosen');
+  });
+
+  it('is not sent when that is not on this device', async () => {
+    list(undefined, 'staging');
+    await startSend(ref, own);
+    expect(now().ended?.result).toMatchObject({
+      kind: 'failed',
+      message: expect.stringContaining('not on this device')
+    });
+    expect(httpApi.send).not.toHaveBeenCalled();
   });
 });

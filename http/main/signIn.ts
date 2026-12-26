@@ -20,6 +20,8 @@ import type {
   HttpSignInTarget,
   RequestProblem
 } from '../shared/send.types';
+import { fillProblemText } from '../shared/fillProblemText';
+import { valueProblems } from '../shared/valueRules';
 import { createVariableScope } from '../shared/variables';
 import type { CapturedValues } from './capturedValues';
 import { Conversations, type Turn } from './conversations';
@@ -137,11 +139,14 @@ export function createSignIns(deps: SignInDeps): SignIns {
     return isAllowed;
   }
 
-  async function open({ environmentId, auth, collectionVariables }: HttpSignInTarget) {
+  async function open({ environmentId, auth, collectionVariables, values }: HttpSignInTarget) {
     const environment = environmentId ? await deps.openEnvironment(environmentId) : undefined;
     const used = effectiveAuth(auth, environment);
     if (used?.kind !== 'oauth2') throw new Error('This sign-in is not OAuth 2.0.');
+    const [wrong] = valueProblems(values, environment);
+    if (wrong) throw new Error(fillProblemText(wrong));
     const scope = createVariableScope({
+      values,
       captured: environmentId ? deps.captured.valuesOf(environmentId) : undefined,
       environment,
       collection: { variables: collectionVariables }

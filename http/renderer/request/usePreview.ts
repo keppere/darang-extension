@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { findRequest } from '@ext/http/shared/collectionEdits';
+import type { ItemEnvironment } from '@ext/http/shared/itemEnvironment';
 import type { HttpCapturedValue, HttpPreview } from '@ext/http/shared/send.types';
 import { signInOf } from '@ext/http/shared/signIn';
 import type { SignInField } from '@ext/http/shared/variables';
 import { log as rootLog } from '@host/renderer/log';
 import { bestEffort } from '@shared/utils/async';
+import { useIsMissing } from '../collections/itemEnvironments';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 import { useHasTypedSignIn } from './heldCredentials.store';
@@ -28,15 +30,16 @@ const TYPED_FIELDS = new Set<SignInField>([
 export function usePreview(
   { collectionId, requestId }: RequestRef,
   collection: HttpCollection,
-  environmentId: string | undefined,
+  { environmentId, values }: ItemEnvironment,
   captured: readonly HttpCapturedValue[]
 ): HttpPreview | undefined {
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
+  const isMissing = useIsMissing(environmentId);
   const key = `${requestId}/${environmentId ?? ''}`;
   const [preview, setPreview] = useState<{ key: string; preview: HttpPreview }>();
   useEffect(() => {
     const item = findRequest(collection, requestId);
-    if (!item) return undefined;
+    if (!item || isMissing) return undefined;
     let isCurrent = true;
     const timer = setTimeout(() => {
       void bestEffort(
@@ -44,7 +47,8 @@ export function usePreview(
           environmentId,
           requestId,
           request: { ...item.request, auth: signInOf(collection, requestId) },
-          collectionVariables: collection.variables
+          collectionVariables: collection.variables,
+          values
         }),
         'preview a request',
         log
@@ -57,9 +61,9 @@ export function usePreview(
       clearTimeout(timer);
     };
     // A changed environment and a newly captured value can change every answer.
-  }, [collection, requestId, environmentId, environment, captured, key]);
+  }, [collection, requestId, environmentId, environment, isMissing, values, captured, key]);
   const hasTypedSignIn = useHasTypedSignIn(collectionId, requestId);
-  if (preview?.key !== key) return undefined;
+  if (preview?.key !== key || isMissing) return undefined;
   return hasTypedSignIn ? withoutTyped(preview.preview) : preview.preview;
 }
 

@@ -5,6 +5,7 @@ import type {
   HttpDocs,
   HttpItem,
   HttpPart,
+  HttpRequestEnvironment,
   HttpRequestSettings,
   HttpRequestTemplate,
   HttpSocket
@@ -231,6 +232,15 @@ const readDocs = (value: unknown): HttpDocs | undefined =>
   isRecord(value) ? { ...value, markdown: readText(value.markdown) } : undefined;
 
 /** Every item with an id of its own. `parentId` is taken as written; `repairParents` checks it. */
+function readEnvironment(value: unknown): HttpRequestEnvironment | undefined {
+  if (!isRecord(value)) return undefined;
+  return {
+    ...value,
+    environmentId: readOptionalText(value.environmentId) || undefined,
+    values: value.values === undefined ? undefined : readFields(value.values)
+  };
+}
+
 export function readItems(value: unknown): HttpItem[] {
   const records = readRecords(value);
   const ids = assignIds(records, 'item');
@@ -247,7 +257,8 @@ export function readItems(value: unknown): HttpItem[] {
           ...common,
           kind: 'folder',
           auth: readAuth(record.auth),
-          docs: readDocs(record.docs)
+          docs: readDocs(record.docs),
+          environment: readEnvironment(record.environment)
         };
       case 'request':
         return {
@@ -260,7 +271,8 @@ export function readItems(value: unknown): HttpItem[] {
           checks: record.checks === undefined ? undefined : readChecks(record.checks),
           captures: record.captures === undefined ? undefined : readCaptures(record.captures),
           scripts: record.scripts === undefined ? undefined : readScripts(record.scripts),
-          examples: record.examples === undefined ? undefined : readExamples(record.examples)
+          examples: record.examples === undefined ? undefined : readExamples(record.examples),
+          environment: readEnvironment(record.environment)
         };
       default:
         return { ...common, kind: 'unsupported', original: record };
