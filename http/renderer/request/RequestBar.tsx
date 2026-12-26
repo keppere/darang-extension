@@ -1,7 +1,7 @@
 import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import { canSendMethod } from '@ext/http/shared/prepareRequest';
-import { Copy } from 'lucide-react';
+import { Copy, FileDown } from 'lucide-react';
 import { Button, Select } from '@host/renderer/ui';
 import { hostDialogs } from '@host/renderer/uiState';
 import { methodColor } from '../collections/MethodLabel';
@@ -54,6 +54,8 @@ export interface RequestBarProps {
   /** A login in the URL became the request's sign-in. */
   onSignInTaken: () => void;
   onSend: () => void;
+  /** Sends the request, and writes the reply to a file. */
+  onDownload: () => void;
   onCancel: () => void;
 }
 
@@ -74,6 +76,7 @@ export function RequestBar({
   onStop,
   onSignInTaken,
   onSend,
+  onDownload,
   onCancel
 }: RequestBarProps) {
   const { method, socket } = request;
@@ -148,6 +151,19 @@ export function RequestBar({
           icon={<Copy size={14} />}
           items={() => requestCopyItems(requestRef.collectionId, requestRef.requestId)}
         />
+        {!socket && (
+          <Button
+            variant="icon"
+            size="sm"
+            title="Send and download: choose a file first, and write the body straight to it, whatever its size"
+            aria-label="Send and download"
+            data-testid="http-send-download"
+            disabled={isRunning}
+            onClick={onDownload}
+          >
+            <FileDown size={14} />
+          </Button>
+        )}
       </div>
     </div>
   );

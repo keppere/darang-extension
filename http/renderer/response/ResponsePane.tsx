@@ -1,6 +1,4 @@
 import { useEffect, useState } from 'react';
-import { FileDown } from 'lucide-react';
-import { Button } from '@host/renderer/ui';
 import { useRequestSend, type RequestRef, type RequestSend } from '../request/sends.store';
 import { LiveLogView } from '../live/LiveLogView';
 import { Failure, Problems, ScriptsNotAllowed } from './NoReply';
@@ -17,6 +15,14 @@ function Elapsed({ since }: { since: number }) {
     return () => clearInterval(timer);
   }, []);
   return <span aria-hidden>{formatDuration(Math.max(0, now - since))}</span>;
+}
+
+function sendingText(running: NonNullable<RequestSend['running']>, isSocket: boolean): string {
+  if (running.ask) return 'Waiting for your answer';
+  if (running.live) return LIVE_TEXTS[running.live.kind];
+  if (running.askingDatabase !== undefined)
+    return `Answered with ${running.askingDatabase}. Asking the database…`;
+  return isSocket ? 'Connecting…' : 'Sending…';
 }
 
 interface EndedProps {
@@ -46,49 +52,30 @@ interface ResponsePaneProps {
   requestRef: RequestRef;
   isSocket: boolean;
   onSend: () => void;
-  /** Sends the request, and writes the reply to a file. */
-  onDownload: () => void;
 }
 
 /** What the last send of a request brought. It stays, dimmed, while the next one runs. */
-export function ResponsePane({ requestRef, isSocket, onSend, onDownload }: ResponsePaneProps) {
+export function ResponsePane({ requestRef, isSocket, onSend }: ResponsePaneProps) {
   const { running, ended } = useRequestSend(requestRef);
   return (
     <section
       aria-label="Reply"
       aria-busy={running !== undefined}
       data-testid="http-response-pane"
-      className="border-border-subtle flex min-h-0 min-w-0 flex-1 flex-col border-t"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-3 text-xs">
-        <h2 className="text-text-secondary font-semibold">Reply</h2>
-        {running ? (
-          <span role="status" className="text-text-secondary" data-testid="http-response-sending">
-            {running.ask
-              ? 'Waiting for your answer'
-              : running.live
-                ? LIVE_TEXTS[running.live.kind]
-                : running.askingDatabase !== undefined
-                  ? `Answered with ${running.askingDatabase}. Asking the database…`
-                  : isSocket
-                    ? 'Connecting…'
-                    : 'Sending…'}{' '}
-            {running.live?.protocol !== undefined && `with ${running.live.protocol} `}
-            <Elapsed since={running.startedAt} />
-          </span>
-        ) : isSocket ? null : (
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<FileDown size={13} />}
-            title="Choose a file first, and write the body straight to it, whatever its size"
-            data-testid="http-send-download"
-            onClick={onDownload}
-          >
-            Send and download
-          </Button>
-        )}
-      </div>
+      {running && (
+        <span
+          role="status"
+          // Over the last reply, which would jump if this took a row of its own for the time of a send.
+          className={`text-text-secondary text-xs ${running.live ? 'shrink-0 px-3 py-1.5' : 'bg-bg-elevated border-border-subtle absolute top-1 left-1/2 z-10 -translate-x-1/2 rounded-md border px-2.5 py-1 whitespace-nowrap'}`}
+          data-testid="http-response-sending"
+        >
+          {sendingText(running, isSocket)}{' '}
+          {running.live?.protocol !== undefined && `with ${running.live.protocol} `}
+          <Elapsed since={running.startedAt} />
+        </span>
+      )}
       {running?.live ? (
         <LiveLogView
           key={running.live.liveId}

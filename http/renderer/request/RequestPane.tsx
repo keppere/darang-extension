@@ -381,6 +381,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           onStop={() => stopLive(requestRef)}
           onSignInTaken={() => setSection('sign-in')}
           onSend={() => void send()}
+          onDownload={() => void send({ isDownload: true })}
           onCancel={() => cancelSend(requestRef)}
         />
         <MissingEnvironment chosen={chosenEnvironment} />
@@ -433,7 +434,6 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
               requestRef={requestRef}
               isSocket={socket !== undefined}
               onSend={() => void send()}
-              onDownload={() => void send({ isDownload: true })}
             />
           </div>
         }

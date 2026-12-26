@@ -46,7 +46,6 @@ import { ResponsePane } from './ResponsePane';
 
 const REF = { collectionId: 'c', requestId: 'r' };
 const TEXTS: Record<string, string> = {};
-const onDownload = vi.fn();
 const onSend = vi.fn();
 const environment = { id: 'e1', name: 'Staging' } as HttpEnvironmentSummary;
 
@@ -100,7 +99,7 @@ async function show(outcome: HttpSendOutcome, environmentId?: string) {
   api.send.mockResolvedValueOnce(outcome);
   render(
     <StrictMode>
-      <ResponsePane requestRef={REF} isSocket={false} onSend={onSend} onDownload={onDownload} />
+      <ResponsePane requestRef={REF} isSocket={false} onSend={onSend} />
     </StrictMode>
   );
   await act(() => startSend(REF, { ...request, environmentId }));
@@ -137,7 +136,7 @@ describe('the response pane', () => {
   it('says what to do before anything was sent', () => {
     render(
       <StrictMode>
-        <ResponsePane requestRef={REF} isSocket={false} onSend={onSend} onDownload={onDownload} />
+        <ResponsePane requestRef={REF} isSocket={false} onSend={onSend} />
       </StrictMode>
     );
     expect(screen.getByText('Send the request to see its reply here.')).toBeDefined();
@@ -409,15 +408,6 @@ describe('the response pane', () => {
       ['raw', 1_000_000, '••••']
     ]);
     expect(api.saveBody).not.toHaveBeenCalled();
-  });
-
-  it('leaves a download to the request it belongs to', () => {
-    render(
-      <ResponsePane requestRef={REF} isSocket={false} onSend={onSend} onDownload={onDownload} />
-    );
-    press('Send and download');
-    expect(onDownload).toHaveBeenCalledOnce();
-    expect(api.send).not.toHaveBeenCalled();
   });
 
   it('previews a page in a frame that may do nothing', async () => {

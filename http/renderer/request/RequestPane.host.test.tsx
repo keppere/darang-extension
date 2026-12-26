@@ -53,7 +53,7 @@ vi.mock('@host/renderer/textEditor', () => ({
 }));
 
 import { serializeCollection } from '@ext/http/shared/collectionDocument';
-import { chooseItemEnvironment } from '@ext/http/shared/collectionEdits';
+import { chooseItemEnvironment, editRequest } from '@ext/http/shared/collectionEdits';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import {
   editCollection,
@@ -417,6 +417,22 @@ describe('the request bar', () => {
     fireEvent.click(copy);
     expect(await screen.findByText('Copy as cURL')).toBeTruthy();
     await act(async () => end({ kind: 'cancelled' }));
+  });
+
+  it('sends for a file from the row of Send, but not twice nor over a WebSocket', async () => {
+    let end: (outcome: unknown) => void = () => undefined;
+    httpApi.send.mockImplementation(() => new Promise(resolve => (end = resolve)));
+    show();
+    type('URL', 'https://a.test/report.csv');
+    const download = screen.getByRole<HTMLButtonElement>('button', { name: 'Send and download' });
+    fireEvent.click(download);
+    await waitFor(() => expect(httpApi.send).toHaveBeenCalledOnce());
+    expect(httpApi.send.mock.calls[0][0].download).toBeDefined();
+    expect(download.disabled).toBe(true);
+    await act(async () => end({ kind: 'cancelled' }));
+    expect(download.disabled).toBe(false);
+    act(() => editCollection('c1', c => editRequest(c, 'r1', r => ({ ...r, socket: {} }))));
+    expect(screen.queryByRole('button', { name: 'Send and download' })).toBeNull();
   });
 
   it('gives the method its colour, closed and in the list', () => {
