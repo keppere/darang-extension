@@ -459,6 +459,7 @@ describe('the request bar', () => {
 describe('the card of a variable in the URL', () => {
   // Every letter is 10 px wide, and the text starts at 0.
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       measureText: (text: string) => ({ width: text.length * 10 })
     } as never);
@@ -479,8 +480,17 @@ describe('the card of a variable in the URL', () => {
     });
     chooseEnvironment('c1', 'e1');
   });
-  afterEach(() => vi.restoreAllMocks());
-  const hover = (x: number) => fireEvent.mouseMove(screen.getByLabelText('URL'), { clientX: x });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const move = (x: number) => fireEvent.mouseMove(screen.getByLabelText('URL'), { clientX: x });
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  /** Moves there and rests. */
+  const hover = (x: number) => {
+    move(x);
+    wait(300);
+  };
   const card = () => screen.queryByTestId('http-variable-card');
 
   it('says the value and where it is from, and opens the environment', () => {
@@ -501,24 +511,40 @@ describe('the card of a variable in the URL', () => {
   });
 
   it('stays while the pointer is on it, and closes after it left or with Escape', () => {
-    vi.useFakeTimers();
-    try {
-      open({ url: '{{baseUrl}}/x' });
-      show();
-      hover(50);
-      fireEvent.mouseLeave(screen.getByLabelText('URL'));
-      fireEvent.mouseEnter(card()!);
-      act(() => void vi.advanceTimersByTime(1000));
-      expect(card()).not.toBeNull();
-      fireEvent.mouseLeave(card()!);
-      act(() => void vi.advanceTimersByTime(1000));
+    open({ url: '{{baseUrl}}/x' });
+    show();
+    hover(50);
+    fireEvent.mouseLeave(screen.getByLabelText('URL'));
+    fireEvent.mouseEnter(card()!);
+    wait(1000);
+    expect(card()).not.toBeNull();
+    fireEvent.mouseLeave(card()!);
+    wait(1000);
+    expect(card()).toBeNull();
+    hover(50);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(card()).toBeNull();
+  });
+
+  it('does not come for a pointer that passes over a variable, however slowly', () => {
+    open({ url: '{{baseUrl}}/x' });
+    show();
+    for (const x of [20, 30, 40, 50, 60]) {
+      move(x);
+      wait(200);
       expect(card()).toBeNull();
-      hover(50);
-      fireEvent.keyDown(document.body, { key: 'Escape' });
-      expect(card()).toBeNull();
-    } finally {
-      vi.useRealTimers();
     }
+    fireEvent.mouseLeave(screen.getByLabelText('URL'));
+    wait(1000);
+    expect(card()).toBeNull();
+  });
+
+  it('is that of the next variable at once while one is shown', () => {
+    open({ url: '{{baseUrl}}{{token}}' });
+    show();
+    hover(50);
+    move(150);
+    expect(card()?.textContent).toBe('A secrettoken · Staging');
   });
 
   it('finds the right one when the URL is scrolled', () => {

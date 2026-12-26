@@ -3,8 +3,11 @@ import { createPortal } from 'react-dom';
 import { Button } from '@host/renderer/ui';
 import { referenceAt, type VariableDetail } from './variableDetails';
 
-const CARD_WIDTH = 320;
+const MAX_CARD_WIDTH = 320;
+/** Kept free at the right edge of the window. */
 const MARGIN = 8;
+/** The card lies over the sections, so it comes only for a pointer that rests on the variable, not for one on its way there. */
+const OPEN_AFTER_MS = 300;
 /** For the way from the text to the card. */
 const CLOSE_AFTER_MS = 200;
 
@@ -49,7 +52,7 @@ function find(input: HTMLInputElement, text: string, clientX: number): ShownVari
 }
 
 /**
- * Says of the `{{variable}}` under the pointer what it stands for, in a card beneath it. Nothing lies over the text, so a
+ * Says of the `{{variable}}` the pointer rests on what it stands for, in a card beneath it. Nothing lies over the text, so a
  * click there places the cursor as in any field.
  */
 export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: VariableCards) {
@@ -82,10 +85,14 @@ export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: V
     if (event.buttons !== 0) return;
     const next = find(event.currentTarget, text, event.clientX);
     if (!next) {
-      if (isShown) closeSoon();
+      closeSoon();
       return;
     }
     stay();
+    if (!isShown) {
+      timer.current = setTimeout(() => setFound(next), OPEN_AFTER_MS);
+      return;
+    }
     if (next.name !== shown?.name || next.left !== shown.left) setFound(next);
   };
 
@@ -111,7 +118,6 @@ export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: V
         </span>
       </span>
     );
-    const left = Math.max(MARGIN, Math.min(shown.left, innerWidth - CARD_WIDTH - MARGIN));
     card = createPortal(
       <>
         <div
@@ -121,8 +127,14 @@ export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: V
           style={{ left: shown.left, width: shown.right - shown.left, top: shown.bottom - 5 }}
         />
         <div
-          className="bg-bg-elevated border-border fixed z-50 flex rounded-md border shadow-md"
-          style={{ left, top: shown.bottom + 2, maxWidth: CARD_WIDTH }}
+          className="bg-bg-elevated border-border fixed z-50 flex w-max rounded-md border shadow-md"
+          style={{
+            left: shown.left,
+            top: shown.bottom + 2,
+            maxWidth: MAX_CARD_WIDTH,
+            // 100% is its own width: near the right edge it moves aside by what it lacks.
+            transform: `translateX(min(0px, calc(100vw - ${shown.left + MARGIN}px - 100%)))`
+          }}
           data-testid="http-variable-card"
           onMouseEnter={stay}
           onMouseLeave={closeSoon}
