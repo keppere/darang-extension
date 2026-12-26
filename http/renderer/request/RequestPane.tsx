@@ -455,7 +455,8 @@ export function RequestPane({ collectionId, requestId }: RequestRef) {
   }
   return (
     <RequestEditor
-      key={`${collectionId}/${requestId}`}
+      // Not by its collection: a request that is moved to another one keeps its section.
+      key={requestId}
       collectionId={collectionId}
       requestId={requestId}
       collection={collection}

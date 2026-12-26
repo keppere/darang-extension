@@ -11,12 +11,13 @@ import { deleteItem, editRequestItem, findRequest } from '@ext/http/shared/colle
 import { placeRequest } from '@ext/http/shared/singleRequests';
 import { findPlacesOfSecrets, type PlaceOfSecret } from '@ext/http/shared/transfer/exportedSecrets';
 import { isScratch } from '../collections/collections.store';
+import { openStored } from '../collections/collectionSync';
 import { REQUEST_TAB } from '../collections/collectionTabs';
 import { changeCollection, readCollection } from '../collections/storedCollections';
 import { useEnvironmentsStore } from '../environments.store';
 import { moveHeldCredentials } from '../request/heldCredentials.store';
 import { readScratch, removeScratch } from '../request/scratch';
-import { dropSends, type RequestRef } from '../request/sends.store';
+import { dropSends, moveSends, type RequestRef } from '../request/sends.store';
 import { ensureDefaultCollection } from './defaultCollection';
 import { isSamePlan, planMove, type MovePlan } from './planMove';
 
@@ -86,15 +87,22 @@ export async function moveRequest(
     { collectionId: from.collectionId, itemId: requestId },
     { collectionId, itemId: requestId }
   );
-  for (const { tabId, payload } of listTabs(REQUEST_TAB)) {
-    if (payload.collectionId !== from.collectionId || payload.requestId !== requestId) continue;
+  const itsTabs = listTabs(REQUEST_TAB).filter(
+    ({ payload }) => payload.collectionId === from.collectionId && payload.requestId === requestId
+  );
+  if (itsTabs.length > 0) {
+    openStored(collectionId);
+    moveSends(from, { collectionId, requestId });
+  } else {
+    dropSends(from.collectionId, new Set([requestId]));
+  }
+  for (const { tabId } of itsTabs) {
     updateTabPayload(tabId, REQUEST_TAB, () => ({ collectionId, requestId }));
   }
   if (isScratch(from.collectionId)) {
     removeScratch(from.collectionId);
     return;
   }
-  dropSends(from.collectionId, new Set([requestId]));
   await changeCollection(from.collectionId, source => deleteItem(source, requestId));
 }
 

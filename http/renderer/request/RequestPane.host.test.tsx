@@ -78,7 +78,7 @@ const environment = {
   unpickedFiles: []
 } as unknown as HttpEnvironmentSummary;
 
-function open(request: Partial<HttpRequestTemplate> = {}): void {
+function open(request: Partial<HttpRequestTemplate> = {}, collectionId = 'c1'): void {
   const collection = {
     type: 'http-collection' as const,
     version: 1 as const,
@@ -93,7 +93,7 @@ function open(request: Partial<HttpRequestTemplate> = {}): void {
     ]
   };
   const content = serializeCollection(collection);
-  showCollection('c1', {
+  showCollection(collectionId, {
     name: 'C',
     collection,
     saved: collection,
@@ -354,6 +354,14 @@ it('marks the scripts part when an import kept some, and shows them there', asyn
   expect(screen.getByRole('img', { name: /scripts from an import/ })).toBeTruthy();
   goTo(/Scripts/);
   expect((await screen.findByTestId('http-imported-scripts')).textContent).toContain('kept()');
+});
+
+it('stays at its section when the request is moved to another collection', () => {
+  open({}, 'c2');
+  const { rerender } = render(<RequestPane collectionId="c1" requestId="r1" />);
+  goTo(/^Headers/);
+  rerender(<RequestPane collectionId="c2" requestId="r1" />);
+  expect(screen.getByTestId('http-section-headers')).toBeTruthy();
 });
 
 describe('the environment', () => {

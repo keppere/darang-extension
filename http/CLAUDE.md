@@ -126,7 +126,8 @@ their tabs.
 - **The user reads "API Client"**, never "HTTP client". "HTTP" stays for the protocol, and in every id, channel, table and file name.
 - **A request in no collection is in the default collection**, a document with `isDefault`, made with the first one. It is hidden as a document, its
   requests are listed instead, and it is not renamed, deleted, exported or linked to a folder. Two devices can each make one: both are kept, and numbered.
-- Moving a request writes it to the target before it leaves the source, under the same id, so that a failure leaves two and never none.
+- Moving a request writes it to the target before it leaves the source, under the same id, so that a failure leaves two and never none. Its tab stays as it
+  is: `openStored` has the target there before the tab changes to it, `moveSends` takes the reply along, and `RequestPane` is keyed by the request alone.
 - **A move never changes in silence what a request is sent with.** `planMove` compares both places: another environment when either is production, another
   sign-in and a variable that stays behind are asked about first. `moveRequest` does only the plan that was agreed to, and takes back what it stored when that
   no longer holds. The move at the start asks nothing, so it leaves a request where anything would change.

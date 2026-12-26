@@ -203,6 +203,16 @@ export function cancelSend(ref: RequestRef): void {
   void bestEffort(httpApi.cancel(running.sendId), 'cancel a request', log);
 }
 
+/** For a request that is put into another collection: its last result goes along, and a send that still runs ends. */
+export function moveSends(from: RequestRef, to: RequestRef): void {
+  const { ended, running } = getSend(keyOf(from));
+  if (ended) {
+    setSend(keyOf(to), { ended });
+    setSend(keyOf(from), { running });
+  }
+  dropSends(from.collectionId, new Set([from.requestId]));
+}
+
 /** Lets go of what the requests of a collection got back: of all of them, or of `requestIds`. */
 export function dropSends(collectionId: string, requestIds?: ReadonlySet<string>): void {
   const { sends } = useSendsStore.getState();

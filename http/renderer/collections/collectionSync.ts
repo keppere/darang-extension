@@ -83,6 +83,12 @@ function follow(collectionId: string, document: CloudDocument): void {
   else load(collectionId, document, entry.replaced);
 }
 
+/** Shows a stored collection at once, for a tab that is about to change to it. */
+export function openStored(collectionId: string): void {
+  const document = getCloudSyncState().documents.find(({ id }) => id === collectionId);
+  if (document && !getOpenCollection(collectionId)) load(collectionId, document, []);
+}
+
 function followMissing(collectionId: string): void {
   if (isCloudDocumentDeletedHere(collectionId)) {
     forgetCollection(collectionId);

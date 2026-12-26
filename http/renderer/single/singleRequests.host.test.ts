@@ -35,14 +35,18 @@ import {
   type NewRequest
 } from '@ext/http/shared/singleRequests';
 import { editRequest } from '@ext/http/shared/collectionEdits';
-import { editCollection, useCollectionsStore } from '../collections/collections.store';
+import {
+  editCollection,
+  getOpenCollection,
+  useCollectionsStore
+} from '../collections/collections.store';
 import { reconcileCollections } from '../collections/collectionSync';
 import { REQUEST_TAB } from '../collections/collectionTabs';
 import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
 import { changeCollection, readCollection } from '../collections/storedCollections';
 import { useEnvironmentsStore } from '../environments.store';
 import { readScratch, storedScratchIds, storeScratch } from '../request/scratch';
-import type { RequestRef } from '../request/sends.store';
+import { lastResult, refuseSend, type RequestRef } from '../request/sends.store';
 import {
   collectionTitle,
   defaultCollectionsOf,
@@ -218,6 +222,28 @@ describe('moving a request to a collection', () => {
     expect(names('c')).toEqual(['Orders']);
     expect(names('made')).toEqual([]);
     expect(tabs()).toEqual([{ collectionId: 'c', requestId: ref.requestId }]);
+  });
+
+  it('takes what its last send brought along to a tab that is there at once', async () => {
+    const ref = await openNewRequest({ name: 'Orders', request: { url: '/orders' } });
+    reconcileCollections();
+    refuseSend(ref, 'what came of it');
+    await moveRequestTo(ref, 'c');
+    const moved = { collectionId: 'c', requestId: ref.requestId };
+    expect(lastResult(moved)).toMatchObject({ message: 'what came of it' });
+    expect(lastResult(ref)).toBeUndefined();
+    // Its tab would otherwise be made anew after a moment without a collection, and forget its section.
+    expect(getOpenCollection('c')).toBeDefined();
+  });
+
+  it('keeps nothing of a send that no tab shows', async () => {
+    const ref = await openNewRequest({ name: 'Orders', request: { url: '/orders' } });
+    reconcileCollections();
+    refuseSend(ref, 'what came of it');
+    await closeRequestTabs();
+    await moveRequestTo(ref, 'c');
+    expect(lastResult(ref)).toBeUndefined();
+    expect(lastResult({ collectionId: 'c', requestId: ref.requestId })).toBeUndefined();
   });
 
   const environment = (id: string, tag = 'development', auth?: object) =>
