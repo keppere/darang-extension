@@ -21,6 +21,13 @@ it.each([
   expect(holdsLiteralValue({ name, value }, new Set(['key']))).toBe(expected);
 });
 
+it.each(['', '   '])('refuses %j under the name of a secret, which would stand for it', value => {
+  expect(valueProblems([field(' key ', value), field('limit', value)], environment)).toEqual([
+    { kind: 'empty-credential', name: 'key', fieldId: ' key ', place: 'environment' }
+  ]);
+  expect(valueProblems([field('key', value, false)], environment)).toEqual([]);
+});
+
 it('names each field that is wrong, and leaves out what is switched off', () => {
   const values = [field('key', 'abc'), field('password', 'hunter2', false), field('limit', '1')];
   expect(valueProblems(values, environment)).toEqual([

@@ -22,6 +22,7 @@ import {
   changeSignIn,
   changeValues,
   copyHeldCredentials,
+  credentialTargets,
   dropHeldCredentials,
   forgottenCredential,
   hasHeldCredentials,
@@ -30,6 +31,9 @@ import {
 } from './heldCredentials.store';
 
 const place = { collectionId: 'c1', itemId: 'r1' };
+/** As a send does it, with nothing changed since the user was asked. */
+const saveHeld = (requestId: string) =>
+  saveHeldCredentials('c1', requestId, 'e1', credentialTargets('c1', requestId, 'e1'));
 const bearer = (token: string): HttpAuth => ({ kind: 'bearer', token });
 
 function open(headers: HttpField[] = [], auth: HttpAuth = bearer('')): void {
@@ -128,10 +132,7 @@ describe('a typed credential', () => {
 
   it('becomes one secret when it is saved twice at once', async () => {
     changeCredential(place, bearer(''), 'sk-live-1');
-    await Promise.all([
-      saveCredential(place, 'sign-in', 'e1'),
-      saveHeldCredentials('c1', 'r1', 'e1')
-    ]);
+    await Promise.all([saveCredential(place, 'sign-in', 'e1'), saveHeld('r1')]);
     expect(httpApi.addSecrets).toHaveBeenCalledOnce();
   });
 });
@@ -152,7 +153,7 @@ describe('headers', () => {
       changeHeaders('c1', 'r1', [header(name, value)]);
       expect(request().headers).toEqual([header(name, '')]);
     }
-    await saveHeldCredentials('c1', 'r1', 'e1');
+    await saveHeld('r1');
     expect(httpApi.addSecrets.mock.lastCall?.[0].secrets).toMatchObject([{ value: 'abcd' }]);
     expect(request().headers[0].value).toMatch(/^\{\{\w+_new\}\}$/);
 
@@ -174,7 +175,7 @@ describe('headers', () => {
       { id: 'h2', name: 'Accept', value: 'text/plain' }
     ]);
     expect(request().headers[0]).toMatchObject({ value: 'from-elsewhere', description: 'Key' });
-    await saveHeldCredentials('c1', 'r1', 'e1');
+    await saveHeld('r1');
     expect(httpApi.addSecrets).not.toHaveBeenCalled();
 
     await saveCredential(place, 'header:h1', 'e1');
@@ -185,12 +186,12 @@ describe('headers', () => {
 it('saves what a request takes from its folder before it is sent, and nothing it does not take', async () => {
   changeCredential({ collectionId: 'c1', itemId: 'f1' }, bearer(''), 'of-the-folder');
   expect(hasHeldCredentials('c1', 'r1')).toBe(false);
-  await saveHeldCredentials('c1', 'r1', 'e1');
+  await saveHeld('r1');
   expect(httpApi.addSecrets).not.toHaveBeenCalled();
 
   changeSignIn(place, { kind: 'inherit' });
   expect(hasHeldCredentials('c1', 'r1')).toBe(true);
-  await saveHeldCredentials('c1', 'r1', 'e1');
+  await saveHeld('r1');
   expect(httpApi.addSecrets).toHaveBeenCalledOnce();
   expect(hasHeldCredentials('c1', 'r1')).toBe(false);
 });
@@ -211,7 +212,7 @@ it('goes with a copy of a request, and so does what was forgotten', async () => 
   editCollection('c1', () => copied);
   copyHeldCredentials('c1', copyIds);
   expect(hasHeldCredentials('c1', 'r2')).toBe(true);
-  await saveHeldCredentials('c1', 'r2', 'e1');
+  await saveHeld('r2');
   expect(httpApi.addSecrets).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       secrets: [
@@ -325,7 +326,7 @@ describe('after a restart', () => {
     open([], auth);
     expect((await restart()).forgottenCredential('c1', 'r1')).toBeUndefined();
     changeCredential(place, auth, 'kept');
-    await saveHeldCredentials('c1', 'r1', 'e1');
+    await saveHeld('r1');
     expect((await restart()).forgottenCredential('c1', 'r1')).toBeUndefined();
   });
 });
@@ -344,7 +345,7 @@ describe('a value of the request itself', () => {
     expect(text()).toContain('"5"');
     expect(hasHeldCredentials('c1', 'r1')).toBe(true);
 
-    await saveHeldCredentials('c1', 'r1', 'e1');
+    await saveHeld('r1');
     const saved = httpApi.addSecrets.mock.calls.map(([change]) => change);
     expect(saved.flatMap(({ secrets }) => secrets.map(({ value }: HttpField) => value))).toEqual([
       'sk-header',
@@ -363,7 +364,7 @@ describe('a value of the request itself', () => {
     changeSignIn(place, { kind: 'inherit' });
     changeCredential({ collectionId: 'c1', itemId: 'f1' }, bearer(''), 'sk-folder');
     changeHeaders('c1', 'r1', [{ id: 'h1', name: 'X-Api-Key', value: 'sk-header' }]);
-    await saveHeldCredentials('c1', 'r1', 'e1');
+    await saveHeld('r1');
     const where = httpApi.addSecrets.mock.calls.map(([change]) => [
       change.environmentId,
       change.secrets[0].value

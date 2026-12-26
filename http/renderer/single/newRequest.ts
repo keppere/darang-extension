@@ -1,3 +1,4 @@
+import { listTabs } from '@host/renderer/tabs';
 import { hostDialogs } from '@host/renderer/uiState';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpVariable } from '@ext/http/shared/collection.types';
@@ -11,7 +12,7 @@ import {
 } from '@ext/http/shared/singleRequests';
 import { flushCollection } from '../collections/collectionAutosave';
 import { getOpenCollection } from '../collections/collections.store';
-import { openRequestTab, type RequestTabPayload } from '../collections/collectionTabs';
+import { openRequestTab, REQUEST_TAB, type RequestTabPayload } from '../collections/collectionTabs';
 import { selectItem } from '../collections/collectionViews.store';
 import { changeCollection } from '../collections/storedCollections';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
@@ -67,5 +68,14 @@ export async function dropIfNeverFilled({
   if (isFilledIn(item) || hasHeldCredentials(collectionId, requestId)) return;
   // Once no tab shows the collection it is let go of, with what waits behind a save that is still running.
   await flushCollection(collectionId);
-  await changeCollection(collectionId, now => deleteItem(now, requestId));
+  await changeCollection(collectionId, now => {
+    // It can have been opened again and written into while that was saved.
+    const latest = findRequest(now, requestId);
+    const isLeft =
+      latest !== undefined &&
+      !isFilledIn(latest) &&
+      !hasHeldCredentials(collectionId, requestId) &&
+      !listTabs(REQUEST_TAB).some(({ payload }) => payload.requestId === requestId);
+    return isLeft ? deleteItem(now, requestId) : now;
+  });
 }

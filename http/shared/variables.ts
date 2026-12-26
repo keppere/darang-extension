@@ -43,6 +43,8 @@ export type FillProblem = (
   | { kind: 'invalid-redirect-address' }
   /** A value of the request itself that is a credential, and no reference to a secret. */
   | { kind: 'literal-credential'; name: string }
+  /** One under the name of a secret, which it would replace with nothing. */
+  | { kind: 'empty-credential'; name: string }
 ) & {
   /** The header, parameter or form field it is in. */
   fieldId?: string;

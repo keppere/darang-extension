@@ -10,7 +10,7 @@ import {
   parseCollection,
   serializeCollection
 } from '@ext/http/shared/collectionDocument';
-import { flushCollection } from './collectionAutosave';
+import { enqueueWrite, flushCollection } from './collectionAutosave';
 import { editCollection, getOpenCollection } from './collections.store';
 
 function readStored(collectionId: string) {
@@ -29,16 +29,10 @@ function readStored(collectionId: string) {
 export const readCollection = (collectionId: string): HttpCollection | undefined =>
   getOpenCollection(collectionId)?.collection ?? readStored(collectionId)?.collection;
 
-/** Edits a collection whether a tab shows it or not. Resolves once it is stored. */
-export async function changeCollection(
+async function changeStored(
   collectionId: string,
   edit: (collection: HttpCollection) => HttpCollection
 ): Promise<void> {
-  if (getOpenCollection(collectionId)) {
-    editCollection(collectionId, edit);
-    await flushCollection(collectionId);
-    return;
-  }
   const stored = readStored(collectionId);
   if (!stored) throw new Error('The collection it was meant for cannot be read.');
   const changed = edit(stored.collection);
@@ -49,4 +43,23 @@ export async function changeCollection(
     baseContent: stored.text
   });
   upsertCloudDocument(document);
+}
+
+/** Edits a collection whether a tab shows it or not. Resolves once it is stored. */
+export async function changeCollection(
+  collectionId: string,
+  edit: (collection: HttpCollection) => HttpCollection
+): Promise<void> {
+  while (!getOpenCollection(collectionId)) {
+    let isStored = false;
+    await enqueueWrite(collectionId, async () => {
+      // A tab can have opened it while another write was running.
+      if (getOpenCollection(collectionId)) return;
+      await changeStored(collectionId, edit);
+      isStored = true;
+    });
+    if (isStored) return;
+  }
+  editCollection(collectionId, edit);
+  await flushCollection(collectionId);
 }

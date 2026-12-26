@@ -5,7 +5,7 @@ import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpAskingDatabase, HttpLiveChange } from '@ext/http/shared/live.types';
 import type { HttpAsk, HttpSendOutcome } from '@ext/http/shared/send.types';
-import { confirmSend, ensureListed } from './confirmChange';
+import { confirmSend, ensureListed, environmentStates } from './confirmChange';
 import type { Sending } from './sendingOf';
 import { ensureScriptsAllowed } from './scripts/allowScripts';
 import { useEnvironmentsStore } from '../environments.store';
@@ -123,8 +123,13 @@ export async function startSend(
   let sending = request;
   try {
     await ensureListed(request);
+    const statesNow = () => environmentStates([request.environmentId, request.chosen?.outerId]);
+    const states = statesNow();
     if (!(await confirmSend(request))) return;
     if (!isWanted() || !(await ensureScriptsAllowed([request], 'send')) || !isWanted()) return;
+    if (statesNow() !== states) {
+      throw new Error('Its environment was changed while it was being sent. Send it again.');
+    }
     if (complete) sending = await complete();
     if (!isWanted()) return;
   } catch (err) {

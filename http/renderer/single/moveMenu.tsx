@@ -13,7 +13,10 @@ import { moveRequestTo, moveRequestToNew } from './moveRequest';
 export function moveToCollectionItem(ref: RequestRef): MenuItem {
   const collections = getScopedCloudDocuments()
     .filter(
-      document => document.type === COLLECTION_TYPE && readDefaultCollection(document) === undefined
+      document =>
+        document.type === COLLECTION_TYPE &&
+        document.id !== ref.collectionId &&
+        readDefaultCollection(document) === undefined
     )
     .sort((a, b) => a.name.localeCompare(b.name));
   return {

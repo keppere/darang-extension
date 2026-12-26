@@ -184,6 +184,16 @@ describe('closing a collection', () => {
     expect(dropTabs).toHaveBeenCalledWith(['tab-own']);
   });
 
+  it('stays open when a tab was opened while it was saved', async () => {
+    hostTabs.mockReturnValue([own]);
+    flushCollection.mockImplementationOnce(() => {
+      hostTabs.mockReturnValue([own, requestTab('r1')]);
+      return Promise.resolve();
+    });
+    await closeCollection(ID);
+    expect(dropTabs).not.toHaveBeenCalled();
+  });
+
   it('stays open when the user keeps a tab, or when it cannot be saved', async () => {
     hostTabs.mockReturnValue([own, requestTab('r1')]);
     closeTabs.mockImplementation(() => undefined);

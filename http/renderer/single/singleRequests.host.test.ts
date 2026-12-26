@@ -34,20 +34,24 @@ import {
   placeRequest,
   type NewRequest
 } from '@ext/http/shared/singleRequests';
-import { useCollectionsStore } from '../collections/collections.store';
+import { editRequest } from '@ext/http/shared/collectionEdits';
+import { editCollection, useCollectionsStore } from '../collections/collections.store';
 import { reconcileCollections } from '../collections/collectionSync';
 import { REQUEST_TAB } from '../collections/collectionTabs';
 import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
-import { readCollection } from '../collections/storedCollections';
+import { changeCollection, readCollection } from '../collections/storedCollections';
 import { useEnvironmentsStore } from '../environments.store';
-import { storedScratchIds, storeScratch } from '../request/scratch';
+import { readScratch, storedScratchIds, storeScratch } from '../request/scratch';
+import type { RequestRef } from '../request/sends.store';
 import {
   collectionTitle,
   defaultCollectionsOf,
   ensureDefaultCollection,
   isDefaultCollection
 } from './defaultCollection';
-import { moveRequest, moveRequestTo } from './moveRequest';
+import { moveToCollectionItem } from './moveMenu';
+import { moveRequest, moveRequestTo, moveRequestToNew } from './moveRequest';
+import { planMove } from './planMove';
 import { deleteOldRequest, moveOldRequests } from './moveOldRequests';
 import { dropIfNeverFilled, openNewRequest } from './newRequest';
 
@@ -77,7 +81,12 @@ const stored = (id: string): HttpCollection => {
   if (!parsed.ok) throw new Error(parsed.reason);
   return parsed.collection;
 };
+const listing = (...environments: unknown[]) => {
+  listEnvironments.mockResolvedValue(environments);
+  useEnvironmentsStore.setState({ environments: environments as never });
+};
 const names = (id: string) => stored(id).items.map(({ name }) => name);
+const closeRequestTabs = () => closeTabs(listTabs(REQUEST_TAB).map(({ tabId }) => tabId));
 const tabs = () => listTabs(REQUEST_TAB).map(({ payload }) => payload);
 
 /** A request as it used to be kept on the device. */
@@ -99,7 +108,7 @@ function keep(
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  await closeTabs(listTabs(REQUEST_TAB).map(({ tabId }) => tabId));
+  await closeRequestTabs();
   localStorage.clear();
   for (const id of ['c', 'd', 'made']) chooseEnvironment(id, undefined);
   resetDocuments();
@@ -158,9 +167,36 @@ describe('a new request', () => {
     const empty = await openNewRequest();
     const filled = await openNewRequest({ request: { url: '/x' } });
     reconcileCollections();
+    await closeRequestTabs();
     await dropIfNeverFilled(empty);
     await dropIfNeverFilled(filled);
     expect(names('made')).toEqual(['New request 2']);
+  });
+
+  it.each<[string, (ref: RequestRef) => void]>([
+    [
+      'filled in',
+      ({ collectionId, requestId }) =>
+        editCollection(collectionId, now =>
+          editRequest(now, requestId, request => ({ ...request, url: '/typed' }))
+        )
+    ],
+    ['opened', ref => openTab(REQUEST_TAB, ref)]
+  ])('stays when it is %s again while an earlier change is saved', async (_what, change) => {
+    const ref = await openNewRequest();
+    reconcileCollections();
+    editCollection(ref.collectionId, now => ({
+      ...now,
+      variables: [{ id: 'v', name: 'a', value: '1' }]
+    }));
+    await closeRequestTabs();
+    sync.updateDocument.mockImplementationOnce((id: string, _name: unknown, content: string) => {
+      change(ref);
+      return documentOf(id, content);
+    });
+    await dropIfNeverFilled(ref);
+    expect(sync.updateDocument).toHaveBeenCalled();
+    expect(readCollection(ref.collectionId)?.items).toHaveLength(1);
   });
 
   it('is never dropped from a collection of the user', async () => {
@@ -189,9 +225,7 @@ describe('moving a request to a collection', () => {
   const question = () => dialogs.confirm.mock.calls.map(([{ message }]) => message).join();
 
   it('asks when that takes it to production or away from it, and leaves it there on a no', async () => {
-    useEnvironmentsStore.setState({
-      environments: [environment('Dev'), environment('Live', 'production')]
-    });
+    listing(environment('Dev'), environment('Live', 'production'));
     const ref = await openNewRequest({ name: 'Orders' });
     chooseEnvironment('made', 'Dev');
     chooseEnvironment('c', 'Live');
@@ -205,7 +239,7 @@ describe('moving a request to a collection', () => {
   });
 
   it('gives its environment to the request alone when the collection has none chosen', async () => {
-    useEnvironmentsStore.setState({ environments: [environment('Live', 'production')] });
+    listing(environment('Live', 'production'));
     const ref = await openNewRequest({ name: 'Orders' });
     chooseEnvironment('made', 'Live');
     await moveRequestTo(ref, 'c');
@@ -243,6 +277,97 @@ describe('moving a request to a collection', () => {
     expect(names('c')).toEqual([]);
   });
 
+  it('does nothing with the collection it is in, which the menu does not offer', async () => {
+    const item = newRequestItem('r', { name: 'Orders' });
+    setStoredDocuments([documentOf('c', placeRequest(emptyCollection(), item))]);
+    const ref = { collectionId: 'c', requestId: 'r' };
+    await moveRequestTo(ref, 'c');
+    expect(names('c')).toEqual(['Orders']);
+    const labels = moveToCollectionItem(ref).children?.map(
+      entry => 'label' in entry && entry.label
+    );
+    expect(labels).not.toContain('c');
+  });
+
+  it('reads the environments first, and moves nothing when they cannot be read', async () => {
+    const ref = await openNewRequest({ name: 'Orders' });
+    chooseEnvironment('made', 'Dev');
+    chooseEnvironment('c', 'Live');
+    useEnvironmentsStore.setState({ environments: [], hasLoaded: false });
+    listEnvironments.mockRejectedValueOnce(new Error('locked'));
+    await moveRequestTo(ref, 'c');
+    expect(dialogs.alert).toHaveBeenCalledOnce();
+    expect(names('c')).toEqual([]);
+
+    listEnvironments.mockResolvedValue([environment('Dev'), environment('Live', 'production')]);
+    dialogs.confirm.mockResolvedValueOnce(false);
+    await moveRequestTo(ref, 'c');
+    expect(question()).toContain('Live, a production');
+    expect(names('c')).toEqual([]);
+  });
+
+  it('asks about an environment that is not on this device, which could be production', async () => {
+    listing(environment('Dev'));
+    const ref = await openNewRequest({ name: 'Orders' });
+    chooseEnvironment('made', 'Dev');
+    chooseEnvironment('c', 'gone');
+    dialogs.confirm.mockResolvedValueOnce(false);
+    await moveRequestTo(ref, 'c');
+    expect(question()).toContain('not on this device');
+  });
+
+  it('stops when what was agreed to is no longer what happens', async () => {
+    listing(environment('Dev'), environment('Staging'), environment('Live', 'production'));
+    const item = newRequestItem('r', { name: 'Orders' });
+    const auth = { kind: 'bearer', token: '{{token}}' } as const;
+    setStoredDocuments([
+      documentOf('c', emptyCollection()),
+      documentOf('d', placeRequest({ ...emptyDefaultCollection(), auth }, item))
+    ]);
+    chooseEnvironment('d', 'Dev');
+    for (const other of ['Staging', 'Live']) {
+      chooseEnvironment('c', undefined);
+      dialogs.confirm.mockImplementationOnce(() => {
+        chooseEnvironment('c', other);
+        return Promise.resolve(true);
+      });
+      await moveRequestTo({ collectionId: 'd', requestId: 'r' }, 'c');
+      expect(names('c')).toEqual([]);
+      expect(names('d')).toEqual(['Orders']);
+    }
+    expect(dialogs.alert).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes back what it stored when that changes while it is stored', async () => {
+    listing(environment('Dev'), environment('Live', 'production'));
+    const ref = await openNewRequest({ name: 'Orders' });
+    chooseEnvironment('made', 'Dev');
+    chooseEnvironment('c', 'Dev');
+    sync.updateDocument.mockImplementationOnce((id: string, _name: unknown, content: string) => {
+      chooseEnvironment('c', 'Live');
+      return documentOf(id, content);
+    });
+    await moveRequestTo(ref, 'c');
+    expect(dialogs.alert).toHaveBeenCalledOnce();
+    expect(names('c')).toEqual([]);
+    expect(names('made')).toEqual(['Orders']);
+  });
+
+  it('makes no new collection for a request that then stays where it is', async () => {
+    const id = keep('r1', { request: { auth: { kind: 'bearer', token: 'abc' } } });
+    dialogs.prompt.mockResolvedValue('Shop');
+    await moveRequestToNew({ collectionId: id, requestId: 'r1' });
+    expect(dialogs.alert).toHaveBeenCalledOnce();
+
+    keep('r2', { name: 'Two' }, { variables: [{ id: 'v', name: 'apiToken', value: 'abc' }] });
+    dialogs.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const second = { collectionId: 'scratch:r2', requestId: 'r2' };
+    await moveRequestToNew(second);
+    expect(sync.createDocument).not.toHaveBeenCalled();
+    await moveRequestToNew(second);
+    expect(names('made')).toEqual(['Two']);
+  });
+
   it('leaves it where it was when the collection cannot be stored', async () => {
     const ref = await openNewRequest({ name: 'Orders' });
     sync.updateDocument.mockRejectedValueOnce(new Error('disk full'));
@@ -251,6 +376,22 @@ describe('moving a request to a collection', () => {
     expect(names('made')).toEqual(['Orders']);
     expect(tabs()).toEqual([ref]);
   });
+});
+
+it('stores two edits of a collection that no tab shows one after the other', async () => {
+  setStoredDocuments([documentOf('c', emptyCollection())]);
+  const add = (id: string) =>
+    changeCollection('c', now => placeRequest(now, newRequestItem(id, { name: id })));
+  const bases: string[] = [];
+  sync.updateDocument.mockImplementation(
+    async (id: string, _name: unknown, content: string, _type: unknown, base: string) => {
+      bases.push(base);
+      await Promise.resolve();
+      return documentOf(id, content);
+    }
+  );
+  await Promise.all([add('one'), add('two')]);
+  expect(names('c')).toEqual(['one', 'two']);
 });
 
 describe('the requests that were kept on the device', () => {
@@ -350,20 +491,39 @@ describe('the requests that were kept on the device', () => {
         return documentOf(target, content);
       }
     );
-    await moveRequest({ collectionId: id, requestId: 'r1' }, 'c');
+    const from = { collectionId: id, requestId: 'r1' };
+    const plan = planMove(from, 'c');
+    if (!plan) throw new Error('nothing to move');
+    await moveRequest(from, 'c', plan);
     expect(stored('c').items).toMatchObject([{ request: { url: '/ab' } }]);
   });
 
   it('wait for the user when the default collection would send them in production', async () => {
-    useEnvironmentsStore.setState({
-      environments: [{ id: 'p', name: 'Live', environment: 'production' }] as never
-    });
+    listing({ id: 'p', name: 'Live', environment: 'production' });
     setStoredDocuments([documentOf('d', emptyDefaultCollection())]);
     chooseEnvironment('d', 'p');
     keep('r1', { name: 'Orders', request: { url: '/orders' } });
     await moveOldRequests();
     expect(storedScratchIds()).toEqual(['scratch:r1']);
     expect(names('d')).toEqual([]);
+  });
+
+  it('wait as well for another environment that is not production, and keep their variables', async () => {
+    listing({ id: 's', name: 'Staging', baseUrl: 'https://s.test', variables: [], secrets: [] });
+    setStoredDocuments([documentOf('d', emptyDefaultCollection())]);
+    chooseEnvironment('d', 's');
+    const variables = [{ id: 'v', name: 'baseUrl', value: 'https://old.test' }];
+    const id = keep('r1', { name: 'Orders', request: { url: '/orders' } }, { variables });
+    await moveOldRequests();
+    expect(names('d')).toEqual([]);
+    expect(readScratch(id)?.variables).toEqual(variables);
+  });
+
+  it('wait when their environment is gone, since their variables would then win over its own', async () => {
+    const variables = [{ id: 'v', name: 'host', value: 'old.test' }];
+    keep('r1', { name: 'Orders' }, { variables, environmentId: 'gone' });
+    await moveOldRequests();
+    expect(storedScratchIds()).toEqual(['scratch:r1']);
   });
 
   it('can be deleted', async () => {

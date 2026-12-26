@@ -57,6 +57,22 @@ describe('valuesWithVariables', () => {
     ]);
   });
 
+  it('takes along what something that is off only seems to replace', () => {
+    const off = { enabled: false };
+    const item = {
+      environment: { values: [{ ...field('page', '2'), ...off }] },
+      captures: [{ kind: 'header' as const, id: 'c', variable: 'id', name: 'X', ...off }]
+    };
+    const environment = { baseUrl: ' ', variables: [{ name: 'host', ...off }], secrets: [] };
+    const all = [...variables, field('baseUrl')];
+    expect(valuesWithVariables(item, all, environment)).toEqual([
+      ...item.environment.values,
+      ...all
+    ]);
+    const captures = [{ ...item.captures[0], variable: ' id ', enabled: true }];
+    expect(valuesWithVariables({ captures }, [field('id')], undefined)).toEqual([]);
+  });
+
   it('takes all of them along without an environment', () => {
     expect(valuesWithVariables({}, variables, undefined)).toEqual(variables);
   });

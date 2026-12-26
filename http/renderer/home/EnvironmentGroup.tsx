@@ -1,21 +1,27 @@
 import { Plus } from 'lucide-react';
 import { Button, LogoLoader } from '@host/renderer/ui';
 import { newConnectionOfKind } from '@host/renderer/uiState';
+import type { HomeGroupProps } from '@host/renderer/documentKinds';
 import { useInSelectedWorkspace } from '@host/renderer/workspaceScope';
 import { environmentMatches } from '../environmentItems';
 import { useEnvironmentsStore } from '../environments.store';
 import { EnvironmentTile } from './EnvironmentTile';
 
 /** The environments of the workspace, beneath its collections and requests. */
-export function EnvironmentGroup({ search }: { search: string }) {
+export function EnvironmentGroup({ search, isAlone }: HomeGroupProps) {
   const environments = useEnvironmentsStore(s => s.environments);
   const hasLoaded = useEnvironmentsStore(s => s.hasLoaded);
   const isInWorkspace = useInSelectedWorkspace();
   const listed = environments.filter(
     environment => isInWorkspace(environment.projects) && environmentMatches(environment, search)
   );
-  // While searching, an empty group says nothing the documents above it have not said.
-  if (search !== '' && listed.length === 0) return null;
+  if (search !== '' && listed.length === 0) {
+    return isAlone ? (
+      <div className="text-text-muted flex justify-center py-12 text-[13px] italic">
+        Nothing matches the search.
+      </div>
+    ) : null;
+  }
   return (
     <section aria-label="Environments" className="flex flex-col gap-2">
       <h2 className="text-text-secondary m-0 text-xs font-semibold">Environments</h2>

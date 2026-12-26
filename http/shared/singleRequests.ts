@@ -69,19 +69,24 @@ export function valuesWithVariables(
   sentIn:
     | {
         baseUrl: string;
-        variables: readonly { name: string }[];
+        variables: readonly Pick<HttpVariable, 'name' | 'enabled'>[];
         secrets: readonly { name: string }[];
       }
     | undefined
 ): HttpField[] {
   const own = environment?.values ?? [];
   const taken = new Set(
-    [...own, ...(sentIn?.variables ?? []), ...(sentIn?.secrets ?? [])].map(({ name }) =>
-      name.trim()
-    )
+    [
+      ...[...own, ...(sentIn?.variables ?? [])].filter(({ enabled }) => enabled !== false),
+      ...(sentIn?.secrets ?? [])
+    ].map(({ name }) => name.trim())
   );
-  for (const capture of captures) if (capture.kind !== 'unsupported') taken.add(capture.variable);
-  if (sentIn?.baseUrl) taken.add('baseUrl');
+  for (const capture of captures) {
+    if (capture.kind !== 'unsupported' && capture.enabled !== false) {
+      taken.add(capture.variable.trim());
+    }
+  }
+  if (sentIn?.baseUrl.trim()) taken.add('baseUrl');
   return [...own, ...variables.filter(({ name }) => !taken.has(name.trim()))];
 }
 

@@ -128,9 +128,16 @@ their tabs.
   requests are listed instead, and it is not renamed, deleted, exported or linked to a folder. Two devices can each make one: both are kept, and numbered.
 - Moving a request writes it to the target before it leaves the source, under the same id, so that a failure leaves two and never none.
 - **A move never changes in silence what a request is sent with.** `planMove` compares both places: another environment when either is production, another
-  sign-in and a variable that stays behind are asked about first. The move at the start asks nothing, so it leaves such a request where it is.
+  sign-in and a variable that stays behind are asked about first. `moveRequest` does only the plan that was agreed to, and takes back what it stored when that
+  no longer holds. The move at the start asks nothing, so it leaves a request where anything would change.
+- **What was agreed to is what is sent.** While a question is open, sync can change anything. `sendRequest` and `prepareRun` compare the request, its
+  environment and whether that is production with what they asked about: before a typed credential is saved, and again after it. The only difference
+  allowed is the reference that saving wrote (`writtenReferences.ts`), and a credential goes only where `credentialTargets` said before the question.
+- An empty value under the name of a secret is a problem, not "nothing": it would replace the secret.
+- Every write of a collection goes through `enqueueWrite`, with a tab or without one (`changeCollection`), so that no two start from the same text.
 - `renderer/icons.tsx` has the three logos: `ApiClientIcon` for the whole and for a section's header, `CollectionIcon` for one collection, `EnvironmentIcon`
-  with the `stage` where it stands for one environment. Their colours are tokens, and stay as they are where the text around them changes.
+  with the `stage` where it stands for one environment. Their colours are `--logo-request`, `--logo-reply` and the stages' tokens, and
+  stay as they are where the text around them changes. Under 20 px they are drawn with less detail.
 - A request that is on this device only is removed from there after the default collection was saved with it.
 - A tab that belongs to a collection gives `collectionSectionKey` as its `sectionKey` and is found by `tabCollectionId`, or closing the section
   leaves it behind. In `CollectionSidebarRows` every tab has a row: its own, or the tree row of its request while that is in sight.

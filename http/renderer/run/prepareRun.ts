@@ -1,6 +1,6 @@
 import { hostDialogs } from '@host/renderer/uiState';
 import { errorMessage } from '@shared/utils/errors';
-import type { HttpCollection } from '@ext/http/shared/collection.types';
+import type { HttpCollection, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { findItem } from '@ext/http/shared/collectionEdits';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import {
@@ -14,13 +14,20 @@ import { signInOf } from '@ext/http/shared/signIn';
 import { getOpenCollection } from '../collections/collections.store';
 import { getCollectionView } from '../collections/collectionViews.store';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
-import { isProduction } from '../request/confirmChange';
+import { environmentStates, isProduction } from '../request/confirmChange';
 import {
+  credentialTargets,
   forgottenCredential,
   hasHeldCredentials,
-  saveHeldCredentials
+  saveHeldCredentials,
+  writtenFor,
+  type CredentialTargets
 } from '../request/heldCredentials.store';
-import { hasSameValues } from '../request/sendRequest';
+import {
+  NOTHING_WRITTEN,
+  withReferences,
+  type WrittenReferences
+} from '../request/writtenReferences';
 import { getReplyLimit } from '../request/replyLimit.store';
 import { ensureScriptsAllowed } from '../request/scripts/allowScripts';
 import type { RunTabPayload } from './runTabs';
@@ -75,8 +82,10 @@ const chosenRequests = (
 async function saveTypedCredentials(
   collectionId: string,
   requestIds: readonly string[],
-  outerId: string | undefined
-): Promise<void> {
+  outerId: string | undefined,
+  /** Where each goes, by the request: what the user was asked about. */
+  agreed: ReadonlyMap<string, CredentialTargets>
+): Promise<(requestId: string) => WrittenReferences> {
   for (const id of requestIds) {
     const forgotten = forgottenCredential(collectionId, id);
     if (forgotten === undefined) continue;
@@ -85,9 +94,18 @@ async function saveTypedCredentials(
     throw new Error(`${name || 'Untitled'}: ${forgotten}`);
   }
   const held = requestIds.filter(id => hasHeldCredentials(collectionId, id));
-  if (held.length === 0) return;
+  // A folder's sign-in is saved with the first request that needs it.
+  const written = new Map<string, WrittenReferences>();
   try {
-    for (const id of held) await saveHeldCredentials(collectionId, id, outerId);
+    for (const id of held) {
+      const saved = await saveHeldCredentials(
+        collectionId,
+        id,
+        outerId,
+        agreed.get(id) ?? new Map()
+      );
+      for (const [place, references] of saved) written.set(place, references);
+    }
   } catch (err) {
     throw new Error(`A credential could not be saved in the environment: ${errorMessage(err)}`, {
       cause: err
@@ -96,11 +114,14 @@ async function saveTypedCredentials(
   if (held.some(id => hasHeldCredentials(collectionId, id))) {
     throw new Error(CHANGED);
   }
+  return id => writtenFor(collectionId, id, written);
 }
 
 /** A request with the environment it is sent with. */
 interface ChosenRequest extends PlannedRequest {
   chosen: ItemEnvironment;
+  /** With the sign-in it goes with. */
+  request: HttpRequestTemplate;
 }
 
 /** One line for each environment of a run, and how many of its requests go there. */
@@ -192,19 +213,22 @@ async function confirmQueryRows(rowCount: number, methods: readonly string[]): P
   });
 }
 
-/** What was agreed to. A value that was empty may have become the reference to the secret that was just saved. */
-function isAsAgreed(agreed: ChosenRequest, now: ChosenRequest | undefined): boolean {
-  if (!now) return false;
-  const { item, chosen } = agreed;
-  const scripts = now.item.scripts;
-  return (
-    now.item.id === item.id &&
-    now.item.request.method === item.request.method &&
-    scripts?.before?.text === item.scripts?.before?.text &&
-    scripts?.after?.text === item.scripts?.after?.text &&
-    now.chosen.environmentId === chosen.environmentId &&
-    hasSameValues(chosen.values, now.chosen.values)
-  );
+/** Whether what was agreed to is what would run, with the references to the secrets that were just saved. */
+function isAsAgreed(
+  agreed: ChosenRequest,
+  now: ChosenRequest | undefined,
+  written: WrittenReferences
+): boolean {
+  const parts = ({ item, chosen, request }: ChosenRequest, references: WrittenReferences) =>
+    JSON.stringify([
+      item.id,
+      chosen.environmentId,
+      withReferences({ request, values: chosen.values }, references),
+      item.checks,
+      item.captures,
+      item.scripts
+    ]);
+  return now !== undefined && parts(agreed, written) === parts(now, NOTHING_WRITTEN);
 }
 
 /** What the whole run is said to use: the environment that all of it has in common, or else the collection's. */
@@ -234,10 +258,31 @@ export async function prepareRun(
   const choose = (collection: HttpCollection): ChosenRequest[] =>
     chosenRequests(collection, folderId, excludedIds).map(planned => ({
       ...planned,
-      chosen: resolveItemEnvironment(collection, planned.item.id, outerId)
+      chosen: resolveItemEnvironment(collection, planned.item.id, outerId),
+      request: { ...planned.item.request, auth: signInOf(collection, planned.item.id) }
     }));
+  const { variables } = collectionNow();
   const agreed = choose(collectionNow());
+  const targets = new Map(
+    agreed.map(({ item }) => [item.id, credentialTargets(collectionId, item.id, outerId)])
+  );
   await ensureAllListed(agreed, outerId);
+  const statesNow = () =>
+    environmentStates([outerId, ...agreed.map(({ chosen }) => chosen.environmentId)]);
+  const states = statesNow();
+  /** Rejects when anything of it was changed, here or by another device, since the user was asked. */
+  const stillAgreed = (writtenIn: (requestId: string) => WrittenReferences): ChosenRequest[] => {
+    const collection = collectionNow();
+    const now = choose(collection);
+    const isSame =
+      now.length === agreed.length &&
+      agreed.every((request, index) =>
+        isAsAgreed(request, now[index], writtenIn(request.item.id))
+      ) &&
+      JSON.stringify(collection.variables) === JSON.stringify(variables);
+    if (!isSame || statesNow() !== states) throw new Error(CHANGED);
+    return now;
+  };
   const iterations = data?.rowCount ?? options.iterations;
   const answer = await confirmEnvironments(agreed, outerId, iterations, options);
   if (answer === 'no') return undefined;
@@ -247,21 +292,16 @@ export async function prepareRun(
   }
   const scripted = agreed.map(({ item: { name, scripts } }) => ({ name, scripts }));
   if (!(await ensureScriptsAllowed(scripted, 'run'))) return undefined;
-  await saveTypedCredentials(
+  stillAgreed(() => NOTHING_WRITTEN);
+  const writtenIn = await saveTypedCredentials(
     collectionId,
     agreed.map(({ item }) => item.id),
-    outerId
+    outerId,
+    targets
   );
 
+  const now = stillAgreed(writtenIn);
   const collection = collectionNow();
-  // What was agreed to is what runs, whatever another device changed while the question was open.
-  const now = choose(collection);
-  if (
-    now.length !== agreed.length ||
-    !agreed.every((request, index) => isAsAgreed(request, now[index]))
-  ) {
-    throw new Error(CHANGED);
-  }
   const { environments } = useEnvironmentsStore.getState();
   const nameOf = (id: string): string => findEnvironment(environments, id)?.name ?? '';
   const environmentId = environmentOfRun(now, outerId);
@@ -273,11 +313,11 @@ export async function prepareRun(
     environmentId,
     environmentName: environmentId === undefined ? undefined : nameOf(environmentId),
     collectionVariables: collection.variables,
-    requests: now.map(({ item, path, chosen }) => ({
+    requests: now.map(({ item, path, chosen, request }) => ({
       id: item.id,
       name: item.name,
       path,
-      request: { ...item.request, auth: signInOf(collection, item.id) },
+      request,
       checks: item.checks,
       captures: item.captures,
       scripts: item.scripts,

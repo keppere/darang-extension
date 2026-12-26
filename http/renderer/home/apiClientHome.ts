@@ -11,6 +11,7 @@ import { singleRequests } from './singleRequestEntries';
 export const apiClientHome: DocumentKindHome = {
   label: 'API Client',
   icon: ({ width = 13 } = {}) => createElement(ApiClientIcon, { size: Number(width) }),
+  fileIconSize: 26,
   content: singleRequests,
   newItems: () => [
     {

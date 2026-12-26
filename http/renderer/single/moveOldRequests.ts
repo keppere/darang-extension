@@ -5,8 +5,7 @@ import { errorMessage } from '@shared/utils/errors';
 import type { HttpRequestItem } from '@ext/http/shared/collection.types';
 import { isFilledIn } from '@ext/http/shared/singleRequests';
 import { REQUEST_TAB } from '../collections/collectionTabs';
-import { findEnvironment, useEnvironmentsStore } from '../environments.store';
-import { getCollectionView } from '../collections/collectionViews.store';
+import { useEnvironmentsStore } from '../environments.store';
 import { readScratch, removeScratch, storedScratchIds } from '../request/scratch';
 import { ensureDefaultCollection } from './defaultCollection';
 import { moveRequest, secretsInScratch } from './moveRequest';
@@ -21,13 +20,6 @@ export const scratchRequest = (collectionId: string): HttpRequestItem | undefine
 const isInTab = (collectionId: string): boolean =>
   listTabs(REQUEST_TAB).some(({ payload }) => payload.collectionId === collectionId);
 
-/** Which variables come along depends on what the environment defines, so that one has to be known. */
-function isEnvironmentKnown(collectionId: string, item: HttpRequestItem): boolean {
-  const id = item.environment?.environmentId ?? getCollectionView(collectionId).environmentId;
-  const { environments, hasLoaded } = useEnvironmentsStore.getState();
-  return id === undefined || hasLoaded || findEnvironment(environments, id) !== undefined;
-}
-
 async function moveOne(collectionId: string): Promise<void> {
   const item = scratchRequest(collectionId);
   // What cannot be read stays as it is: a later version may have written it.
@@ -36,11 +28,13 @@ async function moveOne(collectionId: string): Promise<void> {
     removeScratch(collectionId);
     return;
   }
-  if (secretsInScratch(collectionId).length > 0 || !isEnvironmentKnown(collectionId, item)) return;
+  if (secretsInScratch(collectionId).length > 0) return;
   const from = { collectionId, requestId: item.id };
   const target = await ensureDefaultCollection();
-  // The user has not asked for this move, so one that would change what is sent waits for them.
-  if (planMove(from, target)?.changes.length === 0) await moveRequest(from, target);
+  const plan = planMove(from, target);
+  // The user has not asked for this move, so one that would change anything about what is sent waits for them.
+  if (!plan || plan.changes.length > 0 || plan.willBeSentIn !== plan.sentIn) return;
+  await moveRequest(from, target, plan);
 }
 
 async function moveAll(): Promise<void> {

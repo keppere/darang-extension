@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { findRequest } from '@ext/http/shared/collectionEdits';
+import { valueField } from '@ext/http/shared/credentialFields';
 import type { ItemEnvironment } from '@ext/http/shared/itemEnvironment';
 import type { HttpCapturedValue, HttpPreview } from '@ext/http/shared/send.types';
 import { signInOf } from '@ext/http/shared/signIn';
@@ -10,7 +11,11 @@ import { bestEffort } from '@shared/utils/async';
 import { useIsMissing } from '../collections/itemEnvironments';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
-import { useHasTypedSignIn } from './heldCredentials.store';
+import {
+  useHasTypedSignIn,
+  useHeldCredentials,
+  type HeldCredentials
+} from './heldCredentials.store';
 import type { RequestRef } from './sends.store';
 
 const log = rootLog.child('http-preview');
@@ -62,16 +67,31 @@ export function usePreview(
     };
     // A changed environment and a newly captured value can change every answer.
   }, [collection, requestId, environmentId, environment, isMissing, values, captured, key]);
+  const held = useHeldCredentials({ collectionId, itemId: requestId });
   const hasTypedSignIn = useHasTypedSignIn(collectionId, requestId);
   if (preview?.key !== key || isMissing) return undefined;
-  return hasTypedSignIn ? withoutTyped(preview.preview) : preview.preview;
+  return withoutTyped(preview.preview, hasTypedSignIn, held);
 }
 
 /** Main is not told what was typed and is no secret yet, and misses it. It becomes one before the request is sent. */
-function withoutTyped(preview: HttpPreview): HttpPreview | undefined {
+function withoutTyped(
+  preview: HttpPreview,
+  hasTypedSignIn: boolean,
+  held: HeldCredentials
+): HttpPreview | undefined {
   if (preview.ok) return preview;
   const problems = preview.problems.filter(
-    problem => problem.kind !== 'sign-in-incomplete' || !TYPED_FIELDS.has(problem.missing)
+    problem =>
+      !(
+        hasTypedSignIn &&
+        problem.kind === 'sign-in-incomplete' &&
+        TYPED_FIELDS.has(problem.missing)
+      ) &&
+      !(
+        problem.kind === 'empty-credential' &&
+        problem.fieldId !== undefined &&
+        held[valueField(problem.fieldId)] !== undefined
+      )
   );
   return problems.length > 0 ? { ...preview, problems } : undefined;
 }

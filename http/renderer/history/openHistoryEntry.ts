@@ -51,7 +51,7 @@ function usableEnvironment({ environmentId }: HttpHistoryEntry): string | undefi
 /** Why an entry would not go where its row says it went, if it were sent now. */
 function environmentGap(
   { environmentId, requestId }: HttpHistoryEntry,
-  collectionId?: string
+  collectionId: string
 ): string | undefined {
   const { environments } = useEnvironmentsStore.getState();
   const sentIn =
@@ -62,7 +62,6 @@ function environmentGap(
   if (sentIn?.problem) {
     return `Its environment “${sentIn.name}” cannot be used now. Choose another one before you send it.`;
   }
-  if (collectionId === undefined) return undefined;
   const chosenId = currentItemEnvironment(collectionId, requestId).environmentId;
   const chosen = chosenId === undefined ? undefined : findEnvironment(environments, chosenId);
   if (chosen?.id === sentIn?.id) return undefined;
@@ -121,7 +120,8 @@ async function open(id: string, shouldSend: boolean): Promise<void> {
     {
       name: name || undefined,
       request: template,
-      environmentId: usableEnvironment(entry),
+      // One that is gone stays named: without it, the one chosen around the copy would take its place.
+      environmentId: entry.environmentId,
       values: entry.values
     },
     variables.filter(variable => !isCredential(variable))
@@ -135,9 +135,7 @@ async function open(id: string, shouldSend: boolean): Promise<void> {
         ({ name: variable }) =>
           `The variable “${variable}” of its collection holds a password or key, and was not copied.`
       ),
-    shouldSend &&
-      (environmentGap(entry, collection && collectionId) ??
-        environmentGap({ ...entry, requestId: ref.requestId }, ref.collectionId))
+    environmentGap({ ...entry, requestId: ref.requestId }, ref.collectionId)
   ]);
   if (shouldSend && !isStopped) await sendRequest(ref);
 }

@@ -33,5 +33,7 @@ export async function closeCollection(collectionId: string): Promise<void> {
     });
     return;
   }
+  // Edits made meanwhile are saved with the others, but a tab can have been opened.
+  if (tabIds(false).length > 0) return;
   dropTabs(tabIds(true));
 }

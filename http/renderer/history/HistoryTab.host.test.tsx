@@ -103,7 +103,9 @@ const loaded = {
   collection: addRequest(emptyCollection(), { id: 'r1', name: 'List users' })
 } as OpenCollection;
 const setEnvironments = (...environments: object[]) =>
-  useEnvironmentsStore.setState({ environments: environments as never });
+  useEnvironmentsStore.setState({
+    environments: environments.map(environment => ({ baseUrl: '', ...environment })) as never
+  });
 const message = () => (dialogs.alert.mock.calls[0]?.[0] as { message: string }).message;
 
 async function show(shown: HttpHistoryEntry): Promise<void> {
@@ -225,14 +227,14 @@ it('sends an unchanged request only in the environment of its row', async () => 
   await waitFor(() => expect(sendRequest).toHaveBeenCalledOnce());
 });
 
-it('opens a changed request in the environment of its row, and sends it only if that is the chosen one', async () => {
+it('opens a changed request in the environment of its row and sends it there, whatever is chosen around it', async () => {
   setEnvironments({ id: 'e1', name: 'Staging' }, { id: 'e2', name: 'Live' });
   chooseEnvironment('c1', 'e2');
   await show(entry({ environmentId: 'e1', template: { ...template, method: 'DELETE' } }));
   press('Send List users again');
-  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  await waitFor(() => expect(sendRequest).toHaveBeenCalledOnce());
   expect(openedCopy().item.environment?.environmentId).toBe('e1');
-  expect(sendRequest).not.toHaveBeenCalled();
+  expect(dialogs.alert).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -245,7 +247,8 @@ it.each([
   press('Send List users again');
   await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
   expect(message()).toContain(words);
-  expect(openedCopy().item.environment?.environmentId).toBeUndefined();
+  // Not left out: the one chosen around the copy would then take its place.
+  expect(openedCopy().item.environment?.environmentId).toBe('e1');
   expect(sendRequest).not.toHaveBeenCalled();
 });
 

@@ -1,6 +1,6 @@
 import type { HttpField } from './collection.types';
 import { holdsKnownToken, isCredentialName } from './transfer/credentialNames';
-import { hasLiteralText, type FillProblem } from './variables';
+import { hasLiteralText, parseTemplate, type FillProblem } from './variables';
 
 /**
  * Whether a value of one request holds a credential as plain text, which would sync with the collection: under the name
@@ -17,18 +17,24 @@ export const secretNamesOf = (
   environment: { secrets: readonly { name: string }[] } | undefined
 ): Set<string> => new Set(environment?.secrets.map(({ name }) => name.trim()));
 
+type ValueProblem = FillProblem & { place: 'environment' };
+
 /** Main asks this for every send: a collection that syncs can hold anything. */
 export const valueProblems = (
   values: readonly HttpField[] = [],
   environment: { secrets: readonly { name: string }[] } | undefined
-): (FillProblem & { place: 'environment' })[] => {
+): ValueProblem[] => {
   const secretNames = secretNamesOf(environment);
-  return values
-    .filter(value => value.enabled !== false && holdsLiteralValue(value, secretNames))
-    .map(({ id, name }) => ({
-      kind: 'literal-credential',
-      name: name.trim(),
-      fieldId: id,
-      place: 'environment'
-    }));
+  return values.flatMap((value): ValueProblem[] => {
+    if (value.enabled === false) return [];
+    const name = value.name.trim();
+    const place = 'environment';
+    if (holdsLiteralValue(value, secretNames)) {
+      return [{ kind: 'literal-credential', name, fieldId: value.id, place }];
+    }
+    const isReference = parseTemplate(value.value).some(({ kind }) => kind === 'variable');
+    return secretNames.has(name) && !isReference
+      ? [{ kind: 'empty-credential', name, fieldId: value.id, place }]
+      : [];
+  });
 };

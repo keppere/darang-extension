@@ -56,10 +56,10 @@ import { apiClientHome } from './apiClientHome';
 const documentOf = (id: string, content: string) =>
   ({ id, name: id, type: 'http-collection', content, updatedAt: '1' }) as CloudDocument;
 const Group = apiClientHome.Group!;
-const show = (search = '') =>
+const show = (search = '', isAlone = false) =>
   render(
     <StrictMode>
-      <Group search={search} />
+      <Group search={search} isAlone={isAlone} />
     </StrictMode>
   );
 const tiles = () => screen.queryAllByTestId('http-home-environment');
@@ -119,7 +119,7 @@ it('draws a request with its method, a long one shortened with the whole in its 
   const item = newRequestItem('m', { name: 'M', request: { method: 'PROPPATCH' } });
   storeScratch('scratch:2', serializeCollection(placeRequest(emptyCollection(), item)));
   render(apiClientHome.content([]).entries[0].icon);
-  expect(screen.getByTitle('PROPPATCH').textContent).toBe('PROPPA…');
+  expect(screen.getByTitle('PROPPATCH').textContent).toBe('PROPP…');
 });
 
 it('shows the environments of the workspace with their badges, and opens their dialog', () => {
@@ -146,4 +146,21 @@ it('offers to make the first one', () => {
   show();
   fireEvent.click(screen.getByRole('button', { name: 'New environment' }));
   expect(host.newConnectionOfKind).toHaveBeenCalledWith('http');
+});
+
+it('says that nothing matches a search only when nothing in the whole place does', () => {
+  show('zzz', true);
+  expect(screen.getByText('Nothing matches the search.')).toBeDefined();
+  cleanup();
+  show('zzz');
+  show('live', true);
+  expect(screen.queryByText('Nothing matches the search.')).toBeNull();
+  expect(tiles()).toHaveLength(1);
+});
+
+it('shortens a method that does not fit into the sheet, and says it whole in the tooltip', () => {
+  const item = newRequestItem('r', { name: 'CORS', request: { method: 'OPTIONS' } });
+  const text = serializeCollection(placeRequest(emptyDefaultCollection(), item));
+  render(<>{apiClientHome.content([documentOf('single', text)]).entries[0].icon}</>);
+  expect(screen.getByTitle('OPTIONS').textContent).toBe('OPTS');
 });

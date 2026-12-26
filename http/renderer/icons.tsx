@@ -5,15 +5,19 @@ export interface IconProps {
   size?: number;
 }
 
-const BLUE = 'var(--accent-blue)';
-const TEAL = 'var(--accent-teal)';
+const BLUE = 'var(--logo-request)';
+const TEAL = 'var(--logo-reply)';
+/** Below this, the details of a logo run together. */
+const DETAIL_FROM_PX = 20;
+
 const WHITE = 'var(--color-text-on-danger)';
 
 /** The extension's own mark, which `icon.svg` has too. */
 export function ApiClientIcon({ size = 16 }: IconProps) {
+  const isSmall = size < DETAIL_FROM_PX;
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" className="shrink-0" aria-hidden="true">
-      <g fill="none" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+      <g fill="none" strokeWidth={isSmall ? 4 : 5} strokeLinecap="round" strokeLinejoin="round">
         <path
           stroke={BLUE}
           d="M15 6h-1a5 5 0 0 0-5 5v8a5 5 0 0 1-5 5 5 5 0 0 1 5 5v8a5 5 0 0 0 5 5h1"
@@ -24,8 +28,16 @@ export function ApiClientIcon({ size = 16 }: IconProps) {
         />
       </g>
       <g strokeWidth="3" strokeLinejoin="round">
-        <polygon points="18,13 30,18 18,23" fill={BLUE} stroke={BLUE} />
-        <polygon points="30,25 18,30 30,35" fill={TEAL} stroke={TEAL} />
+        <polygon
+          points={isSmall ? '18,11 30,16 18,21' : '18,13 30,18 18,23'}
+          fill={BLUE}
+          stroke={BLUE}
+        />
+        <polygon
+          points={isSmall ? '30,27 18,32 30,37' : '30,25 18,30 30,35'}
+          fill={TEAL}
+          stroke={TEAL}
+        />
       </g>
     </svg>
   );
@@ -40,10 +52,12 @@ export function CollectionIcon({ size = 16 }: IconProps) {
         fill={BLUE}
         d="M4 21a5 5 0 0 1 5-5h9.2a5 5 0 0 1 3.6 1.5l1.6 1.7a5 5 0 0 0 3.6 1.5H39a5 5 0 0 1 5 5V38a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"
       />
-      <g fill={WHITE} stroke={WHITE} strokeWidth="2" strokeLinejoin="round">
-        <polygon points="18.5,24.5 29.5,28 18.5,31.5" />
-        <polygon points="29.5,32.5 18.5,36 29.5,39.5" opacity=".75" />
-      </g>
+      {size >= DETAIL_FROM_PX && (
+        <g fill={WHITE} stroke={WHITE} strokeWidth="2" strokeLinejoin="round">
+          <polygon points="18.5,24.5 29.5,28 18.5,31.5" />
+          <polygon points="29.5,32.5 18.5,36 29.5,39.5" opacity=".75" />
+        </g>
+      )}
     </svg>
   );
 }

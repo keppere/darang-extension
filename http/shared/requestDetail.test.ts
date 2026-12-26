@@ -51,9 +51,19 @@ it('cuts a long body and says so, and shows nothing when the cut goes through a 
   expect(long.text).toHaveLength(MAX_DETAIL_CHARS);
   expect(long.note).toMatch(/Only its beginning/);
   const start = `{"a":"${'x'.repeat(MAX_DETAIL_CHARS - 40)}","password":"`;
-  const cut = bodyOf({ kind: 'json', text: `${start}${'s3cret'.repeat(20)}"}` });
+  const cut = bodyOf({ kind: 'json', text: `${start}${'s3cret'.repeat(400)}"}` });
   expect(cut.text).toBeUndefined();
   expect(cut.note).toMatch(/Not shown/);
+});
+
+it.each([
+  ['text' as const, `ghp_${'a1B2'.repeat(9)}`],
+  ['json' as const, `sk_live_${'a1B2'.repeat(9)}`]
+])('shows nothing of a token that the cut of a %s body goes through', (kind, token) => {
+  const text = `${'x'.repeat(MAX_DETAIL_CHARS - 8)} ${token} and more`;
+  const shown = bodyOf({ kind, text });
+  expect(shown.text).toHaveLength(MAX_DETAIL_CHARS);
+  expect(shown.text).not.toContain(token.slice(0, 4));
 });
 
 it('names a file without its folder, and a check, a capture and a script without their content', () => {

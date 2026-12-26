@@ -35,6 +35,7 @@ import { editCollection, getOpenCollection } from '../collections/collections.st
 import { currentItemEnvironment } from '../collections/itemEnvironments';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
+import type { WrittenReferences } from './writtenReferences';
 import {
   onHeldFieldsChange,
   readHeldFields,
@@ -412,10 +413,15 @@ function secretsToSave(place: CredentialPlace, which: Which): Unsaved[] {
   );
 }
 
-async function save(place: CredentialPlace, environmentId: string, which: Which) {
+async function save(
+  place: CredentialPlace,
+  environmentId: string,
+  which: Which
+): Promise<WrittenReferences> {
+  const written = new Map<CredentialField, string>();
   const collection = getOpenCollection(place.collectionId)?.collection;
   const unsaved = secretsToSave(place, which);
-  if (!collection || unsaved.length === 0) return;
+  if (!collection || unsaved.length === 0) return written;
   const names = await httpApi.addSecrets({
     environmentId,
     secrets: unsaved.flatMap(({ secrets }) => secrets),
@@ -431,18 +437,19 @@ async function save(place: CredentialPlace, environmentId: string, which: Which)
     const own = names.slice(position, (position += secrets.length));
     // Typed over while it was being saved: that text is not this secret.
     if (currentText(place, field) !== text) continue;
-    editCollection(place.collectionId, current =>
-      writeTemplate(current, place, field, template(own))
-    );
+    const reference = template(own);
+    editCollection(place.collectionId, current => writeTemplate(current, place, field, reference));
+    written.set(field, reference);
     setHeld(place, { ...getHeld(place), [field]: undefined });
   }
   await useEnvironmentsStore.getState().load();
+  return written;
 }
 
 /** One at a time, so that Enter in a field followed by Send does not make two secrets of one credential. */
-let saving: Promise<void> = Promise.resolve();
+let saving: Promise<unknown> = Promise.resolve();
 
-function inTurn(work: () => Promise<void>): Promise<void> {
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
   const result = saving.then(work);
   saving = result.catch(() => undefined);
   return result;
@@ -453,7 +460,10 @@ export const saveCredential = (
   place: CredentialPlace,
   field: CredentialField,
   environmentId: string
-): Promise<void> => inTurn(() => save(place, environmentId, field));
+): Promise<void> =>
+  inTurn(async () => {
+    await save(place, environmentId, field);
+  });
 
 /** Where a request has its credentials from: itself, and what is above it as far as its sign-in is not said yet. */
 function placesOf(collectionId: string, requestId: string): CredentialPlace[] {
@@ -538,22 +548,61 @@ export function forgottenCredential(collectionId: string, requestId: string): st
 export const NO_ENVIRONMENT_FOR_CREDENTIAL =
   'Choose an environment first. The password, token or key you typed is saved in it before the request is sent.';
 
+/** The environment that a credential held back for a request goes to, by the place that holds it. */
+export type CredentialTargets = ReadonlyMap<string, string | undefined>;
+
+type WrittenByPlace = ReadonlyMap<string, WrittenReferences>;
+
+/** What was written that a request is sent with: into itself, or where it takes its sign-in from. */
+export const writtenFor = (
+  collectionId: string,
+  requestId: string,
+  written: WrittenByPlace
+): WrittenReferences =>
+  new Map(
+    placesOf(collectionId, requestId).flatMap(place => [...(written.get(keyOf(place)) ?? [])])
+  );
+
+/** To be read before the user is asked anything, and handed to `saveHeldCredentials`. */
+export function credentialTargets(
+  collectionId: string,
+  requestId: string,
+  outerId: string | undefined
+): CredentialTargets {
+  const collection = getOpenCollection(collectionId)?.collection;
+  if (!collection) return new Map();
+  return new Map(
+    placesOf(collectionId, requestId)
+      .filter(place => secretsToSave(place, 'held').length > 0)
+      .map(place => [
+        keyOf(place),
+        resolveItemEnvironment(collection, place.itemId, outerId).environmentId
+      ])
+  );
+}
+
 /**
- * Saves what a request is about to need, each in the environment of the item that holds it. What the collection was
- * saved with elsewhere is left as it is.
+ * Saves what a request is about to need, each in the environment of the item that holds it, as long as that is still the
+ * one of `agreed`. What the collection was saved with elsewhere is left as it is. Resolves to what was written, by place.
  */
 export function saveHeldCredentials(
   collectionId: string,
   requestId: string,
-  outerId: string | undefined
-): Promise<void> {
+  outerId: string | undefined,
+  agreed: CredentialTargets
+): Promise<WrittenByPlace> {
   return inTurn(async () => {
+    const writtenByPlace = new Map<string, WrittenReferences>();
     for (const place of placesOf(collectionId, requestId)) {
       const collection = getOpenCollection(collectionId)?.collection;
       if (!collection || secretsToSave(place, 'held').length === 0) continue;
       const { environmentId } = resolveItemEnvironment(collection, place.itemId, outerId);
+      if (!agreed.has(keyOf(place)) || agreed.get(keyOf(place)) !== environmentId) {
+        throw new Error('The request or its environment was changed meanwhile. Send it again.');
+      }
       if (environmentId === undefined) throw new Error(NO_ENVIRONMENT_FOR_CREDENTIAL);
-      await save(place, environmentId, 'held');
+      writtenByPlace.set(keyOf(place), await save(place, environmentId, 'held'));
     }
+    return writtenByPlace;
   });
 }

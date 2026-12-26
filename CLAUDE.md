@@ -50,7 +50,8 @@ register one close guard with `ctx.tabs.guardClose`. Tests activate an extension
 - A document kind whose tab kind has a `sectionKey` has a section per document, and is no longer a tool with one section for all.
 - `DocumentKindUi.home` is what Home shows of a kind beside its documents and folders: the name of the place, documents that are no
   files of their own with their parts listed instead (`content`, called while drawing: read a document once and keep it), items for
-  "New", and a `Group` beneath. Its `icon` is the place's, and the extension's own in the Extensions list; documents keep the kind's.
+  "New", and a `Group` beneath. Its `icon` is the place's, and the extension's own in the Extensions list; documents keep the kind's
+  (at `fileIconSize`). In a search where nothing else matches, the `Group` gets `isAlone` and says itself that nothing matches.
 
 ## Connection kinds
 

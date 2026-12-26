@@ -48,7 +48,8 @@ function clearTimers(collectionId: string): void {
   maxWaitTimers.delete(collectionId);
 }
 
-function enqueueWrite(collectionId: string, work: () => Promise<void>): Promise<void> {
+/** One write of a collection at a time, whether a tab shows it or not. */
+export function enqueueWrite(collectionId: string, work: () => Promise<void>): Promise<void> {
   const previous = writeQueues.get(collectionId);
   // A failed write was reported by its own caller; the next one still runs.
   const run = previous ? previous.then(work, work) : work();

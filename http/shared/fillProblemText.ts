@@ -79,6 +79,8 @@ export function fillProblemText(problem: FillProblem): string {
       return `Leave "${problem.name}" out of the sign-in address: Darang sets what the provider is asked for.`;
     case 'literal-credential':
       return `The value of ${reference(problem.name)} for this request would be saved as plain text. Make it a reference to a secret, such as {{otherSecret}}.`;
+    case 'empty-credential':
+      return `This request has an empty value of its own for ${reference(problem.name)}, which is a secret of the environment. Enter a reference to a secret, or remove the value to use the environment's.`;
     case 'invalid-redirect-address':
       return 'The redirect address must be on this device and name a port, such as http://127.0.0.1:8080/callback.';
     default:

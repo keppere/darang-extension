@@ -17,20 +17,23 @@ import { deleteOldRequest, scratchRequest } from '../single/moveOldRequests';
 
 const ICON_PX = 13;
 
-/** What the sheet of paper that Home draws for a file is wide enough for. */
-const MAX_BADGE_CHARS = 7;
+/** What the sheet of paper that Home draws for a file is wide enough for, with air on both sides. */
+const MAX_BADGE_CHARS = 6;
+const SHORT_METHODS: Readonly<Record<string, string>> = { OPTIONS: 'OPTS' };
+
+const badgeText = (method: string): string =>
+  SHORT_METHODS[method] ??
+  (method.length > MAX_BADGE_CHARS ? `${method.slice(0, MAX_BADGE_CHARS - 1)}…` : method);
 
 const iconOf = ({ request }: HttpRequestItem) => {
   const method = methodLabelOf(request);
-  const label =
-    method.length > MAX_BADGE_CHARS ? `${method.slice(0, MAX_BADGE_CHARS - 1)}…` : method;
   return (
     <span className="flex flex-col items-center gap-1" title={method}>
       <ArrowRight size={14} className={methodColor(method)} aria-hidden="true" />
       <span
         className={`rounded-sm px-0.5 py-0.5 font-mono text-[8px] leading-none font-bold ${methodBadgeColors(method)}`}
       >
-        {label}
+        {badgeText(method)}
       </span>
     </span>
   );

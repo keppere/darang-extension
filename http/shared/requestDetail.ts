@@ -6,6 +6,8 @@ import { maskKnownTokens } from './transfer/credentialNames';
 
 /** More of a body is for the request's own tab. */
 export const MAX_DETAIL_CHARS = 20_000;
+/** What is read past that, so that a credential the cut goes through is known for one. */
+const CHARS_PAST_CUT = 1000;
 
 export interface DetailRow {
   id: string;
@@ -40,8 +42,13 @@ const fileName = (path: string): string => path.split(/[\\/]/).at(-1) || 'No fil
 function bodyPart(body: HttpBody): DetailPart {
   const label = 'Body';
   const isCut = 'text' in body && body.text.length > MAX_DETAIL_CHARS;
-  // Cut before it is masked: a credential that the cut goes through is then found by its name, and nothing is shown.
-  const start = isCut ? { ...body, text: body.text.slice(0, MAX_DETAIL_CHARS) } : body;
+  const start = isCut
+    ? {
+        ...body,
+        // A token is found by how it begins, and only whole. One longer than what is read is masked first.
+        text: maskKnownTokens(body.text).slice(0, MAX_DETAIL_CHARS + CHARS_PAST_CUT)
+      }
+    : body;
   const shown = historyTemplate({ method: '', url: '', params: [], headers: [], body: start })
     .template.body;
   if (!shown) return { label, note: LEFT_OUT };
@@ -50,7 +57,7 @@ function bodyPart(body: HttpBody): DetailPart {
     case 'text':
       return {
         label,
-        text: maskKnownTokens(shown.text),
+        text: maskKnownTokens(shown.text).slice(0, isCut ? MAX_DETAIL_CHARS : undefined),
         ...(isCut
           ? { note: 'Only its beginning is shown here. Open the request for all of it.' }
           : {})

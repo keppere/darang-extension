@@ -61,6 +61,12 @@ interface HomeDocumentContent {
     /** Listed at the top level, outside the folders. */
     readonly entries: readonly HomeDocumentEntry[];
 }
+interface HomeGroupProps {
+    /** Lower-cased and trimmed. */
+    search: string;
+    /** Nothing else matches the search: the group says so when nothing of its own does either. */
+    isAlone: boolean;
+}
 /** What Home shows of a kind beside its documents and folders. */
 interface DocumentKindHome {
     /** The name of the place, in place of the kind's plural. */
@@ -71,10 +77,10 @@ interface DocumentKindHome {
     content(documents: readonly CloudDocument[]): HomeDocumentContent;
     /** What else can be made here, after the kind's own document. */
     newItems(): MenuItem[];
-    /** Drawn beneath the documents. A search is lower-cased and trimmed. */
-    readonly Group?: ComponentType<{
-        search: string;
-    }>;
+    /** Of its files' icon, which is 20 px otherwise. */
+    readonly fileIconSize?: number;
+    /** Drawn beneath the documents. */
+    readonly Group?: ComponentType<HomeGroupProps>;
 }
 interface DocumentKindUi<K extends ExtensionTabKind = ExtensionTabKind> extends Registration {
     readonly id: DocumentKind;
@@ -145,4 +151,4 @@ declare function subscribeDocumentKindSaveFailed(listener: () => void): () => vo
 declare function subscribeDocumentKindDirty(listener: () => void): () => void;
 
 export { documentKindUiRegistry, getDocumentKindUi, getDocumentKindUiByTabKind, getExtensionTabDocId, getExtensionTabFilePath, listDocumentKindUi, registerDocumentKindUi, subscribeDocumentKindDirty, subscribeDocumentKindSaveFailed };
-export type { AnyDocumentKindUi, DocumentFileMenuAction, DocumentFileMenuHost, DocumentKindHome, DocumentKindIconProps, DocumentKindUi, DocumentMenuAction, DocumentRefreshResult, DocumentRunnableItem, HomeDocumentContent, HomeDocumentEntry };
+export type { AnyDocumentKindUi, DocumentFileMenuAction, DocumentFileMenuHost, DocumentKindHome, DocumentKindIconProps, DocumentKindUi, DocumentMenuAction, DocumentRefreshResult, DocumentRunnableItem, HomeDocumentContent, HomeDocumentEntry, HomeGroupProps };

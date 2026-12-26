@@ -22,6 +22,12 @@ const listed = (environmentId: string | undefined): HttpEnvironmentSummary | und
     ? undefined
     : findEnvironment(useEnvironmentsStore.getState().environments, environmentId);
 
+/** Which of the environments are there, and which are production: what an answer of the user was about. */
+export const environmentStates = (ids: Iterable<string | undefined>): string =>
+  JSON.stringify(
+    [...new Set(ids)].map(id => [id, listed(id) !== undefined, isProduction(listed(id))])
+  );
+
 /**
  * Lists the environment of a request that is sent before the window has its list, or rejects when there is none. One
  * that is not the collection's is always read anew: whether it is production must not be an old answer.
