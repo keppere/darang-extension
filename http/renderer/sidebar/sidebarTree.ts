@@ -17,13 +17,19 @@ const idsIn = ({ items }: HttpCollection, id: string): Set<string> =>
     ? new Set([WHOLE_COLLECTION, ...items.map(item => item.id)])
     : subtreeIds(items, id);
 
-/** Whether a folder, or `WHOLE_COLLECTION`, is listed with everything in it. */
+/** Whether a folder, or `WHOLE_COLLECTION`, is listed with everything in it, by itself or with what it is in. */
 export function isAllInSidebar(
   collection: HttpCollection,
   { shownIds, hiddenIds }: SidebarView,
   id: string
 ): boolean {
-  if (!shownIds.includes(id)) return false;
+  const fromOutside =
+    id === WHOLE_COLLECTION ? [] : [...[...ancestorIds(collection, id)].reverse(), id];
+  const isShown = fromOutside.reduce(
+    (isInShown, itemId) => shownIds.includes(itemId) || (isInShown && !hiddenIds.includes(itemId)),
+    shownIds.includes(WHOLE_COLLECTION)
+  );
+  if (!isShown) return false;
   if (hiddenIds.length === 0) return true;
   const inside = idsIn(collection, id);
   return !hiddenIds.some(hiddenId => inside.has(hiddenId));

@@ -202,6 +202,17 @@ describe('the rows of a collection in the sidebar', () => {
     expect(getCollectionView(ID).sidebar).toBeUndefined();
   });
 
+  it('offer to hide a folder that is shown with the whole collection', () => {
+    showInSidebar(ID, WHOLE_COLLECTION);
+    expect(isShown('f')).toBe(true);
+    renderRows([own]);
+    fireEvent.contextMenu(row('Users'));
+    expect(screen.queryByText('Show in Sidebar')).toBeNull();
+    fireEvent.click(screen.getByText('Hide from Sidebar'));
+    expect(names()).toEqual(['Health']);
+    expect(isShown('f')).toBe(false);
+  });
+
   it('open a request on one click', () => {
     showInSidebar(ID, WHOLE_COLLECTION);
     renderRows([own]);
