@@ -22,7 +22,7 @@ import {
 } from '@ext/http/shared/collectionEdits';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import type { HttpLiveChange } from '@ext/http/shared/live.types';
-import { socketUrl, withSocketOfUrl } from '@ext/http/shared/socketRequest';
+import { withSocketOfUrl } from '@ext/http/shared/socketRequest';
 import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
 import { importedScriptsOf } from '@ext/http/shared/transfer/importedScripts';
 import { Tab, Tabs } from '@host/renderer/ui';
@@ -110,33 +110,13 @@ function SectionTabs({ section, onChoose, item, problems }: SectionTabsProps) {
   );
 }
 
-interface PreviewLinesProps {
-  preview: Extract<HttpPreview, { ok: true }>;
-  hasTemplate: boolean;
-  isSocket: boolean;
-}
-
-/** Under the URL: what it becomes, and which captured values the request uses. */
-function PreviewLines({ preview: { url, captured }, hasTemplate, isSocket }: PreviewLinesProps) {
-  const shownUrl = isSocket ? socketUrl(url) : url;
+/** Under the URL: which captured values the request uses. */
+function CapturedLine({ captured }: Pick<Extract<HttpPreview, { ok: true }>, 'captured'>) {
   return (
-    <>
-      {hasTemplate && (
-        <p
-          className="text-text-muted truncate px-1.5 font-mono text-xs"
-          title={shownUrl}
-          data-testid="http-request-preview"
-        >
-          {shownUrl}
-        </p>
-      )}
-      {captured.length > 0 && (
-        <p className="text-text-muted truncate px-1.5 text-xs" data-testid="http-request-captured">
-          Uses values captured from replies:{' '}
-          <span className="font-mono">{captured.map(name => `{{${name}}}`).join(', ')}</span>
-        </p>
-      )}
-    </>
+    <p className="text-text-muted truncate px-1.5 text-xs" data-testid="http-request-captured">
+      Uses values captured from replies:{' '}
+      <span className="font-mono">{captured.map(name => `{{${name}}}`).join(', ')}</span>
+    </p>
   );
 }
 
@@ -404,13 +384,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           onCancel={() => cancelSend(requestRef)}
         />
         <MissingEnvironment chosen={chosenEnvironment} />
-        {preview?.ok && (
-          <PreviewLines
-            preview={preview}
-            hasTemplate={request.url.includes('{{')}
-            isSocket={request.socket !== undefined}
-          />
-        )}
+        {preview?.ok && preview.captured.length > 0 && <CapturedLine captured={preview.captured} />}
       </div>
       <SplitView
         label="Resize the request and its reply"
