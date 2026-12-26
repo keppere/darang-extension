@@ -53,6 +53,49 @@ describe('finding secrets in text we did not build', () => {
     expect(mask('a.b axb', 'a.b')).toBe('•••• axb');
   });
 
+  describe('a long secret, such as a token or a private key', () => {
+    const long = Array.from(
+      { length: 20_000 },
+      (_, i) => 'aZ9+/=% é"\\\n25'[(i * 7 + (i >> 3)) % 14]
+    ).join('');
+
+    it.each([
+      ['raw', long],
+      ['percent-encoded', encodeURIComponent(long)],
+      ['percent-encoded twice', encodeURIComponent(encodeURIComponent(long))],
+      ['in JSON', JSON.stringify(long).slice(1, -1)],
+      ['Base64', Buffer.from(long).toString('base64')]
+    ])('is found %s', (_form, text) => {
+      expect(mask(`<${text}>`, long).replace(/=+>$/, '>')).toBe('<••••>');
+    });
+
+    it.each([0, 1, 2])('is found in the Base64 of a longer text, %i characters in', offset => {
+      const text = Buffer.from(`${'u'.repeat(offset)}${long}:rest`).toString('base64');
+      expect(mask(text, long)).toMatch(/^\w{0,2}••••[\w=]{0,10}$/);
+    });
+
+    it.each(['x', 'B', '5', 'é', '😀', '%'])('is found when it is only %s', character => {
+      const value = character.repeat(1000);
+      expect(mask(`a ${value} b`, value)).toBe('a •••• b');
+      expect(mask(`a ${encodeURIComponent(value)} b`, value)).toBe('a •••• b');
+    });
+
+    it('is found where a percent sign and digits stand at the end of an expression', () => {
+      for (let length = 240; length < 256; length += 1) {
+        const value = `${'k'.repeat(length)}%2525252${'m'.repeat(300)}`;
+        expect(mask(value, value)).toBe('••••');
+        expect(mask(encodeURIComponent(value), value)).toBe('••••');
+      }
+    });
+
+    it('is not found when only its beginning is there, and is found right after that', () => {
+      const value = `${'ab'.repeat(300)}c`;
+      const beginning = 'ab'.repeat(299);
+      expect(mask(beginning, value)).toBe(beginning);
+      expect(mask(`ab${value}`, value)).toBe('ab••••');
+    });
+  });
+
   it('stays fast on text that almost matches', () => {
     const started = performance.now();
     mask('\\'.repeat(20_000), `${'\\'.repeat(30)}x`);
