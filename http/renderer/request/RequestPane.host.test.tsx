@@ -581,6 +581,33 @@ describe('the card of a variable in the URL', () => {
     open({ url: '{{baseUrl}}{{token}}' });
     show();
     hover(50);
+  it('does not come while text is being selected', () => {
+    open({ url: '{{baseUrl}}/x' });
+    show();
+    const field = screen.getByLabelText('URL');
+    move(50);
+    fireEvent.mouseMove(field, { clientX: 60, buttons: 1 });
+    wait(1000);
+    expect(card()).toBeNull();
+    // Pressed without a move, too.
+    move(50);
+    fireEvent.mouseDown(field, { clientX: 50, buttons: 1 });
+    wait(1000);
+    expect(card()).toBeNull();
+    hover(50);
+    expect(card()).not.toBeNull();
+  });
+
+  it('stays inside both edges of the window', () => {
+    open({ url: '{{baseUrl}}/x' });
+    show();
+    hover(50);
+    // Its variable starts at 0: 8 px are kept free on the left, whatever it lacks on the right.
+    expect(card()!.style.transform).toBe(
+      'translateX(max(8px, min(0px, calc(100vw - 8px - 100%))))'
+    );
+  });
+
     move(150);
     expect(card()?.textContent).toBe('A secrettoken · Staging');
   });

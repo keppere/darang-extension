@@ -4,7 +4,7 @@ import { Button } from '@host/renderer/ui';
 import { referenceAt, type VariableDetail } from './variableDetails';
 
 const MAX_CARD_WIDTH = 320;
-/** Kept free at the right edge of the window. */
+/** Kept free at both edges of the window. */
 const MARGIN = 8;
 /** The card lies over the sections, so it comes only for a pointer that rests on the variable, not for one on its way there. */
 const OPEN_AFTER_MS = 300;
@@ -80,9 +80,15 @@ export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: V
     return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [isShown]);
 
+  /** For a pressed button: text is being selected, and one that is shown stays as it is. */
+  const doNotOpen = () => {
+    if (!isShown) stay();
+  };
   const handleMouseMove = (event: MouseEvent<HTMLInputElement>) => {
-    // Text is being selected.
-    if (event.buttons !== 0) return;
+    if (event.buttons !== 0) {
+      doNotOpen();
+      return;
+    }
     const next = find(event.currentTarget, text, event.clientX);
     if (!next) {
       closeSoon();
@@ -132,8 +138,8 @@ export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: V
             left: shown.left,
             top: shown.bottom + 2,
             maxWidth: MAX_CARD_WIDTH,
-            // 100% is its own width: near the right edge it moves aside by what it lacks.
-            transform: `translateX(min(0px, calc(100vw - ${shown.left + MARGIN}px - 100%)))`
+            // 100% is its own width: near the right edge it moves aside by what it lacks, but not over the left one.
+            transform: `translateX(max(${MARGIN - shown.left}px, min(0px, calc(100vw - ${shown.left + MARGIN}px - 100%))))`
           }}
           data-testid="http-variable-card"
           onMouseEnter={stay}
@@ -160,6 +166,11 @@ export function useVariableCard(text: string, { detailOf, placeOf, openerOf }: V
   }
   return {
     card,
-    handlers: { onMouseMove: handleMouseMove, onMouseLeave: closeSoon, onScroll: close }
+    handlers: {
+      onMouseMove: handleMouseMove,
+      onMouseDown: doNotOpen,
+      onMouseLeave: closeSoon,
+      onScroll: close
+    }
   };
 }
