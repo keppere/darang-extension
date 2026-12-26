@@ -364,10 +364,14 @@ it('says nothing about an address while it is typed, but once that stops', async
     }
     await pause();
     expect(problem()).not.toBeNull();
-    expect(screen.getByLabelText('URL').getAttribute('aria-invalid')).toBe('true');
+    const field = screen.getByLabelText('URL');
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(field.getAttribute('aria-errormessage')).toBe(problem()?.id);
+    expect(problem()?.id).toBeTruthy();
     type('URL', 'http://a');
     expect(problem()).toBeNull();
-    expect(screen.getByLabelText('URL').getAttribute('aria-invalid')).toBeNull();
+    expect(field.getAttribute('aria-invalid')).toBeNull();
+    expect(field.getAttribute('aria-errormessage')).toBeNull();
   } finally {
     vi.useRealTimers();
   }
@@ -577,10 +581,6 @@ describe('the card of a variable in the URL', () => {
     expect(card()).toBeNull();
   });
 
-  it('is that of the next variable at once while one is shown', () => {
-    open({ url: '{{baseUrl}}{{token}}' });
-    show();
-    hover(50);
   it('does not come while text is being selected', () => {
     open({ url: '{{baseUrl}}/x' });
     show();
@@ -608,6 +608,10 @@ describe('the card of a variable in the URL', () => {
     );
   });
 
+  it('is that of the next variable at once while one is shown', () => {
+    open({ url: '{{baseUrl}}{{token}}' });
+    show();
+    hover(50);
     move(150);
     expect(card()?.textContent).toBe('A secrettoken · Staging');
   });

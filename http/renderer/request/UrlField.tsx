@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { HttpField, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { isLoginBeingTyped, takeUrlLogin } from '@ext/http/shared/credentialFields';
 import { readShownUrl, shownUrl } from '@ext/http/shared/urlParams';
@@ -36,7 +36,8 @@ export interface UrlFieldProps {
   onUnsavedChange: (unsaved: UnsavedUrl | undefined) => void;
   hintOf: VariableHint;
   variableCards: VariableCards;
-  problem?: string;
+  /** What is wrong with the URL that is shown. */
+  error: string | undefined;
   onSignInTaken: () => void;
   onEnter: (() => void) | undefined;
 }
@@ -53,7 +54,7 @@ export function UrlField({
   onUnsavedChange,
   hintOf,
   variableCards,
-  problem,
+  error,
   onSignInTaken,
   onEnter
 }: UrlFieldProps) {
@@ -61,7 +62,7 @@ export function UrlField({
   const edit = useRef<{ before: readonly HttpField[]; made: readonly HttpField[] }>(undefined);
 
   const text = unsaved?.text ?? shownUrl(request);
-  const error = unsaved ? unsaved.error : problem;
+  const errorId = useId();
   const { card, handlers } = useVariableCard(text, variableCards);
   const field = useRef<HTMLInputElement>(null);
   const isNew = request.url === '';
@@ -105,7 +106,8 @@ export function UrlField({
   };
 
   return (
-    <div className="relative">
+    // The room for the error is there without one: a line that comes and goes would move the sections while one types.
+    <div className="relative pb-4">
       <Input
         {...handlers}
         ref={field}
@@ -114,6 +116,7 @@ export function UrlField({
         data-testid="http-request-url"
         className={`font-mono ${error ? 'border-error focus:border-error' : ''}`}
         aria-invalid={error ? true : undefined}
+        aria-errormessage={error ? errorId : undefined}
         placeholder="{{baseUrl}}/path"
         spellCheck={false}
         autoComplete="off"
@@ -135,9 +138,9 @@ export function UrlField({
         }}
       />
       {error && (
-        // In the room that `RequestBar` leaves beneath: a line of its own would push the sections down while one types.
         <p
-          className="text-error absolute inset-x-0 top-full m-0 truncate text-xs leading-4"
+          id={errorId}
+          className="text-error absolute inset-x-0 bottom-0 m-0 truncate text-xs leading-4"
           title={error}
         >
           {error}
