@@ -1,13 +1,15 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HttpVariable } from '@ext/http/shared/collection.types';
 import { parseEnvironment } from '@ext/http/shared/environment';
 import type { HttpRunRequest, HttpRunStart } from '@ext/http/shared/run/run.types';
 import { CapturedValues } from '../capturedValues';
 import { closeServers, serve, startEngine } from '../engine/testing/engineHarness';
 import { createExchange } from '../exchange';
 import { createRequestRunner } from '../requestRunner';
+import { runner as interpreter } from '../scripts/testing/runScript';
 import { RunDesk } from './runDesk';
 
 /** Runs against a server on this machine: everything between the desk and the socket is real. */
@@ -56,8 +58,8 @@ function deskFor(baseUrl: string, variables: { id: string; name: string; value: 
     openEnvironment: async () => environment,
     runQuery: async () => expect.fail('no query was expected'),
     scripts: {
-      clientOf: () => ({ run: async () => expect.fail('no script was expected') }),
-      isAllowed: () => false
+      clientOf: () => ({ run: async input => interpreter(input) }),
+      isAllowed: () => true
     },
     grantedFiles: { ofRequest: () => [], ofEnvironment: () => [] }
   });
@@ -68,7 +70,7 @@ function deskFor(baseUrl: string, variables: { id: string; name: string; value: 
     onChange: () => undefined,
     log: { error: () => undefined }
   });
-  return { desk, history };
+  return { desk, history, captured, runner, environment };
 }
 
 const request = (
@@ -195,6 +197,147 @@ it('asks before a row that changes the host of the base URL moves a secret there
   await vi.waitFor(() => expect(run?.isRunning).toBe(false));
   expect(run?.read(0).totals).toMatchObject({ passed: 0, failed: 1 });
   expect(seen).toEqual([]);
+});
+
+describe('a request that is to capture a value and does not', () => {
+  const captures: HttpRunRequest['captures'] = [
+    { id: 'c', kind: 'body', path: '$.token', variable: 'session' }
+  ];
+  const login = (more: Partial<HttpRunRequest> = {}) =>
+    request('Log in', '{{baseUrl}}/login/{{user}}', { captures, ...more });
+  const work = (more: Partial<HttpRunRequest> = {}) =>
+    request('Work', '{{baseUrl}}/work?as={{session}}', more);
+
+  /** The users say what becomes of their login. */
+  async function world(variables: HttpVariable[] = []) {
+    const seen: string[] = [];
+    const base = await serve((incoming, response) => {
+      const url = incoming.url ?? '';
+      seen.push(url);
+      if (url.endsWith('/unreached')) {
+        incoming.socket.destroy();
+        return;
+      }
+      response.setHeader('Content-Type', 'application/json');
+      if (url.endsWith('/refused')) response.statusCode = 401;
+      const user =
+        url.endsWith('/once') && seen.length > 1 ? undefined : url.slice('/login/'.length);
+      response.end(
+        JSON.stringify(/^good|^once/.test(user ?? '') ? { token: `session-${user}` } : {})
+      );
+    });
+    const { desk, captured, runner, environment } = deskFor(base, variables);
+    const run = async (requests: HttpRunRequest[], users: string[] | undefined, more = {}) => {
+      seen.length = 0;
+      const runId = await desk.start(
+        { ...start(requests), ...more },
+        users && { columns: ['user'], rows: users.map(user => [user]) }
+      );
+      const running = desk.get(runId);
+      await vi.waitFor(() => expect(running?.isRunning).toBe(false), { timeout: 10_000 });
+      return (running?.read(0).entries ?? []).map(({ failure }) => JSON.stringify(failure) ?? '');
+    };
+    return { run, seen, captured, runner, environment };
+  }
+
+  it.each(['refused', 'empty', 'unreached'])(
+    'leaves the request after it without one, never with that of the row before: %s',
+    async outcome => {
+      const { run, seen, captured } = await world([
+        { id: 'v', name: 'session', value: 'of-the-environment' }
+      ]);
+      const failures = await run([login(), work()], ['good-1', outcome, 'good-3'], {
+        collectionVariables: [{ id: 'w', name: 'session', value: 'of-the-collection' }]
+      });
+      expect(seen).toEqual([
+        '/login/good-1',
+        '/work?as=session-good-1',
+        `/login/${outcome}`,
+        '/login/good-3',
+        '/work?as=session-good-3'
+      ]);
+      expect(failures[3]).toContain('{{session}} has no value.');
+      expect(captured.reveal('e', 'session')).toBe('session-good-3');
+    }
+  );
+
+  it('does so when it was not sent at all', async () => {
+    const { run, seen } = await world();
+    const broken = login({
+      scripts: { before: { text: `if (variables.get('user') !== 'good-1') throw new Error('no')` } }
+    });
+    await run([broken, work()], ['good-1', 'good-2']);
+    expect(seen).toEqual(['/login/good-1', '/work?as=session-good-1']);
+    await run([request('Log in', '{{baseUrl}}/{{gone}}', { captures }), work()], ['good-1']);
+    expect(seen).toEqual([]);
+  });
+
+  it('holds without a file, for each iteration', async () => {
+    const { run, seen } = await world();
+    const once = request('Log in', '{{baseUrl}}/login/once', { captures });
+    await run([once, work()], undefined, { options: start([], 2).options });
+    expect(seen).toEqual(['/login/once', '/work?as=session-once', '/login/once']);
+  });
+
+  it('sends nothing with the value of an earlier run, and offers it no more', async () => {
+    const { run, seen, captured } = await world();
+    await run([login(), work()], ['good-1']);
+    expect(captured.reveal('e', 'session')).toBe('session-good-1');
+    await run([login(), work()], ['refused']);
+    expect(seen).toEqual(['/login/refused']);
+    expect(captured.list('e')).toEqual([]);
+  });
+
+  it('may use what was captured before until then', async () => {
+    const { run, seen, captured } = await world();
+    captured.keep('e', [{ name: 'session', value: 'session-old' }]);
+    const renew = request('Renew', '{{baseUrl}}/renew?of={{session}}', { captures });
+    await run([work(), renew, work()], ['x']);
+    expect(seen).toEqual(['/work?as=session-old', '/renew?of=session-old']);
+  });
+
+  it('is replaced by what a script sets then', async () => {
+    const { run, seen } = await world();
+    const scripts = { after: { text: `variables.set('session', 'from-a-script')` } };
+    await run([login({ scripts }), work()], ['refused']);
+    expect(seen).toEqual(['/login/refused', '/work?as=from-a-script']);
+  });
+
+  it('shows the old value to no script, and none writes it into the report', async () => {
+    const { run, captured } = await world();
+    captured.keep('e', [{ name: 'session', value: 'session-old' }]);
+    const scripts = {
+      after: { text: `check(String(variables.get('session')) + ' ' + request.url, false)` }
+    };
+    const renew = request('Renew', '{{baseUrl}}/renew?of={{session}}', { captures, scripts });
+    const [failure] = await run([renew], ['x']);
+    expect(failure).toContain('undefined');
+    expect(failure).not.toContain('session-old');
+  });
+
+  it('says nothing about another environment', async () => {
+    const { run, seen, captured } = await world();
+    captured.keep('e', [{ name: 'session', value: 'session-old' }]);
+    const elsewhere = { environment: { id: 'e2', name: 'Other' } };
+    await run([login(elsewhere), work(), work(elsewhere)], ['refused']);
+    expect(seen).toEqual(['/login/refused', '/work?as=session-old']);
+  });
+
+  it('leaves the value alone outside a run', async () => {
+    const { runner, seen, captured } = await world();
+    captured.keep('e', [{ name: 'session', value: 'session-old' }]);
+    const send = (url: string) =>
+      runner.send({
+        sendId: url,
+        environmentId: 'e',
+        request: { method: 'GET', url, params: [], headers: [] },
+        captures,
+        collectionVariables: []
+      });
+    await send('{{baseUrl}}/login/refused');
+    await send('{{baseUrl}}/work?as={{session}}');
+    expect(seen).toEqual(['/login/refused', '/work?as=session-old']);
+  });
 });
 
 it.each([

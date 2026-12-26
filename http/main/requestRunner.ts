@@ -35,6 +35,7 @@ import { createVariableScope, type VariableScope } from '../shared/variables';
 import { valueProblems } from '../shared/valueRules';
 import { prepareCaptures, prepareChecks } from '../shared/checks/prepareChecks';
 import type { CapturedValues } from './capturedValues';
+import { captureKeeper, type OutdatedValues } from './run/outdatedValues';
 import { withDatabaseChecks, type RunReadOnlyQuery } from './checks/databaseChecks';
 import { Conversations, type Turn } from './conversations';
 import type { EngineClient } from './engineClient';
@@ -112,6 +113,8 @@ export interface UnattendedSend {
   isRecorded?: boolean;
   /** Keeps the variables its scripts set, as a run does, for the requests after it. */
   keepsVariables?: boolean;
+  /** Of the run it belongs to. */
+  outdated?: OutdatedValues;
 }
 
 /** One request of a run. */
@@ -123,6 +126,8 @@ export interface SendInRun {
   opened: OpenEnvironment | undefined;
   /** The columns of the iteration's row. */
   row: ReadonlyMap<string, string | undefined> | undefined;
+  /** The same for the whole run. */
+  outdated: OutdatedValues;
 }
 
 /** Resolves to a path the user picked in the system's dialog. */
@@ -223,7 +228,7 @@ function scopeOf(
   kept: KeptValues,
   opened: OpenEnvironment | undefined,
   { collectionVariables, values }: Pick<HttpSendRequest, 'collectionVariables' | 'values'>,
-  inRun?: SendInRun,
+  { inRun, outdated }: Pick<RunOptions, 'inRun' | 'outdated'> = {},
   /** Set by scripts of this send, and kept nowhere else. */
   own: ReadonlyMap<string, string | undefined> = new Map()
 ): VariableScope {
@@ -233,6 +238,7 @@ function scopeOf(
     scripted: withValues(own),
     values,
     captured: opened && withValues([...kept.valuesOf(opened.id), ...own]),
+    isOutdated: outdated && (name => outdated.has(opened?.id, name)),
     environment: opened?.environment,
     collection: { variables: collectionVariables }
   });
@@ -318,6 +324,64 @@ async function sendUnattended(
   }
 }
 
+/** A request with its environment and variables, not filled in yet. */
+interface OpenedRequest {
+  opened: OpenEnvironment | undefined;
+  captured: ReadonlyMap<string, string> | undefined;
+  scope: VariableScope;
+  valueProblems: RequestProblem[];
+  request: HttpRequestTemplate;
+}
+
+function previewOf(
+  { opened, captured, scope, request, valueProblems: wrong }: OpenedRequest,
+  requestId: string | undefined,
+  grantedFiles: RequestRunnerDeps['grantedFiles']
+): HttpPreview {
+  if (wrong.length > 0) return { ok: false, problems: wrong };
+  const token = tokenSignInOf(request) && PLACEHOLDER_TOKEN;
+  const prepared = prepareRequest(request, scope, token);
+  const problems = fileProblems(requestId, request.body, opened, grantedFiles);
+  if (!prepared.ok) return { ok: false, problems: [...prepared.problems, ...problems] };
+  if (problems.length > 0) return { ok: false, problems };
+  const {
+    origin: _,
+    secrets,
+    goesToKnownOrigin,
+    ...shown
+  } = shownRequest(prepared.request, opened);
+  return {
+    ok: true,
+    ...shown,
+    secretsToApprove: goesToKnownOrigin ? [] : secrets,
+    captured: capturedAmong(secrets, opened, captured)
+  };
+}
+
+/** Whatever becomes of a request of a run, the names it was to capture and did not are outdated then. */
+const notingCaptures =
+  (
+    send: (
+      given: Omit<HttpSendRequest, 'sendId'>,
+      turn: Turn,
+      options: RunOptions,
+      noteCaptures: ReturnType<typeof captureKeeper> | undefined
+    ) => Promise<FinalOutcome>,
+    captured: RequestRunnerDeps['captured']
+  ): Run =>
+  async (given, turn, options = {}) => {
+    const { inRun, outdated } = options;
+    const environmentId = inRun ? inRun.opened?.id : given.environmentId;
+    const { signal } = turn;
+    const noteCaptures =
+      outdated && captureKeeper(given, environmentId, { outdated, captured, signal });
+    try {
+      return await send(given, turn, options, noteCaptures);
+    } finally {
+      noteCaptures?.();
+    }
+  };
+
 /** Fills requests in and hands them to the engine. What it returns to the window holds no secret. */
 export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
   const sends = new Conversations<FinalOutcome>();
@@ -326,7 +390,11 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     return id ? { id, environment: await deps.openEnvironment(id) } : undefined;
   }
 
-  async function open(sending: Omit<HttpSendRequest, 'sendId'>, inRun?: SendInRun) {
+  async function open(
+    sending: Omit<HttpSendRequest, 'sendId'>,
+    ofRun: Pick<RunOptions, 'inRun' | 'outdated'> = {}
+  ): Promise<OpenedRequest> {
+    const { inRun } = ofRun;
     const { environmentId, request, values } = sending;
     const opened = inRun ? inRun.opened : await openSaved(environmentId);
     const environment = opened?.environment;
@@ -334,13 +402,13 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     return {
       opened,
       captured,
-      scope: scopeOf(deps.captured, opened, sending, inRun),
+      scope: scopeOf(deps.captured, opened, sending, ofRun),
       valueProblems: valueProblems(values, environment),
       request: { ...request, auth: effectiveAuth(request.auth, environment) }
     };
   }
 
-  async function run(
+  async function sendOne(
     given: Omit<HttpSendRequest, 'sendId'>,
     turn: Turn,
     {
@@ -349,8 +417,10 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       approve,
       isRecorded = true,
       keepsVariables = approve === undefined,
-      inRun
-    }: RunOptions = {}
+      inRun,
+      outdated
+    }: RunOptions,
+    noteCaptures: ReturnType<typeof captureKeeper> | undefined
   ): Promise<FinalOutcome> {
     const isSocket = given.request.socket !== undefined;
     if (isSocket && sendId === undefined) {
@@ -361,7 +431,14 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     if (!scriptTextsOf(scripts).every(deps.scripts.isAllowed)) {
       return { kind: 'scripts-not-allowed' };
     }
-    const { opened, request: template, valueProblems: wrong } = await open(sending, inRun);
+    const {
+      opened,
+      request: template,
+      valueProblems: wrong
+    } = await open(sending, {
+      inRun,
+      outdated
+    });
     turn.signal.throwIfAborted();
     // Before a script could see one.
     if (wrong.length > 0) return { kind: 'problems', problems: wrong };
@@ -377,7 +454,8 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         row: inRun?.row,
         moreSecrets,
         keepsVariables,
-        scopeWith: own => scopeOf(deps.captured, opened, sending, inRun, own),
+        scopeWith: own => scopeOf(deps.captured, opened, sending, { inRun, outdated }, own),
+        outdated,
         signal: turn.signal
       },
       {
@@ -462,6 +540,7 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
         turn
       )
       .finally(() => deps.liveSends.close(id));
+    noteCaptures?.(outcome);
     await recordEnd?.(outcome);
     const scripted = await withReply(
       withReports(outcome, sendScripts.reports),
@@ -486,6 +565,8 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     return signIn ? withRefusedSignIn(checkedOutcome) : checkedOutcome;
   }
 
+  const run = notingCaptures(sendOne, deps.captured);
+
   return {
     send: async (sending, chooseFile) =>
       sends.start(sending.sendId, async turn => {
@@ -498,32 +579,13 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
       }),
     answer: async ({ sendId, ...answer }) => sends.answer(sendId, answer),
     sendUnattended: (sending, options) => sendUnattended(run, sending, options),
-    sendInRun: (sending, inRun) => run(sending, inRun.turn, { inRun }),
+    sendInRun: (sending, inRun) => run(sending, inRun.turn, { inRun, outdated: inRun.outdated }),
     cancel: sendId => sends.cancel(sendId),
     cancelAll: () => sends.cancelAll(),
 
     test: (environment, grantedFiles) => testEnvironment(environment, grantedFiles, deps),
 
-    async preview(previewed) {
-      const { opened, captured, scope, request, valueProblems: wrong } = await open(previewed);
-      if (wrong.length > 0) return { ok: false, problems: wrong };
-      const token = tokenSignInOf(request) && PLACEHOLDER_TOKEN;
-      const prepared = prepareRequest(request, scope, token);
-      const problems = fileProblems(previewed.requestId, request.body, opened, deps.grantedFiles);
-      if (!prepared.ok) return { ok: false, problems: [...prepared.problems, ...problems] };
-      if (problems.length > 0) return { ok: false, problems };
-      const {
-        origin: _,
-        secrets,
-        goesToKnownOrigin,
-        ...shown
-      } = shownRequest(prepared.request, opened);
-      return {
-        ok: true,
-        ...shown,
-        secretsToApprove: goesToKnownOrigin ? [] : secrets,
-        captured: capturedAmong(secrets, opened, captured)
-      };
-    }
+    preview: async previewed =>
+      previewOf(await open(previewed), previewed.requestId, deps.grantedFiles)
   };
 }

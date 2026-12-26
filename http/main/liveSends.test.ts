@@ -6,6 +6,7 @@ import { parseEnvironment } from '../shared/environment';
 import type { HttpLiveChange } from '../shared/live.types';
 import type { HttpSendRequest } from '../shared/send.types';
 import { CapturedValues } from './capturedValues';
+import { OutdatedValues } from './run/outdatedValues';
 import { closeServers, listen, startEngine } from './engine/testing/engineHarness';
 import { createExchange } from './exchange';
 import { LiveSends } from './liveSends';
@@ -213,7 +214,12 @@ describe('a request for a WebSocket', () => {
     ).toMatchObject(refusal);
     const turn = { signal, ask: async () => ({ isAllowed: true }) };
     expect(
-      await runner.sendInRun(unattended, { turn, opened: undefined, row: undefined })
+      await runner.sendInRun(unattended, {
+        turn,
+        opened: undefined,
+        row: undefined,
+        outdated: new OutdatedValues()
+      })
     ).toMatchObject(refusal);
     expect(runScript).not.toHaveBeenCalled();
   });

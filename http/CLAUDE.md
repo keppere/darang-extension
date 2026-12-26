@@ -215,6 +215,8 @@ their tabs.
 - **A captured value is treated like a secret.** Its kind in the scope is `captured`, and what is made from it is a `MarkedText`. The engine
   learns it before the body can be read, so the reply it came with is masked too. `exchange.ts` is the one place that takes the values out
   of an outcome. Every scope in main gets them (`CapturedValues.valuesOf`), and everything that masks (`secretsOf`).
+- **In a run, a request that was to capture a value and did not leaves that name without one** (`main/run/outdatedValues.ts`): what was captured
+  before can be another user's session, and nothing of the environment or the collection stands in for it. The assistant's `http_run` is a run too.
 - A captured value never stands for a secret, `baseUrl` or a variable the base URL is made of. Both `captureProblem` and
   `createVariableScope` see to it: a secret of that name can be added later. It is at most 4 KB: a pattern for much more does not compile.
 - **A run lives in main and sends through `RequestRunner.sendInRun`**, with the environment as it was when the run began. The window gets

@@ -4,6 +4,7 @@ import { parseEnvironment, type HttpEnvironment } from '../shared/environment';
 import type { HttpSendRequest } from '../shared/send.types';
 import type { RunReadOnlyQuery } from './checks/databaseChecks';
 import { CapturedValues } from './capturedValues';
+import { OutdatedValues } from './run/outdatedValues';
 import { createExchange, createOriginMemory } from './exchange';
 import { createRequestRunner } from './requestRunner';
 import type { EngineRequest } from './engine/protocol';
@@ -125,7 +126,8 @@ describe('createRequestRunner', () => {
           ['path', 'row'],
           ['key', 'not-the-secret'],
           ['baseUrl', 'https://elsewhere.example']
-        ])
+        ]),
+        outdated: new OutdatedValues()
       }
     );
     expect(outcome).toEqual({ kind: 'cancelled' });
@@ -166,7 +168,8 @@ describe('createRequestRunner', () => {
       await sendInRun(wrong, {
         turn: { signal: new AbortController().signal, ask: async () => ({ isAllowed: false }) },
         opened: { id: 'e1', environment: environment() },
-        row: undefined
+        row: undefined,
+        outdated: new OutdatedValues()
       })
     ).toEqual({ kind: 'problems', problems });
     expect(engine.call).not.toHaveBeenCalled();

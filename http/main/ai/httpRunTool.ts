@@ -30,6 +30,7 @@ import { countSockets, requestsInOrder, type PlannedRequest } from '@ext/http/sh
 import { verdictOf } from '@ext/http/shared/run/verdict';
 import type { HttpCheckResult } from '@ext/http/shared/send.types';
 import type { FinalOutcome } from '../exchange';
+import { OutdatedValues } from '../run/outdatedValues';
 import {
   COLLECTION,
   failed,
@@ -204,6 +205,7 @@ async function run(
   ctx: AgentToolContext
 ): Promise<ToolResult> {
   const told: Told[] = [];
+  const outdated = new OutdatedValues();
   let stopped: string | undefined;
   let isOnItsWay = false;
   for (const planned of requests) {
@@ -213,7 +215,8 @@ async function run(
     }
     const sent = await sendGated(withChecks(saved, planned.item), opened, 'http_run', ctx, {
       isRecorded: false,
-      keepsVariables: true
+      keepsVariables: true,
+      outdated
     });
     if (sent.kind === 'refused') {
       stopped = `The run ended here: ${sent.message}`;

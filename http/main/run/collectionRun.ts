@@ -19,6 +19,7 @@ import type { HttpAsk, HttpReply } from '@ext/http/shared/send.types';
 import type { Answer } from '../conversations';
 import type { FinalOutcome, OpenEnvironment } from '../exchange';
 import type { RequestRunner, SendInRun } from '../requestRunner';
+import { OutdatedValues } from './outdatedValues';
 import { RunApprovals } from './runApprovals';
 
 /** Characters of all failures and notes. A long run would otherwise fill the memory. */
@@ -75,6 +76,7 @@ export class CollectionRun {
   /** What the user said about an address counts for one environment. */
   private readonly approvals = new Map<string | undefined, RunApprovals>();
   private readonly replies = new Map<number, HttpReply>();
+  private readonly outdated = new OutdatedValues();
   private detailChars = 0;
   private question?: { ask: HttpRunAsk; settle(answer: Answer): void };
   private nextAskId = 0;
@@ -181,7 +183,8 @@ export class CollectionRun {
         // A copy: remembering an address changes it.
         opened: opened && { ...opened },
         row,
-        iteration
+        iteration,
+        outdated: this.outdated
       }
     );
     try {

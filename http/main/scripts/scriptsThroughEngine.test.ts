@@ -5,6 +5,7 @@ import { parseEnvironment } from '@ext/http/shared/environment';
 import type { ScriptInput } from '@ext/http/shared/scripts/script.types';
 import type { HttpAsk, HttpReply, HttpSendRequest } from '@ext/http/shared/send.types';
 import { CapturedValues } from '../capturedValues';
+import { OutdatedValues } from '../run/outdatedValues';
 import { closeServers, serve, startEngine } from '../engine/testing/engineHarness';
 import { createExchange, type FinalOutcome } from '../exchange';
 import { createRequestRunner } from '../requestRunner';
@@ -416,7 +417,8 @@ describe('variables of one send', () => {
         turn: { signal, ask: async () => ({ isAllowed: false }) },
         opened: undefined,
         row: new Map([['token', undefined]]),
-        iteration: 1
+        iteration: 1,
+        outdated: new OutdatedValues()
       }
     );
     expect(bodyOf(replyOf(inRun)).url).toBe('/computed-1');

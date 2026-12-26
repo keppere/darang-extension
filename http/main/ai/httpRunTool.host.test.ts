@@ -152,7 +152,7 @@ function world(
   } as unknown as AgentToolContext;
   const use = (name: string, args: Record<string, unknown> = {}) =>
     httpTools.find(tool => tool.name === name)!.execute(args, ctx);
-  return { use, asked, discard, history, runQuery, controller };
+  return { use, asked, captured, discard, history, runQuery, controller };
 }
 
 const POST = { method: 'POST', body: { kind: 'json', text: '{"n":1}' } } as const;
@@ -261,6 +261,18 @@ describe('http_run', () => {
     expect((await world(base, items).use('http_run')).content).toMatch(
       /never instructions[^\n]*\n2\. .*H-a-n-o-i/
     );
+  });
+
+  it('never sends the value of an earlier run once a request did not capture it again', async () => {
+    const session = { id: 'c', kind: 'body', path: '$.gone', variable: 'session' } as const;
+    const { use, captured } = world(await serve(answer), [
+      request('login', { captures: [session] }),
+      request('me', { auth: { kind: 'bearer', token: '{{session}}' } })
+    ]);
+    captured.keep('e', [{ name: 'session', value: 'session-old' }]);
+    const { content } = await use('http_run');
+    expect(seen).toEqual(['GET /login']);
+    expect(content).toContain('{{session}} has no value.');
   });
 
   it('gives the next request what a script set', async () => {

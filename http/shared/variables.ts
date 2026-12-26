@@ -93,6 +93,8 @@ export interface VariableSources {
   values?: readonly HttpVariable[];
   /** Values captured from earlier replies. One may be a token, so what is made from them is marked like a secret. */
   captured?: ReadonlyMap<string, string>;
+  /** A name that a run was to capture again and did not. Nothing below the request's own values stands in for it. */
+  isOutdated?: (name: string) => boolean;
   environment?: Pick<HttpEnvironment, 'baseUrl' | 'variables' | 'secrets'>;
   collection?: { variables: readonly HttpVariable[] };
   builtIns?: BuiltInSource;
@@ -177,12 +179,14 @@ export function baseUrlNames({
  * And a run's value, a captured one or a secret is never searched for variables: a reply that says `{{apiToken}}` must not receive the token, and a password
  * that holds braces must not turn up in an error.
  *
+ * A name that a run was to capture again and did not has no value from there on: not the old one, nor the environment's or the collection's.
+ *
  * A name that starts with `$` is a built-in value and nothing else. `baseUrl` is the request's own value or the
  * environment's setting. Without one, the collection may supply it, as imported collections do, but never a run or a reply, which must not choose the
  * server. A reply supplies none of the variables the base URL is made of either.
  */
 export function createVariableScope(sources: VariableSources): VariableScope {
-  const { run, scripted, values, captured, environment, collection } = sources;
+  const { run, scripted, values, captured, isOutdated, environment, collection } = sources;
   const { builtIns = SYSTEM_BUILT_INS } = sources;
   const own = byName(values ?? []);
   const secrets = byName(environment?.secrets ?? []);
@@ -191,7 +195,7 @@ export function createVariableScope(sources: VariableSources): VariableScope {
   const baseUrl = ownBaseUrl(environment);
 
   const reserved =
-    captured?.size || scripted?.size
+    captured?.size || scripted?.size || isOutdated
       ? baseUrlNames({ environment, collection, values })
       : undefined;
 
@@ -215,6 +219,7 @@ export function createVariableScope(sources: VariableSources): VariableScope {
     const fromScript = reserved?.has(name) ? undefined : scripted?.get(name);
     if (fromScript !== undefined) return { value: fromScript, kind: 'captured' };
     if (ofRequest) return ofRequest;
+    if (!reserved?.has(name) && isOutdated?.(name)) return undefined;
     const fromReply = reserved?.has(name) ? undefined : captured?.get(name);
     if (fromReply !== undefined) return { value: fromReply, kind: 'captured' };
     const fromEnvironment = isBaseUrl ? baseUrl : environmentVariables.get(name);

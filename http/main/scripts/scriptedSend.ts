@@ -27,6 +27,7 @@ import { isBlankScript } from '@ext/http/shared/scripts/scriptTexts';
 import type { VariableScope } from '@ext/http/shared/variables';
 import { NO_ROOM, type CapturedValues } from '../capturedValues';
 import type { OpenEnvironment } from '../exchange';
+import type { OutdatedValues } from '../run/outdatedValues';
 import type { EngineClient } from '../engineClient';
 import type { ScriptClient } from './scriptClient';
 
@@ -53,6 +54,8 @@ export interface ScriptedSend {
   keepsVariables: boolean;
   /** The variables, with those that scripts of this send set, and without those they removed (`undefined`). */
   scopeWith(own: ReadonlyMap<string, string | undefined>): VariableScope;
+  /** Of the run it is sent in. */
+  outdated?: OutdatedValues;
   signal: AbortSignal;
 }
 
@@ -113,11 +116,21 @@ export class SendScripts {
   unsavedSecrets(): SecretValue[] {
     const { opened } = this.send;
     const captured = opened && this.deps.captured.valuesOf(opened.id);
-    return longEnoughToHide(this.known).filter(({ name, value }) => captured?.get(name) !== value);
+    return longEnoughToHide([...this.known, ...this.outdatedValues()]).filter(
+      ({ name, value }) => captured?.get(name) !== value
+    );
+  }
+
+  private outdatedValues(): SecretValue[] {
+    const { opened, outdated } = this.send;
+    return (opened && outdated?.toHide(opened.id)) ?? [];
   }
 
   private finder(): SecretFinder {
-    return createSecretFinder([...this.neverRead(), ...longEnoughToHide(this.known)]);
+    return createSecretFinder([
+      ...this.neverRead(),
+      ...longEnoughToHide([...this.known, ...this.outdatedValues()])
+    ]);
   }
 
   /** What no script gets to see. */
@@ -158,7 +171,7 @@ export class SendScripts {
 
   /** Keeps what a script set. Answers with the values, and notes what was not kept. */
   private keep(changes: readonly ScriptVariableChange[], notes: string[]): SecretValue[] {
-    const { opened, collectionVariables, values, name: from, keepsVariables } = this.send;
+    const { opened, collectionVariables, values, name: from, keepsVariables, outdated } = this.send;
     const isOwnValue = (name: string): boolean =>
       values?.some(value => value.enabled !== false && value.name.trim() === name) ?? false;
     const environment = opened?.environment;
@@ -187,6 +200,7 @@ export class SendScripts {
           notes.push(`${name} was not saved: ${NO_ROOM}`);
           continue;
         }
+        outdated?.delete(opened.id, name);
         if (isOwnValue(name)) this.own.set(name, change.value);
       } else {
         this.own.set(name, change.value);
