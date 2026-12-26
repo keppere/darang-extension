@@ -87,7 +87,7 @@ export function RequestBar({
     <div
       data-testid="http-request-bar"
       data-production={isMarked || undefined}
-      className={`flex flex-wrap items-start justify-between gap-2 rounded-md border p-1.5 ${isMarked ? 'border-error bg-error-subtle' : 'border-transparent'}`}
+      className={`flex flex-wrap items-start justify-between gap-2 rounded-md border px-1.5 pt-1.5 pb-4 ${isMarked ? 'border-error bg-error-subtle' : 'border-transparent'}`}
     >
       <div className="w-28 shrink-0">
         <Select

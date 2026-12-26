@@ -364,7 +364,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
       data-testid="http-request-pane"
       onKeyDown={handleKeyDown}
     >
-      <div className="@container flex shrink-0 flex-col gap-1 p-3 pb-1">
+      <div className="@container flex shrink-0 flex-col gap-1 p-3 pb-0">
         <RequestBar
           requestRef={requestRef}
           request={request}

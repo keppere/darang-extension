@@ -344,6 +344,35 @@ it('previews once the user stops typing', async () => {
   }
 });
 
+it('says nothing about an address while it is typed, but once that stops', async () => {
+  vi.useFakeTimers();
+  try {
+    httpApi.preview.mockResolvedValue({
+      ok: false,
+      problems: [{ kind: 'invalid-url', place: 'url' }]
+    });
+    open({ url: '' });
+    show();
+    const pause = () => act(() => vi.advanceTimersByTimeAsync(500));
+    const problem = () => screen.queryByText('This is not a valid URL.');
+    // The empty address of a new request was looked at already.
+    await pause();
+    expect(httpApi.preview).toHaveBeenCalled();
+    for (const text of ['h', 'ht', 'http://']) {
+      type('URL', text);
+      expect(problem()).toBeNull();
+    }
+    await pause();
+    expect(problem()).not.toBeNull();
+    expect(screen.getByLabelText('URL').getAttribute('aria-invalid')).toBe('true');
+    type('URL', 'http://a');
+    expect(problem()).toBeNull();
+    expect(screen.getByLabelText('URL').getAttribute('aria-invalid')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('marks the scripts part when an import kept some, and shows them there', async () => {
   const collection = getOpenCollection('c1')!.collection;
   const importedScripts = [{ listen: 'test', text: 'kept()' }];

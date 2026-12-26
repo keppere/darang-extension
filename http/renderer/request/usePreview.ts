@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { HttpCollection } from '@ext/http/shared/collection.types';
+import type { HttpCollection, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import { valueField } from '@ext/http/shared/credentialFields';
 import type { ItemEnvironment } from '@ext/http/shared/itemEnvironment';
@@ -41,7 +41,11 @@ export function usePreview(
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const isMissing = useIsMissing(environmentId);
   const key = `${requestId}/${environmentId ?? ''}`;
-  const [preview, setPreview] = useState<{ key: string; preview: HttpPreview }>();
+  const [preview, setPreview] = useState<{
+    key: string;
+    request: HttpRequestTemplate;
+    preview: HttpPreview;
+  }>();
   useEffect(() => {
     const item = findRequest(collection, requestId);
     if (!item || isMissing) return undefined;
@@ -58,7 +62,7 @@ export function usePreview(
         'preview a request',
         log
       ).then(next => {
-        if (isCurrent) setPreview(next && { key, preview: next });
+        if (isCurrent) setPreview(next && { key, request: item.request, preview: next });
       });
     }, TYPING_PAUSE_MS);
     return () => {
@@ -70,7 +74,19 @@ export function usePreview(
   const held = useHeldCredentials({ collectionId, itemId: requestId });
   const hasTypedSignIn = useHasTypedSignIn(collectionId, requestId);
   if (preview?.key !== key || isMissing) return undefined;
-  return withoutTyped(preview.preview, hasTypedSignIn, held);
+  const now = findRequest(collection, requestId)?.request;
+  const isSameUrl = now?.url === preview.request.url && now.params === preview.request.params;
+  const answer = withoutTyped(preview.preview, hasTypedSignIn, held);
+  return isSameUrl ? answer : withoutUrlProblem(answer);
+}
+
+/** What was wrong with the address before it was typed on says nothing about the one that is there now. */
+function withoutUrlProblem(preview: HttpPreview | undefined): HttpPreview | undefined {
+  if (!preview || preview.ok) return preview;
+  const problems = preview.problems.filter(
+    ({ place, fieldId }) => place !== 'url' || fieldId !== undefined
+  );
+  return problems.length > 0 ? { ...preview, problems } : undefined;
 }
 
 /** Main is not told what was typed and is no secret yet, and misses it. It becomes one before the request is sent. */

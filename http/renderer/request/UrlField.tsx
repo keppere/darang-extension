@@ -61,6 +61,7 @@ export function UrlField({
   const edit = useRef<{ before: readonly HttpField[]; made: readonly HttpField[] }>(undefined);
 
   const text = unsaved?.text ?? shownUrl(request);
+  const error = unsaved ? unsaved.error : problem;
   const { card, handlers } = useVariableCard(text, variableCards);
   const field = useRef<HTMLInputElement>(null);
   const isNew = request.url === '';
@@ -104,20 +105,20 @@ export function UrlField({
   };
 
   return (
-    <>
+    <div className="relative">
       <Input
         {...handlers}
         ref={field}
         size="sm"
         aria-label="URL"
         data-testid="http-request-url"
-        className="font-mono"
+        className={`font-mono ${error ? 'border-error focus:border-error' : ''}`}
+        aria-invalid={error ? true : undefined}
         placeholder="{{baseUrl}}/path"
         spellCheck={false}
         autoComplete="off"
         value={text}
         aria-description={variablesTitle(unsaved?.text ?? request.url, hintOf)}
-        error={unsaved ? unsaved.error : problem}
         onBlur={() => {
           edit.current = undefined;
           if (unsaved) onUnsavedChange(explained(unsaved));
@@ -133,7 +134,16 @@ export function UrlField({
             event.preventDefault();
         }}
       />
+      {error && (
+        // In the room that `RequestBar` leaves beneath: a line of its own would push the sections down while one types.
+        <p
+          className="text-error absolute inset-x-0 top-full m-0 truncate text-xs leading-4"
+          title={error}
+        >
+          {error}
+        </p>
+      )}
       {card}
-    </>
+    </div>
   );
 }

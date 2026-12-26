@@ -203,6 +203,7 @@ their tabs.
   and nothing that looks like a credential. `useVariableCard` measures the text, as nothing may lie over the field and take the click that places the cursor.
   Its card lies over the sections, so it comes only for a pointer that rests on the variable: one on its way to a section must reach it.
 - An environment that is named and not on this device reads `NOT_ON_THIS_DEVICE` in every row and box, never "No environment", which is a choice.
+- What is wrong with an address shows once typing stops, never of an earlier text (`usePreview`), in room that is always there: nothing under the URL moves.
 - The URL field shows the URL and `params` as one (`shared/urlParams.ts`). A pair that would not be sent as it is written stays in the URL.
 - **Checks run in the engine, on the body as it came, and their results are for the window:** masked, then cut, never with the length of a
   secret. What could not be looked at has failed: an unknown kind, a body that is cut, a variable without a value. A pattern comes from
