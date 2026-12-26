@@ -185,6 +185,14 @@ describe('the response pane', () => {
     expect(api.openBodyView).not.toHaveBeenCalled();
   });
 
+  it('says when a download has a secret in plain text', async () => {
+    await show(replyWith('{}', { savedTo: '/home/me/users.json', savedSecrets: 'found' }));
+    expect(screen.getByTestId('http-body-saved').textContent).toMatch(/secret in plain text/);
+    cleanup();
+    await show(replyWith('{}', { savedTo: '/home/me/users.json' }));
+    expect(screen.getByTestId('http-body-saved').textContent).not.toMatch(/secret/);
+  });
+
   it('finds with Ctrl+F, and leaves other shortcuts with F alone', async () => {
     await show(replyWith('{"id":7}'));
     await waitFor(() => expect(bodyRows()).toHaveLength(3));
@@ -244,6 +252,13 @@ describe('the response pane', () => {
     expect(alert).toContain(message);
     expect(alert).toContain('Check that it is running');
     expect(screen.getByText('https://api.test/users')).toBeDefined();
+    cleanup();
+    await show({
+      kind: 'failed',
+      message: 'Nothing was sent: the way through "bastion" could not be opened.',
+      hops: [hop({ status: undefined })]
+    });
+    expect(screen.queryByText('What was sent')).toBeNull();
   });
 
   it('lists what must be fixed first', async () => {

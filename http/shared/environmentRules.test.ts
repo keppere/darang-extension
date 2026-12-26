@@ -38,11 +38,18 @@ describe('environmentProblems', () => {
     ['another scheme', 'ftp://example.com'],
     ['a password', 'https://ada:pw@example.com'],
     ['an unknown variable', 'https://{{nowhere}}.example.com'],
+    ['a query', 'https://example.com/v1?a=1'],
+    ['a fragment', 'https://example.com/#top'],
     ['itself', 'https://example.com/{{baseUrl}}'],
     ['the whole address in a variable', '{{root}}']
   ])('refuses a base URL with %s', (_what, baseUrl) => {
     const variables = [variable('root', 'https://example.com')];
     expect(problems({ baseUrl, variables })).toMatchObject([{ field: 'baseUrl' }]);
+  });
+
+  it('takes a variable with a question mark, which is sent encoded', () => {
+    const variables = [variable('prefix', 'v1?a=1')];
+    expect(problems({ baseUrl: 'https://example.com/{{prefix}}', variables })).toEqual([]);
   });
 
   it('refuses a secret in the host, which the network can see', () => {
@@ -59,6 +66,16 @@ describe('environmentProblems', () => {
   it.each(['', 'a}b', '$uuid', 'baseUrl', 'x'.repeat(201)])('refuses the name %j', name => {
     expect(problems({ variables: [variable(name)] })).toMatchObject([{ field: 'variables' }]);
     expect(problems({ secrets: [secret(name)] })).toMatchObject([{ field: 'secrets' }]);
+  });
+
+  it('explains a secret or variable called baseUrl where it is, not at the base URL', () => {
+    const baseUrl = 'https://example.com';
+    expect(problems({ baseUrl, secrets: [secret('baseUrl')] })).toMatchObject([
+      { field: 'secrets', message: expect.stringContaining('always means') as string }
+    ]);
+    expect(problems({ baseUrl, variables: [variable('baseUrl')] })).toMatchObject([
+      { field: 'variables' }
+    ]);
   });
 
   it('refuses a name that would stand for two values, but not one that is off', () => {

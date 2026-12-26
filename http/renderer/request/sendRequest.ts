@@ -2,9 +2,13 @@ import { errorMessage } from '@shared/utils/errors';
 import { getOpenCollection } from '../collections/collections.store';
 import { getCollectionView } from '../collections/collectionViews.store';
 import { suggestedFileName } from '../response/replyTexts';
-import { hasHeldCredentials, saveHeldCredentials } from './heldCredentials.store';
+import {
+  forgottenCredential,
+  hasHeldCredentials,
+  saveHeldCredentials
+} from './heldCredentials.store';
 import { sendingOf, type Sending } from './sendingOf';
-import { startSend, type RequestRef } from './sends.store';
+import { refuseSend, startSend, type RequestRef } from './sends.store';
 
 /** A request as it is on screen now, with the environment chosen for its collection. */
 function currentRequest(ref: RequestRef): Sending | undefined {
@@ -49,6 +53,11 @@ export async function sendRequest(
 ): Promise<void> {
   const current = currentRequest(ref);
   if (!current) return;
+  const forgotten = forgottenCredential(ref.collectionId, ref.requestId);
+  if (forgotten !== undefined) {
+    refuseSend(ref, forgotten);
+    return;
+  }
   const sending: Sending = {
     ...current,
     download: isDownload ? { suggestedName: suggestedFileName(current.request) } : undefined

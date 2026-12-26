@@ -381,7 +381,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const { environmentId } = useCollectionView(collectionId);
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const captured = useCaptured(environmentId);
-  const preview = usePreview(collection, requestId, environmentId, captured);
+  const preview = usePreview(requestRef, collection, environmentId, captured);
   const [chosen, setChosen] = useState<{ section: SectionId; isSocket: boolean }>();
   const [unsavedUrl, setUnsavedUrl] = useState<UnsavedUrl>();
   const bodyDrafts = useRef<BodyDrafts>({});
@@ -451,6 +451,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           isRunning={running !== undefined}
           stopLabel={live && (live.kind === 'socket' ? 'Disconnect' : 'Stop')}
           onStop={() => stopLive(requestRef)}
+          onSignInTaken={() => setSection('sign-in')}
           onSend={() => void send()}
           onCancel={() => cancelSend(requestRef)}
         />

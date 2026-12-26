@@ -17,7 +17,7 @@ export function RequestTab({
     <CollectionGate collectionId={collectionId}>
       {({ name }) => (
         <>
-          <div className="border-border-subtle flex shrink-0 items-center justify-between gap-2 border-b p-2">
+          <div className="border-border-subtle flex shrink-0 flex-wrap items-center justify-between gap-2 border-b p-2">
             {isScratch(collectionId) ? (
               <SaveToCollection requestRef={{ collectionId, requestId }} />
             ) : (

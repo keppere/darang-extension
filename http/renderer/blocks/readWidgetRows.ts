@@ -6,7 +6,7 @@ import { listPathIn, referenceIn } from '@ext/http/shared/blocks/requestReferenc
 import { chartValue } from '@ext/http/shared/tableValues';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
-import { hasHeldCredentials } from '../request/heldCredentials.store';
+import { forgottenCredential, hasHeldCredentials } from '../request/heldCredentials.store';
 import { sendingOf } from '../request/sendingOf';
 import { gridOfRows } from '../response/table/gridOfRows';
 import { rememberLists } from './knownLists.store';
@@ -36,6 +36,8 @@ export const readWidgetRows: WidgetSourceDef['read'] = async (config, { signal, 
   if (!(await hasEnvironment(environmentId))) throw new Error(NO_ENVIRONMENT);
   const { collectionId, collection, item } = saved;
   if (hasHeldCredentials(collectionId, item.id)) throw new Error(HELD_CREDENTIAL);
+  const forgotten = forgottenCredential(collectionId, item.id);
+  if (forgotten !== undefined) throw new Error(forgotten);
   const sending = sendingOf(collection, { collectionId, requestId: item.id }, environmentId);
   if (!sending) throw new Error('Choose a request for this widget.');
   signal.throwIfAborted();

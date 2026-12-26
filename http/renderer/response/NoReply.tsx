@@ -14,6 +14,8 @@ interface FailureProps {
 
 export function Failure({ message, hops, scripts = [] }: FailureProps) {
   const hint = failureHint(message);
+  // What was not sent is not listed as sent. After a redirect, the earlier requests were.
+  const isUnsent = hops.length === 1 && message.startsWith('Nothing was sent');
   return (
     <div className="min-h-0 flex-1 overflow-auto" data-testid="http-response-failed">
       <div role="alert" className="px-3 py-4 text-xs">
@@ -21,7 +23,7 @@ export function Failure({ message, hops, scripts = [] }: FailureProps) {
         <p className="text-text-primary mt-1 break-words">{message}</p>
         {hint !== undefined && <p className="text-text-secondary mt-1">{hint}</p>}
       </div>
-      <HopList hops={hops} />
+      {!isUnsent && <HopList hops={hops} />}
       {scripts.length > 0 && <ScriptsPanel scripts={scripts} />}
     </div>
   );

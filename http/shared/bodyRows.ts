@@ -1,5 +1,5 @@
 /** A longer line goes on in the next row, so that one endless line costs no more to draw than many short ones. */
-export const ROW_CHARS = 200;
+export const ROW_CHARS = 120;
 
 /** One row of a body as it is drawn. */
 export interface BodyRow {

@@ -189,6 +189,8 @@ export interface HttpReply {
     firstPart?: HttpBodyPart;
     /** The file a download was written to. Then the body is nowhere else. */
     savedTo?: string;
+    /** Whether that file has a secret of the environment in it, when it does or may. */
+    savedSecrets?: 'found' | 'not-searched';
   };
   /** Why the redirect this reply asks for was not followed. */
   stoppedRedirect?: RedirectStop;

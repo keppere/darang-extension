@@ -27,6 +27,41 @@ describe('finding secrets in text we did not build', () => {
     expect(mask('{"k":"a\\"\\ud83d\\uDD11\\/b"}', value)).toBe('{"k":"••••"}');
   });
 
+  describe('in JSON that is a string of other JSON', () => {
+    const asString = (text: string): string => JSON.stringify(text);
+    const ascii = (text: string): string =>
+      text.replace(
+        /[^\x20-\x7e]/g,
+        unit => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`
+      );
+
+    it.each(['pw"Quote', 'back\\slash', 'a\nb\tc', 'wörd"é', 'a/b"c', '\\"\\\\""', '🔑"x'])(
+      'finds %j however deep it is, up to three strings',
+      value => {
+        let text = JSON.stringify({ k: value });
+        for (let depth = 1; depth <= 3; depth += 1) {
+          for (const form of [text, ascii(text), text.replaceAll('/', '\\/')]) {
+            expect(mask(form, value)).toMatch(/^[{"\\]*k["\\]*:["\\]*••••["\\]*\}["\\]*$/);
+          }
+          text = asString(depth % 2 === 0 ? ascii(text) : text);
+        }
+      }
+    );
+
+    it.each(['Base64', 'an address'])('finds the escaped value in %s', form => {
+      const value = 'pw"Quote\\7782';
+      const body = JSON.stringify({ k: value });
+      if (form === 'Base64') {
+        const masked = mask(Buffer.from(body).toString('base64'), value);
+        const [before, after] = masked.split('••••');
+        expect(Buffer.from(before, 'base64').toString()).not.toContain('pw');
+        expect(after.length).toBeLessThan(6);
+      } else {
+        expect(mask(encodeURIComponent(body), value)).toBe('%7B%22k%22%3A%22••••%22%7D');
+      }
+    });
+  });
+
   it('finds Base64 with a slash that JSON escapes', () => {
     const value = '???>>>~~~';
     const text = JSON.stringify({ k: Buffer.from(value).toString('base64') }).replaceAll(
@@ -99,7 +134,12 @@ describe('finding secrets in text we did not build', () => {
   it('stays fast on text that almost matches', () => {
     const started = performance.now();
     mask('\\'.repeat(20_000), `${'\\'.repeat(30)}x`);
+    mask('\\'.repeat(20_000), `${'\\/"'.repeat(30)}x`);
     mask('%25'.repeat(20_000), `${'%25'.repeat(30)}x`);
+    for (const backslashes of ['\\', '\\\\', '\\\\\\\\']) {
+      mask(`${backslashes}u0001`.repeat(2000), `${'\x01'.repeat(40)}x`);
+      mask(`${backslashes}/`.repeat(2000), `${'/'.repeat(40)}x`);
+    }
     expect(performance.now() - started).toBeLessThan(3000);
   });
 });

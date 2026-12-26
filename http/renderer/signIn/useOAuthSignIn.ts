@@ -12,6 +12,7 @@ import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
+import { useLatestSendEnd } from '../request/sends.store';
 
 const log = rootLog.child('http-sign-in');
 
@@ -127,6 +128,7 @@ async function forget(key: string, target: HttpSignInTarget): Promise<void> {
 /** Signs in to an OAuth 2.0 provider, and knows whether somebody is. `targetKey` changes when the target does. */
 export function useOAuthSignIn(target: HttpSignInTarget, targetKey: string) {
   const state = useSignInsStore(s => s.signIns[targetKey] ?? NONE);
+  const latestSendEnd = useLatestSendEnd();
   const readStatus = useEffectEvent(() => httpApi.signInStatus(target));
   useEffect(() => {
     let isCurrent = true;
@@ -139,7 +141,8 @@ export function useOAuthSignIn(target: HttpSignInTarget, targetKey: string) {
     return () => {
       isCurrent = false;
     };
-  }, [targetKey]);
+    // A send with client credentials signs in by itself.
+  }, [targetKey, latestSendEnd]);
 
   return {
     status: state.status,

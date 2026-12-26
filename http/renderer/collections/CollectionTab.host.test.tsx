@@ -258,7 +258,7 @@ describe('the collection tab', () => {
     expect(collectionSize).not.toHaveBeenCalled();
   });
 
-  it('shows the environment chosen on this device, and none when it is gone', () => {
+  it('shows the environment chosen on this device, and says when it is gone', () => {
     show(sample());
     useEnvironmentsStore.setState({ environments: [{ id: 'e1', name: 'Staging' } as never] });
     renderTab();
@@ -266,7 +266,12 @@ describe('the collection tab', () => {
     expect(picker.textContent).toContain('No environment');
     act(() => chooseEnvironment(ID, 'e1'));
     expect(picker.textContent).toContain('Staging');
-    act(() => useEnvironmentsStore.setState({ environments: [] }));
+    act(() => useEnvironmentsStore.setState({ environments: [], hasLoaded: false }));
+    expect(picker.textContent).toContain('No environment');
+    // A send would be refused, which "No environment" does not explain.
+    act(() => useEnvironmentsStore.setState({ hasLoaded: true }));
+    expect(picker.textContent).toContain('Deleted environment');
+    act(() => chooseEnvironment(ID, undefined));
     expect(picker.textContent).toContain('No environment');
   });
 

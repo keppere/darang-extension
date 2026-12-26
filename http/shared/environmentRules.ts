@@ -7,7 +7,7 @@ import { fillUrl } from './fillUrl';
 import { hasProxyProblem, PROXY_URL_HINT, type HttpNetworkForm } from './networkForm';
 import { originOf } from './origins';
 import { routeProblems, type RouteProblem } from './route';
-import { createVariableScope } from './variables';
+import { createVariableScope, VARIABLE_REFERENCE } from './variables';
 
 export interface EnvironmentProblem {
   /** The part of the entry that is wrong; its name, when absent. */
@@ -42,6 +42,9 @@ function baseUrlProblem(
   secrets: readonly HttpSecretName[]
 ): string | undefined {
   if (baseUrl.trim() === '') return undefined;
+  if (/[?#]/.test(baseUrl.replace(VARIABLE_REFERENCE, ''))) {
+    return 'Leave out what follows a ? or #: requests add their path at the end of the base URL.';
+  }
   const environment = {
     baseUrl: baseUrl.trim(),
     variables: variables.map(variable => ({ ...variable, name: variable.name.trim() })),
@@ -88,7 +91,9 @@ export function environmentProblems({
     if (isOn) variableNames.add(name.trim());
   }
 
-  const url = baseUrlProblem(baseUrl, variables, secrets);
+  // A wrong name is explained where it is, not at the base URL as well.
+  const hasGoodName = ({ name }: { name: string }): boolean => isReferenceable(name.trim());
+  const url = baseUrlProblem(baseUrl, variables.filter(hasGoodName), secrets.filter(hasGoodName));
   if (url) problems.push({ field: 'baseUrl', message: url });
   if (network.route?.kubeTunnel && baseUrl.trim() === '') {
     problems.push({

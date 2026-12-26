@@ -157,7 +157,10 @@ async function openEnvironment(
   const row = listRows(userId).find(candidate => candidate.id === id);
   if (!row) throw new Error('This environment no longer exists.');
   const opened = (await openRows(userId, [row], secretKey))?.opened[0];
-  if (!opened) throw new Error('Your master secret key cannot open this environment.');
+  if (!opened)
+    throw new Error(
+      'Your master secret key cannot open this environment. If the workspace is locked, unlock it on Home.'
+    );
   const parsed = parseEnvironment(opened.fields);
   if (!parsed.ok) {
     throw new Error(

@@ -57,6 +57,12 @@ export function useRequestSend({ collectionId, requestId }: RequestRef): Request
   return useSendsStore(s => s.sends[key] ?? IDLE);
 }
 
+/** When a request last got its result. A send can sign in, or end a sign-in. */
+export const useLatestSendEnd = (): number =>
+  useSendsStore(s =>
+    Math.max(0, ...Object.values(s.sends).map(({ ended }) => ended?.endedAt ?? 0))
+  );
+
 /** What came of the last send of a request, for right after `startSend`. */
 export const lastResult = (ref: RequestRef): SendResult | undefined =>
   getSend(keyOf(ref)).ended?.result;
@@ -173,7 +179,7 @@ export async function answerSend(
 }
 
 /** Says why a request was not sent, where its reply would be. */
-function refuseSend(ref: RequestRef, message: string): void {
+export function refuseSend(ref: RequestRef, message: string): void {
   const key = keyOf(ref);
   const { running, ended } = getSend(key);
   if (running) return;

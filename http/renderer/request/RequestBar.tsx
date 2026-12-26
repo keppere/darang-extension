@@ -26,7 +26,8 @@ async function askForMethod(current: string): Promise<string | undefined> {
       message: 'A method is one word, such as PROPFIND. CONNECT cannot be sent.'
     })
   });
-  return typed?.trim() || undefined;
+  // As it goes out: Node sends every method in capitals.
+  return typed?.trim().toUpperCase() || undefined;
 }
 
 export interface RequestBarProps {
@@ -43,6 +44,8 @@ export interface RequestBarProps {
   /** What the button that ends the open connection says. */
   stopLabel: string | undefined;
   onStop: () => void;
+  /** A login in the URL became the request's sign-in. */
+  onSignInTaken: () => void;
   onSend: () => void;
   onCancel: () => void;
 }
@@ -61,6 +64,7 @@ export function RequestBar({
   isRunning,
   stopLabel,
   onStop,
+  onSignInTaken,
   onSend,
   onCancel
 }: RequestBarProps) {
@@ -106,6 +110,8 @@ export function RequestBar({
           onUnsavedChange={onUnsavedUrlChange}
           hintOf={hintOf}
           problem={problem}
+          onSignInTaken={onSignInTaken}
+          onEnter={isRunning ? undefined : onSend}
         />
       </div>
       {stopLabel !== undefined ? (

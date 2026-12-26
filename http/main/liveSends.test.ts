@@ -129,6 +129,22 @@ describe('messages over a WebSocket', () => {
     await expect(send({ text: 'x' })).rejects.toThrow('ended');
   });
 
+  it('stay JSON when a value has a quote, and are left alone otherwise', async () => {
+    const { connect, send, received, captured } = await setUp();
+    const end = await connect();
+    captured.keep('e', [{ name: 'said', value: 'say "hi"' }], undefined);
+    for (const text of ['{"t":"{{said}}"}', '{{said}}!', 'note: "{{said}}"']) {
+      expect(await send({ text })).toEqual({ kind: 'sent' });
+    }
+    await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(3));
+    expect(received.mock.calls.map(([text]) => text)).toEqual([
+      '{"t":"say \\"hi\\""}',
+      'say "hi"!',
+      'note: "say "hi""'
+    ]);
+    await end();
+  });
+
   it('are not sent with a variable that has no value', async () => {
     const { connect, send, received } = await setUp();
     const end = await connect();

@@ -29,6 +29,13 @@ const HOLDS_SECRET = {
   confirmText: 'Save'
 };
 
+const SAVED_SECRETS: Record<NonNullable<HttpReply['body']['savedSecrets']>, string> = {
+  found:
+    'The server repeats a secret of the environment in this body, so the file has that secret in plain text.',
+  'not-searched':
+    'The file was not searched for secrets of the environment. If the server repeats one, the file has it in plain text.'
+};
+
 /** Read to its end: only the start of a long body is here. */
 async function holdsSecret({ replyId, body }: HttpReply): Promise<boolean> {
   if (!body.isText || body.firstPart === undefined) return false;
@@ -141,9 +148,12 @@ export function BodyPanel({ reply }: { reply: HttpReply }) {
 
   if (body.savedTo !== undefined) {
     return (
-      <p className="text-text-primary p-4 text-xs break-all" data-testid="http-body-saved">
-        Saved to {body.savedTo}
-      </p>
+      <div className="flex flex-col gap-2 p-4 text-xs" data-testid="http-body-saved">
+        <p className="text-text-primary break-all">Saved to {body.savedTo}</p>
+        {body.savedSecrets && (
+          <p className="text-warning-text">{SAVED_SECRETS[body.savedSecrets]}</p>
+        )}
+      </div>
     );
   }
   if (body.size === 0) {

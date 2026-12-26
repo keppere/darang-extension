@@ -6,7 +6,7 @@ import type {
   HttpLiveSent,
   LiveState
 } from '../shared/live.types';
-import { fillText, type VariableScope } from '../shared/variables';
+import { fillJson, fillText, type VariableScope } from '../shared/variables';
 import type { CapturedValues } from './capturedValues';
 import type { LiveNotice } from './engine/live/liveDesk';
 import type { EngineClient } from './engineClient';
@@ -35,6 +35,9 @@ interface MessageDeps {
   captured: Pick<CapturedValues, 'valuesOf' | 'secretsOf'>;
   rememberOrigin: RememberOrigin;
 }
+
+/** A message has no type. In JSON, a quote in a value must not end its string. */
+const LOOKS_LIKE_JSON = /^\s*[[{](?!\{)/;
 
 /** The sends a user looks at, by the name the engine knows them under. */
 export class LiveSends {
@@ -79,7 +82,8 @@ export class LiveSends {
     const send = this.running.get(liveId);
     if (!send) throw new Error('The connection has ended.');
     const { opened } = send;
-    const filled = fillText(text, send.scope());
+    const scope = send.scope();
+    const filled = LOOKS_LIKE_JSON.test(text) ? fillJson(text, scope) : fillText(text, scope);
     if (!filled.ok) return { kind: 'problems', problems: filled.problems };
     const sent = await engine.call('live-send', {
       liveId,

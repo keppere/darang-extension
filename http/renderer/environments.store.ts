@@ -13,6 +13,8 @@ const log = rootLog.child('http-environments');
 
 interface EnvironmentsStore {
   environments: HttpEnvironmentSummary[];
+  /** Before that, an environment that is not listed may still be there. */
+  hasLoaded: boolean;
   /** Never rejects. */
   load: () => Promise<void>;
   /** Resolves to the environment's id. */
@@ -27,6 +29,7 @@ let latestLoad = 0;
 /** The saved HTTP environments, without their secret values. */
 export const useEnvironmentsStore = create<EnvironmentsStore>((set, get) => ({
   environments: [],
+  hasLoaded: false,
 
   load: async () => {
     // No bridge (unit tests, a preload from an older build): nothing to load.
@@ -35,11 +38,14 @@ export const useEnvironmentsStore = create<EnvironmentsStore>((set, get) => ({
     try {
       const environments = await httpApi.listEnvironments();
       if (thisLoad !== latestLoad) return;
-      set({ environments: [...environments].sort((a, b) => a.name.localeCompare(b.name)) });
+      set({
+        environments: [...environments].sort((a, b) => a.name.localeCompare(b.name)),
+        hasLoaded: true
+      });
     } catch (err) {
       // Show nothing rather than what belongs to whoever was signed in before.
       log.error('Failed to load HTTP environments', err);
-      if (thisLoad === latestLoad) set({ environments: [] });
+      if (thisLoad === latestLoad) set({ environments: [], hasLoaded: false });
     }
   },
 

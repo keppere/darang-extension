@@ -10,7 +10,11 @@ import { getOpenCollection } from '../collections/collections.store';
 import { getCollectionView } from '../collections/collectionViews.store';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { ensureListed, isProduction } from '../request/confirmChange';
-import { hasHeldCredentials, saveHeldCredentials } from '../request/heldCredentials.store';
+import {
+  forgottenCredential,
+  hasHeldCredentials,
+  saveHeldCredentials
+} from '../request/heldCredentials.store';
 import { getReplyLimit } from '../request/replyLimit.store';
 import { ensureScriptsAllowed } from '../request/scripts/allowScripts';
 import type { RunTabPayload } from './runTabs';
@@ -65,6 +69,13 @@ async function saveTypedCredentials(
   requestIds: readonly string[],
   environmentId: string | undefined
 ): Promise<void> {
+  for (const id of requestIds) {
+    const forgotten = forgottenCredential(collectionId, id);
+    if (forgotten === undefined) continue;
+    const collection = getOpenCollection(collectionId)?.collection;
+    const name = collection && findItem(collection, id)?.name;
+    throw new Error(`${name || 'Untitled'}: ${forgotten}`);
+  }
   const held = requestIds.filter(id => hasHeldCredentials(collectionId, id));
   if (held.length === 0) return;
   if (environmentId === undefined) {

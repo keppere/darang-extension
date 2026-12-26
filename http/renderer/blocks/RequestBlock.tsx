@@ -14,7 +14,7 @@ import { MethodLabel } from '../collections/MethodLabel';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { LiveLogView } from '../live/LiveLogView';
 import { AskPanel } from '../request/AskPanel';
-import { hasHeldCredentials } from '../request/heldCredentials.store';
+import { forgottenCredential, hasHeldCredentials } from '../request/heldCredentials.store';
 import { sendingOf } from '../request/sendingOf';
 import {
   answerSend,
@@ -38,11 +38,13 @@ async function sendBlock(
 ): Promise<void> {
   const sending = sendingOf(collection, { collectionId, requestId: item.id }, environmentId);
   if (!sending) return;
-  const isComplete = !hasHeldCredentials(collectionId, item.id);
+  const missing =
+    forgottenCredential(collectionId, item.id) ??
+    (hasHeldCredentials(collectionId, item.id) ? HELD_CREDENTIAL : undefined);
   await startSend(
     blockRef,
     sending,
-    isComplete ? undefined : () => Promise.reject(new Error(HELD_CREDENTIAL))
+    missing === undefined ? undefined : () => Promise.reject(new Error(missing))
   );
 }
 

@@ -47,24 +47,47 @@ function percentForm(value: string): string[] {
   });
 }
 
-/** As it stands inside a JSON string, also when the writer escapes more than it must. */
-function jsonForm(value: string): string[] {
+/** JSON in a string of other JSON, as a server repeats a body it got. Each string escapes the one within it again. */
+const JSON_DEPTHS = [1, 2, 3];
+
+/** Characters that no writer of JSON escapes: a value of these looks the same at any depth. */
+const NEVER_ESCAPED = /^[\w .~-]*$/;
+
+const escapedInJson = (text: string): string => JSON.stringify(text).slice(1, -1);
+
+/** As it stands inside a JSON string that is `depth` strings deep, also when the writer escapes more than it must. */
+function jsonForm(value: string, depth: number): string[] {
+  const doubled = 2 ** depth;
+  const backslashes = (from: number, to = from): string => `\\\\{${from},${to}}`;
   return [...value].map(character => {
     // A character beyond U+FFFF is escaped as two units, or stands there whole.
     const code = character
       .split('')
-      .map(unit => `\\\\u${anyCaseHex(unit.charCodeAt(0).toString(16).padStart(4, '0'))}`)
+      .map(unit => {
+        const hex = unit.charCodeAt(0).toString(16).padStart(4, '0');
+        return `${backslashes(1, doubled / 2)}u${anyCaseHex(hex)}`;
+      })
       .join('');
-    const escaped = JSON.stringify(character).slice(1, -1);
-    const slash = character === '/' ? '|\\\\/' : '';
-    return `(?:${escapeRegExp(escaped)}|${code}${slash})`;
+    if (character === '\\') return `(?:${backslashes(doubled)}|${code})`;
+    if (character === '"') return `(?:${backslashes(doubled - 1)}"|${code})`;
+    if (character === '/') {
+      // Escaped by some of the writers. Another number of backslashes is not all its own.
+      const counts = JSON_DEPTHS.slice(0, depth).map(each => `${backslashes(2 ** each - 1)}\\/`);
+      return `(?:${counts.join('|')}|\\/|${code})`;
+    }
+    const escaped = escapedInJson(character);
+    // Two ways to match the same text would double the work with each character.
+    if (escaped.startsWith('\\u')) return code;
+    if (escaped === character) return `(?:${escapeRegExp(character)}|${code})`;
+    // A line break is a backslash and an `n`.
+    return `(?:${backslashes(doubled / 2)}${escapeRegExp(escaped.slice(1))}|${code})`;
   });
 }
 
 const base64Form = (core: string): string[] =>
   core.split('').map(character => {
     if (character === '+') return `(?:[+-]|${percentByte('2b')})`;
-    if (character === '/') return `(?:[/_]|\\\\/|${percentByte('2f')})`;
+    if (character === '/') return `(?:\\\\{0,7}/|_|${percentByte('2f')})`;
     return character === '=' ? `(?:=|${percentByte('3d')})` : character;
   });
 
@@ -146,6 +169,20 @@ function formFinder({ characters, sharesStart, sharesEnd }: SecretForm): FindFor
   };
 }
 
+function formsOf(value: string): SecretForm[] {
+  const depths = NEVER_ESCAPED.test(value) ? [1] : JSON_DEPTHS;
+  const forms = [
+    { characters: percentForm(value) },
+    ...depths.map(depth => ({ characters: jsonForm(value, depth) })),
+    ...base64Forms(value)
+  ];
+  // A JSON body has it like this, and can be encoded whole.
+  const escaped = escapedInJson(value);
+  return escaped === value
+    ? forms
+    : [...forms, { characters: percentForm(escaped) }, ...base64Forms(escaped)];
+}
+
 /**
  * Finds secrets by value: raw, percent-encoded, escaped in JSON, and in Base64, alone or within a longer text. A value
  * of one or two characters is found too, so it can hide more than the secret.
@@ -153,13 +190,7 @@ function formFinder({ characters, sharesStart, sharesEnd }: SecretForm): FindFor
 export function createSecretFinder(secrets: readonly SecretValue[]): SecretFinder {
   const finders = secrets
     .filter(({ value }) => value !== '')
-    .flatMap(({ name, value }) =>
-      [
-        { characters: percentForm(value) },
-        { characters: jsonForm(value) },
-        ...base64Forms(value)
-      ].map(form => ({ name, find: formFinder(form) }))
-    );
+    .flatMap(({ name, value }) => formsOf(value).map(form => ({ name, find: formFinder(form) })));
   return text => {
     const spans: SecretSpan[] = [];
     for (const { name, find } of finders) {

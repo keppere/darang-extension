@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { HttpField, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { isLoginBeingTyped, takeUrlLogin } from '@ext/http/shared/credentialFields';
 import { readShownUrl, shownUrl } from '@ext/http/shared/urlParams';
@@ -35,6 +35,8 @@ export interface UrlFieldProps {
   onUnsavedChange: (unsaved: UnsavedUrl | undefined) => void;
   hintOf: VariableHint;
   problem?: string;
+  onSignInTaken: () => void;
+  onEnter: (() => void) | undefined;
 }
 
 /**
@@ -48,10 +50,19 @@ export function UrlField({
   unsaved,
   onUnsavedChange,
   hintOf,
-  problem
+  problem,
+  onSignInTaken,
+  onEnter
 }: UrlFieldProps) {
   /** The parameters before the user typed here, and what this made of them: other ones were changed elsewhere since. */
   const edit = useRef<{ before: readonly HttpField[]; made: readonly HttpField[] }>(undefined);
+
+  const field = useRef<HTMLInputElement>(null);
+  const isNew = request.url === '';
+  useEffect(() => {
+    // Not from a tree the user moves through with the keyboard, nor from a dialog.
+    if (isNew && document.activeElement === document.body) field.current?.focus();
+  }, [isNew]);
 
   const save = (text: string) => {
     const { params } = request;
@@ -76,6 +87,7 @@ export function UrlField({
         { kind: 'basic', username: login.username, password: '' },
         login.password
       );
+      onSignInTaken();
     } else if (isLoginBeingTyped(text)) {
       onUnsavedChange({ text });
       return;
@@ -86,6 +98,7 @@ export function UrlField({
 
   return (
     <Input
+      ref={field}
       size="sm"
       aria-label="URL"
       data-testid="http-request-url"
@@ -101,6 +114,11 @@ export function UrlField({
         if (unsaved) onUnsavedChange(explained(unsaved));
       }}
       onChange={event => takeOver(event.target.value)}
+      onKeyDown={event => {
+        const { ctrlKey, metaKey, altKey, shiftKey, nativeEvent } = event;
+        const isPlain = !(ctrlKey || metaKey || altKey || shiftKey || nativeEvent.isComposing);
+        if (event.key === 'Enter' && isPlain) onEnter?.();
+      }}
       onPaste={event => {
         if (importCurlInto(requestRef, event.clipboardData.getData('text'))) event.preventDefault();
       }}

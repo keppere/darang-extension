@@ -318,6 +318,15 @@ describe('a script after the reply', () => {
     expect(part.text).toBe('{"token":"••••"}');
   });
 
+  it('hides no short value it saves: every number would be cut up', async () => {
+    const { runner, captured } = setUp(await serve(echo));
+    const reply = replyOf(
+      await runner.send(sending(after(`variables.set('made', 7)`), { name: 'Made 127' }))
+    );
+    expect(captured.valuesOf('e').get('made')).toBe('7');
+    expect(reply.body.firstPart?.text).not.toContain('••••');
+  });
+
   it('hides what it took in the results of earlier checks too', async () => {
     const { runner } = setUp(await serve(echo));
     const check = { id: 'c', kind: 'header' as const, name: 'X-Next', operator: 'equals' as const };

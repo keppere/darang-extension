@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ExternalLink, FolderPlus, History, Play, Plus, Settings } from 'lucide-react';
+import { ExternalLink, FolderPlus, History, Play, Plus, Server, Settings } from 'lucide-react';
 import { Button, SearchBox } from '@host/renderer/ui';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import { openHistoryTab } from '../history/openHistoryTab';
+import { openMockTab } from '../mock/mockTabs';
 import { RequestPane } from '../request/RequestPane';
 import { openRunTab } from '../run/runTabs';
 import { addItem } from './collectionActions';
@@ -68,6 +69,15 @@ function CollectionBody({
             onClick={() => openRunTab(collectionId)}
           >
             <Play size={14} />
+          </Button>
+          <Button
+            variant="icon"
+            size="sm"
+            title="Mock server"
+            aria-label="Mock server"
+            onClick={() => openMockTab(collectionId)}
+          >
+            <Server size={14} />
           </Button>
           <Button
             variant="icon"

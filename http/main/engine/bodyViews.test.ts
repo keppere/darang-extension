@@ -116,6 +116,17 @@ describe('a download', () => {
     expect(await readdir(engine.folder)).toEqual(['file.bin']);
   });
 
+  it('tells when the file has a secret in it, also far from its start', async () => {
+    const file = join(engine.folder, 'file.txt');
+    const filler = 'x'.repeat(1024 * 1024 - 3);
+    const found = await download(answer(`${filler}${SECRET}${filler}`), file);
+    expect(found.body).toMatchObject({ savedTo: file, savedSecrets: 'found' });
+    expect(await readFile(file, 'utf8')).toContain(SECRET);
+    const none = await download(answer(filler), file);
+    expect(none.body.savedTo).toBe(file);
+    expect(none.body.savedSecrets).toBeUndefined();
+  });
+
   it('leaves the file as it was when the body is cut off or the request is cancelled', async () => {
     const file = join(engine.folder, 'file.bin');
     await writeFile(file, 'old');

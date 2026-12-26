@@ -7,7 +7,7 @@ import { ExplainedError } from './connectionErrors';
 import { decodeBody } from './decodeBody';
 import type { HopControl, ReplyHead } from './hop';
 import type { KnownSecrets } from './knownSecrets';
-import { longestSecretBytes } from './maskedPart';
+import { holdsSecret, longestSecretBytes } from './maskedPart';
 
 /** Enough of a body to tell text from anything else. */
 const SNIFFED_BYTES = 4096;
@@ -113,6 +113,27 @@ async function receive(
   return { size, start, problem };
 }
 
+/** Searching a larger file would keep the user waiting. */
+const MAX_SEARCHED_BYTES = 64 * 1024 * 1024;
+
+/** The file has the body as it came, and nobody sees it here: whether it repeats a secret has to be said. */
+async function secretsInDownload(
+  path: string,
+  { isText, charset, size }: ContentKind & { size: number },
+  { secrets, signal }: Pick<KeepOptions, 'secrets' | 'signal'>
+): Promise<HttpReply['body']['savedSecrets']> {
+  if (!isText || secrets.values.length === 0) return undefined;
+  if (size > MAX_SEARCHED_BYTES) return 'not-searched';
+  const longestSecret = longestSecretBytes(secrets.values);
+  try {
+    const text = { path, size, charset, findSecrets: secrets.find, longestSecret };
+    return (await holdsSecret(text, signal)) ? 'found' : undefined;
+  } catch {
+    // The file is written, whatever keeps it from being read again.
+    return 'not-searched';
+  }
+}
+
 /** Writes the body to the file the user chose. One that is not whole leaves nothing behind. */
 async function downloadBody(
   head: ReplyHead,
@@ -138,7 +159,10 @@ async function downloadBody(
         isText: kind.isText,
         contentType: contentType && options.secrets.hide(contentType),
         problem,
-        savedTo: isWhole ? destination : undefined
+        ...(isWhole && {
+          savedTo: destination,
+          savedSecrets: await secretsInDownload(destination, { ...kind, size }, options)
+        })
       }
     };
   } catch (err) {

@@ -63,6 +63,28 @@ export async function readMasked(
   return { text: masked + text.slice(position, last), start: from, end };
 }
 
+const SEARCHED_BYTES = 1024 * 1024;
+
+/** Whether a secret is anywhere in the file, read piece by piece. */
+export async function holdsSecret(
+  { path, size, charset, findSecrets, longestSecret }: TextFile,
+  signal: AbortSignal
+): Promise<boolean> {
+  const file = await open(path, 'r');
+  const decoder = new TextDecoder(charset);
+  try {
+    for (let start = 0; start < size; start += SEARCHED_BYTES) {
+      signal.throwIfAborted();
+      const end = Math.min(start + SEARCHED_BYTES + longestSecret + ALIGNMENT, size);
+      const text = decoder.decode(await readBytes(file, start, end));
+      if (findSecrets(text).secrets.length > 0) return true;
+    }
+    return false;
+  } finally {
+    await file.close();
+  }
+}
+
 export async function readMaskedPart(
   body: TextFile,
   start: number,
@@ -76,8 +98,11 @@ export async function readMaskedPart(
   }
 }
 
-/** How many bytes the longest secret can take: `\u0041` is six for one character, in any charset four times that. */
+/**
+ * How many bytes the longest secret can take: `\u0041` in a string of a string of JSON is nine characters for one, each
+ * of up to four bytes.
+ */
 export function longestSecretBytes(secrets: readonly { value: string }[]): number {
   const longest = Math.max(0, ...secrets.map(({ value }) => value.length));
-  return longest * 6 * 4;
+  return longest * 9 * 4;
 }

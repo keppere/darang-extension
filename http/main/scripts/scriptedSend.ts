@@ -326,7 +326,8 @@ export class SendScripts {
     }
     const checked =
       checks.length > 0 ? { ...reply, checks: [...(reply.checks ?? []), ...checks] } : reply;
-    return kept.length > 0 && this.send.opened ? this.hidden(checked, kept, hide) : checked;
+    const secrets = longEnoughToHide(kept);
+    return secrets.length > 0 && this.send.opened ? this.hidden(checked, secrets, hide) : checked;
   }
 
   /** The reply with values that a script took from it hidden, as captured ones are. */

@@ -100,7 +100,8 @@ export function prepareRequest(
   };
 
   const { socket } = request;
-  const method = socket ? 'GET' : request.method.trim();
+  // As it goes out: Node sends every method in capitals.
+  const method = socket ? 'GET' : request.method.trim().toUpperCase();
   const template = socket ? undefined : request.body;
   // CONNECT would turn the connection into a tunnel.
   if (!canSendMethod(method)) {

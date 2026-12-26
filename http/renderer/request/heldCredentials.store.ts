@@ -27,6 +27,7 @@ import { hasLiteralText } from '@ext/http/shared/variables';
 import { editCollection, getOpenCollection } from '../collections/collections.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
+import { readHeldFields, storeHeldFields, type FieldsByPlace } from './forgottenCredentials';
 
 /** A request, a folder, or the collection itself without an item. */
 export interface CredentialPlace {
@@ -40,9 +41,28 @@ export type HeldCredentials = Readonly<Partial<Record<CredentialField, string>>>
  * Credentials that were typed into a collection and are not a secret of an environment yet. They are only in memory:
  * the collection is saved without them, as it is synced and exported as plain text.
  */
-const useHeldStore = create<{ held: Readonly<Record<string, HeldCredentials>> }>(() => ({
-  held: {}
-}));
+interface HeldStore {
+  held: Readonly<Record<string, HeldCredentials>>;
+  /** Fields whose credential was typed before Darang was closed, and is gone. */
+  forgotten: FieldsByPlace;
+}
+
+const useHeldStore = create<HeldStore>(() => ({ held: {}, forgotten: readHeldFields() }));
+
+const fieldsIn = ({ held, forgotten }: HeldStore, key: string): string[] => [
+  ...new Set([...Object.keys(held[key] ?? {}), ...(forgotten[key] ?? [])])
+];
+
+useHeldStore.subscribe((now, before) => {
+  const places = [now, before].flatMap(state => [
+    ...Object.keys(state.held),
+    ...Object.keys(state.forgotten)
+  ]);
+  for (const key of new Set(places)) {
+    const fields = fieldsIn(now, key);
+    if (fields.join() !== fieldsIn(before, key).join()) storeHeldFields(key, fields);
+  }
+});
 
 const NONE: HeldCredentials = {};
 
@@ -70,14 +90,28 @@ function setHeld(place: CredentialPlace, credentials: HeldCredentials): void {
   });
 }
 
+const NO_FIELDS: readonly string[] = [];
+
+/** The fields were typed in again, or emptied by the user. */
+function clearForgotten(place: CredentialPlace, fields: readonly CredentialField[]): void {
+  const key = keyOf(place);
+  const before = useHeldStore.getState().forgotten[key];
+  if (!before?.some(field => fields.some(cleared => cleared === field))) return;
+  const left = before.filter(field => !fields.some(cleared => cleared === field));
+  useHeldStore.setState(({ forgotten }) => ({ forgotten: { ...forgotten, [key]: left } }));
+}
+
 /** Lets go of what was typed into a collection: into all of it, or into `itemIds`. */
 export function dropHeldCredentials(collectionId: string, itemIds?: ReadonlySet<string>): void {
   const dropped = itemIds && new Set([...itemIds].map(itemId => keyOf({ collectionId, itemId })));
   const all = keyOf({ collectionId });
-  useHeldStore.setState(({ held }) => ({
-    held: Object.fromEntries(
-      Object.entries(held).filter(([key]) => !(dropped ? dropped.has(key) : key.startsWith(all)))
-    )
+  const without = <T>(places: Readonly<Record<string, T>>): Record<string, T> =>
+    Object.fromEntries(
+      Object.entries(places).filter(([key]) => !(dropped ? dropped.has(key) : key.startsWith(all)))
+    );
+  useHeldStore.setState(({ held, forgotten }) => ({
+    held: without(held),
+    forgotten: without(forgotten)
   }));
 }
 
@@ -86,6 +120,10 @@ export function moveHeldCredentials(from: CredentialPlace, to: CredentialPlace):
   const credentials = getHeld(from);
   setHeld(from, NONE);
   setHeld(to, credentials);
+  const [fromKey, toKey] = [keyOf(from), keyOf(to)];
+  useHeldStore.setState(({ forgotten: { [fromKey]: moved = NO_FIELDS, ...others } }) => ({
+    forgotten: { ...others, [toKey]: moved }
+  }));
 }
 
 /**
@@ -138,6 +176,7 @@ export function changeHeaders(
     const before = shownById.get(header.id);
     const savedBefore = savedById.get(header.id);
     const heldBefore = savedBefore && heldHeader(held, savedBefore);
+    if (before?.value !== header.value) clearForgotten(place, [field]);
     if (savedBefore && before?.name === header.name && before.value === header.value) {
       nextHeld[field] = heldBefore;
       return { ...header, value: savedBefore.value };
@@ -150,6 +189,11 @@ export function changeHeaders(
     nextHeld[field] = gated.held;
     return gated.saved;
   });
+  const isLeft = new Set(headers.map(({ id }) => id));
+  clearForgotten(
+    place,
+    request.headers.flatMap(({ id }) => (isLeft.has(id) ? [] : [headerField(id)]))
+  );
   setHeld(place, nextHeld);
   editCollection(collectionId, current =>
     editRequest(current, requestId, before => ({ ...before, headers: saved }))
@@ -160,11 +204,15 @@ export function changeHeaders(
 export function changeSignIn({ collectionId, itemId }: CredentialPlace, auth: HttpAuth): void {
   const place = { collectionId, itemId };
   const gone = SIGN_IN_CREDENTIALS.filter(field => credentialOf(auth, field) === undefined);
+  const collection = getOpenCollection(collectionId)?.collection;
+  if (collection && ownSignIn(collection, itemId)?.kind !== auth.kind) {
+    clearForgotten(place, SIGN_IN_CREDENTIALS);
+  }
   setHeld(place, {
     ...getHeld(place),
     ...Object.fromEntries(gone.map(field => [field, undefined]))
   });
-  editCollection(collectionId, collection => setSignIn(collection, itemId, auth));
+  editCollection(collectionId, current => setSignIn(current, itemId, auth));
 }
 
 export function changeCredential(
@@ -174,6 +222,7 @@ export function changeCredential(
   field: SignInCredential = 'sign-in'
 ): void {
   const { saved, held } = gateCredential(text);
+  clearForgotten(place, [field]);
   setHeld(place, { ...getHeld(place), [field]: held });
   changeSignIn(place, withCredential(auth, saved, field));
 }
@@ -300,6 +349,66 @@ function placesOf(collectionId: string, requestId: string): CredentialPlace[] {
 
 export const hasHeldCredentials = (collectionId: string, requestId: string): boolean =>
   placesOf(collectionId, requestId).some(place => secretsToSave(place, 'held').length > 0);
+
+/** Whether the credential of the sign-in a request goes with was typed, and is no secret yet. */
+export const useHasTypedSignIn = (collectionId: string, requestId: string): boolean =>
+  useHeldStore(({ held }) => {
+    const collection = getOpenCollection(collectionId)?.collection;
+    return (
+      collection !== undefined &&
+      placesOf(collectionId, requestId).some(place => {
+        const auth = ownSignIn(collection, place.itemId);
+        return heldSignIn(held[keyOf(place)] ?? NONE, auth)['sign-in'] !== undefined;
+      })
+    );
+  });
+
+const FORGOTTEN: Record<HttpAuth['kind'], string> = {
+  basic: 'password',
+  digest: 'password',
+  ntlm: 'password',
+  bearer: 'token',
+  'api-key': 'API key',
+  oauth2: 'client secret',
+  jwt: 'key',
+  aws: 'secret access key',
+  oauth1: 'consumer secret',
+  none: 'credential',
+  inherit: 'credential',
+  unsupported: 'credential'
+};
+
+/** What of a place was typed and forgotten, and is still empty. */
+function forgottenIn(collection: HttpCollection, place: CredentialPlace): string[] {
+  const fields = useHeldStore.getState().forgotten[keyOf(place)] ?? NO_FIELDS;
+  if (fields.length === 0) return [];
+  const isGone = (field: CredentialField, saved: string | undefined): boolean =>
+    fields.includes(field) && saved === '' && getHeld(place)[field] === undefined;
+  const auth = ownSignIn(collection, place.itemId);
+  const request = place.itemId === undefined ? undefined : findRequest(collection, place.itemId);
+  return [
+    ...(auth && isGone('sign-in', credentialOf(auth)) ? [FORGOTTEN[auth.kind]] : []),
+    ...(isGone('sign-in-token', credentialOf(auth, 'sign-in-token')) ? ['token'] : []),
+    ...(request?.request.headers ?? [])
+      .filter(({ id, value, enabled }) => enabled !== false && isGone(headerField(id), value))
+      .map(({ name }) => `value of the header ${name}`)
+  ];
+}
+
+/**
+ * Why a request cannot be sent as it was typed: without a word it would go out with an empty password or key.
+ */
+export function forgottenCredential(collectionId: string, requestId: string): string | undefined {
+  const collection = getOpenCollection(collectionId)?.collection;
+  if (!collection) return undefined;
+  for (const place of placesOf(collectionId, requestId)) {
+    const [what] = forgottenIn(collection, place);
+    if (what === undefined) continue;
+    const where = place.itemId === requestId ? '' : ' where this request takes its sign-in from';
+    return `The ${what} that was typed${where} was forgotten when Darang closed. Enter it again.`;
+  }
+  return undefined;
+}
 
 /** Saves what a request is about to need. What the collection was saved with elsewhere is left as it is. */
 export function saveHeldCredentials(

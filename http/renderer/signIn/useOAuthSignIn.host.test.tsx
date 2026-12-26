@@ -16,6 +16,7 @@ const { httpApi } = vi.hoisted(() => ({
 }));
 vi.mock('../http.api', () => ({ httpApi }));
 
+import { refuseSend } from '../request/sends.store';
 import { useOAuthSignIn, useSignInsStore } from './useOAuthSignIn';
 
 const signedIn: HttpSignInStatus = { isSignedIn: true, renewsItself: true };
@@ -45,6 +46,14 @@ it('never shows the sign-in of one environment for another', async () => {
   expect(result.current.status).toBeUndefined();
   await act(async () => slow.resolve(signedOut));
   expect(result.current.status).toEqual(signedOut);
+});
+
+it('asks again after a send, which can sign in by itself', async () => {
+  const { result } = show('b');
+  await waitFor(() => expect(result.current.status).toEqual(signedOut));
+  httpApi.signInStatus.mockResolvedValue(signedIn);
+  act(() => refuseSend({ collectionId: 'c', requestId: 'r' }, 'any result'));
+  await waitFor(() => expect(result.current.status).toEqual(signedIn));
 });
 
 it('leaves another environment alone when an old one is forgotten late', async () => {

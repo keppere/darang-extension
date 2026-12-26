@@ -14,18 +14,19 @@ export function EnvironmentCard({ id, lastOpenedAt, now }: { id: string } & Used
   const getMenuItems = (): MenuItem[] => {
     // Saving one that cannot be read would wipe what it holds.
     if (environment.problem) return environmentManageItems(id);
+    const workspaceItems = workspaceMenuItems(environment.projects, async projects => {
+      try {
+        await useEnvironmentsStore.getState().setProjects(id, projects);
+      } catch (err) {
+        await hostDialogs.alert({
+          title: 'Could not update the environment',
+          message: errorMessage(err)
+        });
+      }
+    });
     return [
-      ...workspaceMenuItems(environment.projects, async projects => {
-        try {
-          await useEnvironmentsStore.getState().setProjects(id, projects);
-        } catch (err) {
-          await hostDialogs.alert({
-            title: 'Could not update the environment',
-            message: errorMessage(err)
-          });
-        }
-      }),
-      { divider: true },
+      ...workspaceItems,
+      ...(workspaceItems.length > 0 ? [{ divider: true }] : []),
       ...environmentManageItems(id)
     ];
   };

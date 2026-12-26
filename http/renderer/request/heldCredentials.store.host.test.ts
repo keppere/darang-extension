@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HttpAuth, HttpCollection, HttpField } from '@ext/http/shared/collection.types';
 
@@ -11,6 +12,7 @@ import {
   changeHeaders,
   changeSignIn,
   dropHeldCredentials,
+  forgottenCredential,
   hasHeldCredentials,
   saveCredential,
   saveHeldCredentials
@@ -59,6 +61,7 @@ const request = () => {
 const text = (): string => serializeCollection(collection());
 
 beforeEach(() => {
+  localStorage.clear();
   dropHeldCredentials('c1');
   httpApi.addSecrets
     .mockReset()
@@ -196,4 +199,87 @@ it('forgets only the items it is told to', () => {
   expect(hasHeldCredentials('c1', 'r1')).toBe(true);
   dropHeldCredentials('c1', new Set(['r1']));
   expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+});
+
+describe('after a restart', () => {
+  /** The module as the next start has it: nothing in memory, and what this device stored. */
+  const restart = async () => {
+    vi.resetModules();
+    const store = await import('./heldCredentials.store');
+    const collections = await import('../collections/collections.store');
+    const entry = getOpenCollection('c1');
+    if (entry) collections.showCollection('c1', entry);
+    return store;
+  };
+
+  it.each([
+    ['a password', { kind: 'basic', username: 'ada', password: '' }, 'The password that was typed'],
+    ['a token', bearer(''), 'The token that was typed']
+  ] as const)('knows %s it forgot, and stores nothing of it', async (_what, auth, said) => {
+    open([], auth);
+    changeCredential(place, auth, 'lost-1');
+    expect(forgottenCredential('c1', 'r1')).toBeUndefined();
+    expect(JSON.stringify({ ...localStorage })).not.toContain('lost-1');
+
+    const next = await restart();
+    expect(next.forgottenCredential('c1', 'r1')).toContain(said);
+    next.changeCredential(place, auth, 'typed-again');
+    expect(next.forgottenCredential('c1', 'r1')).toBeUndefined();
+    next.changeCredential(place, auth, '');
+    expect(next.forgottenCredential('c1', 'r1')).toBeUndefined();
+  });
+
+  it('knows a header, until its row is off, gone or filled in', async () => {
+    const row: HttpField = { id: 'h1', name: 'X-Api-Key', value: 'lost-2' };
+    open([], { kind: 'none' });
+    changeHeaders('c1', 'r1', [row]);
+    const next = await restart();
+    const said = () => next.forgottenCredential('c1', 'r1');
+    expect(said()).toContain('X-Api-Key');
+    next.changeHeaders('c1', 'r1', [{ ...row, value: '', enabled: false }]);
+    expect(said()).toBeUndefined();
+    next.changeHeaders('c1', 'r1', [{ ...row, value: '' }]);
+    expect(said()).toContain('X-Api-Key');
+    next.changeHeaders('c1', 'r1', [{ ...row, value: '{{key}}' }]);
+    expect(said()).toBeUndefined();
+  });
+
+  it('knows the sign-in of a folder, for the requests that take it', async () => {
+    changeCredential({ collectionId: 'c1', itemId: 'f1' }, bearer(''), 'lost-3');
+    open([], { kind: 'inherit' });
+    const next = await restart();
+    expect(next.forgottenCredential('c1', 'r1')).toContain('takes its sign-in from');
+  });
+
+  it('lets go of the mark with another kind of sign-in, and with the row of a header', async () => {
+    open([], bearer(''));
+    changeCredential(place, bearer(''), 'lost-4');
+    changeHeaders('c1', 'r1', [{ id: 'h1', name: 'X-Api-Key', value: 'lost-5' }]);
+    const next = await restart();
+    next.changeHeaders('c1', 'r1', []);
+    next.changeSignIn(place, { kind: 'basic', username: 'key-as-name', password: '' });
+    expect(next.forgottenCredential('c1', 'r1')).toBeUndefined();
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('keeps what another window stored meanwhile', async () => {
+    changeCredential(place, bearer(''), 'typed-here');
+    const other = await restart();
+    localStorage.clear();
+    changeCredential(place, bearer(''), '');
+    changeCredential(place, bearer(''), 'typed-here');
+    other.changeCredential({ collectionId: 'c1', itemId: 'f1' }, bearer(''), 'typed-there');
+    const stored = JSON.stringify({ ...localStorage });
+    expect(stored).toContain('c1/r1');
+    expect(stored).toContain('c1/f1');
+  });
+
+  it('says nothing of a password that was left empty, or that is a secret now', async () => {
+    const auth: HttpAuth = { kind: 'basic', username: 'ada', password: '' };
+    open([], auth);
+    expect((await restart()).forgottenCredential('c1', 'r1')).toBeUndefined();
+    changeCredential(place, auth, 'kept');
+    await saveHeldCredentials('c1', 'r1', 'e1');
+    expect((await restart()).forgottenCredential('c1', 'r1')).toBeUndefined();
+  });
 });

@@ -141,8 +141,23 @@ describe('the URL', () => {
       auth: { kind: 'basic', username: 'me', password: '' }
     });
     expect(JSON.stringify(getOpenCollection('c1')?.collection)).not.toContain('hunter2');
-    goTo(/Sign-in/);
+    // It is shown where the login went.
     expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('hunter2');
+  });
+
+  it('has the focus in a new request, and sends with Enter', async () => {
+    open({ url: '' });
+    show();
+    const field = screen.getByLabelText('URL');
+    expect(document.activeElement).toBe(field);
+    type('URL', 'https://a.test/x');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(httpApi.send).toHaveBeenCalledOnce());
+  });
+
+  it('leaves the focus where it is in a request that has a URL', () => {
+    show();
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('does not save a password while it is typed', () => {
@@ -205,6 +220,17 @@ describe('a typed credential', () => {
   });
 });
 
+it('does not miss a token that was typed and is no secret yet', async () => {
+  const problems = [{ place: 'sign-in', kind: 'sign-in-incomplete', missing: 'token' }];
+  httpApi.preview.mockResolvedValue({ ok: false, problems });
+  open({ auth: { kind: 'bearer', token: '' } });
+  show();
+  goTo(/Sign-in/);
+  await screen.findByText('Enter the token of the sign-in.');
+  type('Token', 'sk-live-1');
+  expect(screen.queryByText('Enter the token of the sign-in.')).toBeNull();
+});
+
 it('shows what is wrong beside its field, and goes there after Send', async () => {
   const problems = [{ place: 'header', kind: 'unknown-variable', name: 'gone', fieldId: 'h1' }];
   httpApi.preview.mockResolvedValue({ ok: false, problems });
@@ -246,7 +272,7 @@ it('asks before a secret goes to another address', async () => {
 
 it('takes a method that is not in the list', async () => {
   show();
-  prompt.mockResolvedValueOnce(null).mockResolvedValueOnce(' PROPFIND ');
+  prompt.mockResolvedValueOnce(null).mockResolvedValueOnce(' propfind ');
   const pickOther = async () => {
     fireEvent.click(screen.getByTestId('http-request-method'));
     const other = await screen.findByRole('option', { name: 'Other…' });
