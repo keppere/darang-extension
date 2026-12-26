@@ -430,6 +430,23 @@ describe('requests with their own environment', () => {
     expect(api.startRun.mock.calls[0][0].requests[0].environment).toBeUndefined();
   });
 
+  it('lists the other environments and their number of requests before it starts', () => {
+    list('production');
+    show();
+    const others = () => screen.queryByTestId('http-run-environments')?.textContent;
+    expect(others()).toBeUndefined();
+    act(() => useOwn('two', 'e2'));
+    expect(others()).toMatch(/Other\s*PROD\s*1 request$/);
+    fireEvent.change(screen.getByLabelText('Iterations'), { target: { value: '3' } });
+    expect(others()).toMatch(/3 requests$/);
+    expect(others()).not.toContain('Staging');
+    act(() => useOwn('one', 'gone'));
+    act(() => useEnvironmentsStore.setState({ hasLoaded: true }));
+    expect(others()).toMatch(/Not on this device\s*3 requests/);
+    fireEvent.click(screen.getByLabelText('Run Two'));
+    expect(others()).not.toContain('Other');
+  });
+
   it('asks nothing without production, and calls the run by the one they share', async () => {
     list('staging');
     useOwn('f', 'e2');

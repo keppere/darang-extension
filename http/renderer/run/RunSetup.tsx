@@ -15,6 +15,7 @@ import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 import { prepareRun } from './prepareRun';
 import { RunDataSection } from './RunDataSection';
+import { RunEnvironments } from './RunEnvironments';
 import { startRun } from './runs.store';
 import { choiceOf, INITIAL_SETUP, runSetupReducer } from './setupState';
 import type { RunTabPayload } from './runTabs';
@@ -194,6 +195,13 @@ export function RunSetup({ tab, collection, isVisible, onStarted }: RunSetupProp
           onPickFile={() => void takeData(httpApi.pickRunData)}
           onAsk={query => void takeData(() => httpApi.queryRunData(query))}
           onRemove={removeData}
+        />
+        <RunEnvironments
+          collection={collection}
+          requests={included}
+          outerId={environmentId}
+          // While the number is being typed there may be none.
+          iterations={problem === undefined ? iterations : 1}
         />
         {(problem ?? error) !== undefined && (
           <p role="alert" className="text-status-error m-0 text-xs">
