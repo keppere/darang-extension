@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from 'react';
 import { Input, PickButton, SuggestInput, type PickList } from '@host/renderer/ui';
+import type { Stretch } from '@ext/http/shared/headers';
 import { emptyReason, variableChoices, withReference, type ChoiceLimits } from './variableChoices';
 import type { VariablePlaces } from './variableDetails';
 
@@ -42,8 +43,11 @@ export interface VariableInputProps
   onText: (text: string) => void;
   /** Usual texts, offered beneath the box. */
   suggestions?: readonly string[];
-  /** The text is a credential from here on, and a variable replaces it: half a credential and a variable are none. */
-  credentialFrom?: number;
+  /**
+   * What a variable replaces when the cursor is at a place, whatever is selected: half a credential and a variable are none. Without it
+   * the variable goes in at the cursor.
+   */
+  replacedAt?: (cursor: number) => Stretch | undefined;
   /** One of many in a table. Where that is narrow, the button is there only while the row is used, so that the text can be read. */
   isInRow?: boolean;
 }
@@ -64,7 +68,7 @@ export function VariableInput({
   value,
   onText,
   suggestions = [],
-  credentialFrom,
+  replacedAt,
   isInRow = false,
   refusesSecrets,
   ownName,
@@ -76,7 +80,7 @@ export function VariableInput({
   const offered = useContext(Offered);
   const box = useRef<TextBox>(null);
   /** What was selected when the box lost the focus. */
-  const selection = useRef<{ start: number; end: number }>(undefined);
+  const selection = useRef<Stretch>(undefined);
   /** Where the cursor goes once the text with the variable is in the box. */
   const cursor = useRef<number>(undefined);
   useLayoutEffect(() => {
@@ -86,14 +90,9 @@ export function VariableInput({
 
   const pick = (name: string) => {
     const { length } = value;
-    const { start, end } =
-      credentialFrom === undefined
-        ? (selection.current ?? { start: length, end: length })
-        : { start: credentialFrom, end: length };
-    const edited = withReference(value, name, {
-      start: Math.min(start, length),
-      end: Math.min(end, length)
-    });
+    const { start, end } = selection.current ?? { start: length, end: length };
+    const selected = { start: Math.min(start, length), end: Math.min(end, length) };
+    const edited = withReference(value, name, replacedAt?.(selected.start) ?? selected);
     cursor.current = edited.cursor;
     onText(edited.text);
   };

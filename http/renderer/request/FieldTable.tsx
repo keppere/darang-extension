@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { HttpField } from '@ext/http/shared/collection.types';
-import { credentialStart } from '@ext/http/shared/headers';
+import { credentialStart, type Stretch } from '@ext/http/shared/headers';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { Button, Checkbox, Input, SuggestInput } from '@host/renderer/ui';
 import { VariableInput } from './VariableInput';
@@ -16,6 +16,8 @@ export interface FieldTableProps {
   problems?: ReadonlyMap<string | undefined, string>;
   /** Whether what is typed out in a value is hidden. */
   isHidden?: (field: HttpField) => boolean;
+  /** What a variable replaces in a value with the cursor at a place. Otherwise it is what is hidden, or nothing. */
+  replacedIn?: (field: HttpField, cursor: number) => Stretch | undefined;
   /** Shown under a row. */
   noteOf?: (field: HttpField) => ReactNode;
   hasDescriptions?: boolean;
@@ -38,6 +40,7 @@ export function FieldTable({
   hintOf,
   problems,
   isHidden,
+  replacedIn,
   noteOf,
   hasDescriptions = true,
   nameSuggestions,
@@ -111,7 +114,12 @@ export function FieldTable({
                 spellCheck={false}
                 autoComplete="off"
                 type={isMasked ? 'password' : 'text'}
-                credentialFrom={isMasked ? credentialStart(field) : undefined}
+                replacedAt={cursor =>
+                  replacedIn?.(field, cursor) ??
+                  (isMasked
+                    ? { start: credentialStart(field), end: field.value.length }
+                    : undefined)
+                }
                 title={variablesTitle(field.value, hintOf)}
                 value={field.value}
                 onText={value => change(field.id, { value })}

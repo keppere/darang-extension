@@ -15,6 +15,11 @@ it.each([
   ['key', '{{other}}', false],
   ['key', '', false],
   ['password', 'hunter2', true],
+  ['token', 'Bearer {{other}}', false],
+  ['token', 'Bearer ', true],
+  ['token', 'Bearer abc{{other}}', true],
+  ['token', 'Bearer abc {{other}}', true],
+  ['token', 'correct {{other}}', true],
   ['limit', '20', false],
   ['baseUrl', 'https://b.test', false]
 ])('%s = %s holds a credential: %s', (name, value, expected) => {

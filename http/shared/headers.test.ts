@@ -3,6 +3,7 @@ import {
   bearerCredentials,
   checkHeader,
   fillHeaders,
+  cookieValueAt,
   holdsLiteralCredential,
   maskHeader
 } from './headers';
@@ -75,6 +76,9 @@ describe('headers', () => {
     ['Authorization', '{{t}}', false],
     ['Authorization', 'Bearer abc', true],
     ['Authorization', 'abc{{t}}', true],
+    ['Authorization', 'Bearer abc {{t}}', true],
+    ['Authorization', 'sk-live-1 {{t}}', true],
+    ['Authorization', 'AWS4-HMAC-SHA256 {{t}}', false],
     ['Authorization', 'Bearer {{t}}abc', true],
     ['X-Api-Key', 'abc', true],
     ['X-Api-Key', '', false],
@@ -90,5 +94,26 @@ describe('headers', () => {
     ['Idempotency-Key', 'abc', false]
   ])('says whether %s: %s holds a credential', (name, value, expected) => {
     expect(holdsLiteralCredential({ name, value })).toBe(expected);
+  });
+});
+
+describe('the value of the cookie the cursor is in', () => {
+  it.each([
+    ['session=|', 'session=[]'],
+    ['theme=dark; session=|', 'theme=dark; session=[]'],
+    ['theme=dark; session=a|bc; lang=en', 'theme=dark; session=[abc]; lang=en'],
+    ['theme=dark; ses|sion=abc; lang=en', 'theme=dark; session=[abc]; lang=en'],
+    ['|theme=dark; b=1', 'theme=[dark]; b=1'],
+    ['theme=dark|; b=1', 'theme=[dark]; b=1'],
+    ['a=1; ab|c; b=2', 'a=1; [abc]; b=2'],
+    ['a=1; |', 'a=1; []'],
+    ['a=YWJj==|', 'a=[YWJj==]']
+  ])('%s', (marked, expected) => {
+    const cursor = marked.indexOf('|');
+    const value = marked.replace('|', '');
+    const { start, end } = cookieValueAt(value, cursor);
+    expect(`${value.slice(0, start)}[${value.slice(start, end)}]${value.slice(end)}`).toBe(
+      expected
+    );
   });
 });

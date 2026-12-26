@@ -1,6 +1,6 @@
 import type { HttpField } from '@ext/http/shared/collection.types';
 import { headerField } from '@ext/http/shared/credentialFields';
-import { holdsLiteralCredential } from '@ext/http/shared/headers';
+import { cookieIn, holdsLiteralCredential } from '@ext/http/shared/headers';
 import { HEADER_NAMES, headerValuesOf } from '@ext/http/shared/headerSuggestions';
 import { CredentialNote, ForgottenNote } from './CredentialNote';
 import { FieldTable } from './FieldTable';
@@ -43,6 +43,7 @@ export function HeadersSection({
       nameSuggestions={HEADER_NAMES}
       valueSuggestionsOf={headerValuesOf}
       isHidden={header => heldIds.has(header.id) || holdsLiteralCredential(header)}
+      replacedIn={cookieIn}
       noteOf={header => {
         const field = headerField(header.id);
         const isHeld = heldIds.has(header.id);

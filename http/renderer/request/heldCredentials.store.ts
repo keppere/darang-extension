@@ -31,10 +31,10 @@ import {
   type SecretsToSave,
   type SignInCredential
 } from '@ext/http/shared/credentialFields';
-import { holdsLiteralCredential } from '@ext/http/shared/headers';
+import { holdsLiteralCredential, isCredentialHeader } from '@ext/http/shared/headers';
 import { resolveItemEnvironment, valueNames } from '@ext/http/shared/itemEnvironment';
 import { inheritsSignIn } from '@ext/http/shared/signIn';
-import { holdsLiteralValue, secretNamesOf } from '@ext/http/shared/valueRules';
+import { holdsLiteralValue, isNamedAsCredential, secretNamesOf } from '@ext/http/shared/valueRules';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { editCollection, getOpenCollection } from '../collections/collections.store';
 import { currentItemEnvironment } from '../collections/itemEnvironments';
@@ -231,16 +231,19 @@ interface FieldList {
   savedBefore: readonly HttpField[];
   fieldOf(id: string): CredentialField;
   gate(field: HttpField): Gated<HttpField>;
+  /** Whether a credential is what belongs under its name. */
+  isCredential(field: HttpField): boolean;
 }
 
 /**
  * Takes over a list as the user sees it, and holds back the credentials among what changed. What is held back stays so
- * under any name, until it is cleared: a name is retyped letter by letter. Answers with what may be saved.
+ * under any other name, until it is cleared: a name is retyped letter by letter. Under the name of a credential it is
+ * judged again, as `Bearer {{token}}` holds none once it is typed out. Answers with what may be saved.
  */
 function holdBack(
   place: CredentialPlace,
   next: readonly HttpField[],
-  { savedBefore, fieldOf, gate }: FieldList
+  { savedBefore, fieldOf, gate, isCredential }: FieldList
 ): HttpField[] {
   const held = getHeldCredentials(place);
   const savedById = new Map(savedBefore.map(row => [row.id, row]));
@@ -257,7 +260,7 @@ function holdBack(
       nextHeld[field] = heldBefore;
       return { ...row, value: before.value };
     }
-    if (heldBefore !== undefined && hasLiteralText(row.value)) {
+    if (heldBefore !== undefined && hasLiteralText(row.value) && !isCredential(row)) {
       nextHeld[field] = row.value;
       return { ...row, value: '' };
     }
@@ -289,7 +292,8 @@ export function changeHeaders(
   const saved = holdBack({ collectionId, itemId: requestId }, headers, {
     savedBefore: item.request.headers,
     fieldOf: headerField,
-    gate: gateHeader
+    gate: gateHeader,
+    isCredential: ({ name }) => isCredentialHeader(name)
   });
   editCollection(collectionId, current =>
     editRequest(current, requestId, before => ({ ...before, headers: saved }))
@@ -316,7 +320,8 @@ export function changeValues(
   const saved = holdBack(place, values, {
     savedBefore: item.environment?.values ?? [],
     fieldOf: valueField,
-    gate: value => gateValue(value, secretNames)
+    gate: value => gateValue(value, secretNames),
+    isCredential: value => isNamedAsCredential(value, secretNames)
   });
   editCollection(collectionId, current => editValues(current, requestId, saved));
 }

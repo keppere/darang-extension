@@ -1,5 +1,5 @@
 import type { HttpAuth, HttpBody, HttpField, HttpRequestTemplate } from './collection.types';
-import { holdsLiteralCredential, isCredentialHeader } from './headers';
+import { holdsLiteralCredential, isCredentialHeader, withoutScheme } from './headers';
 import { walkJson } from './jsonWalk';
 import { SECRET_MASK } from './markedText';
 import { createSecretFinder, maskSecrets } from './secretFinder';
@@ -15,11 +15,9 @@ const MIN_COOKIE_CHARS = 6;
 /** Stands for a variable where JSON is read: right within a string, and as a number of its own. */
 const REFERENCE_AS_NUMBER = '90817263544536';
 
-const SCHEME_OF_REFERENCE = /^\s*(?:basic|bearer|digest|token|apikey)\s+(?=\{\{)/i;
-
 /** Whether a credential is typed in. `Bearer {{token}}` names one, and a mask hides one. */
 const holdsLiteral = (value: string): boolean =>
-  hasLiteralText(value.replace(SCHEME_OF_REFERENCE, '').replaceAll(SECRET_MASK, ''));
+  hasLiteralText(withoutScheme(value).replaceAll(SECRET_MASK, ''));
 
 export interface HistoryTemplate {
   template: HttpRequestTemplate;

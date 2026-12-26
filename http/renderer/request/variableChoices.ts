@@ -1,6 +1,7 @@
 import type { ListSection } from '@host/renderer/ui';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { captureProblem } from '@ext/http/shared/checks/prepareChecks';
+import type { Stretch } from '@ext/http/shared/headers';
 import {
   BUILT_IN_NAMES,
   createVariableScope,
@@ -134,11 +135,7 @@ export interface Edited {
 }
 
 /** Puts `{{name}}` over a stretch of a text. Braces that were opened there by hand are used, not doubled. */
-export function withReference(
-  text: string,
-  name: string,
-  { start, end }: { start: number; end: number }
-): Edited {
+export function withReference(text: string, name: string, { start, end }: Stretch): Edited {
   const opened = /\{\{[^{}]*$/.exec(text.slice(0, start));
   const before = opened ? text.slice(0, opened.index) : text.slice(0, start);
   const after = opened ? text.slice(end).replace(/^[^{}]*\}\}/, '') : text.slice(end);

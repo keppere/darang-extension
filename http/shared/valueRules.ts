@@ -1,17 +1,23 @@
 import type { HttpField } from './collection.types';
+import { withoutScheme } from './headers';
 import { holdsKnownToken, isCredentialName } from './transfer/credentialNames';
 import { hasLiteralText, parseTemplate, type FillProblem } from './variables';
 
 /**
  * Whether a value of one request holds a credential as plain text, which would sync with the collection: under the name
- * of a secret, or of what is always one, only a reference may stand.
+ * of a secret, or of what is always one, only a reference may stand, with a scheme such as `Bearer` before it.
  */
 export const holdsLiteralValue = (
-  { name, value }: Pick<HttpField, 'name' | 'value'>,
+  field: Pick<HttpField, 'name' | 'value'>,
   secretNames: ReadonlySet<string>
 ): boolean =>
-  holdsKnownToken(value) ||
-  (hasLiteralText(value) && (secretNames.has(name.trim()) || isCredentialName(name, value)));
+  holdsKnownToken(field.value) ||
+  (hasLiteralText(withoutScheme(field.value)) && isNamedAsCredential(field, secretNames));
+
+export const isNamedAsCredential = (
+  { name, value }: Pick<HttpField, 'name' | 'value'>,
+  secretNames: ReadonlySet<string>
+): boolean => secretNames.has(name.trim()) || isCredentialName(name, value);
 
 export const secretNamesOf = (
   environment: { secrets: readonly { name: string }[] } | undefined

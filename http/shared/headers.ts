@@ -74,10 +74,18 @@ const ENGINE_HEADERS = new Set([
 /** `X-Acme-Token` and its like, of APIs that name the header after themselves. */
 const CREDENTIAL_SUFFIX = /[-_](?:token|secret|password|api-?key)$/;
 
-/** `Bearer ` and its like, in front of a credential. */
-const ANY_SCHEME = /^\s*[A-Za-z][\w-]*\s+/;
+/**
+ * `Bearer ` and its like, in front of a credential. A short word without digits, but for the schemes that have some: anything else could be
+ * a key.
+ */
+const ANY_SCHEME = /^\s*(?:[A-Za-z][A-Za-z-]{0,19}|AWS4-HMAC-SHA256|SCRAM-SHA-(?:1|256))\s+/i;
 /** Where another word than these could be the credential itself. */
 const KNOWN_SCHEME = /^\s*(?:basic|bearer|digest|token|apikey)\s+/i;
+
+const SCHEME_OF_REFERENCE = new RegExp(`${KNOWN_SCHEME.source}(?=\\{\\{)`, 'i');
+
+/** `{{token}}` of `Bearer {{token}}`: a scheme before a variable is no credential. */
+export const withoutScheme = (text: string): string => text.replace(SCHEME_OF_REFERENCE, '');
 
 const hasScheme = (name: string): boolean => /^(?:proxy-)?authorization$/i.test(name.trim());
 
@@ -85,6 +93,30 @@ const hasScheme = (name: string): boolean => /^(?:proxy-)?authorization$/i.test(
 export function credentialStart({ name, value }: Pick<HttpField, 'name' | 'value'>): number {
   return (hasScheme(name) ? ANY_SCHEME : KNOWN_SCHEME).exec(value)?.[0].length ?? 0;
 }
+
+/** A part of a text. */
+export interface Stretch {
+  start: number;
+  end: number;
+}
+
+/** The value of the cookie that a place in a `Cookie` header is in. All of what has no `=`. */
+export function cookieValueAt(value: string, cursor: number): Stretch {
+  const start = value.slice(0, cursor).lastIndexOf(';') + 1;
+  const next = value.indexOf(';', start);
+  const end = next === -1 ? value.length : next;
+  const pair = value.slice(start, end);
+  const equals = pair.indexOf('=');
+  const before = equals === -1 ? pair.length - pair.trimStart().length : equals + 1;
+  return { start: start + before, end };
+}
+
+/** What a variable replaces in a header that has parts of its own. */
+export const cookieIn = (
+  { name, value }: Pick<HttpField, 'name' | 'value'>,
+  cursor: number
+): Stretch | undefined =>
+  name.trim().toLowerCase() === 'cookie' ? cookieValueAt(value, cursor) : undefined;
 
 export function isCredentialHeader(name: string): boolean {
   const lower = name.trim().toLowerCase();

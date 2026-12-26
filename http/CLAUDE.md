@@ -205,7 +205,7 @@ their tabs.
   Its card lies over the sections, so it comes only for a pointer that rests on the variable: one on its way to a section must reach it.
 - **A box whose text may hold a variable is a `VariableInput`**, whose `{{}}` button lists what `variableChoices` finds. The form around it says which variables there are
   (`VariablesOffered`); without that there is no button. A box that refuses a secret or a captured value says so (`refusesSecrets`), and does not offer one. A
-  credential is replaced whole, behind its scheme (`credentialFrom`, `credentialStart`).
+  credential is replaced whole, behind its scheme (`replacedAt`, `credentialStart`), and in a `Cookie` header only the value of the cookie the cursor is in.
 - The headers offered by name, and their usual values, are in `shared/headerSuggestions.ts`: none that the engine sets, and no value for one that holds a credential.
 - An environment that is named and not on this device reads `NOT_ON_THIS_DEVICE` in every row and box, never "No environment", which is a choice.
 - What is wrong with an address shows once typing stops, never of an earlier text (`usePreview`), in room that is always there: nothing under the URL moves.

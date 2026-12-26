@@ -37,7 +37,7 @@ export function CredentialInput({
     <div className="flex flex-col gap-1.5">
       <VariableInput
         label={label}
-        credentialFrom={0}
+        replacedAt={() => ({ start: 0, end: text.length })}
         type={hasLiteralText(text) ? 'password' : 'text'}
         autoComplete="off"
         spellCheck={false}

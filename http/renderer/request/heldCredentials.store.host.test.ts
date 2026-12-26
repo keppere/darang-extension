@@ -162,6 +162,53 @@ describe('headers', () => {
     expect(request().headers).toEqual([header('X-Acme', 'plain')]);
   });
 
+  /** As a user types it. */
+  const type = (name: string, value: string): void => {
+    for (let i = 1; i <= value.length; i++) {
+      changeHeaders('c1', 'r1', [header(name, value.slice(0, i))]);
+    }
+  };
+
+  it.each([
+    ['Authorization', 'Bearer {{x}}'],
+    ['X-Api-Key', '{{x}}'],
+    ['Cookie', 'session=']
+  ])('are let go once %s holds no credential of its own: %s', async (name, value) => {
+    type(name, value);
+    expect(request().headers).toEqual([header(name, value)]);
+    expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+    await saveHeld('r1');
+    expect(httpApi.addSecrets).not.toHaveBeenCalled();
+  });
+
+  it('are let go when the variable comes from the button', () => {
+    type('Authorization', 'Bearer ');
+    expect(request().headers).toEqual([header('Authorization', '')]);
+    changeHeaders('c1', 'r1', [header('Authorization', 'Bearer {{x}}')]);
+    expect(request().headers).toEqual([header('Authorization', 'Bearer {{x}}')]);
+  });
+
+  it.each(['Bearer sk-1{{x}}', 'sk-1{{x}}', 'Bearer sk-1 {{x}}', 'sk-1 {{x}}'])(
+    'stay held with a credential beside the variable: %s',
+    value => {
+      type('Authorization', value);
+      expect(request().headers).toEqual([header('Authorization', '')]);
+    }
+  );
+
+  it.each(['sk-1', 'sk-1 {{x}}'])('reach no document while a name is retyped: %s', value => {
+    changeHeaders('c1', 'r1', [header('X-Api-Key', value)]);
+    const [from, to] = ['X-Api-Key', 'Authorization'];
+    const names = [
+      ...Array.from(from, (_, i) => from.slice(0, from.length - 1 - i)),
+      ...Array.from(to, (_, i) => to.slice(0, i + 1))
+    ];
+    for (const name of names) {
+      changeHeaders('c1', 'r1', [header(name, value)]);
+      expect(text()).not.toContain('sk-1');
+    }
+  });
+
   it('keep their scheme', async () => {
     changeHeaders('c1', 'r1', [header('Authorization', 'Token abc123')]);
     await saveCredential(place, 'header:h1', 'e1');
@@ -276,6 +323,15 @@ describe('after a restart', () => {
     expect(said()).toBeUndefined();
   });
 
+  it('misses nothing of a header that is a scheme and a variable', async () => {
+    for (const value of ['Bearer ', 'Bearer {{x}}']) {
+      changeHeaders('c1', 'r1', [{ id: 'h1', name: 'Authorization', value }]);
+    }
+    const next = await restart();
+    expect(next.forgottenCredential('c1', 'r1')).toBeUndefined();
+    expect(text()).toContain('Bearer {{x}}');
+  });
+
   it('knows the sign-in of a folder, for the requests that take it', async () => {
     changeCredential({ collectionId: 'c1', itemId: 'f1' }, bearer(''), 'lost-3');
     open([], { kind: 'inherit' });
@@ -356,6 +412,22 @@ describe('a value of the request itself', () => {
     const item = findRequest(collection(), 'r1');
     expect(item?.environment?.values?.[0].value).toMatch(/^\{\{\w+_new\}\}$/);
     expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+  });
+
+  it('is let go as a scheme and a variable, and held with more', () => {
+    const own = () => findRequest(collection(), 'r1')?.environment?.values?.[0].value;
+    const type = (value: string) => {
+      for (let i = 1; i <= value.length; i++) {
+        changeValues('c1', 'r1', [{ id: 'v1', name: 'token', value: value.slice(0, i) }]);
+      }
+    };
+    type('Bearer {{x}}');
+    expect(own()).toBe('Bearer {{x}}');
+    expect(hasHeldCredentials('c1', 'r1')).toBe(false);
+    type('Bearer sk-1{{x}}');
+    expect(own()).toBe('');
+    changeValues('c1', 'r1', [{ id: 'v1', name: 'toke', value: 'Bearer sk-1{{x}}' }]);
+    expect(own()).toBe('');
   });
 
   it('goes to the environment of the item that holds it', async () => {

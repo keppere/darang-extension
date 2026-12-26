@@ -3,6 +3,7 @@ import { StrictMode, useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HttpField } from '@ext/http/shared/collection.types';
+import { cookieIn } from '@ext/http/shared/headers';
 import { HEADER_NAMES, headerValuesOf } from '@ext/http/shared/headerSuggestions';
 import { FieldTable } from './FieldTable';
 import {
@@ -67,7 +68,13 @@ describe('VariableInput', () => {
   });
 
   it('replaces all of a credential', async () => {
-    show(<Editor start="half a token" type="password" credentialFrom={0} />);
+    show(
+      <Editor
+        start="half a token"
+        type="password"
+        replacedAt={() => ({ start: 0, end: 'half a token'.length })}
+      />
+    );
     fireEvent.click(button());
     fireEvent.click(await row(/^token.*A secret/));
     expect(box().value).toBe('{{token}}');
@@ -143,4 +150,30 @@ it('offers the names of headers, and then the values of the one that was chosen'
   value.focus();
   fireEvent.click(await row(/^application\/json$/));
   expect(value.value).toBe('application/json');
+});
+
+it('replaces the value of the cookie the cursor is in, and nothing else', async () => {
+  function Cookies() {
+    const [headers, setHeaders] = useState<HttpField[]>([
+      { id: 'h', name: 'Cookie', value: 'theme=dark; session=abc; lang=en' }
+    ]);
+    return (
+      <FieldTable
+        label="Header"
+        fields={headers}
+        onChange={setHeaders}
+        hintOf={() => undefined}
+        isHidden={() => true}
+        replacedIn={cookieIn}
+      />
+    );
+  }
+  show(<Cookies />);
+  const value = screen.getByLabelText<HTMLInputElement>('Value of Cookie');
+  value.focus();
+  value.setSelectionRange(21, 21);
+  button().focus();
+  fireEvent.click(button());
+  fireEvent.click(await row(/^token/));
+  expect(value.value).toBe('theme=dark; session={{token}}; lang=en');
 });
