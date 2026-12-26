@@ -164,18 +164,6 @@ export interface RequestRunner {
   ): Promise<ConnectionTestResult>;
 }
 
-/** The names that stand for a captured value: a secret of the same name comes before one. */
-const capturedAmong = (
-  names: readonly string[],
-  opened: OpenEnvironment | undefined,
-  captured: ReadonlyMap<string, string> | undefined
-): string[] =>
-  names.filter(
-    name =>
-      captured?.has(name) &&
-      !opened?.environment.secrets.some(secret => secret.name.trim() === name)
-  );
-
 function shownRequest(
   { method, url, origin, headers, body, signing }: PreparedRequest,
   opened: OpenEnvironment | undefined,
@@ -327,14 +315,13 @@ async function sendUnattended(
 /** A request with its environment and variables, not filled in yet. */
 interface OpenedRequest {
   opened: OpenEnvironment | undefined;
-  captured: ReadonlyMap<string, string> | undefined;
   scope: VariableScope;
   valueProblems: RequestProblem[];
   request: HttpRequestTemplate;
 }
 
 function previewOf(
-  { opened, captured, scope, request, valueProblems: wrong }: OpenedRequest,
+  { opened, scope, request, valueProblems: wrong }: OpenedRequest,
   requestId: string | undefined,
   grantedFiles: RequestRunnerDeps['grantedFiles']
 ): HttpPreview {
@@ -353,8 +340,7 @@ function previewOf(
   return {
     ok: true,
     ...shown,
-    secretsToApprove: goesToKnownOrigin ? [] : secrets,
-    captured: capturedAmong(secrets, opened, captured)
+    secretsToApprove: goesToKnownOrigin ? [] : secrets
   };
 }
 
@@ -398,10 +384,8 @@ export function createRequestRunner(deps: RequestRunnerDeps): RequestRunner {
     const { environmentId, request, values } = sending;
     const opened = inRun ? inRun.opened : await openSaved(environmentId);
     const environment = opened?.environment;
-    const captured = opened && deps.captured.valuesOf(opened.id);
     return {
       opened,
-      captured,
       scope: scopeOf(deps.captured, opened, sending, ofRun),
       valueProblems: valueProblems(values, environment),
       request: { ...request, auth: effectiveAuth(request.auth, environment) }

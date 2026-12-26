@@ -455,13 +455,12 @@ describe('createRequestRunner', () => {
         { name: 'Content-Type', value: 'application/json' }
       ],
       body: '{"k":"••••"}',
-      secretsToApprove: ['key'],
-      captured: []
+      secretsToApprove: ['key']
     });
     expect(engine.call).not.toHaveBeenCalled();
   });
 
-  it('uses a captured value like a secret, and says where', async () => {
+  it('uses a captured value like a secret', async () => {
     const { preview, send, engine, captured } = runner();
     captured.keep('e1', [
       { name: 'session', value: 'tok-123' },
@@ -471,8 +470,7 @@ describe('createRequestRunner', () => {
     const url = 'https://other.example/{{path}}?k={{key}}&s={{session}}';
     expect(await preview(sending(url))).toMatchObject({
       url: 'https://other.example/••••?k=••••&s=••••',
-      secretsToApprove: ['path', 'key', 'session'],
-      captured: ['path', 'session']
+      secretsToApprove: ['path', 'key', 'session']
     });
     await send(sending(url));
     const [[, { request }]] = engine.call.mock.calls as unknown as [

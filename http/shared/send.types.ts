@@ -276,7 +276,5 @@ export type HttpPreview =
       body?: string;
       /** Secrets that would need the user's approval for this URL's origin. */
       secretsToApprove: string[];
-      /** The captured values it uses, by name. */
-      captured: string[];
     }
   | { ok: false; problems: RequestProblem[] };

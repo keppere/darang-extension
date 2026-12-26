@@ -23,7 +23,7 @@ import {
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import type { HttpLiveChange } from '@ext/http/shared/live.types';
 import { withSocketOfUrl } from '@ext/http/shared/socketRequest';
-import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
+import type { RequestProblem } from '@ext/http/shared/send.types';
 import { importedScriptsOf } from '@ext/http/shared/transfer/importedScripts';
 import { Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
@@ -108,16 +108,6 @@ function SectionTabs({ section, onChoose, item, problems }: SectionTabsProps) {
         );
       })}
     </Tabs>
-  );
-}
-
-/** Under the URL: which captured values the request uses. */
-function CapturedLine({ captured }: Pick<Extract<HttpPreview, { ok: true }>, 'captured'>) {
-  return (
-    <p className="text-text-muted truncate px-1.5 text-xs" data-testid="http-request-captured">
-      Uses values captured from replies:{' '}
-      <span className="font-mono">{captured.map(name => `{{${name}}}`).join(', ')}</span>
-    </p>
   );
 }
 
@@ -386,7 +376,6 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           onCancel={() => cancelSend(requestRef)}
         />
         <MissingEnvironment chosen={chosenEnvironment} />
-        {preview?.ok && preview.captured.length > 0 && <CapturedLine captured={preview.captured} />}
       </div>
       <SplitView
         label="Resize the request and its reply"
