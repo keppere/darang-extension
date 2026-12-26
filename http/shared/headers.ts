@@ -192,11 +192,13 @@ export function holdsLiteralCredential(header: Pick<HttpField, 'name' | 'value'>
       return hasLiteralText(equals === -1 ? pair : pair.slice(equals + 1));
     });
   }
+  // Only these have schemes that are not known. In another header the word could be the credential.
+  if (!hasScheme(headerName)) return hasLiteralText(withoutScheme(header.value));
   const [first, ...rest] = parseTemplate(header.value.trim());
   if (first?.kind !== 'text') return hasLiteralText(header.value);
   if (rest.length === 0) return true;
-  // `Bearer {{token}}`: the scheme is not the credential. Other headers have no scheme.
-  const isScheme = hasScheme(headerName) && ANY_SCHEME.exec(first.text)?.[0] === first.text;
+  // `Bearer {{token}}`: the scheme is not the credential.
+  const isScheme = ANY_SCHEME.exec(first.text)?.[0] === first.text;
   return !isScheme || rest.some(part => part.kind === 'text' && part.text.trim() !== '');
 }
 
