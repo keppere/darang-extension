@@ -15,7 +15,7 @@ const LazyWidgetRequestEditor = lazy(() =>
 export function registerBlocks(ctx: RendererContext): void {
   ctx.notebookBlocks.register({
     id: 'request',
-    title: 'HTTP request',
+    title: 'API request',
     description: 'Send a saved request and see its reply',
     keywords: ['http', 'request', 'api', 'rest', 'send'],
     icon: () => createElement(Send, { size: 14 }),
@@ -23,7 +23,7 @@ export function registerBlocks(ctx: RendererContext): void {
   });
   ctx.widgetSources.register({
     id: 'request',
-    label: 'HTTP request',
+    label: 'API request',
     editor: LazyWidgetRequestEditor,
     read: async (config, options) =>
       (await import('./readWidgetRows')).readWidgetRows(config, options)

@@ -9,7 +9,7 @@ export function registerTransfers(ctx: RendererContext): void {
   ctx.appEffects.register(TransferDialogs);
   ctx.launcherApps.register({
     id: IMPORT_LAUNCHER_ID,
-    title: 'Import HTTP Requests',
+    title: 'Import API Requests',
     subtitle: 'A collection, an environment or a cURL command',
     keywords: ['import', 'http', 'collection', 'environment', 'curl', 'api', 'requests', 'json'],
     icon: Download,

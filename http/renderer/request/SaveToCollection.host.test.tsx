@@ -2,8 +2,8 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-vi.mock('@host/renderer/cloudDocuments', () => ({ useCloudDocuments: () => [] }));
-vi.mock('./saveScratch', () => ({ saveScratchTo: vi.fn(), saveScratchToNew: vi.fn() }));
+vi.mock('@host/renderer/cloudDocuments', () => ({ useScopedCloudDocuments: () => [] }));
+vi.mock('../single/moveRequest', () => ({ moveRequestTo: vi.fn(), moveRequestToNew: vi.fn() }));
 
 import { SaveToCollection } from './SaveToCollection';
 

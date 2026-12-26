@@ -23,7 +23,8 @@ interface KindRendererPack {
     readonly connectionKind: ConnectionKindDef;
     /** Its saved items, read by Home, the navigator and the assistant. */
     readonly items: KindItemsDef;
-    readonly homeResource: HomeResourceDef;
+    /** Left out by a kind that is not listed as a connection. */
+    readonly homeResource?: HomeResourceDef;
     /** The sidebar section its tabs are grouped under, for a kind that has tabs per item. */
     readonly sidebarSection?: SidebarSectionDef;
     /**

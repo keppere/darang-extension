@@ -2,6 +2,8 @@ import { createElement, lazy } from 'react';
 import { FileText, FolderTree, History } from 'lucide-react';
 import type { AppEffectProps } from '@host/renderer/appEffects';
 import type { RendererContext } from '@host/renderer/lifecycle';
+import { log as rootLog } from '@host/renderer/log';
+import { errorMessage } from '@shared/utils/errors';
 import { httpShared } from '@ext/http/shared';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { flushTab, hasTabSaveError } from './collectionAutosave';
@@ -10,13 +12,17 @@ import { openTabCollectionId, renameTabRequest, REQUEST_TAB } from './collection
 import { dropCollectionView } from './collectionViews.store';
 import { folderFileActions } from '../folder/folderMenu';
 import { HISTORY_TAB } from '../history/openHistoryTab';
-import { isScratchWorthKeeping, removeScratch } from '../request/scratch';
 import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { collectionSectionKey } from '../sidebar/collectionSection';
 import { collectionSidebarSection } from '../sidebar/collectionSidebarSection';
 import { openExport } from '../transfer/export.store';
 import { useCollectionSync } from './useCollectionSync';
+import { apiClientHome } from '../home/apiClientHome';
+import { isDefaultCollection } from '../single/defaultCollection';
+import { dropIfNeverFilled } from '../single/newRequest';
+
+const log = rootLog.child('http-collections');
 
 const LazyRequestsTab = lazy(() =>
   import('./RequestsTab').then(({ RequestsTab }) => ({ default: RequestsTab }))
@@ -55,16 +61,12 @@ export function registerCollections(ctx: RendererContext): void {
     sectionKey: ({ collectionId }) =>
       isScratch(collectionId) ? undefined : collectionSectionKey(collectionId),
     onRenamed: renameTabRequest,
-    onClosed({ collectionId }) {
-      if (isScratch(collectionId)) removeScratch(collectionId);
-    },
-    unsavedEdits: {
-      count(tabId) {
-        const collectionId = openTabCollectionId(tabId);
-        return collectionId !== undefined && isScratchWorthKeeping(collectionId) ? 1 : 0;
-      },
-      describe: count =>
-        count === 1 ? 'a request that is in no collection' : `${count} requests in no collection`
+    onClosed: payload => {
+      dropIfNeverFilled(payload).catch(err => {
+        log.warn('A request that was never filled in could not be removed', {
+          reason: errorMessage(err)
+        });
+      });
     }
   });
 
@@ -89,13 +91,18 @@ export function registerCollections(ctx: RendererContext): void {
         width: props?.width ?? 13,
         height: props?.height ?? 13
       }),
+    home: apiClientHome,
     autosaves: true,
     supportsManualSave: false,
     fileMenuActions: docId => [
       { label: 'Run…', onClick: () => openRunTab(docId) },
       { label: 'Mock Server', onClick: () => openMockTab(docId) },
-      { label: 'Export Collection…', onClick: () => openExport(docId) },
-      ...folderFileActions(docId)
+      ...(isDefaultCollection(docId)
+        ? []
+        : [
+            { label: 'Export Collection…', onClick: () => openExport(docId) },
+            ...folderFileActions(docId)
+          ])
     ],
     save: flushTab,
     saveFailed: hasTabSaveError,

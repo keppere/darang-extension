@@ -9,13 +9,13 @@ import {
   useReplyLimitStore
 } from './request/replyLimit.store';
 
-/** Settings → HTTP → Requests. */
+/** Settings → API Client → Requests. */
 export const httpSettingsPage: SettingsPageDef<'http-requests'> = {
   id: 'http-requests',
   title: 'Requests',
-  group: 'HTTP',
+  group: 'API Client',
   icon: Globe,
-  intro: 'How this device sends HTTP requests and keeps their replies.',
+  intro: 'How this device sends API requests and keeps their replies.',
   terms: ['http', 'request', 'reply', 'response', 'body', 'size', 'limit', 'download'],
   content: {
     kind: 'settings',

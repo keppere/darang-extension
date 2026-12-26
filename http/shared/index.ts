@@ -16,7 +16,7 @@ const collectionDocumentKind: DocumentKindCore<typeof COLLECTION_TYPE> = {
   pluralLabel: 'Collections',
   lowercase: 'collection',
   lowercasePlural: 'collections',
-  aiFeatureSummary: 'saved HTTP requests',
+  aiFeatureSummary: 'saved API requests',
   seedContent: () => serializeCollection(emptyCollection()),
   syncPolicy: {
     conflictAware: true,

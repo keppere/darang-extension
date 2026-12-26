@@ -213,7 +213,7 @@ export function exportNoteText(note: ExportNote): string {
     case 'header-dropped':
       return `Dropped header "${note.name}" because its name is not a valid HTTP header token.`;
     case 'restricted-header-omitted':
-      return `Omitted header "${note.name}" because the target HTTP client refuses to set it.`;
+      return `Omitted header "${note.name}" because that program's HTTP library refuses to set it.`;
     case 'unsupported-items-skipped':
       return `Skipped ${plural(note.count, 'unsupported item', 'unsupported items')} during export.`;
     case 'own-values':

@@ -1,5 +1,6 @@
 import { hostDialogs } from '@host/renderer/uiState';
-import type { HttpItem } from '@ext/http/shared/collection.types';
+import { errorMessage } from '@shared/utils/errors';
+import type { HttpCollection, HttpItem } from '@ext/http/shared/collection.types';
 import {
   addFolder,
   addRequest,
@@ -18,6 +19,7 @@ import { editCollection, getOpenCollection } from './collections.store';
 import { closeRequestTabs, openRequestTab } from './collectionTabs';
 import { copyHeldCredentials, dropHeldCredentials } from '../request/heldCredentials.store';
 import { dropSends } from '../request/sends.store';
+import { changeCollection, readCollection } from './storedCollections';
 import { getCollectionView, selectItem, setExpanded } from './collectionViews.store';
 
 const itemOf = (collectionId: string, itemId: string): HttpItem | undefined => {
@@ -61,6 +63,25 @@ export function addRequestHere(
   openRequestTab(collectionId, addItem(collectionId, 'request', nearId));
 }
 
+/** Also for a collection that no tab shows. One that is open says itself when it could not be saved. */
+async function store(
+  collectionId: string,
+  edit: (collection: HttpCollection) => HttpCollection
+): Promise<void> {
+  if (getOpenCollection(collectionId)) {
+    editCollection(collectionId, edit);
+    return;
+  }
+  try {
+    await changeCollection(collectionId, edit);
+  } catch (err) {
+    await hostDialogs.alert({
+      title: 'Could not change the collection',
+      message: errorMessage(err)
+    });
+  }
+}
+
 export async function askToRename(collectionId: string, item: HttpItem): Promise<void> {
   const name = await hostDialogs.prompt({
     title: item.kind === 'folder' ? 'Rename Folder' : 'Rename Request',
@@ -69,7 +90,7 @@ export async function askToRename(collectionId: string, item: HttpItem): Promise
     confirmText: 'Rename',
     cancelText: 'Cancel'
   });
-  if (name) editCollection(collectionId, collection => renameItem(collection, item.id, name));
+  if (name) await store(collectionId, collection => renameItem(collection, item.id, name));
 }
 
 export function duplicate(collectionId: string, item: HttpItem): void {
@@ -86,9 +107,9 @@ export function duplicate(collectionId: string, item: HttpItem): void {
 }
 
 export async function askToDelete(collectionId: string, item: HttpItem): Promise<void> {
-  const entry = getOpenCollection(collectionId);
-  if (!entry) return;
-  const below = subtreeIds(entry.collection.items, item.id).size - 1;
+  const collection = readCollection(collectionId);
+  if (!collection) return;
+  const below = subtreeIds(collection.items, item.id).size - 1;
   const others = below === 1 ? 'the item' : `the ${below} items`;
   const isConfirmed = await hostDialogs.confirm({
     title: `Delete ${item.name}?`,
@@ -101,10 +122,10 @@ export async function askToDelete(collectionId: string, item: HttpItem): Promise
   });
   if (!isConfirmed) return;
   // Read again: a merge can have come in while the question was open.
-  const now = getOpenCollection(collectionId);
+  const now = readCollection(collectionId);
   if (!now) return;
-  const gone = subtreeIds(now.collection.items, item.id);
-  editCollection(collectionId, collection => deleteItem(collection, item.id));
+  const gone = subtreeIds(now.items, item.id);
+  await store(collectionId, current => deleteItem(current, item.id));
   closeRequestTabs(collectionId, gone);
   dropSends(collectionId, gone);
   dropHeldCredentials(collectionId, gone);

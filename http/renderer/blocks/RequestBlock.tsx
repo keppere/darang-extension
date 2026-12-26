@@ -112,7 +112,7 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
   const hasFields = isEditable && (isChoosing || saved.kind === 'not-chosen');
 
   return (
-    <section aria-label="HTTP request" data-testid="http-block" className="flex flex-col">
+    <section aria-label="API request" data-testid="http-block" className="flex flex-col">
       <div className="flex min-h-10 flex-wrap items-center gap-2 px-3 py-1.5 text-xs">
         {saved.kind === 'found' ? (
           <>
@@ -128,7 +128,7 @@ export function RequestBlock({ config, onConfigChange, isEditable }: NotebookBlo
             </span>
           </>
         ) : (
-          <span className="text-text-primary font-semibold">HTTP request</span>
+          <span className="text-text-primary font-semibold">API request</span>
         )}
         <div className="ml-auto flex items-center gap-1">
           {isEditable && saved.kind !== 'not-chosen' && (

@@ -46,7 +46,7 @@ import { AUTOSAVE_DEBOUNCE_MS, AUTOSAVE_MAX_WAIT_MS } from './collectionAutosave
 import { editCollection, getOpenCollection, useCollectionsStore } from './collections.store';
 import { openRequestTab, REQUEST_TAB, showInCollection } from './collectionTabs';
 import { getCollectionView, setExpanded } from './collectionViews.store';
-import { isScratchWorthKeeping, openScratch } from '../request/scratch';
+import { storeScratch } from '../request/scratch';
 import { useCollectionSync } from './useCollectionSync';
 
 for (const id of ['http-collection', REQUEST_TAB] as const) {
@@ -470,60 +470,63 @@ describe('the tabs of one collection', () => {
   });
 });
 
-describe('a request in no collection', () => {
-  const scratchTab = () => {
-    const tab = getHostTabs().find(({ extension }) => extension?.kind === REQUEST_TAB);
-    if (tab?.extension?.kind !== REQUEST_TAB) throw new Error('no request tab');
-    return tab.extension.payload;
+describe('a request that is kept on this device, since it holds a credential', () => {
+  const ref = { collectionId: 'scratch:1', requestId: 'r1' };
+  const urlNow = () => {
+    const entry = getOpenCollection(ref.collectionId);
+    return entry && findRequest(entry.collection, ref.requestId)?.request.url;
   };
-  const urlOf = ({ collectionId, requestId }: ReturnType<typeof scratchTab>) => {
-    const entry = getOpenCollection(collectionId);
-    return entry && findRequest(entry.collection, requestId)?.request.url;
+  const start = () => {
+    useCollectionsStore.setState({ open: {}, problems: {} });
+    render(<Probe />);
   };
-
-  it('is kept on this device, and comes back with its tab', async () => {
-    open();
-    act(() => openScratch({ request: { url: 'https://a.test' }, environmentId: 'e1' }));
-    const ref = scratchTab();
-    expect(getCollectionView(ref.collectionId).environmentId).toBe('e1');
+  const edit = (url: string) =>
     act(() =>
       editCollection(ref.collectionId, c =>
-        editRequest(c, ref.requestId, request => ({ ...request, url: 'https://b.test' }))
+        editRequest(c, ref.requestId, request => ({ ...request, url }))
       )
     );
+
+  beforeEach(() => {
+    storeScratch(
+      ref.collectionId,
+      serializeCollection(
+        editRequest(addRequest(emptyCollection(), { id: 'r1', name: 'One' }), 'r1', request => ({
+          ...request,
+          url: 'https://a.test',
+          auth: { kind: 'bearer', token: 'abc' }
+        }))
+      )
+    );
+    setStoredDocuments([]);
+    openTab(REQUEST_TAB, ref);
+  });
+
+  it('opens with its tab, and its edits stay here too', async () => {
+    start();
+    expect(urlNow()).toBe('https://a.test');
+    edit('https://b.test');
     await pass(AUTOSAVE_DEBOUNCE_MS);
     expect(updateDocument).not.toHaveBeenCalled();
     expect(createDocument).not.toHaveBeenCalled();
-
-    // As after a restart: the tab is there, the store is empty.
     cleanup();
-    useCollectionsStore.setState({ open: {}, problems: {} });
-    render(<Probe />);
-    expect(urlOf(ref)).toBe('https://b.test');
-    expect(isScratchWorthKeeping(ref.collectionId)).toBe(true);
+    start();
+    expect(urlNow()).toBe('https://b.test');
 
     localStorage.clear();
     cleanup();
-    useCollectionsStore.setState({ open: {}, problems: {} });
-    render(<Probe />);
+    start();
     expect(useCollectionsStore.getState().problems[ref.collectionId]).toContain('device');
   });
 
-  it('says so when the device has no room for it', async () => {
-    open();
-    act(() => openScratch());
-    const { collectionId, requestId } = scratchTab();
-    expect(isScratchWorthKeeping(collectionId)).toBe(false);
+  it('says so when the device has no room for an edit', async () => {
+    start();
     const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('quota');
     });
-    act(() =>
-      editCollection(collectionId, c =>
-        editRequest(c, requestId, request => ({ ...request, url: 'x' }))
-      )
-    );
+    edit('x');
     await pass(AUTOSAVE_DEBOUNCE_MS);
     setItem.mockRestore();
-    expect(getOpenCollection(collectionId)?.saveError).toBe('quota');
+    expect(getOpenCollection(ref.collectionId)?.saveError).toBe('quota');
   });
 });

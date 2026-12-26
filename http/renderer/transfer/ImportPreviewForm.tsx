@@ -7,6 +7,7 @@ import type { ImportPreview, StoredSecrets } from '@ext/http/shared/transfer/imp
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import { useCollectionsStore } from '../collections/collections.store';
+import { readDefaultCollection } from '../single/defaultCollection';
 import { changeImportForm, chooseAnother } from './import.store';
 import {
   needsEnvironment,
@@ -153,7 +154,10 @@ function RequestTarget({
   const collections = useMemo(
     () =>
       documents
-        .filter(({ type }) => type === COLLECTION_TYPE)
+        .filter(
+          document =>
+            document.type === COLLECTION_TYPE && readDefaultCollection(document) === undefined
+        )
         .map(({ id, name }) => ({ value: id, label: name })),
     [documents]
   );
@@ -171,7 +175,7 @@ function RequestTarget({
       data-testid="http-import-collection"
       disabled={isLocked}
       value={form.collectionId}
-      options={[{ value: NO_COLLECTION, label: 'No collection: just open it' }, ...collections]}
+      options={[{ value: NO_COLLECTION, label: 'No collection' }, ...collections]}
       onChange={event => changeImportForm({ collectionId: event.target.value })}
     />
   );

@@ -9,6 +9,7 @@ import { startCollectionAutosave } from './collectionAutosave';
 import { hasUnsavedEdits, useCollectionsStore } from './collections.store';
 import { reconcileCollections } from './collectionSync';
 import { syncTabTitles } from './collectionTabs';
+import { moveOldRequests } from '../single/moveOldRequests';
 
 /** Loads the collections the open tabs show, keeps them in step with what is stored, and saves their edits. */
 export function useCollectionSync(authInitialized: boolean): void {
@@ -36,4 +37,8 @@ export function useCollectionSync(authInitialized: boolean): void {
   useEffect(() => {
     if (authInitialized && !isBusy) reconcileCollections();
   }, [authInitialized, isBusy, tabs, documents, hasLoaded, error]);
+
+  useEffect(() => {
+    if (authInitialized && !isBusy && hasLoaded) void moveOldRequests();
+  }, [authInitialized, isBusy, hasLoaded]);
 }

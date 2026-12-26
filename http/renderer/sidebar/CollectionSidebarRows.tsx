@@ -1,12 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import {
-  ChevronDown,
-  ChevronRight,
-  CircleHelp,
-  Folder,
-  FolderOpen,
-  X
-} from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleHelp, Folder, FolderOpen, X } from 'lucide-react';
 import type { SidebarSectionRowsProps, SidebarSectionTab } from '@host/renderer/sidebarSections';
 import { closeTabs } from '@host/renderer/tabs';
 import { Button, ContextMenu, VirtualTree, type MenuItem } from '@host/renderer/ui';
@@ -189,12 +182,7 @@ export function CollectionSidebarRows({
       )}
       {tabs.filter(tab => !isOwn(tab) && !isListed(tab)).map(tabRow)}
       {menu && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          items={menu.items}
-          onClose={() => setMenu(undefined)}
-        />
+        <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(undefined)} />
       )}
     </>
   );

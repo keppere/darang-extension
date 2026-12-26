@@ -1,34 +1,18 @@
 import {
   createCloudDocumentRecord,
-  getCloudSyncState,
   openHostCloudDocumentTab,
-  updateCloudDocumentRecord,
   upsertCloudDocument
 } from '@host/renderer/cloudDocuments';
-import type { HttpCollection, HttpRequestTemplate } from '@ext/http/shared/collection.types';
-import {
-  COLLECTION_TYPE,
-  parseCollection,
-  serializeCollection
-} from '@ext/http/shared/collectionDocument';
-import {
-  addRequest,
-  capturedNames,
-  editRequest,
-  findRequest,
-  freeName
-} from '@ext/http/shared/collectionEdits';
+import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
+import { capturedNames, editRequest, findRequest } from '@ext/http/shared/collectionEdits';
 import { valueNames } from '@ext/http/shared/itemEnvironment';
 import type { ImportPreview } from '@ext/http/shared/transfer/import.types';
-import {
-  chooseEnvironment,
-  getCollectionView,
-  selectItem
-} from '../collections/collectionViews.store';
-import { openRequestTab } from '../collections/collectionTabs';
+import { chooseEnvironment, getCollectionView } from '../collections/collectionViews.store';
 import { editCollection, getOpenCollection, isScratch } from '../collections/collections.store';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
-import { openScratch } from '../request/scratch';
+import { addRequestTo, openNewRequest } from '../single/newRequest';
+import { readCollection } from '../collections/storedCollections';
 import type { RequestRef } from '../request/sends.store';
 import {
   needsEnvironment,
@@ -37,17 +21,6 @@ import {
   type ImportForm,
   type ImportSteps
 } from './importPlan';
-
-const documentOf = (collectionId: string) =>
-  getCloudSyncState().documents.find(({ id }) => id === collectionId);
-
-/** The stored text can be older than what an open tab shows. */
-function collectionOf(collectionId: string): HttpCollection | undefined {
-  const open = getOpenCollection(collectionId);
-  if (open) return open.collection;
-  const parsed = parseCollection(documentOf(collectionId)?.content ?? '');
-  return parsed.ok ? parsed.collection : undefined;
-}
 
 /** The environment an import starts with: the one it was opened from, or the collection's. Not one that cannot be changed. */
 export function startEnvironmentOf(context: ImportContext): string | undefined {
@@ -67,7 +40,7 @@ const targetCollection = ({ ref }: ImportContext, form: ImportForm): string =>
 export function reservedNamesIn(context: ImportContext, form: ImportForm): string[] {
   const collectionId = targetCollection(context, form);
   if (collectionId === NO_COLLECTION) return [];
-  const collection = collectionOf(collectionId);
+  const collection = readCollection(collectionId);
   if (!collection) return [];
   return [
     ...collection.variables.map(({ name }) => name.trim()),
@@ -98,35 +71,6 @@ export function fillRequest(
   chooseWhereNone(collectionId, environmentId);
 }
 
-async function addToCollection(
-  collectionId: string,
-  name: string,
-  request: HttpRequestTemplate
-): Promise<void> {
-  const id = crypto.randomUUID();
-  const add = (collection: HttpCollection): HttpCollection =>
-    editRequest(
-      addRequest(collection, { id, name: freeName(collection, undefined, name) }),
-      id,
-      () => request
-    );
-  let document = documentOf(collectionId);
-  if (getOpenCollection(collectionId)) {
-    editCollection(collectionId, add);
-  } else {
-    const parsed = parseCollection(document?.content ?? '');
-    if (!document || !parsed.ok) throw new Error('The collection it was meant for cannot be read.');
-    document = await updateCloudDocumentRecord({
-      id: collectionId,
-      content: serializeCollection(add(parsed.collection)),
-      baseContent: document.content ?? ''
-    });
-    upsertCloudDocument(document);
-  }
-  selectItem(collectionId, id);
-  openRequestTab(collectionId, id);
-}
-
 /** Always a new document: a second import is a second copy. */
 export async function addCollection(
   name: string,
@@ -155,10 +99,10 @@ export const saveImported =
     const { request } = content;
     if (context.ref) return fillRequest(context.ref, request, storedIn);
     if (form.collectionId === NO_COLLECTION || isScratch(form.collectionId)) {
-      openScratch({ name, request, environmentId });
+      await openNewRequest({ name: name || undefined, request, environmentId });
       return undefined;
     }
-    await addToCollection(form.collectionId, name, request);
+    await addRequestTo(form.collectionId, { name, request });
     chooseWhereNone(form.collectionId, storedIn);
     return undefined;
   };

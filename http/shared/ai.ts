@@ -21,7 +21,7 @@ export interface DraftHttpRequestAction {
   /** JSON, unless a `Content-Type` header says otherwise. */
   body?: string;
   notes?: string;
-  /** The collection it goes into. Without one, it opens in a tab of its own, saved nowhere. */
+  /** The collection it goes into. Without one, it goes with the other single requests. */
   collectionId?: string;
   environmentId?: string;
 }

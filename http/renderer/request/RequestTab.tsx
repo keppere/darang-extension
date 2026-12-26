@@ -15,21 +15,26 @@ export function RequestTab({
 }: Pick<TabViewProps<'http-request'>, 'payload'>) {
   return (
     <CollectionGate collectionId={collectionId}>
-      {({ name }) => (
+      {({ name, collection }) => (
         <>
           <div className="border-border-subtle flex shrink-0 flex-wrap items-center justify-between gap-2 border-b p-2">
             {isScratch(collectionId) ? (
               <SaveToCollection requestRef={{ collectionId, requestId }} />
             ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                title="Show in the collection"
-                className="min-w-0"
-                onClick={() => showInCollection(collectionId, requestId)}
-              >
-                <span className="truncate">{name}</span>
-              </Button>
+              <div className="flex min-w-0 items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  title="Show in the collection"
+                  className="min-w-0"
+                  onClick={() => showInCollection(collectionId, requestId)}
+                >
+                  <span className="truncate">{name}</span>
+                </Button>
+                {collection.isDefault && (
+                  <SaveToCollection requestRef={{ collectionId, requestId }} />
+                )}
+              </div>
             )}
             <div className="flex shrink-0 items-center gap-2">
               <TransferButton

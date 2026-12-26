@@ -18,19 +18,19 @@ export function registerAssistant(ctx: RendererContext): void {
       oneAtATime(async () => (await import('../httpAiActions')).runDraftHttpRequest(action))
   });
   ctx.aiActions.register('open_http_request', {
-    describe: ({ requestId }) => (requestId ? 'Open an HTTP request' : 'Open a collection'),
+    describe: ({ requestId }) => (requestId ? 'Open an API request' : 'Open a collection'),
     run: action =>
       oneAtATime(async () => (await import('../httpAiActions')).runOpenHttpRequest(action))
   });
   ctx.aiActions.register('draft_http_checks', {
     describe: ({ checks, captures }) =>
-      `Propose ${[...count(checks, 'check'), ...count(captures, 'captured value')].join(' and ')} for an HTTP request`,
+      `Propose ${[...count(checks, 'check'), ...count(captures, 'captured value')].join(' and ')} for an API request`,
     run: action =>
       oneAtATime(async () => (await import('./draftActions')).runDraftHttpChecks(action))
   });
   ctx.aiActions.register('draft_http_script', {
     describe: ({ phase }) =>
-      `Propose a script for an HTTP request: ${SCRIPT_PHASE_LABELS[phase].toLowerCase()}`,
+      `Propose a script for an API request: ${SCRIPT_PHASE_LABELS[phase].toLowerCase()}`,
     run: action =>
       oneAtATime(async () => (await import('./draftActions')).runDraftHttpScript(action))
   });

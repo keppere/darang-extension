@@ -3,7 +3,8 @@ import {
   documentChangeItems,
   getCloudSyncState,
   isCloudDocumentDeletedHere,
-  useCloudDocumentById
+  useCloudDocumentById,
+  useScopedCloudDocuments
 } from '@host/renderer/cloudDocuments';
 import type { SidebarSectionDef } from '@host/renderer/sidebarSections';
 import { openTab } from '@host/renderer/tabs';
@@ -18,6 +19,7 @@ import { openHistoryTab } from '../history/openHistoryTab';
 import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { collectionTransferItems } from '../transfer/transferMenu';
+import { collectionTitle, isDefaultCollection } from '../single/defaultCollection';
 import { closeCollection } from './closeCollection';
 import { COLLECTION_SECTION_PREFIX } from './collectionSection';
 import { CollectionSidebarRows } from './CollectionSidebarRows';
@@ -58,8 +60,12 @@ const menuItems = (collectionId: string): MenuItem[] => {
     },
     { divider: true },
     ...collectionTransferItems(collectionId),
-    { divider: true },
-    ...documentChangeItems({ id: collectionId, name, kind: COLLECTION_TYPE })
+    ...(isDefaultCollection(collectionId)
+      ? []
+      : [
+          { divider: true },
+          ...documentChangeItems({ id: collectionId, name, kind: COLLECTION_TYPE })
+        ])
   ];
 };
 
@@ -71,9 +77,10 @@ export const collectionSidebarSection: SidebarSectionDef = {
   useHeader(collectionId) {
     const document = useCloudDocumentById(collectionId);
     const { environmentId } = useCollectionView(collectionId);
+    const documents = useScopedCloudDocuments();
     const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
     return {
-      name: document?.name ?? 'Collection',
+      name: document ? collectionTitle(document, documents) : 'Collection',
       detail: environment?.name ?? '',
       environment: environment?.environment,
       Icon: FolderTree,

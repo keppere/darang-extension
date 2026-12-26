@@ -1,35 +1,24 @@
-import { getHostCloudDocuments } from '@host/renderer/cloudDocuments';
 import { hostDialogs } from '@host/renderer/uiState';
-import type { HttpCollection, HttpRequestTemplate } from '@ext/http/shared/collection.types';
-import {
-  areCollectionsEquivalent,
-  COLLECTION_TYPE,
-  parseCollection
-} from '@ext/http/shared/collectionDocument';
+import type {
+  HttpCollection,
+  HttpRequestTemplate,
+  HttpVariable
+} from '@ext/http/shared/collection.types';
+import { areCollectionsEquivalent } from '@ext/http/shared/collectionDocument';
 import { findRequest } from '@ext/http/shared/collectionEdits';
 import type { HttpHistoryEntry } from '@ext/http/shared/history.types';
 import { hasHiddenValues, historyTemplate, historyValues } from '@ext/http/shared/historyTemplate';
 import { signInOf } from '@ext/http/shared/signIn';
 import { errorMessage } from '@shared/utils/errors';
-import { getOpenCollection } from '../collections/collections.store';
 import { whenLoaded } from '../collections/collectionSync';
 import { openRequestTab } from '../collections/collectionTabs';
 import { currentItemEnvironment } from '../collections/itemEnvironments';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
-import { openScratch } from '../request/scratch';
+import { holdsLiteralValue } from '@ext/http/shared/valueRules';
+import { readCollection } from '../collections/storedCollections';
+import { openNewRequest } from '../single/newRequest';
 import { sendRequest } from '../request/sendRequest';
-
-/** The collection as it is on screen or, when no tab shows it, as it is stored. */
-function readCollection(collectionId: string): HttpCollection | undefined {
-  const open = getOpenCollection(collectionId);
-  if (open) return open.collection;
-  const document = getHostCloudDocuments().find(
-    ({ id, type }) => id === collectionId && type === COLLECTION_TYPE
-  );
-  const parsed = document?.content ? parseCollection(document.content) : undefined;
-  return parsed?.ok ? parsed.collection : undefined;
-}
 
 const isSameTemplate = (a: HttpRequestTemplate, b: HttpRequestTemplate): boolean =>
   areCollectionsEquivalent(
@@ -126,16 +115,29 @@ async function open(id: string, shouldSend: boolean): Promise<void> {
     return;
   }
 
-  const ref = openScratch({
-    name: name || undefined,
-    request: template,
-    environmentId: usableEnvironment(entry),
-    variables: collection?.variables,
-    values: entry.values
-  });
+  const variables = collection?.variables ?? [];
+  const isCredential = (variable: HttpVariable) => holdsLiteralValue(variable, new Set());
+  const ref = await openNewRequest(
+    {
+      name: name || undefined,
+      request: template,
+      environmentId: usableEnvironment(entry),
+      values: entry.values
+    },
+    variables.filter(variable => !isCredential(variable))
+  );
+  await whenLoaded(ref.collectionId);
   const isStopped = await tellGaps(shouldSend ? NOT_SENT : 'Something is missing in this request', [
     ...gapsOf(entry),
-    shouldSend && environmentGap(entry, collection && collectionId)
+    ...variables
+      .filter(isCredential)
+      .map(
+        ({ name: variable }) =>
+          `The variable “${variable}” of its collection holds a password or key, and was not copied.`
+      ),
+    shouldSend &&
+      (environmentGap(entry, collection && collectionId) ??
+        environmentGap({ ...entry, requestId: ref.requestId }, ref.collectionId))
   ]);
   if (shouldSend && !isStopped) await sendRequest(ref);
 }

@@ -370,12 +370,19 @@ describe('importing one request', () => {
     expect(parsed.collection.items).toMatchObject([{ name: 'One' }, { name: 'POST /a', request }]);
   });
 
-  it('opens it on its own when no collection is chosen', async () => {
+  it('puts it with the single requests when no collection is chosen', async () => {
+    setStoredDocuments([]);
+    updateDocument.mockImplementation(async (id: string, _name: unknown, content: string) =>
+      documentOf(id, content)
+    );
     await openOn(one());
     await press('Import');
-    const [entry] = Object.values(useCollectionsStore.getState().open);
-    expect(entry.collection.items).toMatchObject([{ name: 'POST /a', request }]);
-    expect(createDocument).not.toHaveBeenCalled();
+    const [single] = getCloudSyncState().documents;
+    const parsed = parseCollection(single.content ?? '');
+    expect(parsed.ok && parsed.collection).toMatchObject({
+      isDefault: true,
+      items: [{ name: 'POST /a', request }]
+    });
   });
 
   it('keeps the names of the collection it goes to', async () => {

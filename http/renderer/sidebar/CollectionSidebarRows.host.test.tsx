@@ -37,7 +37,11 @@ import type { SidebarSectionTab } from '@host/renderer/sidebarSections';
 import type * as HostTabs from '@host/renderer/tabs';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
 import { addFolder, addRequest, deleteItem } from '@ext/http/shared/collectionEdits';
-import { editCollection, showCollection, useCollectionsStore } from '../collections/collections.store';
+import {
+  editCollection,
+  showCollection,
+  useCollectionsStore
+} from '../collections/collections.store';
 import { dropCollectionView, showInSidebar } from '../collections/collectionViews.store';
 import { closeCollection } from './closeCollection';
 import { CollectionSidebarRows } from './CollectionSidebarRows';

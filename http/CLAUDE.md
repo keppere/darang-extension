@@ -1,4 +1,4 @@
-# extensions/http/ — the HTTP client
+# extensions/http/ — the API Client
 
 A connection kind, `http`: an environment (base URL, variables, secrets), and an engine that sends requests. And a document kind,
 `http-collection`: folders and requests, synced as text like any document, edited and sent from
@@ -42,7 +42,7 @@ their tabs.
   `renderer/collections/itemEnvironments.ts` asks it for the open collection, `renderer/request/EnvironmentSection.tsx` edits both.
 - `renderer/request/` is one request in its tab: `RequestPane.tsx`, a file per section (`requestSections.ts` lists them), `sends.store.ts` (what
   runs and what it brought), `heldCredentials.store.ts`, `usePreview.ts` (what is wrong, asked of main while the user types) and `scratch.ts`
-  (requests in no collection). `renderer/signIn/` is the sign-in of a request, folder, collection or environment.
+  (reads requests that an earlier version kept on this device only). `renderer/signIn/` is the sign-in of a request, folder, collection or environment.
 - `shared/route.ts` has the route of an environment (an SSH host or a cluster), `main/tunnelDesk.ts` borrows its tunnels of the host,
   and `main/engine/tunnels.ts` is the worker's side of that.
 - `shared/transfer/` reads and writes files: `importFormats.ts` is the table of formats (a new one is a new row), `importDraft.ts` what the
@@ -77,7 +77,9 @@ their tabs.
   `http-mock.worker.ts` (one process for all of them), `mockHost.ts` (its commands), `mockServer.ts` (one server) and `mockReply.ts`.
   `renderer/mock/` is the tab, and `MockSync.tsx` gives a running server the changes of its collection.
 - `shared/replyEntries.ts` reads checks, captures and examples of a document, `shared/examples.ts` makes an example of a reply.
-- `renderer/connection/` is the connection dialog's kind, `renderer/home/` its card.
+- `renderer/single/` is the requests in no collection: `defaultCollection.ts` (the collection that holds them), `newRequest.ts`, `moveRequest.ts`,
+  `moveOldRequests.ts`. `shared/singleRequests.ts` has the edits.
+- `renderer/connection/` is the connection dialog's kind, `renderer/home/` the API Client place on Home: single requests as files, and the environments.
 
 ## Rules
 
@@ -120,6 +122,11 @@ their tabs.
 - A collection holds no secret and nothing of one device: the chosen environment, the selection, closed folders and what the sidebar shows are in
   `collectionViews.store.ts`.
 - **A request is edited and sent in its own tab only.** The Requests tab shows what it is and would be sent with; nothing there changes or sends one.
+- **The user reads "API Client"**, never "HTTP client". "HTTP" stays for the protocol, and in every id, channel, table and file name.
+- **A request in no collection is in the default collection**, a document with `isDefault`, made with the first one. It is hidden as a document, its
+  requests are listed instead, and it is not renamed, deleted, exported or linked to a folder. Two devices can each make one: both are kept, and numbered.
+- Moving a request writes it to the target before it leaves the source, under the same id, so that a failure leaves two and never none.
+- A request that is on this device only is removed from there after the default collection was saved with it.
 - A tab that belongs to a collection gives `collectionSectionKey` as its `sectionKey` and is found by `tabCollectionId`, or closing the section
   leaves it behind. In `CollectionSidebarRows` every tab has a row: its own, or the tree row of its request while that is in sight.
 - **`resolveItemEnvironment` alone says which environment is used**: the request's own, that of the closest folder, then the outer one (of the

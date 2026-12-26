@@ -13,6 +13,8 @@ export interface HttpCollection {
   version: 1;
   variables: HttpVariable[];
   auth?: HttpAuth;
+  /** It holds the requests that were made in no collection (`renderer/single/`). */
+  isDefault?: boolean;
   items: HttpItem[];
 }
 

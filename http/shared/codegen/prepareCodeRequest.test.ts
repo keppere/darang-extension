@@ -131,7 +131,7 @@ describe('prepareCodeRequest', () => {
     expect(prepared.notes).toEqual(curl.notes);
 
     expect(exportNoteText({ kind: 'restricted-header-omitted', name: 'Host' })).toBe(
-      'Omitted header "Host" because the target HTTP client refuses to set it.'
+      'Omitted header "Host" because that program\'s HTTP library refuses to set it.'
     );
   });
 

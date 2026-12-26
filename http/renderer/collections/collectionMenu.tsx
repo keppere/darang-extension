@@ -26,6 +26,8 @@ import { openRequestTab, showInCollection } from './collectionTabs';
 import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { collectionTransferItems, requestCopyItems } from '../transfer/transferMenu';
+import { isDefaultCollection } from '../single/defaultCollection';
+import { moveToCollectionItem } from '../single/moveMenu';
 import { getCollectionView, showInSidebar } from './collectionViews.store';
 
 /** The menu of an item of the tree, or of the collection itself. */
@@ -107,6 +109,9 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
       icon: <Copy size={13} />,
       onClick: () => duplicate(collectionId, item)
     },
+    ...(item.kind === 'request' && isDefaultCollection(collectionId)
+      ? [moveToCollectionItem({ collectionId, requestId: item.id })]
+      : []),
     {
       label: 'Move',
       children: [

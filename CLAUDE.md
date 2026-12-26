@@ -70,7 +70,7 @@ registered **first** in `activate` (the AI action handlers and anything else tha
   `renderer/index.ts`): `input` (label, icon, what the picker's paste box makes of a text, the assistant's draft fields),
   `connectionKind` (the dialog descriptor, `loadSaved`, extra picker cards), `items` (`KindItemsDef`: `getItems` / `subscribe`,
   `load`, `setProjects`; read with `useSyncExternalStore` through `src/hooks/useExtensionKindItems.ts`; an item's `matches` is
-  Home's search, built with `@host/renderer/homeSearch`), `homeResource` (the `Card` and connected-first order),
+  Home's search, built with `@host/renderer/homeSearch`), `homeResource` (the `Card` and connected-first order; left out by a kind that is not listed as a connection),
   `sidebarSection` (the section-key `prefix` its tab kinds' `sectionKey` uses, a `useHeader` hook, open and menu items; the host
   draws the row and closes a section's tabs in one call, so the close guards ask once), optional `navigatorRoot` (when
   `core.navigatorRoot`: `open`, item and root menus; an item row is level `host` with kind `<kind>-host`), optional `launcher`

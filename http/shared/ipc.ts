@@ -52,7 +52,7 @@ import type {
   StoreSecretsRequest
 } from './transfer/import.types';
 
-// The HTTP client's IPC, merged into the core contract. Every channel here starts with `http:`, the prefix the manifest
+// The API Client's IPC, merged into the core contract. Every channel here starts with `http:`, the prefix the manifest
 // declares.
 declare module '@shared/types/ipc.types' {
   interface IpcChannels {

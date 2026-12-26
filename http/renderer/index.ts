@@ -9,7 +9,6 @@ import { registerBlocks } from './blocks/registerBlocks';
 import { registerCollections } from './collections/registerCollections';
 import { httpConnectionInput } from './connection/httpConnectionInput';
 import { environmentItems } from './environmentItems';
-import { environmentHomeResource } from './home/environmentHomeResource';
 import { httpSettingsPage } from './httpSettingsPage';
 import { registerFolders } from './folder/registerFolders';
 import { httpLauncherKind } from './launcher/httpLauncherKind';
@@ -19,13 +18,13 @@ import { registerRuns } from './run/registerRuns';
 import { registerScripts } from './request/scripts/registerScripts';
 import { registerTransfers } from './transfer/registerTransfers';
 
-/** HTTP environments in the renderer: every surface the kind adds. */
+/** Environments in the renderer: every surface the kind adds. Home lists them in the API Client's place. */
 export const httpRendererPack: KindRendererPack = {
   core: httpKindCore,
   input: httpConnectionInput,
   connectionKind: environmentConnectionKind,
   items: environmentItems,
-  homeResource: environmentHomeResource,
+  isListedAsConnection: false,
   launcher: httpLauncherKind,
   settingsPages: [httpSettingsPage],
   appWindows: {}

@@ -31,6 +31,7 @@
     "@host/renderer/dialectPacks",
     "@host/renderer/dialects",
     "@host/renderer/dialogs",
+    "@host/renderer/documentKinds",
     "@host/renderer/explorerMenus",
     "@host/renderer/files",
     "@host/renderer/grid",

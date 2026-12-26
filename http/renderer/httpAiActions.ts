@@ -9,8 +9,8 @@ import { templateOf } from '@ext/http/shared/writtenRequest';
 import { collectionNamed, TYPED_CREDENTIAL } from './assistant/namedCollection';
 import { openRequestTab } from './collections/collectionTabs';
 import { findEnvironment, useEnvironmentsStore } from './environments.store';
-import { saveScratchTo } from './request/saveScratch';
-import { openScratch } from './request/scratch';
+import { chooseEnvironment, getCollectionView } from './collections/collectionViews.store';
+import { addRequestTo, openNewRequest } from './single/newRequest';
 
 export function runOpenHttpRequest({
   collectionId,
@@ -38,12 +38,15 @@ export async function runDraftHttpRequest(
       environmentId
     );
     if (!environment || !isInSelectedWorkspace(environment.projects)) {
-      throw new Error(`HTTP environment "${environmentId}" was not found.`);
+      throw new Error(`API environment "${environmentId}" was not found.`);
     }
   }
   if (collectionId) collectionNamed(collectionId);
-  const draft = openScratch({ name, request, environmentId, notes });
-  if (!collectionId) return { requestId: draft.requestId };
-  await saveScratchTo(draft, collectionId);
-  return { collectionId, requestId: draft.requestId };
+  const docs = notes ? { markdown: notes } : undefined;
+  if (!collectionId) return { ...(await openNewRequest({ name, request, environmentId, docs })) };
+  const draft = await addRequestTo(collectionId, { name, request, docs });
+  if (environmentId && getCollectionView(collectionId).environmentId === undefined) {
+    chooseEnvironment(collectionId, environmentId);
+  }
+  return { ...draft };
 }

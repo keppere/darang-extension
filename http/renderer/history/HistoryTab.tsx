@@ -84,7 +84,7 @@ async function clear(collectionId: string | undefined): Promise<void> {
     title: 'Clear the history?',
     message:
       collectionId === undefined
-        ? 'This removes every earlier HTTP request from this device. Saved collections stay as they are.'
+        ? 'This removes every earlier API request from this device. Saved collections stay as they are.'
         : 'This removes the earlier requests of this collection from this device. The collection stays as it is.',
     confirmText: 'Clear',
     isDangerous: true

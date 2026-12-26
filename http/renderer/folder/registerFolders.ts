@@ -9,7 +9,7 @@ export function registerFolders(ctx: RendererContext): void {
   ctx.appEffects.register(FolderDialogHost);
   ctx.launcherApps.register({
     id: FOLDER_LAUNCHER_ID,
-    title: 'Open HTTP Collection from Folder',
+    title: 'Open API Collection from Folder',
     subtitle: 'A folder of YAML files, such as one in a Git repository',
     keywords: ['folder', 'http', 'collection', 'yaml', 'git', 'repository', 'open', 'api'],
     icon: FolderSync,

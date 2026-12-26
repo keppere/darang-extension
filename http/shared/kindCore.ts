@@ -7,7 +7,7 @@ export const httpKindCore: KindCore = {
   id: HTTP_CONNECTION_KIND,
   order: 30,
   words: {
-    label: 'HTTP environment',
+    label: 'API environment',
     noun: 'environment',
     userStep: 'Ask the user to open this environment in Darang and check it, then try again.',
     tabKindPrefix: 'http'

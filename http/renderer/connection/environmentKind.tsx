@@ -46,7 +46,7 @@ const count = (entries: readonly unknown[]): string | undefined =>
 export const HTTP_ENVIRONMENT_KIND: ConnectionKind<EnvironmentDraft> & { id: 'http' } = {
   id: 'http',
   family: 'remote',
-  label: 'HTTP environment',
+  label: 'API environment',
   blurb: 'Base URL, variables & secrets',
   icon: size => <Globe size={size} />,
   primaryLabel: 'Save',

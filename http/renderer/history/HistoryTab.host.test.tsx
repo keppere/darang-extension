@@ -28,6 +28,19 @@ vi.mock('@host/renderer/tabs', () => ({ openTab, listTabs: () => [] }));
 vi.mock('@host/renderer/cloudDocuments', () => ({
   getHostCloudDocuments: () => documents,
   getCloudSyncState: () => ({ documents, hasLoaded: true }),
+  getScopedCloudDocuments: () => documents,
+  createCloudDocumentRecord: async (input: { name: string; type: string; content: string }) => ({
+    id: 'single',
+    ...input
+  }),
+  updateCloudDocumentRecord: async (input: { id: string; content: string }) => ({
+    ...documents.find(({ id }) => id === input.id),
+    ...input
+  }),
+  upsertCloudDocument: (document: { id: string } & (typeof documents)[number]) => {
+    const at = documents.findIndex(({ id }) => id === document.id);
+    documents.splice(at < 0 ? documents.length : at, at < 0 ? 0 : 1, document);
+  },
   getHostTabs: () => tabs,
   isHostSyncOrAuthBusy: () => false,
   isCloudDocumentDeletedHere: () => true
@@ -54,7 +67,7 @@ vi.mock('@host/renderer/ui', async importOriginal => ({
 import type * as HostUi from '@host/renderer/ui';
 import type { HttpHistoryEntry } from '@ext/http/shared/history.types';
 import { emptyCollection, serializeCollection } from '@ext/http/shared/collectionDocument';
-import { addRequest, editRequest } from '@ext/http/shared/collectionEdits';
+import { addRequest, editRequest, findRequest } from '@ext/http/shared/collectionEdits';
 import {
   getOpenCollection,
   showCollection,
@@ -107,8 +120,8 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 /** The request that was opened in no collection. */
 const openedCopy = () => {
   const [, ref] = openTab.mock.calls[0] as [string, { collectionId: string; requestId: string }];
-  const { variables, items } = getOpenCollection(ref.collectionId)!.collection;
-  return { ref, variables, item: items[0] };
+  const { items } = getOpenCollection(ref.collectionId)!.collection;
+  return { ref, item: findRequest({ ...emptyCollection(), items }, ref.requestId)! };
 };
 
 beforeEach(() => {
@@ -117,9 +130,11 @@ beforeEach(() => {
   useCollectionsStore.setState({ open: {}, problems: {} });
   useEnvironmentsStore.setState({ environments: [] });
   chooseEnvironment('c1', undefined);
-  openTab.mockImplementation((kind: string, payload: object) =>
-    tabs.splice(0, 1, { extension: { kind, payload } })
-  );
+  chooseEnvironment('single', undefined);
+  openTab.mockImplementation((kind: string, payload: { collectionId: string }) => {
+    tabs.splice(0, 1, { extension: { kind, payload } });
+    if (payload.collectionId === 'single') reconcileCollections();
+  });
   tabs.length = 0;
   const collection = editRequest(
     addRequest(emptyCollection(), { id: 'r1', name: 'List users' }),
@@ -175,10 +190,10 @@ it('opens a copy in no collection when the request changed since', async () => {
   await show(entry({ template: { ...template, method: 'DELETE' } }));
   press('Send List users again');
   await waitFor(() => expect(sendRequest).toHaveBeenCalledOnce());
-  const { ref, variables, item } = openedCopy();
+  const { ref, item } = openedCopy();
   expect(sendRequest).toHaveBeenCalledWith(ref);
-  expect(ref.collectionId).toMatch(/^scratch:/);
-  expect(variables).toEqual([{ id: 'v', name: 'page', value: '1' }]);
+  expect(ref.collectionId).toBe('single');
+  expect(item.environment?.values).toEqual([{ id: 'v', name: 'page', value: '1' }]);
   expect(item).toMatchObject({ name: 'List users', request: { method: 'DELETE' } });
   expect(openTab.mock.calls).not.toContainEqual(ownTab);
 });
@@ -216,7 +231,7 @@ it('opens a changed request in the environment of its row, and sends it only if 
   await show(entry({ environmentId: 'e1', template: { ...template, method: 'DELETE' } }));
   press('Send List users again');
   await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
-  expect(getCollectionView(openedCopy().ref.collectionId).environmentId).toBe('e1');
+  expect(openedCopy().item.environment?.environmentId).toBe('e1');
   expect(sendRequest).not.toHaveBeenCalled();
 });
 
@@ -230,7 +245,7 @@ it.each([
   press('Send List users again');
   await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
   expect(message()).toContain(words);
-  expect(getCollectionView(openedCopy().ref.collectionId).environmentId).toBeUndefined();
+  expect(openedCopy().item.environment?.environmentId).toBeUndefined();
   expect(sendRequest).not.toHaveBeenCalled();
 });
 
@@ -293,6 +308,26 @@ it('is cleared after a yes', async () => {
   dialogs.confirm.mockResolvedValueOnce(true);
   press('Clear history');
   await waitFor(() => expect(api.clearHistory).toHaveBeenCalledWith(undefined));
+});
+
+it('does not send in the environment of the single requests what was sent without one', async () => {
+  setEnvironments({ id: 'e2', name: 'Live' });
+  chooseEnvironment('single', 'e2');
+  await show(entry({ collectionId: undefined }));
+  press('Send List users again');
+  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  expect(message()).toContain('“Live”');
+  expect(sendRequest).not.toHaveBeenCalled();
+});
+
+it('does not copy a variable that holds a credential', async () => {
+  const variables = [{ id: 'v', name: 'apiToken', value: 'abc' }];
+  documents[0].content = serializeCollection({ ...emptyCollection(), variables });
+  await show(entry());
+  press('Open List users');
+  await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
+  expect(message()).toContain('“apiToken”');
+  expect(documents.find(({ id }) => id === 'single')?.content).not.toContain('abc');
 });
 
 it('opens a copy with the values it was sent with, when those of the request are others now', async () => {

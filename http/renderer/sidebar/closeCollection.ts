@@ -16,7 +16,8 @@ export async function closeCollection(collectionId: string): Promise<void> {
     getHostTabs()
       .filter(
         tab =>
-          tabCollectionId(tab) === collectionId && (tab.extension?.kind === COLLECTION_TYPE) === isOwn
+          tabCollectionId(tab) === collectionId &&
+          (tab.extension?.kind === COLLECTION_TYPE) === isOwn
       )
       .map(({ id }) => id);
   const others = tabIds(false);

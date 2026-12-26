@@ -1,15 +1,14 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { documents, openHostCloudDocumentTab, openTab, openRequestTab, saveScratchTo } = vi.hoisted(
-  () => ({
+const { documents, openHostCloudDocumentTab, openRequestTab, openNewRequest, addRequestTo } =
+  vi.hoisted(() => ({
     documents: [] as { id: string; type: string; name: string; content: string }[],
     openHostCloudDocumentTab: vi.fn(),
-    openTab: vi.fn(),
     openRequestTab: vi.fn(),
-    saveScratchTo: vi.fn(async () => undefined)
-  })
-);
+    openNewRequest: vi.fn(async () => ({ collectionId: 'single', requestId: 'r' })),
+    addRequestTo: vi.fn(async (collectionId: string) => ({ collectionId, requestId: 'r' }))
+  }));
 vi.mock('@host/renderer/cloudDocuments', () => ({
   getScopedCloudDocuments: () => documents,
   openHostCloudDocumentTab
@@ -17,18 +16,15 @@ vi.mock('@host/renderer/cloudDocuments', () => ({
 vi.mock('@host/renderer/workspaceScope', () => ({
   isInSelectedWorkspace: (projects: unknown[]) => projects.length === 0
 }));
-vi.mock('@host/renderer/tabs', () => ({ openTab }));
 vi.mock('./collections/collectionTabs', () => ({
   openRequestTab,
   REQUEST_TAB: 'http-request'
 }));
-vi.mock('./request/saveScratch', () => ({ saveScratchTo }));
+vi.mock('./single/newRequest', () => ({ openNewRequest, addRequestTo }));
 vi.mock('./http.api', () => ({ httpApi: {} }));
 
-import { findRequest } from '@ext/http/shared/collectionEdits';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
-import { getOpenCollection } from './collections/collections.store';
-import { getCollectionView } from './collections/collectionViews.store';
+import { chooseEnvironment, getCollectionView } from './collections/collectionViews.store';
 import { useEnvironmentsStore } from './environments.store';
 import { runDraftHttpRequest, runOpenHttpRequest } from './httpAiActions';
 
@@ -51,35 +47,41 @@ beforeEach(() => {
 });
 
 describe('draft_http_request', () => {
-  it('opens a request that is saved nowhere, with its notes and environment', async () => {
-    const { requestId } = (await runDraftHttpRequest({
+  it('opens a request in no collection, with its notes and environment', async () => {
+    const result = await runDraftHttpRequest({
       ...DRAFT,
       method: 'post',
       headers: [{ name: 'Authorization', value: 'Bearer {{token}}' }],
       body: '{"name":"Ann"}',
       notes: 'Adds a user.',
       environmentId: 'e1'
-    })) as { requestId: string };
-    const { collectionId } = openTab.mock.lastCall?.[1] as { collectionId: string };
-    const collection = getOpenCollection(collectionId)?.collection;
-    expect(collection && findRequest(collection, requestId)).toMatchObject({
-      name: 'New user',
-      docs: { markdown: 'Adds a user.' },
-      request: {
-        method: 'POST',
-        url: '{{baseUrl}}/users',
-        headers: [{ name: 'Authorization', value: 'Bearer {{token}}' }],
-        body: { kind: 'json', text: '{"name":"Ann"}' }
-      }
     });
-    expect(getCollectionView(collectionId).environmentId).toBe('e1');
-    expect(saveScratchTo).not.toHaveBeenCalled();
+    expect(result).toEqual({ collectionId: 'single', requestId: 'r' });
+    expect(openNewRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'New user',
+        environmentId: 'e1',
+        docs: { markdown: 'Adds a user.' },
+        request: expect.objectContaining({
+          method: 'POST',
+          url: '{{baseUrl}}/users',
+          headers: [expect.objectContaining({ name: 'Authorization', value: 'Bearer {{token}}' })],
+          body: { kind: 'json', text: '{"name":"Ann"}' }
+        })
+      })
+    );
+    expect(addRequestTo).not.toHaveBeenCalled();
   });
 
-  it('adds it to a collection', async () => {
-    const result = await runDraftHttpRequest({ ...DRAFT, collectionId: 'c1' });
-    expect(result).toMatchObject({ collectionId: 'c1' });
-    expect(saveScratchTo).toHaveBeenCalledWith(expect.anything(), 'c1');
+  it('adds it to a collection, whose environment it does not change', async () => {
+    chooseEnvironment('c1', undefined);
+    const result = await runDraftHttpRequest({ ...DRAFT, collectionId: 'c1', environmentId: 'e1' });
+    expect(result).toEqual({ collectionId: 'c1', requestId: 'r' });
+    expect(addRequestTo).toHaveBeenCalledWith('c1', expect.objectContaining({ name: 'New user' }));
+    expect(getCollectionView('c1').environmentId).toBe('e1');
+    chooseEnvironment('c1', 'other');
+    await runDraftHttpRequest({ ...DRAFT, collectionId: 'c1', environmentId: 'e1' });
+    expect(getCollectionView('c1').environmentId).toBe('other');
   });
 
   it.each([
@@ -92,7 +94,8 @@ describe('draft_http_request', () => {
     [{ environmentId: 'e2' }, '"e2" was not found']
   ])('opens nothing for %o', async (change, message) => {
     await expect(runDraftHttpRequest({ ...DRAFT, ...change })).rejects.toThrow(message);
-    expect(openTab).not.toHaveBeenCalled();
+    expect(openNewRequest).not.toHaveBeenCalled();
+    expect(addRequestTo).not.toHaveBeenCalled();
   });
 });
 

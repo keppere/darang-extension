@@ -3,18 +3,21 @@ import { StrictMode } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const { state, openRequestTab, openScratch, openHistoryTab, parse } = vi.hoisted(() => ({
-  state: { documents: [] as { id: string; type: string; name: string; content: string }[] },
-  openRequestTab: vi.fn(),
-  openScratch: vi.fn(),
-  openHistoryTab: vi.fn(),
-  parse: vi.fn()
-}));
+const { state, openRequestTab, startNewRequest, newConnectionOfKind, openHistoryTab, parse } =
+  vi.hoisted(() => ({
+    state: { documents: [] as { id: string; type: string; name: string; content: string }[] },
+    openRequestTab: vi.fn(),
+    startNewRequest: vi.fn(),
+    newConnectionOfKind: vi.fn(),
+    openHistoryTab: vi.fn(),
+    parse: vi.fn()
+  }));
 vi.mock('@host/renderer/cloudDocuments', () => ({
   useScopedCloudDocuments: () => state.documents
 }));
 vi.mock('../collections/collectionTabs', () => ({ openRequestTab }));
-vi.mock('../request/scratch', () => ({ openScratch }));
+vi.mock('../single/newRequest', () => ({ startNewRequest }));
+vi.mock('@host/renderer/uiState', () => ({ newConnectionOfKind }));
 vi.mock('../history/openHistoryTab', () => ({ openHistoryTab }));
 vi.mock('../response/copyText', () => ({ copyText: vi.fn() }));
 vi.mock('@ext/http/shared/collectionDocument', async importOriginal => {
@@ -93,7 +96,10 @@ it('offers a new request and the history', () => {
   const [create] = search('new req').result.current;
   expect(create.title).toBe('New API request');
   create.open();
-  expect(openScratch).toHaveBeenCalledOnce();
+  expect(startNewRequest).toHaveBeenCalledOnce();
+  const [environment] = search('new env').result.current;
+  environment.open();
+  expect(newConnectionOfKind).toHaveBeenCalledWith('http');
   const [history] = search('hist').result.current;
   history.open();
   expect(openHistoryTab).toHaveBeenCalledOnce();

@@ -1,67 +1,58 @@
 import { useMemo, useState } from 'react';
-import { useCloudDocuments } from '@host/renderer/cloudDocuments';
+import { useScopedCloudDocuments } from '@host/renderer/cloudDocuments';
 import { Select } from '@host/renderer/ui';
-import { hostDialogs } from '@host/renderer/uiState';
-import { errorMessage } from '@shared/utils/errors';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
-import { saveScratchTo, saveScratchToNew } from './saveScratch';
+import { DEFAULT_COLLECTION_NAME } from '@ext/http/shared/singleRequests';
+import { isScratch } from '../collections/collections.store';
+import { readDefaultCollection } from '../single/defaultCollection';
+import { moveRequestTo, moveRequestToNew } from '../single/moveRequest';
 import type { RequestRef } from './sends.store';
 
 const NEW = 'new';
+const DEFAULT = 'default';
 
-/** For a request that is in no collection: puts it into one. */
+/** For a request that is in no collection of the user's: puts it into one. */
 export function SaveToCollection({ requestRef }: { requestRef: RequestRef }) {
-  const documents = useCloudDocuments();
+  const documents = useScopedCloudDocuments();
   const collections = useMemo(
     () =>
       documents
-        .filter(({ type }) => type === COLLECTION_TYPE)
+        .filter(
+          document =>
+            document.type === COLLECTION_TYPE && readDefaultCollection(document) === undefined
+        )
         .sort((a, b) => a.name.localeCompare(b.name)),
     [documents]
   );
   const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState<string>();
 
-  const saveNew = async () => {
-    const answer = await hostDialogs.prompt({
-      title: 'New Collection',
-      message: 'Enter a name:',
-      promptDefaultValue: 'New collection',
-      confirmText: 'Create',
-      cancelText: 'Cancel'
-    });
-    const name = answer?.trim();
-    if (name) await saveScratchToNew(requestRef, name);
-  };
   const save = async (target: string) => {
-    setError(undefined);
     setIsSaving(true);
     try {
-      await (target === NEW ? saveNew() : saveScratchTo(requestRef, target));
-    } catch (err) {
-      setError(errorMessage(err));
+      if (target === NEW) await moveRequestToNew(requestRef);
+      else await moveRequestTo(requestRef, target === DEFAULT ? undefined : target);
     } finally {
       setIsSaving(false);
     }
   };
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <div className="w-52 shrink-0">
-        <Select
-          size="sm"
-          aria-label="Save to a collection"
-          data-testid="http-save-to-collection"
-          disabled={isSaving}
-          value=""
-          placeholder="Save to a collection…"
-          options={[
-            { value: NEW, label: 'New collection' },
-            ...collections.map(({ id, name }) => ({ value: id, label: name }))
-          ]}
-          onChange={event => void save(event.target.value)}
-        />
-      </div>
-      {error && <span className="text-error truncate text-xs">{error}</span>}
+    <div className="w-52 shrink-0">
+      <Select
+        size="sm"
+        aria-label="Save to a collection"
+        data-testid="http-save-to-collection"
+        disabled={isSaving}
+        value=""
+        placeholder="Save to a collection…"
+        options={[
+          { value: NEW, label: 'New collection' },
+          ...(isScratch(requestRef.collectionId)
+            ? [{ value: DEFAULT, label: `${DEFAULT_COLLECTION_NAME}, in no collection` }]
+            : []),
+          ...collections.map(({ id, name }) => ({ value: id, label: name }))
+        ]}
+        onChange={event => void save(event.target.value)}
+      />
     </div>
   );
 }
