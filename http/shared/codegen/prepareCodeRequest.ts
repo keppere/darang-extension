@@ -1,6 +1,7 @@
 import { NO_SOCKET_COMMAND } from '@ext/http/shared/socketRequest';
 import type { HttpAuth, HttpBody, HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import { isHeaderValue } from '@ext/http/shared/headers';
+import { usedSignIn } from '@ext/http/shared/signIn';
 import type { ExportNote } from '@ext/http/shared/transfer/importResult';
 import {
   appendQueryParams,
@@ -30,16 +31,11 @@ interface PreparedAuth {
   extraQuery?: { name: string; value: string };
 }
 
-function prepareAuth(
-  auth: HttpAuth | undefined,
-  hasOwnAuthorization: boolean,
-  notes: ExportNote[]
-): PreparedAuth {
+function prepareAuth(auth: HttpAuth | undefined, notes: ExportNote[]): PreparedAuth {
   const result: PreparedAuth = { headers: [] };
   if (!auth) return result;
   switch (auth.kind) {
     case 'basic':
-      if (hasOwnAuthorization) return result;
       if (auth.username.includes(':')) {
         notes.push({ kind: 'basic-username-colon' });
       } else {
@@ -47,9 +43,7 @@ function prepareAuth(
       }
       return result;
     case 'bearer':
-      if (!hasOwnAuthorization) {
-        result.headers.push({ name: 'Authorization', value: `Bearer ${auth.token}` });
-      }
+      result.headers.push({ name: 'Authorization', value: `Bearer ${auth.token}` });
       return result;
     case 'api-key':
       if (auth.placement === 'header') {
@@ -174,14 +168,8 @@ export function prepareCodeRequest(request: HttpRequestTemplate): PreparedCode {
 
   const notes: ExportNote[] = [];
   const isMultipart = request.body?.kind === 'multipart';
-  const hasOwnAuthorization = request.headers.some(
-    header =>
-      header.enabled !== false &&
-      HTTP_TOKEN.test(header.name.trim()) &&
-      header.name.trim().toLowerCase() === 'authorization'
-  );
   // Process sign-in before header validation so note order matches writeCurl.
-  const auth = prepareAuth(request.auth, hasOwnAuthorization, notes);
+  const auth = prepareAuth(usedSignIn(request), notes);
   const userHeaders: CodeHeader[] = [];
 
   for (const header of request.headers) {

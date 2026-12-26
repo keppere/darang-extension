@@ -6,6 +6,7 @@ import type {
   HttpRequestTemplate
 } from '@ext/http/shared/collection.types';
 import { isHeaderValue } from '@ext/http/shared/headers';
+import { usedSignIn } from '@ext/http/shared/signIn';
 import type { CurlExportResult, ExportNote } from './importResult';
 import { encodeTemplateQueryPart, splitUrlQueryAndFragment } from './textHelpers';
 
@@ -285,7 +286,7 @@ export function writeCurl(request: HttpRequestTemplate): CurlExportResult {
   }
 
   let extraQuery: { name: string; value: string } | undefined;
-  const { auth } = request;
+  const auth = usedSignIn(request);
   if (auth) {
     switch (auth.kind) {
       case 'basic':

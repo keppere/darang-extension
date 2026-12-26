@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import type { HttpAuth, HttpRequestTemplate } from '@ext/http/shared/collection.types';
+import { prepareRequest } from '@ext/http/shared/prepareRequest';
 import { exportNoteText } from '@ext/http/shared/transfer/importResult';
 import { writeCurl } from '@ext/http/shared/transfer/writeCurl';
 import { prepareCodeRequest } from './prepareCodeRequest';
@@ -180,5 +181,68 @@ describe('prepareCodeRequest', () => {
     expect(result.request.basicAuth).toBeUndefined();
     expect(result.request.headers).toEqual([{ name: 'Authorization', value: 'Custom 123' }]);
     expect(result.notes).toEqual([]);
+  });
+
+  describe('a header of the request in place of its sign-in', () => {
+    const own = (name: string, enabled?: boolean) => ({
+      id: 'h',
+      name,
+      value: 'own-value',
+      enabled
+    });
+    const key = (placement: 'header' | 'query'): HttpAuth => ({
+      kind: 'api-key',
+      placement,
+      name: 'X-Api-Key',
+      value: 'of-the-sign-in'
+    });
+    /** What both writers make of it, and the app itself. */
+    const written = (request: HttpRequestTemplate) => {
+      const code = prepareCodeRequest(request);
+      const curl = writeCurl(request);
+      const sent = prepareRequest(request, () => undefined);
+      if (!code.ok || !curl.ok || !sent.ok) throw new Error('It could not be written.');
+      return {
+        code: JSON.stringify(code.request),
+        curl: curl.command,
+        app: JSON.stringify([
+          sent.request.url.text,
+          sent.request.headers.map(({ name, value }) => `${name}: ${value.text}`)
+        ]),
+        notes: [...code.notes, ...curl.notes]
+      };
+    };
+    const uses = (text: string) => [text.includes('own-value'), text.includes('of-the-sign-in')];
+
+    it.each<[string, string, HttpAuth, boolean | undefined, [boolean, boolean]]>([
+      ['a key', 'x-api-key ', key('header'), undefined, [true, false]],
+      ['a key, but its header is off', 'X-Api-Key', key('header'), false, [false, true]],
+      ['a key in the query', 'X-Api-Key', key('query'), undefined, [true, true]],
+      ['another header', 'X-Other', key('header'), undefined, [true, true]],
+      [
+        'a token',
+        'authorization',
+        { kind: 'bearer', token: 'of-the-sign-in' },
+        undefined,
+        [true, false]
+      ]
+    ])('is what the app sends too: %s', (_, name, auth, enabled, expected) => {
+      const { code, curl, app } = written(base({ headers: [own(name, enabled)], auth }));
+      expect(uses(app)).toEqual(expected);
+      expect(uses(code)).toEqual(expected);
+      expect(uses(curl)).toEqual(expected);
+    });
+
+    it.each<HttpAuth>([
+      { kind: 'basic', username: 'of-the-sign-in', password: 'p' },
+      { kind: 'digest', username: 'of-the-sign-in', password: 'p' },
+      { kind: 'ntlm', username: 'of-the-sign-in', password: 'p', domain: '' }
+    ])('holds for every sign-in with that header, and leaves no note: $kind', auth => {
+      const { code, curl, notes } = written(base({ headers: [own('Authorization')], auth }));
+      expect(uses(code)).toEqual([true, false]);
+      expect(uses(curl)).toEqual([true, false]);
+      expect(curl).not.toMatch(/ -u |--digest|--ntlm/);
+      expect(notes).toEqual([]);
+    });
   });
 });

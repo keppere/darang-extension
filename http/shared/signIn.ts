@@ -8,7 +8,7 @@ import type {
 import { ancestorIds } from './collectionEdits';
 import { basicCredentials, bearerCredentials, fillHeader, type OutgoingHeader } from './headers';
 import type { MarkedText } from './markedText';
-import { fillSigning, type PreparedSigning } from './signing';
+import { fillSigning, placeOfSignature, type PreparedSigning } from './signing';
 import { fillText, type FillProblem, type Filled, type VariableScope } from './variables';
 
 export const inheritsSignIn = (auth: HttpAuth | undefined): boolean =>
@@ -134,11 +134,47 @@ function withHeader(
     : filled;
 }
 
-/** The OAuth 2.0 sign-in a request needs a token of. An `Authorization` header of its own replaces it. */
-export function tokenSignInOf({ auth, headers }: HttpRequestTemplate): HttpOAuth2 | undefined {
-  if (auth?.kind !== 'oauth2') return undefined;
-  const hasOwn = headers.some(
-    ({ name, enabled }) => enabled !== false && name.trim().toLowerCase() === 'authorization'
-  );
-  return hasOwn ? undefined : auth;
+/** The header a sign-in is sent in. `undefined` for one that goes into the URL, or is none. */
+function headerOfSignIn(auth: HttpAuth): string | undefined {
+  switch (auth.kind) {
+    case 'none':
+    case 'inherit':
+    case 'unsupported':
+      return undefined;
+    case 'api-key':
+      return auth.placement === 'header' ? auth.name : undefined;
+    case 'basic':
+    case 'bearer':
+    case 'oauth2':
+      return 'Authorization';
+    case 'digest':
+    case 'jwt':
+    case 'aws':
+    case 'oauth1':
+    case 'ntlm':
+      return placeOfSignature(auth) === 'header' ? 'Authorization' : undefined;
+    default:
+      return auth satisfies never;
+  }
+}
+
+/**
+ * The sign-in a request is sent with. A header of its own that is on replaces the one of the sign-in: it is the one the user means.
+ * `prepareRequest` does the same with the names filled in.
+ */
+export function usedSignIn({
+  auth,
+  headers
+}: Pick<HttpRequestTemplate, 'auth' | 'headers'>): HttpAuth | undefined {
+  const written = auth && headerOfSignIn(auth)?.trim().toLowerCase();
+  const isReplaced =
+    written !== undefined &&
+    headers.some(({ name, enabled }) => enabled !== false && name.trim().toLowerCase() === written);
+  return isReplaced ? undefined : auth;
+}
+
+/** The OAuth 2.0 sign-in a request needs a token of. */
+export function tokenSignInOf(request: HttpRequestTemplate): HttpOAuth2 | undefined {
+  const auth = usedSignIn(request);
+  return auth?.kind === 'oauth2' ? auth : undefined;
 }
