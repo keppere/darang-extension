@@ -167,8 +167,9 @@ export function usedSignIn({
   headers
 }: Pick<HttpRequestTemplate, 'auth' | 'headers'>): HttpAuth | undefined {
   const written = auth && headerOfSignIn(auth)?.trim().toLowerCase();
+  // A name that is still empty is that of no header, and a new row has one too.
   const isReplaced =
-    written !== undefined &&
+    !!written &&
     headers.some(({ name, enabled }) => enabled !== false && name.trim().toLowerCase() === written);
   return isReplaced ? undefined : auth;
 }
