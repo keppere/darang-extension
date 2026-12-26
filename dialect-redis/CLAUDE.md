@@ -29,7 +29,8 @@
 - What an editor shows is what it saves, so JSON is never re-serialized: `JSON.parse` rounds integers above 2^53. Indent and
   unwrap it as text (`shared/redisJsonText.ts`).
 - Every tab kind registered with `persisted: true` needs its `onTabKind:<id>` in the manifest's `activation`; without it a
-  restored tab says that the extension is not installed.
+  restored tab says that the extension is not installed. It is also drawn before its connection is open: wait for
+  `useHostConnectionStatuses()` before the first request.
 - After an edit conflict the form stays open with what was typed, and can only be closed.
 
 ## Dropped connections

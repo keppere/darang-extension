@@ -3,8 +3,11 @@
 // ──────────────────────────────────────────────
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { errorMessage } from '@shared/utils/errors';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { updateTabPayload } from '@host/renderer/tabs';
+import { connectHostConnection, useHostConnectionStatuses } from '@host/renderer/query';
+import { Button } from '@host/renderer/ui';
 import {
   DEFAULT_REDIS_KEY_DELIMITER,
   sanitizeRedisKeyDelimiter
@@ -23,7 +26,45 @@ import { RedisNewKeyDialog } from './RedisEditDialogs';
 import { redisBytesFromBase64 } from './redisEditBytes';
 import type { RedisNewKeyValue } from '@ext/dialect-redis/shared/redisEdits';
 
-export function RedisKeysTab({ tabId, isActive, payload }: TabViewProps<'redis-keys'>) {
+/** A restored tab is drawn before its connection is open, and a scan sent then only fails. */
+export function RedisKeysTab(props: TabViewProps<'redis-keys'>) {
+  const { connectionId } = props.payload;
+  const status = useHostConnectionStatuses()[connectionId];
+  const [failure, setFailure] = useState<string>();
+  // A connection the server dropped stays 'connected': the worker opens it again on the next request.
+  if (status === 'connected') return <RedisKeyBrowser {...props} />;
+
+  const connect = async () => {
+    setFailure(undefined);
+    try {
+      const result = await connectHostConnection(connectionId);
+      if (result.status !== 'connected') setFailure(result.error ?? 'Could not connect.');
+    } catch (err) {
+      setFailure(errorMessage(err));
+    }
+  };
+  return (
+    <div
+      className="text-text-secondary flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-xs"
+      data-testid="redis-keys-not-connected"
+    >
+      {status === 'connecting' ? (
+        <span role="status">Connecting…</span>
+      ) : (
+        <>
+          <span role={failure ? 'alert' : undefined}>
+            {failure ?? 'Connect to the server to see its keys.'}
+          </span>
+          <Button size="sm" onClick={() => void connect()} data-testid="redis-keys-connect">
+            Connect
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function RedisKeyBrowser({ tabId, isActive, payload }: TabViewProps<'redis-keys'>) {
   const { connectionId, database } = payload;
   const readOnly = payload.readOnly === true;
   const delimiter = sanitizeRedisKeyDelimiter(payload.delimiter) ?? DEFAULT_REDIS_KEY_DELIMITER;

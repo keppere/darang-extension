@@ -150,7 +150,8 @@ function KeyTreeRowView({
         onSelectKey(row.key);
       }}
       className={`h-7 w-full justify-start gap-1.5 rounded-none px-2 font-normal ${
-        isSelected ? 'bg-accent-subtle text-text-primary' : 'hover:bg-bg-hover text-text-primary'
+        // Important, or the button's own transparent background wins.
+        isSelected ? 'bg-accent-subtle! text-text-primary' : 'hover:bg-bg-hover text-text-primary'
       } ${currentClass}`}
       style={{ paddingLeft: `${indentPx + 14}px` }}
     >
