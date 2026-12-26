@@ -37,10 +37,20 @@ rows never outlive the connection. Main reads them, with `connectionKinds`, thro
 
 A `TabKindDef` may decide `pinned` and `persisted` per tab (a function of the payload: a live tool is pinned and unsaved), draw
 its `icon(payload)` from the payload, and be `sticky` (the section's own tab: opened first in its section without focus, never
-closed by the user, never saved; `dropTabs` removes it with its section). It may also give `sectionKey(payload)` (the sidebar section its tabs are listed under), `onClosed` (put away what
+closed by the user, saved only with `persisted: true`; `dropTabs` removes it with its section). It may also give `sectionKey(payload)` (the sidebar section its tabs are listed under), `onClosed` (put away what
 the tab held), `hidesDatabaseConsole`, `unsavedEdits` (what closing the tab would throw away), a `statusBar` view, `scope`, `mountsInBackground`, `ownsSave`, and `migrateV1` for tabs saved with an old flag. An extension's own
 modules work on tabs through `@host/renderer/tabs` (open, focus, list by kind, read and update a payload, rename, close) and
 register one close guard with `ctx.tabs.guardClose`. Tests activate an extension with `@host/renderer/testing/activateForTest`.
+
+## Sidebar sections and Home
+
+- Tabs that belong to no connection kind get a section with `ctx.sidebarSections.register(def)` (`@host/renderer/sidebarSections`), the same
+  `SidebarSectionDef` a kind's pack has. A header without a `status` shows none. `Rows` draws the rows beneath the header and has to show every
+  tab: `renderTabRow(tabId)` gives the host's own row, with its menu and close button.
+- A document kind whose tab kind has a `sectionKey` has a section per document, and is no longer a tool with one section for all.
+- `DocumentKindUi.home` is what Home shows of a kind beside its documents and folders: the name of the place, documents that are no
+  files of their own with their parts listed instead (`content`, called while drawing: read a document once and keep it), items for
+  "New", and a `Group` beneath.
 
 ## Connection kinds
 
@@ -69,6 +79,9 @@ registered **first** in `activate` (the AI action handlers and anything else tha
   Tunnel section's option, start value, `Fields`, `summary`, and what discarding a connection offers for items made with
   `ctx.createItem`), `settingsPages` (`SettingsPageDef`: its own lazy `Component`, or settings the window draws, searches and
   resets like the app's) and `appWindows` (lazy windows over the app by id, opened with `showAppWindow`).
+- A kind whose items nothing connects to (settings that something else is sent with) sets `isListedAsConnection: false` on its pack: Home's cards,
+  counts and filters and the New Connection picker leave it out. Its dialog, the launcher, sync, workspaces, the master key and the
+  assistant do not. Such a kind may leave `sidebarSection` out too.
 - The host reads packs through `kindRendererPacks()` (by `core.order`) and `kindRendererPack(id)`; a kind that is not installed
   is simply absent (its saved rows stay in the database). The sections use `@host/renderer/connectionDialog`, `query`
   (`connectionsTunnelledThrough`), `workspaceScope` and `files`; a kind's own prompt in the dialog is `ctx.askInDialog`.

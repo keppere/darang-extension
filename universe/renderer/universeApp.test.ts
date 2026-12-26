@@ -51,6 +51,7 @@ describe('the Universe launcher app', () => {
       menuActions: { register: () => ({ dispose: vi.fn() }) },
       dialects: { register: () => ({ dispose: () => {} }) },
       kinds: { register: () => ({ dispose: () => {} }) },
+      sidebarSections: { register: () => ({ dispose: () => {} }) },
       shared: { register: () => ({ dispose: () => {} }) }
     };
 

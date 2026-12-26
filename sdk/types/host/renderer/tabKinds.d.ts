@@ -41,7 +41,7 @@ interface TabKindDef<K extends ExtensionTabKind = ExtensionTabKind> extends Regi
     readonly persisted?: boolean | ((payload: TabPayloads[K]) => boolean);
     /**
      * The section's own tab, like a database's Schema tab: opened first in its section without taking focus, never closed
-     * by the user and never saved (whoever shows the section opens it again).
+     * by the user, and saved only with `persisted: true` (otherwise whoever shows the section opens it again).
      */
     readonly sticky?: boolean;
     /** `session`: the tab belongs to its connection and database (listed, saved and closed with them), not to the workspace. */
@@ -54,8 +54,8 @@ interface TabKindDef<K extends ExtensionTabKind = ExtensionTabKind> extends Regi
     readonly holdsTabData?: boolean;
     /** Claims a legacy v1 flag record and returns its v2 payload, or undefined if not owned. */
     migrateV1?(raw: Readonly<Record<string, unknown>>): TabPayloads[K] | undefined;
-    /** The sidebar section a tab of this kind is listed in (`<prefix>:<itemId>`); omitted, it sits in Workspace. */
-    sectionKey?(payload: TabPayloads[K]): string;
+    /** The sidebar section a tab of this kind is listed in (`<prefix>:<itemId>`); omitted or undefined, it sits in Workspace. */
+    sectionKey?(payload: TabPayloads[K]): string | undefined;
     /** After a tab of this kind closed: put away what it held open (a live session). */
     onClosed?(payload: TabPayloads[K], tabId: string): void;
     /** The user gave the tab another name: rename what it shows with it. A document's tab renames its document instead. */

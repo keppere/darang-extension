@@ -24,8 +24,13 @@ interface KindRendererPack {
     /** Its saved items, read by Home, the navigator and the assistant. */
     readonly items: KindItemsDef;
     readonly homeResource: HomeResourceDef;
-    /** The sidebar section its tabs are grouped under. */
-    readonly sidebarSection: SidebarSectionDef;
+    /** The sidebar section its tabs are grouped under, for a kind that has tabs per item. */
+    readonly sidebarSection?: SidebarSectionDef;
+    /**
+     * `false` for items that nothing connects to (the settings something else is sent with): Home's cards, counts and filters
+     * and the New Connection picker leave the kind out. The launcher, sync, workspaces, the master key and the assistant do not.
+     */
+    readonly isListedAsConnection?: false;
     /** Its root in the navigator, when `core.navigatorRoot`. */
     readonly navigatorRoot?: NavigatorRootDef;
     /** What it adds to the launcher beside the databases' tree (clusters). */
@@ -48,6 +53,10 @@ declare function kindRendererPack(id: RemoteKindId): KindRendererPack | undefine
  * it keeps its identity for a React subscription.
  */
 declare function kindRendererPacks(): readonly KindRendererPack[];
+/** The installed kinds that Home and the New Connection picker list as connections, in kind order. */
+declare function listedKindPacks(): readonly KindRendererPack[];
+/** Whether `id` is an installed kind that is no connection to the user (`KindRendererPack.isListedAsConnection`). */
+declare const isUnlistedKind: (id: RemoteKindId) => boolean;
 /** The installed kinds the navigator lists as a root of their own (remote hosts). */
 declare function navigatorKindPacks(): readonly (KindRendererPack & {
     readonly navigatorRoot: NavigatorRootDef;
@@ -71,5 +80,5 @@ declare function launcherKindPacks(): readonly (KindRendererPack & {
     readonly launcher: LauncherKindDef;
 })[];
 
-export { isNavigatorKind, kindAppWindow, kindAppWindows, kindRendererPack, kindRendererPacks, kindSettingsPages, launcherKindPacks, navigatorKindPacks, registerKindRendererPack, tunnelSourcePacks };
+export { isNavigatorKind, isUnlistedKind, kindAppWindow, kindAppWindows, kindRendererPack, kindRendererPacks, kindSettingsPages, launcherKindPacks, listedKindPacks, navigatorKindPacks, registerKindRendererPack, tunnelSourcePacks };
 export type { KindRendererPack };

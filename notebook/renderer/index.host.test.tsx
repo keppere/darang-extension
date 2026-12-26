@@ -158,6 +158,7 @@ describe('notebookRenderer', () => {
       },
       dialects: { register: () => ({ dispose: () => {} }) },
       kinds: { register: () => ({ dispose: () => {} }) },
+      sidebarSections: { register: () => ({ dispose: () => {} }) },
       shared: { register: () => ({ dispose: () => {} }) }
     };
 

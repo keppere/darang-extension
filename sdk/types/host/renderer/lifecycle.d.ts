@@ -4,7 +4,8 @@ import { Logger } from '@shared/utils/logger';
 import { RendererActivationReport } from '@host/shared/runtimePackages';
 import { ExtensionTabKind, TabPayloads, ExtensionTabRef, AnyTabKindDef } from '@host/renderer/tabKinds';
 import { DashboardWidget, DashboardWidgetOutput } from '@shared/types/query.types';
-import { ReactNode, LazyExoticComponent, ComponentType } from 'react';
+import { ReactNode, ComponentType, LazyExoticComponent } from 'react';
+import { MenuItem } from './ui.js';
 import { DocumentKind, CloudDocument } from '@shared/types/document.types';
 import { AppEffectComponent } from '@host/renderer/appEffects';
 import { ExtensionScope } from '@host/shared/scope';
@@ -15,6 +16,7 @@ import { WidgetSourceDef } from '@host/renderer/widgetSources';
 import { LauncherApp } from '@host/renderer/launcherApps';
 import { DialectRendererPack } from '@host/renderer/dialectPacks';
 import { ExtensionSharedContribution } from '@host/shared/sharedContributions';
+import { SidebarSectionDef } from '@host/renderer/sidebarSections';
 import { KindRendererPack } from '@host/renderer/kindPacks';
 
 interface DocumentKindIconProps {
@@ -53,6 +55,38 @@ type DocumentRefreshResult = {
     readonly reason?: 'busy' | 'empty' | 'blocked' | 'declined' | 'not-connected' | 'no-tab';
     readonly error?: string;
 };
+/** A part of a document that Home lists as a file of its own, beside the kind's documents. */
+interface HomeDocumentEntry {
+    /** Unique among the entries of the kind. */
+    readonly id: string;
+    readonly name: string;
+    /** In its tooltip. */
+    readonly detail: string;
+    readonly icon: ReactNode;
+    readonly open: () => void;
+    readonly remove: () => void;
+    /** Its whole menu, Open and Delete too. */
+    readonly menu: () => MenuItem[];
+}
+interface HomeDocumentContent {
+    /** Documents that are not files of their own: what is in them is listed instead. */
+    readonly hiddenIds: ReadonlySet<string>;
+    /** Listed at the top level, outside the folders. */
+    readonly entries: readonly HomeDocumentEntry[];
+}
+/** What Home shows of a kind beside its documents and folders. */
+interface DocumentKindHome {
+    /** The name of the place, in place of the kind's plural. */
+    readonly label: string;
+    /** Called while Home draws, with the documents of the selected workspace: read each document once and keep it. */
+    content(documents: readonly CloudDocument[]): HomeDocumentContent;
+    /** What else can be made here, after the kind's own document. */
+    newItems(): MenuItem[];
+    /** Drawn beneath the documents. A search is lower-cased and trimmed. */
+    readonly Group?: ComponentType<{
+        search: string;
+    }>;
+}
 interface DocumentKindUi<K extends ExtensionTabKind = ExtensionTabKind> extends Registration {
     readonly id: DocumentKind;
     readonly tabKind: K;
@@ -65,6 +99,7 @@ interface DocumentKindUi<K extends ExtensionTabKind = ExtensionTabKind> extends 
     readonly supportsManualSave: boolean;
     readonly initialCreateMode?: 'view' | 'edit';
     readonly readForAi?: boolean;
+    readonly home?: DocumentKindHome;
     save?(tabId: string): Promise<void>;
     saveAs?(tabId: string): Promise<void>;
     isDirty?(tabId: string): boolean;
@@ -172,6 +207,10 @@ interface RendererContext {
     /** A dialect package registers its dialect. */
     dialects: {
         register(pack: DialectRendererPack): Disposable;
+    };
+    /** Sidebar sections of tabs that belong to no connection kind (`sidebarSections.ts`). */
+    sidebarSections: {
+        register(section: SidebarSectionDef): Disposable;
     };
     /** A connection-kind package registers its kind, first thing in `activate`. */
     kinds: {

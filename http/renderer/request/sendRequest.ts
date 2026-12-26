@@ -1,4 +1,5 @@
 import { errorMessage } from '@shared/utils/errors';
+import { VARIABLE_REFERENCE } from '@ext/http/shared/variables';
 import { getOpenCollection } from '../collections/collections.store';
 import { getCollectionView } from '../collections/collectionViews.store';
 import { suggestedFileName } from '../response/replyTexts';
@@ -40,7 +41,9 @@ async function withSavedCredentials(ref: RequestRef, sending: Sending): Promise<
   return { ...sending, values: saved.values, request: { ...sending.request, headers, auth } };
 }
 
-/** Whether only empty values were filled in: those had a typed credential, and now refer to its secret. */
+const PURE_REFERENCE = new RegExp(`^${VARIABLE_REFERENCE.source}$`);
+
+/** Whether only empty values changed, each to a reference: it had a typed credential, and now names its secret. */
 export function hasSameValues(
   before: Sending['values'] = [],
   after: Sending['values'] = []
@@ -49,7 +52,7 @@ export function hasSameValues(
     before.length === after.length &&
     before.every(({ id, name, value, enabled }, index) => {
       const now = after[index];
-      const isSameValue = now.value === value || value === '';
+      const isSameValue = now.value === value || (value === '' && PURE_REFERENCE.test(now.value));
       return now.id === id && now.name === name && now.enabled === enabled && isSameValue;
     })
   );
