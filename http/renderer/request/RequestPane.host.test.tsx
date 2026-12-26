@@ -399,6 +399,15 @@ describe('the environment', () => {
     expect(httpApi.preview).not.toHaveBeenCalled();
   });
 
+  it('says the same before a send when the collection names it, and where that is changed', () => {
+    useEnvironmentsStore.setState({ hasLoaded: true });
+    chooseEnvironment('c1', 'gone');
+    show();
+    const { textContent } = screen.getByTestId('http-environment-missing');
+    expect(textContent).toContain('chosen for the collection is not on this device');
+    expect(textContent).toContain('Requests tab');
+  });
+
   it('customises values, and keeps a credential out of them', () => {
     chooseEnvironment('c1', 'e1');
     show();

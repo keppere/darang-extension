@@ -1,6 +1,7 @@
 import { Pencil } from 'lucide-react';
 import { Select } from '@host/renderer/ui';
 import { newConnectionOfKind } from '@host/renderer/uiState';
+import { NOT_ON_THIS_DEVICE } from '@ext/http/shared/itemEnvironment';
 import { editEnvironment } from './environmentMenu';
 import { environmentOption } from './environmentOption';
 import { useEnvironmentsStore } from './environments.store';
@@ -15,8 +16,6 @@ export interface EnvironmentSelectProps {
   onChoose: (environmentId: string | undefined) => void;
   /** What choosing no environment means. Left out where one has to be chosen. */
   noneLabel?: string;
-  /** Said of a chosen one that is not on this device. */
-  missingLabel: string;
   /** Above the box. Without it the box is named "Environment" unseen. */
   label?: string;
   hint?: string;
@@ -29,7 +28,6 @@ export function EnvironmentSelect({
   environmentId,
   onChoose,
   noneLabel,
-  missingLabel,
   label,
   ...props
 }: EnvironmentSelectProps) {
@@ -52,7 +50,7 @@ export function EnvironmentSelect({
       aria-label={label === undefined ? 'Environment' : undefined}
       value={value}
       options={[
-        ...(isMissing ? [{ value: MISSING, label: hasLoaded ? missingLabel : '…' }] : []),
+        ...(isMissing ? [{ value: MISSING, label: hasLoaded ? NOT_ON_THIS_DEVICE : '…' }] : []),
         ...(noneLabel === undefined ? [] : [{ value: NONE, label: noneLabel }]),
         ...environments.map(environment => ({
           ...environmentOption(environment),

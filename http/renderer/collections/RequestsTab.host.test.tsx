@@ -386,7 +386,7 @@ describe('the Requests tab', () => {
     expect(picker.textContent).toContain('…');
     // A send would be refused, which "No environment" does not explain.
     act(() => useEnvironmentsStore.setState({ hasLoaded: true }));
-    expect(picker.textContent).toContain('Deleted environment');
+    expect(picker.textContent).toContain('Not on this device');
     act(() => chooseEnvironment(ID, undefined));
     expect(picker.textContent).toContain('No environment');
   });

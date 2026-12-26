@@ -62,6 +62,9 @@ export function resolveItemEnvironment(
   return { ...chosen, ...(values?.length ? { values } : {}), outerId };
 }
 
+/** In place of the name of an environment that something names and this device does not have. */
+export const NOT_ON_THIS_DEVICE = 'Not on this device';
+
 /** What to say about an environment that is not on this device, at the place that names it. */
 export function missingEnvironmentText(source: EnvironmentSource): string {
   switch (source.kind) {
@@ -70,11 +73,17 @@ export function missingEnvironmentText(source: EnvironmentSource): string {
     case 'folder':
       return `The environment of the folder “${source.name}” is not on this device. Choose another one for the folder, or one for this request.`;
     case 'outer':
-      return 'The environment of this request was not found. Choose another one.';
+      return 'The environment of this request is not on this device. Choose another one.';
     default:
       return source satisfies never;
   }
 }
+
+/** The same where the request is shown in its collection, and `outer` is that. */
+export const missingInCollectionText = (source: EnvironmentSource): string =>
+  source.kind === 'outer'
+    ? 'The environment chosen for the collection is not on this device. Choose another one in its Requests tab, or one for this request.'
+    : missingEnvironmentText(source);
 
 /** The names that requests of a collection have values of their own for. */
 export const valueNames = (collection: HttpCollection): string[] =>

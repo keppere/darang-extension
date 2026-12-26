@@ -137,7 +137,7 @@ describe('the rows of a collection in the sidebar', () => {
     showInSidebar(ID, WHOLE_COLLECTION);
     renderRows([own]);
     expect(row('Users').textContent).toContain('PROD');
-    expect(row('Health').textContent).toContain('No environment');
+    expect(row('Health').textContent).toContain('Not on this device');
     expect(row('List').textContent).not.toMatch(/PROD|environment/);
   });
 

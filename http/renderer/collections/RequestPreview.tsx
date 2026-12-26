@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { Badge, Button } from '@host/renderer/ui';
 import type { HttpCollection, HttpRequestItem } from '@ext/http/shared/collection.types';
-import { missingEnvironmentText } from '@ext/http/shared/itemEnvironment';
+import { missingInCollectionText } from '@ext/http/shared/itemEnvironment';
 import { historyTemplate, historyUrl } from '@ext/http/shared/historyTemplate';
 import { requestDetail } from '@ext/http/shared/requestDetail';
 import { inheritsSignIn } from '@ext/http/shared/signIn';
@@ -89,7 +89,7 @@ export function RequestPreview({ collectionId, collection, item }: RequestPrevie
       <dl className="flex flex-col gap-2">
         <Line label="Environment">
           {isMissing ? (
-            <span className="text-error">{missingEnvironmentText(source)}</span>
+            <span className="text-error">{missingInCollectionText(source)}</span>
           ) : (
             <span className="inline-flex flex-wrap items-center gap-2">
               {environment?.name ?? 'None'}

@@ -1,4 +1,5 @@
 import type { HttpItem } from '@ext/http/shared/collection.types';
+import { NOT_ON_THIS_DEVICE } from '@ext/http/shared/itemEnvironment';
 import { EnvironmentBadge } from '../EnvironmentBadge';
 import { useEnvironmentsStore } from '../environments.store';
 import { useIsMissing } from './itemEnvironments';
@@ -14,7 +15,7 @@ export function OwnEnvironmentMark({ item }: { item: HttpItem }) {
         className="text-error shrink-0 text-[11px]"
         title="Its environment is not on this device"
       >
-        No environment
+        {NOT_ON_THIS_DEVICE}
       </span>
     );
   }

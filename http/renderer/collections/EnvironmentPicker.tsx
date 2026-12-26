@@ -9,7 +9,6 @@ export function EnvironmentPicker({ collectionId }: { collectionId: string }) {
       data-testid="http-environment-picker"
       environmentId={environmentId}
       noneLabel="No environment"
-      missingLabel="Deleted environment"
       onChoose={id => chooseEnvironment(collectionId, id)}
     />
   );

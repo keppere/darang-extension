@@ -80,7 +80,6 @@ export function RequestReferenceFields({
         label="Environment"
         environmentId={environmentId}
         noneLabel={isForWidget ? undefined : 'No environment'}
-        missingLabel="Not on this device"
         placeholder="Choose an environment"
         hint={
           isForWidget

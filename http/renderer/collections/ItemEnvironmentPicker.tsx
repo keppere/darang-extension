@@ -34,14 +34,13 @@ export function ItemEnvironmentPicker({
     above.environmentId === undefined
       ? 'no environment'
       : (findEnvironment(environments, above.environmentId)?.name ??
-        (hasLoaded ? 'missing here' : '…'));
+        (hasLoaded ? 'not on this device' : '…'));
   return (
     <EnvironmentSelect
       label="Environment"
       data-testid="http-item-environment"
       environmentId={ownId}
       noneLabel={`As ${sourceText(above.source)} says (${nameAbove})`}
-      missingLabel="Not on this device"
       onChoose={id =>
         editCollection(collectionId, current => chooseItemEnvironment(current, itemId, id))
       }
