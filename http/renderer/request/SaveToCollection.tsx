@@ -45,11 +45,11 @@ export function SaveToCollection({ requestRef }: { requestRef: RequestRef }) {
         value=""
         placeholder="Save to a collection…"
         options={[
-          { value: NEW, label: 'New collection' },
           ...(isScratch(requestRef.collectionId)
             ? [{ value: DEFAULT, label: `${DEFAULT_COLLECTION_NAME}, in no collection` }]
             : []),
-          ...collections.map(({ id, name }) => ({ value: id, label: name }))
+          ...collections.map(({ id, name }) => ({ value: id, label: name })),
+          { value: NEW, label: 'New collection…', isSetApart: true }
         ]}
         onChange={event => void save(event.target.value)}
       />
