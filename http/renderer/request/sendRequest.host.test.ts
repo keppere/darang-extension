@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const { httpApi, confirm, ensureScriptsAllowed } = vi.hoisted(() => ({
   ensureScriptsAllowed: vi.fn(),
-  httpApi: { addSecrets: vi.fn(), send: vi.fn(), listEnvironments: vi.fn() },
+  httpApi: { addSecrets: vi.fn(), send: vi.fn(), preview: vi.fn(), listEnvironments: vi.fn() },
   confirm: vi.fn()
 }));
 vi.mock('../http.api', () => ({ httpApi }));
@@ -24,6 +24,7 @@ import { chooseEnvironment } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { changeCredential, dropHeldCredentials } from './heldCredentials.store';
 import { sendRequest } from './sendRequest';
+import { dropSends, lastResult } from './sends.store';
 
 const ref = { collectionId: 'c1', requestId: 'r1' };
 const host = (value: string) => ({ id: 'v1', name: 'host', value });
@@ -53,11 +54,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   ensureScriptsAllowed.mockResolvedValue(true);
   dropHeldCredentials('c1');
+  dropSends('c1');
   httpApi.listEnvironments.mockResolvedValue(environments);
   httpApi.addSecrets.mockImplementation(({ secrets }: { secrets: { name: string }[] }) =>
     Promise.resolve(secrets.map(({ name }) => name))
   );
   httpApi.send.mockResolvedValue({ kind: 'cancelled' });
+  httpApi.preview.mockResolvedValue({ ok: true });
   useEnvironmentsStore.setState({ environments: environments as never, hasLoaded: true });
   chooseEnvironment('c1', 'dev');
   const item = newRequestItem('r1', {
@@ -82,6 +85,56 @@ it('saves a typed credential in the environment that was agreed to, and sends', 
     expect.objectContaining({ environmentId: 'live' })
   );
   expect(httpApi.send).toHaveBeenCalledOnce();
+});
+
+const unknown = { kind: 'unknown-variable', name: 'gone', place: 'url' } as const;
+
+it('says what is wrong instead of asking about production, and sends nothing', async () => {
+  httpApi.preview.mockResolvedValue({ ok: false, problems: [unknown] });
+  await sendRequest(ref);
+  expect(httpApi.preview).toHaveBeenCalledWith(
+    expect.objectContaining({ environmentId: 'live', requestId: 'r1' })
+  );
+  expect(confirm).not.toHaveBeenCalled();
+  expect(httpApi.addSecrets).not.toHaveBeenCalled();
+  expect(httpApi.send).not.toHaveBeenCalled();
+  expect(lastResult(ref)).toEqual({ kind: 'problems', problems: [unknown] });
+});
+
+it('asks when all that is missing is what was typed, or nobody can say what is wrong', async () => {
+  confirm.mockResolvedValue(true);
+  const problem = { kind: 'sign-in-incomplete', missing: 'token', place: 'sign-in' };
+  httpApi.preview.mockResolvedValueOnce({ ok: false, problems: [problem] });
+  await sendRequest(ref);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(httpApi.send).toHaveBeenCalledOnce();
+  httpApi.preview.mockRejectedValueOnce(new Error('no'));
+  await sendRequest(ref);
+  expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it('asks when a script can still give the variable its value', async () => {
+  editCollection('c1', now => ({
+    ...now,
+    items: now.items.map(item =>
+      item.kind === 'request' ? { ...item, scripts: { before: { text: 'set()' } } } : item
+    )
+  }));
+  httpApi.preview.mockResolvedValue({ ok: false, problems: [unknown] });
+  confirm.mockResolvedValue(false);
+  await sendRequest(ref);
+  expect(confirm).toHaveBeenCalledOnce();
+});
+
+it('does not send when the environment becomes another while it looks for problems', async () => {
+  confirm.mockResolvedValue(true);
+  httpApi.preview.mockImplementationOnce(() => {
+    editCollection('c1', now => chooseItemEnvironment(now, 'r1', 'other'));
+    return Promise.resolve({ ok: true });
+  });
+  await sendRequest(ref);
+  expect(httpApi.addSecrets).not.toHaveBeenCalled();
+  expect(httpApi.send).not.toHaveBeenCalled();
 });
 
 it.each(['other', undefined])(

@@ -101,7 +101,7 @@ const NO_FIELDS: readonly string[] = [];
 const keyOf = ({ collectionId, itemId = '' }: CredentialPlace): string =>
   `${collectionId}/${itemId}`;
 
-const getHeld = (place: CredentialPlace): HeldCredentials =>
+export const getHeldCredentials = (place: CredentialPlace): HeldCredentials =>
   useHeldStore.getState().held[keyOf(place)] ?? NONE;
 
 export function useHeldCredentials(place: CredentialPlace): HeldCredentials {
@@ -173,7 +173,7 @@ export function copyHeldCredentials(
 
 /** For a request that is put into another collection. */
 export function moveHeldCredentials(from: CredentialPlace, to: CredentialPlace): void {
-  const credentials = getHeld(from);
+  const credentials = getHeldCredentials(from);
   setHeld(from, NONE);
   setHeld(to, credentials);
   const [fromKey, toKey] = [keyOf(from), keyOf(to)];
@@ -242,7 +242,7 @@ function holdBack(
   next: readonly HttpField[],
   { savedBefore, fieldOf, gate }: FieldList
 ): HttpField[] {
-  const held = getHeld(place);
+  const held = getHeldCredentials(place);
   const savedById = new Map(savedBefore.map(row => [row.id, row]));
   const nextHeld: Partial<Record<CredentialField, string>> = { ...held };
   for (const { id } of savedBefore) nextHeld[fieldOf(id)] = undefined;
@@ -329,7 +329,7 @@ export function changeSignIn({ collectionId, itemId }: CredentialPlace, auth: Ht
   const isOtherKind = collection && ownSignIn(collection, itemId)?.kind !== auth.kind;
   clearForgotten(place, isOtherKind ? SIGN_IN_CREDENTIALS : gone);
   setHeld(place, {
-    ...getHeld(place),
+    ...getHeldCredentials(place),
     ...Object.fromEntries(gone.map(field => [field, undefined]))
   });
   editCollection(collectionId, current => setSignIn(current, itemId, auth));
@@ -343,7 +343,7 @@ export function changeCredential(
 ): void {
   const { saved, held } = gateCredential(text);
   clearForgotten(place, [field]);
-  setHeld(place, { ...getHeld(place), [field]: held });
+  setHeld(place, { ...getHeldCredentials(place), [field]: held });
   changeSignIn(place, withCredential(auth, saved, field));
 }
 
@@ -413,7 +413,7 @@ function writeTemplate(
 function currentText(place: CredentialPlace, field: CredentialField): string | undefined {
   const collection = getOpenCollection(place.collectionId)?.collection;
   if (!collection) return undefined;
-  const held = getHeld(place);
+  const held = getHeldCredentials(place);
   return unsavedOf(collection, place, held).find(unsaved => unsaved.field === field)?.text;
 }
 
@@ -423,7 +423,7 @@ type Which = CredentialField | 'held';
 function secretsToSave(place: CredentialPlace, which: Which): Unsaved[] {
   const collection = getOpenCollection(place.collectionId)?.collection;
   if (!collection) return [];
-  const held = getHeld(place);
+  const held = getHeldCredentials(place);
   return unsavedOf(collection, place, held).filter(
     ({ field, secrets }) =>
       secrets.length > 0 && (which === 'held' ? held[field] !== undefined : field === which)
@@ -457,7 +457,7 @@ async function save(
     const reference = template(own);
     editCollection(place.collectionId, current => writeTemplate(current, place, field, reference));
     written.set(field, reference);
-    setHeld(place, { ...getHeld(place), [field]: undefined });
+    setHeld(place, { ...getHeldCredentials(place), [field]: undefined });
   }
   await useEnvironmentsStore.getState().load();
   return written;
@@ -499,18 +499,27 @@ function placesOf(collectionId: string, requestId: string): CredentialPlace[] {
 export const hasHeldCredentials = (collectionId: string, requestId: string): boolean =>
   placesOf(collectionId, requestId).some(place => secretsToSave(place, 'held').length > 0);
 
+const isSignInTyped = (
+  held: Readonly<Record<string, HeldCredentials>>,
+  collectionId: string,
+  requestId: string
+): boolean => {
+  const collection = getOpenCollection(collectionId)?.collection;
+  return (
+    collection !== undefined &&
+    placesOf(collectionId, requestId).some(place => {
+      const auth = ownSignIn(collection, place.itemId);
+      return heldSignIn(held[keyOf(place)] ?? NONE, auth)['sign-in'] !== undefined;
+    })
+  );
+};
+
 /** Whether the credential of the sign-in a request goes with was typed, and is no secret yet. */
+export const hasTypedSignIn = (collectionId: string, requestId: string): boolean =>
+  isSignInTyped(useHeldStore.getState().held, collectionId, requestId);
+
 export const useHasTypedSignIn = (collectionId: string, requestId: string): boolean =>
-  useHeldStore(({ held }) => {
-    const collection = getOpenCollection(collectionId)?.collection;
-    return (
-      collection !== undefined &&
-      placesOf(collectionId, requestId).some(place => {
-        const auth = ownSignIn(collection, place.itemId);
-        return heldSignIn(held[keyOf(place)] ?? NONE, auth)['sign-in'] !== undefined;
-      })
-    );
-  });
+  useHeldStore(({ held }) => isSignInTyped(held, collectionId, requestId));
 
 const FORGOTTEN: Record<HttpAuth['kind'], string> = {
   basic: 'password',
@@ -532,7 +541,7 @@ function forgottenIn(collection: HttpCollection, place: CredentialPlace): string
   const fields = useHeldStore.getState().forgotten[keyOf(place)] ?? NO_FIELDS;
   if (fields.length === 0) return [];
   const isGone = (field: CredentialField, saved: string | undefined): boolean =>
-    fields.includes(field) && saved === '' && getHeld(place)[field] === undefined;
+    fields.includes(field) && saved === '' && getHeldCredentials(place)[field] === undefined;
   const auth = ownSignIn(collection, place.itemId);
   const request = place.itemId === undefined ? undefined : findRequest(collection, place.itemId);
   return [

@@ -9,6 +9,7 @@ const { httpApi } = vi.hoisted(() => ({
     answer: vi.fn(),
     cancel: vi.fn(),
     discard: vi.fn(),
+    preview: vi.fn(),
     checkScripts: vi.fn(),
     allowScripts: vi.fn()
   }
@@ -25,8 +26,8 @@ import {
   cancelSend,
   dropSends,
   followAsking,
-  startSend,
   moveSends,
+  startSend,
   useRequestSend
 } from './sends.store';
 
@@ -121,7 +122,6 @@ it('lets go of a cancelled or dropped request, also of what still comes back for
   }
 });
 
-it('drops the requests of one collection only', async () => {
 it('says of a request that is moved while it is sent that this ended it, and that it may have arrived', async () => {
   const to = { collectionId: 'c10', requestId: 'r1' };
   httpApi.send.mockResolvedValueOnce(reply('one'));
@@ -145,6 +145,7 @@ it('says of a request that is moved while it is sent that this ended it, and tha
   dropSends('c10');
 });
 
+it('drops the requests of one collection only', async () => {
   const other = { collectionId: 'c10', requestId: 'r1' };
   httpApi.send.mockResolvedValueOnce(reply('one')).mockResolvedValueOnce(reply('ten'));
   await startSend(ref, request);
@@ -233,6 +234,7 @@ describe('production', () => {
     confirm.mockReturnValueOnce(answer.promise);
     const first = startSend(ref, change);
     await startSend(ref, change);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(confirm).toHaveBeenCalledOnce();
     expect(confirm.mock.lastCall?.[0]).toMatchObject({
       title: 'Send to Live?',

@@ -134,6 +134,7 @@ their tabs.
 - **What was agreed to is what is sent.** While a question is open, sync can change anything. `sendRequest` and `prepareRun` compare the request, its
   environment and whether that is production with what they asked about: before a typed credential is saved, and again after it. The only difference
   allowed is the reference that saving wrote (`writtenReferences.ts`), and a credential goes only where `credentialTargets` said before the question.
+- A question about production comes only for a request that can be sent: `knownProblems` looks before it, and is no permission. Main looks again at every send.
 - An empty value under the name of a secret is a problem, not "nothing": it would replace the secret.
 - Every write of a collection goes through `enqueueWrite`, with a tab or without one (`changeCollection`), so that no two start from the same text.
 - `renderer/icons.tsx` has the three logos: `ApiClientIcon` for the whole and for a section's header, `CollectionIcon` for one collection, `EnvironmentIcon`

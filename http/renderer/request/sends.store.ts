@@ -5,7 +5,8 @@ import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpAskingDatabase, HttpLiveChange } from '@ext/http/shared/live.types';
 import type { HttpAsk, HttpSendOutcome } from '@ext/http/shared/send.types';
-import { confirmSend, ensureListed, environmentStates } from './confirmChange';
+import { confirmSend, ensureListed, environmentStates, needsConfirm } from './confirmChange';
+import { knownProblems } from './knownProblems';
 import type { Sending } from './sendingOf';
 import { ensureScriptsAllowed } from './scripts/allowScripts';
 import { useEnvironmentsStore } from '../environments.store';
@@ -125,6 +126,14 @@ export async function startSend(
     await ensureListed(request);
     const statesNow = () => environmentStates([request.environmentId, request.chosen?.outerId]);
     const states = statesNow();
+    if (needsConfirm(request)) {
+      const problems = await knownProblems(ref, request);
+      if (!isWanted()) return;
+      if (problems.length > 0) {
+        endUnsent(ref, { kind: 'problems', problems });
+        return;
+      }
+    }
     if (!(await confirmSend(request))) return;
     if (!isWanted() || !(await ensureScriptsAllowed([request], 'send')) || !isWanted()) return;
     if (statesNow() !== states) {
@@ -184,13 +193,15 @@ export async function answerSend(
 
 /** Says why a request was not sent, where its reply would be. */
 export function refuseSend(ref: RequestRef, message: string): void {
+  endUnsent(ref, { kind: 'failed', message, hops: [], isUnsent: true });
+}
+
+function endUnsent(ref: RequestRef, result: SendResult): void {
   const key = keyOf(ref);
   const { running, ended } = getSend(key);
   if (running) return;
   discardBody(ended?.result);
-  setSend(key, {
-    ended: { result: { kind: 'failed', message, hops: [], isUnsent: true }, endedAt: Date.now() }
-  });
+  setSend(key, { ended: { result, endedAt: Date.now() } });
 }
 
 export function cancelSend(ref: RequestRef): void {

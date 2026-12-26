@@ -110,6 +110,12 @@ function questionOf(
     : undefined;
 }
 
+/** Whether `confirmSend` would ask. */
+export function needsConfirm(sending: Sending): boolean {
+  const environment = listed(sending.environmentId);
+  return environment !== undefined && questionOf(sending, environment) !== undefined;
+}
+
 /** Asks what must be asked about production, in one question at most, and answers whether to send. */
 export async function confirmSend(sending: Sending): Promise<boolean> {
   const environment = listed(sending.environmentId);
