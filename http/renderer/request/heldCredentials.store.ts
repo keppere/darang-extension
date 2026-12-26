@@ -237,8 +237,8 @@ interface FieldList {
 
 /**
  * Takes over a list as the user sees it, and holds back the credentials among what changed. What is held back stays so
- * under any other name, until it is cleared: a name is retyped letter by letter. Under the name of a credential it is
- * judged again, as `Bearer {{token}}` holds none once it is typed out. Answers with what may be saved.
+ * under any other name, until it is cleared: a name is retyped letter by letter. Once its value is edited under the name
+ * of a credential it is judged again, as `Bearer {{token}}` holds none once it is typed out. Answers with what may be saved.
  */
 function holdBack(
   place: CredentialPlace,
@@ -260,7 +260,12 @@ function holdBack(
       nextHeld[field] = heldBefore;
       return { ...row, value: before.value };
     }
-    if (heldBefore !== undefined && hasLiteralText(row.value) && !isCredential(row)) {
+    const isOnlyRenamed = shownValue === row.value;
+    if (
+      heldBefore !== undefined &&
+      hasLiteralText(row.value) &&
+      (isOnlyRenamed || !isCredential(row))
+    ) {
       nextHeld[field] = row.value;
       return { ...row, value: '' };
     }

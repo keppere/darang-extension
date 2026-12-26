@@ -196,9 +196,14 @@ describe('headers', () => {
     }
   );
 
-  it.each(['sk-1', 'sk-1 {{x}}'])('reach no document while a name is retyped: %s', value => {
+  it.each([
+    ['Authorization', 'sk-1'],
+    ['Authorization', 'sk-1 {{x}}'],
+    // Under this name it reads as the name of a cookie without a value.
+    ['Cookie', 'sk-1=']
+  ])('reach no document while a name is retyped to %s: %s', (to, value) => {
     changeHeaders('c1', 'r1', [header('X-Api-Key', value)]);
-    const [from, to] = ['X-Api-Key', 'Authorization'];
+    const from = 'X-Api-Key';
     const names = [
       ...Array.from(from, (_, i) => from.slice(0, from.length - 1 - i)),
       ...Array.from(to, (_, i) => to.slice(0, i + 1))
