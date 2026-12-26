@@ -200,8 +200,8 @@ export function RunSetup({ tab, collection, isVisible, onStarted }: RunSetupProp
           collection={collection}
           requests={included}
           outerId={environmentId}
-          // While the number is being typed there may be none.
-          iterations={problem === undefined ? iterations : 1}
+          // While the number is being typed there may be none (`NaN`).
+          iterations={iterations > 0 ? iterations : 1}
         />
         {(problem ?? error) !== undefined && (
           <p role="alert" className="text-status-error m-0 text-xs">

@@ -228,6 +228,7 @@ describe('moving a request to a collection', () => {
     const ref = await openNewRequest({ name: 'Orders', request: { url: '/orders' } });
     reconcileCollections();
     refuseSend(ref, 'what came of it');
+    expect(getOpenCollection('c')).toBeUndefined();
     await moveRequestTo(ref, 'c');
     const moved = { collectionId: 'c', requestId: ref.requestId };
     expect(lastResult(moved)).toMatchObject({ message: 'what came of it' });

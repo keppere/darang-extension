@@ -439,6 +439,11 @@ describe('requests with their own environment', () => {
     expect(others()).toMatch(/Other\s*PROD\s*1 request$/);
     fireEvent.change(screen.getByLabelText('Iterations'), { target: { value: '3' } });
     expect(others()).toMatch(/3 requests$/);
+    // What is wrong elsewhere says nothing about the number.
+    const pause = screen.getByLabelText('Pause between requests (ms)');
+    fireEvent.change(pause, { target: { value: 'x' } });
+    expect(others()).toMatch(/3 requests$/);
+    fireEvent.change(pause, { target: { value: '0' } });
     expect(others()).not.toContain('Staging');
     act(() => useOwn('one', 'gone'));
     act(() => useEnvironmentsStore.setState({ hasLoaded: true }));
