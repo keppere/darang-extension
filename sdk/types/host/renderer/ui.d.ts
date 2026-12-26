@@ -35,10 +35,21 @@ interface InputProps extends Omit<React__default.InputHTMLAttributes<HTMLInputEl
 }
 declare const Input: React__default.ForwardRefExoticComponent<InputProps & React__default.RefAttributes<HTMLInputElement | HTMLTextAreaElement>>;
 
+/** Something else that can be done with an option, by a button at the end of its row or F2. It closes the list and chooses nothing. */
+interface SelectOptionAction {
+    label: string;
+    icon: React__default.ReactNode;
+    onClick: () => void;
+}
 interface SelectOption {
     value: string | number;
     label: string;
     disabled?: boolean;
+    action?: SelectOptionAction;
+    /** Has a line above it. */
+    isSetApart?: boolean;
+    /** Of the label, in the list and in the closed select. */
+    labelClassName?: string;
     /** Shown before the label, in the list and in the closed select. Decorative: the label is the name. */
     icon?: React__default.ReactNode;
 }

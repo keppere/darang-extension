@@ -194,6 +194,12 @@ their tabs.
   header or a request's own value only through `changeSignIn`, `changeCredential`, `changeHeaders` and `changeValues`. A credential that is in the document already is left there, with a warning,
   until the user makes it a secret.
 - A URL without a scheme is `http` (`fillUrl`), a base URL too. Never test the text of a template for one: read what `fillUrl` or `baseOriginOf` makes of it.
+- A request's tab begins with `RequestHeader.tsx`: a row as high as a query tab's, with the collection, the name (edited there) and the production mark. The
+  environment of the collection is chosen in the Requests tab, never here.
+- **Every box that chooses an environment is `EnvironmentSelect`**, with "New environment…" (chosen once it is saved) and an edit button per row. Only the
+  import has a box of its own: it says where secrets go, and makes the environment itself.
+- What a `{{variable}}` in the URL stands for is `variableDetail`'s to say: it asks `createVariableScope` for the value and its origin, and shows no secret
+  and nothing that looks like a credential. `useVariableCard` measures the text, as nothing may lie over the field and take the click that places the cursor.
 - The URL field shows the URL and `params` as one (`shared/urlParams.ts`). A pair that would not be sent as it is written stays in the URL.
 - **Checks run in the engine, on the body as it came, and their results are for the window:** masked, then cut, never with the length of a
   secret. What could not be looked at has failed: an unknown kind, a body that is cut, a variable without a value. A pattern comes from

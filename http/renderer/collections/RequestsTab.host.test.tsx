@@ -383,7 +383,7 @@ describe('the Requests tab', () => {
     act(() => chooseEnvironment(ID, 'e1'));
     expect(picker.textContent).toContain('Staging');
     act(() => useEnvironmentsStore.setState({ environments: [], hasLoaded: false }));
-    expect(picker.textContent).toContain('No environment');
+    expect(picker.textContent).toContain('…');
     // A send would be refused, which "No environment" does not explain.
     act(() => useEnvironmentsStore.setState({ hasLoaded: true }));
     expect(picker.textContent).toContain('Deleted environment');
@@ -418,11 +418,13 @@ describe('one request in two tabs', () => {
     fireEvent.change(one, { target: { value: '/users' } });
     expect(two.value).toBe('/users');
 
-    const [name, otherName] = screen.getAllByLabelText<HTMLInputElement>('Request name');
+    const otherName = () => screen.getAllByTestId('http-request-name').at(-1)?.textContent;
+    fireEvent.doubleClick(screen.getAllByTestId('http-request-name')[0]);
+    const name = screen.getByLabelText<HTMLInputElement>('Request name');
     fireEvent.change(name, { target: { value: 'All users' } });
-    expect(otherName.value).toBe('List');
+    expect(otherName()).toBe('List');
     fireEvent.blur(name);
-    expect(otherName.value).toBe('All users');
+    expect(otherName()).toBe('All users');
     expect(findRequest(getOpenCollection(ID)!.collection, 'r1')?.request.url).toBe('/users');
 
     act(() => editCollection(ID, () => emptyCollection()));

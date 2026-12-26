@@ -2,15 +2,11 @@ import { useMemo } from 'react';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { chooseItemEnvironment, findItem } from '@ext/http/shared/collectionEdits';
 import { environmentAbove } from '@ext/http/shared/itemEnvironment';
-import { Select } from '@host/renderer/ui';
-import { environmentOption } from '../environmentOption';
+import { EnvironmentSelect } from '../EnvironmentSelect';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { editCollection } from './collections.store';
 import { useCollectionView } from './collectionViews.store';
 import { sourceText } from './itemEnvironments';
-
-const AS_ABOVE = 'as-above';
-const GONE = 'gone';
 
 export interface ItemEnvironmentPickerProps {
   collectionId: string;
@@ -39,26 +35,16 @@ export function ItemEnvironmentPicker({
       ? 'no environment'
       : (findEnvironment(environments, above.environmentId)?.name ??
         (hasLoaded ? 'missing here' : '…'));
-  const isListed = environments.some(({ id }) => id === ownId);
   return (
-    <Select
-      size="sm"
+    <EnvironmentSelect
       label="Environment"
       data-testid="http-item-environment"
-      value={ownId === undefined ? AS_ABOVE : isListed ? ownId : GONE}
-      options={[
-        { value: AS_ABOVE, label: `As ${sourceText(above.source)} says (${nameAbove})` },
-        ...(ownId !== undefined && !isListed
-          ? [{ value: GONE, label: hasLoaded ? 'Not on this device' : '…' }]
-          : []),
-        ...environments.map(environmentOption)
-      ]}
-      onChange={({ target: { value } }) => {
-        if (value === GONE) return;
-        editCollection(collectionId, current =>
-          chooseItemEnvironment(current, itemId, value === AS_ABOVE ? undefined : value)
-        );
-      }}
+      environmentId={ownId}
+      noneLabel={`As ${sourceText(above.source)} says (${nameAbove})`}
+      missingLabel="Not on this device"
+      onChoose={id =>
+        editCollection(collectionId, current => chooseItemEnvironment(current, itemId, id))
+      }
     />
   );
 }

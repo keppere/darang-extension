@@ -44,8 +44,11 @@ declare function writeHostClipboardText(text: string): Promise<{
 }>;
 /** Open the connection dialog on a saved connection (or remote host, or cluster) to edit it. */
 declare function editSavedConnection(id: string): void;
-/** Open the connection dialog on a new connection of `kind`, optionally pre-filled (`draft`). */
-declare function newConnectionOfKind(kind?: KindId, draft?: Record<string, unknown>): void;
+/**
+ * Open the connection dialog on a new connection of `kind`, optionally pre-filled (`draft`). `onSaved` hears its id once
+ * it is saved, and nothing when the user gives up or saves one of another kind.
+ */
+declare function newConnectionOfKind(kind?: KindId, draft?: Record<string, unknown>, onSaved?: (id: string) => void): void;
 /** Open the Settings window on `page`. */
 declare function openHostSettings(page: string): void;
 /** Open a kind's window (`KindRendererPack.appWindows`) over the app, closing Settings so it is what the user sees. */

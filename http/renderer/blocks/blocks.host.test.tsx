@@ -22,6 +22,7 @@ const { httpApi, confirm, cloud, openRequestTab } = vi.hoisted(() => ({
   },
   openRequestTab: vi.fn()
 }));
+vi.mock('../environmentMenu', () => ({ editEnvironment: vi.fn() }));
 vi.mock('../http.api', () => ({ httpApi }));
 vi.mock('@host/renderer/ipc', async original => ({
   ...(await original<object>()),

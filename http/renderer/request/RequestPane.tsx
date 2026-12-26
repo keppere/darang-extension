@@ -18,15 +18,14 @@ import {
   editRequest,
   editRequestItem,
   editScript,
-  findRequest,
-  renameItem
+  findRequest
 } from '@ext/http/shared/collectionEdits';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import type { HttpLiveChange } from '@ext/http/shared/live.types';
 import { socketUrl, withSocketOfUrl } from '@ext/http/shared/socketRequest';
 import type { HttpPreview, RequestProblem } from '@ext/http/shared/send.types';
 import { importedScriptsOf } from '@ext/http/shared/transfer/importedScripts';
-import { Badge, Tab, Tabs } from '@host/renderer/ui';
+import { Tab, Tabs } from '@host/renderer/ui';
 import { editCollection, useCollectionsStore } from '../collections/collections.store';
 import { useItemEnvironment } from '../collections/itemEnvironments';
 import { useEnvironmentsStore } from '../environments.store';
@@ -38,13 +37,11 @@ import { BodySection } from './BodySection';
 import { CaptureSection } from './checks/CaptureSection';
 import { ChecksSection } from './checks/ChecksSection';
 import { useCaptured } from './checks/useCaptured';
-import { isProduction } from './confirmChange';
 import { DocsSection } from './DocsSection';
-import { EnvironmentNote } from './EnvironmentNote';
 import { EnvironmentSection } from './EnvironmentSection';
 import { ExamplesSection } from './examples/ExamplesSection';
 import { HeadersSection } from './HeadersSection';
-import { NameField } from './NameField';
+import { MissingEnvironment } from './MissingEnvironment';
 import { ParamsSection } from './ParamsSection';
 import { problemsIn, sectionOf, type SectionId } from './problemPlaces';
 import { RequestBar } from './RequestBar';
@@ -63,6 +60,7 @@ import { SettingsSection } from './SettingsSection';
 import { SplitView } from './SplitView';
 import { explained, type UnsavedUrl } from './UrlField';
 import { usePreview } from './usePreview';
+import { useRequestVariableCards } from './useRequestVariableCards';
 import { variableHints, type VariableHint } from './variableMarks';
 
 const NO_PROBLEMS: readonly RequestProblem[] = [];
@@ -349,6 +347,14 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const section = chosen?.isSocket === isSocket ? chosen.section : isSocket ? 'messages' : initial;
   const setSection = (next: SectionId) => setChosen({ section: next, isSocket });
   const live = running?.live;
+  const variableCards = useRequestVariableCards({
+    requestRef,
+    collection,
+    environment,
+    captured,
+    values,
+    onShowEnvironment: () => setSection('environment')
+  });
   const edits = useRequestEdits(requestRef);
   const isUntouched = request.url === '' && ended?.result.kind !== 'problems';
 
@@ -379,16 +385,6 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
       onKeyDown={handleKeyDown}
     >
       <div className="@container flex shrink-0 flex-col gap-1 p-3 pb-1">
-        <div className="flex items-center gap-2">
-          <NameField
-            label="Request name"
-            name={item.name}
-            onRename={name =>
-              editCollection(collectionId, current => renameItem(current, requestId, name))
-            }
-          />
-          {isProduction(environment) && <Badge variant="error">Production</Badge>}
-        </div>
         <RequestBar
           requestRef={requestRef}
           request={request}
@@ -398,6 +394,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           unsavedUrl={unsavedUrl}
           onUnsavedUrlChange={setUnsavedUrl}
           hintOf={hintOf}
+          variableCards={variableCards}
           problem={isUntouched ? undefined : problemsIn(problems, 'url').get(undefined)}
           isRunning={running !== undefined}
           stopLabel={live && (live.kind === 'socket' ? 'Disconnect' : 'Stop')}
@@ -406,7 +403,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
           onSend={() => void send()}
           onCancel={() => cancelSend(requestRef)}
         />
-        <EnvironmentNote chosen={chosenEnvironment} />
+        <MissingEnvironment chosen={chosenEnvironment} />
         {preview?.ok && (
           <PreviewLines
             preview={preview}

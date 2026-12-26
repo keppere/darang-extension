@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { MenuItem } from '@host/renderer/ui';
 
@@ -68,7 +68,7 @@ it('moves only a single request to a collection', () => {
   expect(labels(collectionMenu('shop', item))).not.toContain('Move to Collection');
 });
 
-it('makes and edits an environment from its picker, and chooses none by that', () => {
+it('makes and edits an environment from its picker, and chooses only the one that is saved', () => {
   useEnvironmentsStore.setState({
     hasLoaded: true,
     environments: [{ id: 'e1', name: 'Staging', projects: [] }] as never
@@ -87,8 +87,14 @@ it('makes and edits an environment from its picker, and chooses none by that', (
     fireEvent.click(choice);
   };
   pick('New environment…');
-  expect(newConnectionOfKind).toHaveBeenCalledWith('http');
-  pick('Edit…');
+  // Nothing changes until it is saved.
+  expect(getCollectionView('shop').environmentId).toBe('e1');
+  const [kind, , onSaved] = newConnectionOfKind.mock.lastCall ?? [];
+  expect(kind).toBe('http');
+  fireEvent.click(screen.getByTestId('http-environment-picker'));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Staging' }));
   expect(editConnection).toHaveBeenCalledWith('e1');
   expect(getCollectionView('shop').environmentId).toBe('e1');
+  act(() => onSaved('e2'));
+  expect(getCollectionView('shop').environmentId).toBe('e2');
 });

@@ -1,17 +1,23 @@
 import type { HttpRequestTemplate } from '@ext/http/shared/collection.types';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import { canSendMethod } from '@ext/http/shared/prepareRequest';
+import { Copy } from 'lucide-react';
 import { Button, Select } from '@host/renderer/ui';
 import { hostDialogs } from '@host/renderer/uiState';
+import { methodColor } from '../collections/MethodLabel';
+import { TransferButton } from '../transfer/TransferButton';
+import { requestCopyItems } from '../transfer/transferMenu';
 import { isProduction } from './confirmChange';
 import type { RequestRef } from './sends.store';
 import { UrlField, type UnsavedUrl } from './UrlField';
+import type { VariableCards } from './useVariableCard';
 import type { VariableHint } from './variableMarks';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 /** No method: a space cannot be in one. */
 const OTHER = 'other method';
 const SOCKET = 'web socket';
+const methodStyle = (method: string) => `font-mono font-semibold ${methodColor(method)}`;
 
 /** One that is not in the list, such as `PROPFIND`. */
 async function askForMethod(current: string): Promise<string | undefined> {
@@ -39,6 +45,7 @@ export interface RequestBarProps {
   unsavedUrl: UnsavedUrl | undefined;
   onUnsavedUrlChange: (unsaved: UnsavedUrl | undefined) => void;
   hintOf: VariableHint;
+  variableCards: VariableCards;
   problem?: string;
   isRunning: boolean;
   /** What the button that ends the open connection says. */
@@ -60,6 +67,7 @@ export function RequestBar({
   unsavedUrl,
   onUnsavedUrlChange,
   hintOf,
+  variableCards,
   problem,
   isRunning,
   stopLabel,
@@ -85,8 +93,8 @@ export function RequestBar({
           data-testid="http-request-method"
           value={socket ? SOCKET : method}
           options={[
-            ...methods.map(value => ({ value, label: value })),
-            { value: SOCKET, label: 'WebSocket' },
+            ...methods.map(value => ({ value, label: value, labelClassName: methodStyle(value) })),
+            { value: SOCKET, label: 'WebSocket', labelClassName: methodStyle('WS') },
             { value: OTHER, label: 'Other…' }
           ]}
           onChange={event => {
@@ -101,7 +109,7 @@ export function RequestBar({
           }}
         />
       </div>
-      <div className="order-last min-w-0 basis-full @lg:order-none @lg:flex-1 @lg:basis-0">
+      <div className="order-last min-w-0 basis-full @sm:order-none @sm:flex-1 @sm:basis-0">
         <UrlField
           requestRef={requestRef}
           request={request}
@@ -109,30 +117,38 @@ export function RequestBar({
           unsaved={unsavedUrl}
           onUnsavedChange={onUnsavedUrlChange}
           hintOf={hintOf}
+          variableCards={variableCards}
           problem={problem}
           onSignInTaken={onSignInTaken}
           onEnter={isRunning || stopLabel !== undefined ? undefined : onSend}
         />
       </div>
-      {stopLabel !== undefined ? (
-        <Button size="sm" data-testid="http-request-stop" onClick={onStop}>
-          {stopLabel}
-        </Button>
-      ) : isRunning ? (
-        <Button size="sm" data-testid="http-request-cancel" onClick={onCancel}>
-          Cancel
-        </Button>
-      ) : (
-        <Button
-          variant={isMarked ? 'danger' : 'primary'}
-          size="sm"
-          data-testid="http-request-send"
-          title={`${sendLabel} (Ctrl+Enter)`}
-          onClick={onSend}
-        >
-          {sendLabel}
-        </Button>
-      )}
+      <div className="flex shrink-0 items-center gap-1">
+        {stopLabel !== undefined ? (
+          <Button size="sm" data-testid="http-request-stop" onClick={onStop}>
+            {stopLabel}
+          </Button>
+        ) : isRunning ? (
+          <Button size="sm" data-testid="http-request-cancel" onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : (
+          <Button
+            variant={isMarked ? 'danger' : 'primary'}
+            size="sm"
+            data-testid="http-request-send"
+            title={`${sendLabel} (Ctrl+Enter)`}
+            onClick={onSend}
+          >
+            {sendLabel}
+          </Button>
+        )}
+        <TransferButton
+          label="Copy request"
+          icon={<Copy size={14} />}
+          items={() => requestCopyItems(requestRef.collectionId, requestRef.requestId)}
+        />
+      </div>
     </div>
   );
 }

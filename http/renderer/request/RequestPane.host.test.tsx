@@ -32,6 +32,15 @@ vi.mock('../response/table/ReplyTable', () => ({ ReplyTable: () => null }));
 const { prompt } = vi.hoisted(() => ({
   prompt: vi.fn<(options: object) => Promise<string | null>>()
 }));
+const { editEnvironment, showInCollection } = vi.hoisted(() => ({
+  editEnvironment: vi.fn(),
+  showInCollection: vi.fn()
+}));
+vi.mock('../environmentMenu', () => ({ editEnvironment }));
+vi.mock('../collections/collectionTabs', () => ({ showInCollection }));
+vi.mock('../transfer/transferMenu', () => ({
+  requestCopyItems: () => [{ label: 'Copy as cURL', onClick: () => {} }]
+}));
 vi.mock('@host/renderer/uiState', () => ({ hostDialogs: { confirm: vi.fn(), prompt } }));
 vi.mock('@host/renderer/textEditor', () => ({
   TextBox: ({ value, label, onChange }: Record<string, never>) => (
@@ -364,7 +373,7 @@ describe('the environment', () => {
     act(() => editCollection('c1', now => chooseItemEnvironment(now, 'r1', 'e2')));
     expect(picker.textContent).toContain('Live');
     expect(item()?.environment?.environmentId).toBe('e2');
-    expect(screen.getByTestId('http-environment-note').textContent).toContain('Live');
+    expect(screen.queryByText(/^Uses/)).toBeNull();
     expect(screen.getByTestId('http-request-bar').dataset.production).toBe('true');
     await waitFor(() =>
       expect(httpApi.preview.mock.lastCall?.[0]).toMatchObject({ environmentId: 'e2' })
@@ -390,6 +399,135 @@ describe('the environment', () => {
     type('Value name', 'password');
     type('Value of password', 'hunter2');
     expect(JSON.stringify(getOpenCollection('c1')?.collection)).not.toContain('hunter2');
-    expect(screen.getByTestId('http-environment-note').textContent).toContain('{{password}}');
+    expect(screen.getByRole('tab', { name: /^Environment/ }).textContent).toBe('Environment1');
+  });
+});
+
+describe('the request bar', () => {
+  it('has the copy menu beside the button, also while that is Cancel', async () => {
+    let end: (outcome: object) => void = () => {};
+    httpApi.send.mockImplementation(() => new Promise(resolve => (end = resolve)));
+    chooseEnvironment('c1', 'e1');
+    show();
+    const copy = screen.getByRole('button', { name: 'Copy request' });
+    expect(copy.previousElementSibling).toBe(screen.getByTestId('http-request-send'));
+    fireEvent.click(screen.getByTestId('http-request-send'));
+    const cancel = await screen.findByTestId('http-request-cancel');
+    expect(copy.previousElementSibling).toBe(cancel);
+    fireEvent.click(copy);
+    expect(await screen.findByText('Copy as cURL')).toBeTruthy();
+    await act(async () => end({ kind: 'cancelled' }));
+  });
+
+  it('gives the method its colour, closed and in the list', () => {
+    show();
+    const box = screen.getByRole('combobox', { name: 'Method' });
+    expect(box.querySelector('.text-status-success')?.textContent).toBe('GET');
+    fireEvent.click(box);
+    const colourOf = (name: string) =>
+      screen.getByRole('option', { name }).querySelector('.font-mono')?.className;
+    expect(colourOf('DELETE')).toContain('text-status-error');
+    expect(colourOf('WebSocket')).toContain('text-ai');
+    expect(colourOf('Other…')).toBeUndefined();
+  });
+});
+
+describe('the card of a variable in the URL', () => {
+  // Every letter is 10 px wide, and the text starts at 0.
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      measureText: (text: string) => ({ width: text.length * 10 })
+    } as never);
+    vi.spyOn(HTMLInputElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      right: 400,
+      bottom: 26
+    } as DOMRect);
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+      borderLeftWidth: '0px',
+      borderRightWidth: '0px',
+      paddingLeft: '0px',
+      paddingRight: '0px'
+    } as CSSStyleDeclaration);
+    useEnvironmentsStore.setState({
+      environments: [{ ...environment, secrets: [{ id: 's', name: 'token' }] }] as never,
+      hasLoaded: true
+    });
+    chooseEnvironment('c1', 'e1');
+  });
+  afterEach(() => vi.restoreAllMocks());
+  const hover = (x: number) => fireEvent.mouseMove(screen.getByLabelText('URL'), { clientX: x });
+  const card = () => screen.queryByTestId('http-variable-card');
+
+  it('says the value and where it is from, and opens the environment', () => {
+    open({ url: '{{baseUrl}}/x' });
+    show();
+    hover(115);
+    expect(card()).toBeNull();
+    hover(50);
+    expect(card()?.textContent).toBe('https://s.testbaseUrl · Staging');
+    const field = screen.getByLabelText('URL');
+    // Nothing is in the way of a click on the text.
+    expect(field.contains(card())).toBe(false);
+    fireEvent.click(field);
+    expect(editEnvironment).not.toHaveBeenCalled();
+    fireEvent.click(card()!.querySelector('button')!);
+    expect(editEnvironment).toHaveBeenCalledWith('e1');
+    expect(card()).toBeNull();
+  });
+
+  it('stays while the pointer is on it, and closes after it left or with Escape', () => {
+    vi.useFakeTimers();
+    try {
+      open({ url: '{{baseUrl}}/x' });
+      show();
+      hover(50);
+      fireEvent.mouseLeave(screen.getByLabelText('URL'));
+      fireEvent.mouseEnter(card()!);
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(card()).not.toBeNull();
+      fireEvent.mouseLeave(card()!);
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(card()).toBeNull();
+      hover(50);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(card()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('finds the right one when the URL is scrolled', () => {
+    open({ url: '{{baseUrl}}/{{token}}' });
+    show();
+    screen.getByLabelText('URL').scrollLeft = 100;
+    hover(50);
+    expect(card()?.textContent).toBe('A secrettoken · Staging');
+  });
+
+  it('leads to the values of the request, the collection, or where one can be added', () => {
+    open({ url: '{{own}}{{shared}}{{gone}}' });
+    editCollection('c1', now => ({
+      ...now,
+      variables: [{ id: 'v', name: 'shared', value: 'all' }],
+      items: now.items.map(item => ({
+        ...item,
+        environment: { values: [{ id: 'o', name: 'own', value: '7' }] }
+      })) as typeof now.items
+    }));
+    show();
+    const openCard = () => fireEvent.click(card()!.querySelector('button')!);
+    hover(20);
+    expect(card()?.textContent).toBe('7own · this request');
+    openCard();
+    expect(screen.getByTestId('http-section-environment')).toBeTruthy();
+    hover(100);
+    expect(card()?.textContent).toBe('allshared · collection C');
+    openCard();
+    expect(showInCollection).toHaveBeenCalledWith('c1');
+    hover(200);
+    expect(card()?.textContent).toBe('It has no valuegone · add it to Staging');
+    openCard();
+    expect(editEnvironment).toHaveBeenCalledWith('e1');
   });
 });

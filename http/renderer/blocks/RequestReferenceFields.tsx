@@ -8,8 +8,7 @@ import { Combobox } from '@host/renderer/ui';
 import type { RequestReference } from '@ext/http/shared/blocks/requestReference';
 import { COLLECTION_TYPE, parseCollection } from '@ext/http/shared/collectionDocument';
 import { getCollectionView } from '../collections/collectionViews.store';
-import { environmentOption } from '../environmentOption';
-import { useEnvironmentsStore } from '../environments.store';
+import { EnvironmentSelect } from '../EnvironmentSelect';
 
 const NONE = '';
 
@@ -31,7 +30,6 @@ export function RequestReferenceFields({
   const { collectionId, requestId, environmentId } = value;
   const scoped = useScopedCloudDocuments();
   const all = useCloudDocuments();
-  const environments = useEnvironmentsStore(s => s.environments);
   const content = useCloudDocumentById(collectionId ?? '')?.content;
 
   const collections = useMemo(() => {
@@ -78,20 +76,18 @@ export function RequestReferenceFields({
         value={requestId ?? NONE}
         onChange={id => onChange({ ...value, requestId: id })}
       />
-      <Combobox
+      <EnvironmentSelect
         label="Environment"
-        placeholder={isForWidget ? 'Choose an environment' : 'No environment'}
+        environmentId={environmentId}
+        noneLabel={isForWidget ? undefined : 'No environment'}
+        missingLabel="Not on this device"
+        placeholder="Choose an environment"
         hint={
           isForWidget
             ? 'The widget sends only to the addresses of this environment, and never asks.'
             : undefined
         }
-        options={[
-          ...(isForWidget ? [] : [{ value: NONE, label: 'No environment' }]),
-          ...environments.map(environmentOption)
-        ]}
-        value={environmentId ?? NONE}
-        onChange={id => onChange({ ...value, environmentId: id === NONE ? undefined : id })}
+        onChoose={id => onChange({ ...value, environmentId: id })}
       />
     </div>
   );

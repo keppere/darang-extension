@@ -324,13 +324,13 @@ it('does not send in the environment of the single requests what was sent withou
 });
 
 it('does not copy a variable that holds a credential', async () => {
-  const variables = [{ id: 'v', name: 'apiToken', value: 'abc' }];
+  const variables = [{ id: 'v', name: 'apiToken', value: 'typed-token' }];
   documents[0].content = serializeCollection({ ...emptyCollection(), variables });
   await show(entry());
   press('Open List users');
   await waitFor(() => expect(dialogs.alert).toHaveBeenCalledOnce());
   expect(message()).toContain('“apiToken”');
-  expect(documents.find(({ id }) => id === 'single')?.content).not.toContain('abc');
+  expect(documents.find(({ id }) => id === 'single')?.content).not.toContain('typed-token');
 });
 
 it('opens a copy with the values it was sent with, when those of the request are others now', async () => {

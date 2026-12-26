@@ -6,6 +6,7 @@ import { Input } from '@host/renderer/ui';
 import { importCurlInto } from '../transfer/importCurl';
 import { changeCredential } from './heldCredentials.store';
 import type { RequestRef } from './sends.store';
+import { useVariableCard, type VariableCards } from './useVariableCard';
 import { variablesTitle, type VariableHint } from './variableMarks';
 
 /** A URL that may not be saved, as it holds a password. */
@@ -34,6 +35,7 @@ export interface UrlFieldProps {
   unsaved: UnsavedUrl | undefined;
   onUnsavedChange: (unsaved: UnsavedUrl | undefined) => void;
   hintOf: VariableHint;
+  variableCards: VariableCards;
   problem?: string;
   onSignInTaken: () => void;
   onEnter: (() => void) | undefined;
@@ -50,6 +52,7 @@ export function UrlField({
   unsaved,
   onUnsavedChange,
   hintOf,
+  variableCards,
   problem,
   onSignInTaken,
   onEnter
@@ -57,6 +60,8 @@ export function UrlField({
   /** The parameters before the user typed here, and what this made of them: other ones were changed elsewhere since. */
   const edit = useRef<{ before: readonly HttpField[]; made: readonly HttpField[] }>(undefined);
 
+  const text = unsaved?.text ?? shownUrl(request);
+  const { card, handlers } = useVariableCard(text, variableCards);
   const field = useRef<HTMLInputElement>(null);
   const isNew = request.url === '';
   useEffect(() => {
@@ -99,31 +104,36 @@ export function UrlField({
   };
 
   return (
-    <Input
-      ref={field}
-      size="sm"
-      aria-label="URL"
-      data-testid="http-request-url"
-      className="font-mono"
-      placeholder="{{baseUrl}}/path"
-      spellCheck={false}
-      autoComplete="off"
-      value={unsaved?.text ?? shownUrl(request)}
-      title={variablesTitle(unsaved?.text ?? request.url, hintOf)}
-      error={unsaved ? unsaved.error : problem}
-      onBlur={() => {
-        edit.current = undefined;
-        if (unsaved) onUnsavedChange(explained(unsaved));
-      }}
-      onChange={event => takeOver(event.target.value)}
-      onKeyDown={event => {
-        const { ctrlKey, metaKey, altKey, shiftKey, nativeEvent } = event;
-        const isPlain = !(ctrlKey || metaKey || altKey || shiftKey || nativeEvent.isComposing);
-        if (event.key === 'Enter' && isPlain) onEnter?.();
-      }}
-      onPaste={event => {
-        if (importCurlInto(requestRef, event.clipboardData.getData('text'))) event.preventDefault();
-      }}
-    />
+    <>
+      <Input
+        {...handlers}
+        ref={field}
+        size="sm"
+        aria-label="URL"
+        data-testid="http-request-url"
+        className="font-mono"
+        placeholder="{{baseUrl}}/path"
+        spellCheck={false}
+        autoComplete="off"
+        value={text}
+        aria-description={variablesTitle(unsaved?.text ?? request.url, hintOf)}
+        error={unsaved ? unsaved.error : problem}
+        onBlur={() => {
+          edit.current = undefined;
+          if (unsaved) onUnsavedChange(explained(unsaved));
+        }}
+        onChange={event => takeOver(event.target.value)}
+        onKeyDown={event => {
+          const { ctrlKey, metaKey, altKey, shiftKey, nativeEvent } = event;
+          const isPlain = !(ctrlKey || metaKey || altKey || shiftKey || nativeEvent.isComposing);
+          if (event.key === 'Enter' && isPlain) onEnter?.();
+        }}
+        onPaste={event => {
+          if (importCurlInto(requestRef, event.clipboardData.getData('text')))
+            event.preventDefault();
+        }}
+      />
+      {card}
+    </>
   );
 }
