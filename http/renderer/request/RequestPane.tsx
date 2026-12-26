@@ -45,6 +45,7 @@ import { MissingEnvironment } from './MissingEnvironment';
 import { ParamsSection } from './ParamsSection';
 import { problemsIn, sectionOf, type SectionId } from './problemPlaces';
 import { RequestBar } from './RequestBar';
+import { rememberSection, useOpenSections } from './openSections.store';
 import { countIn, firstSection, isSection, sectionsOf } from './requestSections';
 import { ScriptsSection } from './scripts/ScriptsSection';
 import {
@@ -311,7 +312,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const captured = useCaptured(environmentId);
   const preview = usePreview(requestRef, collection, chosenEnvironment, captured);
-  const [chosen, setChosen] = useState<{ section: SectionId; isSocket: boolean }>();
+  const chosen = useOpenSections(s => s.sections[requestId]);
   const [unsavedUrl, setUnsavedUrl] = useState<UnsavedUrl>();
   const bodyDrafts = useRef<BodyDrafts>({});
   const hintOf = useMemo(
@@ -325,7 +326,7 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const [initial] = useState(() => firstSection(request));
   // The sections of the one say nothing about the other.
   const section = chosen?.isSocket === isSocket ? chosen.section : isSocket ? 'messages' : initial;
-  const setSection = (next: SectionId) => setChosen({ section: next, isSocket });
+  const setSection = (next: SectionId) => rememberSection(requestId, { section: next, isSocket });
   const live = running?.live;
   const variableCards = useRequestVariableCards({
     requestRef,

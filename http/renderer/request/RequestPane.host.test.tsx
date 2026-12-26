@@ -63,6 +63,7 @@ import {
 import { chooseEnvironment } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { dropHeldCredentials } from './heldCredentials.store';
+import { useOpenSections } from './openSections.store';
 import { RequestPane } from './RequestPane';
 import { dropSends } from './sends.store';
 
@@ -125,6 +126,7 @@ beforeEach(() => {
   httpApi.send.mockResolvedValue({ kind: 'cancelled' });
   useEnvironmentsStore.setState({ environments: [environment] });
   dropSends('c1');
+  useOpenSections.setState({ sections: {} });
   dropHeldCredentials('c1');
   chooseEnvironment('c1', undefined);
   open();
@@ -397,6 +399,14 @@ it('stays at its section when the request is moved to another collection', () =>
   expect(screen.getByTestId('http-section-headers')).toBeTruthy();
 });
 
+it('is at the section that was open when it is shown again', () => {
+  const { unmount } = show();
+  goTo(/^Headers/);
+  unmount();
+  show();
+  expect(screen.getByTestId('http-section-headers')).toBeTruthy();
+});
+
 describe('the environment', () => {
   const live = { ...environment, id: 'e2', name: 'Live', environment: 'production' };
   const item = () => {
@@ -581,16 +591,6 @@ describe('the card of a variable in the URL', () => {
     expect(card()).toBeNull();
   });
 
-  it('does not come while text is being selected', () => {
-    open({ url: '{{baseUrl}}/x' });
-    show();
-    const field = screen.getByLabelText('URL');
-    move(50);
-    fireEvent.mouseMove(field, { clientX: 60, buttons: 1 });
-    wait(1000);
-    expect(card()).toBeNull();
-    // Pressed without a move, too.
-    move(50);
   it('comes for a hand that trembles, but not for a very slow crossing', () => {
     open({ url: '{{baseUrl}}/x' });
     show();
@@ -615,6 +615,16 @@ describe('the card of a variable in the URL', () => {
     }
   });
 
+  it('does not come while text is being selected', () => {
+    open({ url: '{{baseUrl}}/x' });
+    show();
+    const field = screen.getByLabelText('URL');
+    move(50);
+    fireEvent.mouseMove(field, { clientX: 60, buttons: 1 });
+    wait(1000);
+    expect(card()).toBeNull();
+    // Pressed without a move, too.
+    move(50);
     fireEvent.mouseDown(field, { clientX: 50, buttons: 1 });
     wait(1000);
     expect(card()).toBeNull();
