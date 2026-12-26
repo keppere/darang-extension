@@ -28,7 +28,9 @@ import { openRunTab } from '../run/runTabs';
 import { collectionTransferItems, requestCopyItems } from '../transfer/transferMenu';
 import { isDefaultCollection } from '../single/defaultCollection';
 import { moveToCollectionItem } from '../single/moveMenu';
-import { getCollectionView, showInSidebar } from './collectionViews.store';
+import { getOpenCollection } from './collections.store';
+import { EMPTY_SIDEBAR_VIEW, getCollectionView } from './collectionViews.store';
+import { closeInSidebar, isAllInSidebar, showInSidebar } from '../sidebar/sidebarTree';
 
 /** The menu of an item of the tree, or of the collection itself. */
 export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[] {
@@ -52,12 +54,13 @@ export function collectionMenu(collectionId: string, item?: HttpItem): MenuItem[
     onClick: () => showInCollection(collectionId, item?.id)
   };
   const sidebarId = item?.id ?? WHOLE_COLLECTION;
-  const isInSidebar =
-    getCollectionView(collectionId).sidebar?.shownIds.includes(sidebarId) ?? false;
+  const collection = getOpenCollection(collectionId)?.collection;
+  const { sidebar = EMPTY_SIDEBAR_VIEW } = getCollectionView(collectionId);
+  const isInSidebar = collection !== undefined && isAllInSidebar(collection, sidebar, sidebarId);
   const inSidebar: MenuItem = {
     label: isInSidebar ? 'Hide from Sidebar' : 'Show in Sidebar',
     icon: <PanelLeft size={13} />,
-    onClick: () => showInSidebar(collectionId, sidebarId, !isInSidebar)
+    onClick: () => (isInSidebar ? closeInSidebar : showInSidebar)(collectionId, sidebarId)
   };
   const running: MenuItem = {
     label: 'Run…',

@@ -17,6 +17,7 @@ import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { collectionSectionKey } from '../sidebar/collectionSection';
 import { collectionSidebarSection } from '../sidebar/collectionSidebarSection';
+import { hideRequest } from '../sidebar/sidebarTree';
 import { openExport } from '../transfer/export.store';
 import { useCollectionSync } from './useCollectionSync';
 import { apiClientHome } from '../home/apiClientHome';
@@ -63,6 +64,7 @@ export function registerCollections(ctx: RendererContext): void {
       isScratch(collectionId) ? undefined : collectionSectionKey(collectionId),
     onRenamed: renameTabRequest,
     onClosed: payload => {
+      hideRequest(payload.collectionId, payload.requestId);
       dropIfNeverFilled(payload).catch(err => {
         log.warn('A request that was never filled in could not be removed', {
           reason: errorMessage(err)

@@ -72,31 +72,41 @@ export function dropTargetOf(
 /** Stands for the whole collection among the folders that the sidebar shows. */
 export const WHOLE_COLLECTION = '';
 
+/** What of the tree is listed in the sidebar, besides the requests that are open. */
+export interface SidebarView {
+  /** Folders that are listed with what is in them, or `WHOLE_COLLECTION`. */
+  readonly shownIds: readonly string[];
+  readonly foldedIds: readonly string[];
+  /** Requests and folders that were closed inside a shown folder. */
+  readonly hiddenIds: readonly string[];
+}
+
 /**
- * The rows of what the sidebar shows: the whole tree, or each folder that was chosen, in the order of the collection. A folder
- * inside another one that is shown has its place there, and one that is gone has none.
+ * The rows of the sidebar, in the order of the collection: what is in a shown folder and was not closed there, and each open
+ * request that is in a folder. An item brings the folders it is in. An open request at the top level is a plain tab.
  */
 export function sidebarTreeRows(
-  collection: HttpCollection,
-  shownIds: readonly string[],
-  foldedIds: ReadonlySet<string>
+  { items }: HttpCollection,
+  { shownIds, foldedIds, hiddenIds }: SidebarView,
+  openIds: ReadonlySet<string>
 ): CollectionTreeRow[] {
-  if (shownIds.includes(WHOLE_COLLECTION)) return collectionTreeRows(collection, foldedIds);
   const shown = new Set(shownIds);
-  const byParent = itemsByParent(collection.items);
+  const folded = new Set(foldedIds);
+  const hidden = new Set(hiddenIds);
+  const byParent = itemsByParent(items);
   const below = (
     parentId: string | undefined,
     depth: number,
-    isShown: boolean
+    isInShown: boolean
   ): CollectionTreeRow[] =>
-    (byParent.get(parentId) ?? []).flatMap(item => {
-      if (!isShown && !shown.has(item.id)) return below(item.id, depth, false);
+    (byParent.get(parentId) ?? []).flatMap((item): CollectionTreeRow[] => {
+      const isShown = shown.has(item.id) || (isInShown && !hidden.has(item.id));
+      const rows = below(item.id, depth + 1, isShown);
+      const isOpen = parentId !== undefined && openIds.has(item.id);
+      if (!isShown && !isOpen && rows.length === 0) return [];
+      const isExpanded = item.kind !== 'request' && !folded.has(item.id);
       const hasChildren = byParent.has(item.id);
-      const isExpanded = item.kind !== 'request' && !foldedIds.has(item.id);
-      return [
-        { item, depth, hasChildren, isExpanded },
-        ...(isExpanded ? below(item.id, depth + 1, true) : [])
-      ];
+      return [{ item, depth, hasChildren, isExpanded }, ...(isExpanded ? rows : [])];
     });
-  return below(undefined, 0, false);
+  return below(undefined, 0, shown.has(WHOLE_COLLECTION));
 }

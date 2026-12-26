@@ -12,10 +12,9 @@ it('remembers the environment, what is selected, closed and in the sidebar for t
   const before = await load();
   before.chooseEnvironment('c1', 'e1');
   before.selectItem('c1', 'f1');
-  before.showInSidebar('c1', 'f1', true);
-  before.showInSidebar('c1', 'f2', true);
-  before.showInSidebar('c1', 'f1', false);
-  before.foldInSidebar('c1', 'f2', true);
+  before.changeSidebar('c1', { shownIds: ['f2'], hiddenIds: ['r1'] });
+  before.foldInSidebar('c1', ['f1', 'f2'], true);
+  before.foldInSidebar('c1', ['f1'], false);
   before.setExpanded('c1', ['f1'], false);
 
   const after = await load();
@@ -23,7 +22,7 @@ it('remembers the environment, what is selected, closed and in the sidebar for t
     environmentId: 'e1',
     selectedId: 'f1',
     collapsedIds: ['f1'],
-    sidebar: { shownIds: ['f2'], foldedIds: ['f2'] }
+    sidebar: { shownIds: ['f2'], foldedIds: ['f2'], hiddenIds: ['r1'] }
   });
   expect(after.getCollectionView('c2')).toEqual({ collapsedIds: [] });
 
@@ -41,6 +40,6 @@ it('starts anew from a stored view that is damaged', async () => {
   expect(views.getCollectionView('c1')).toEqual({ collapsedIds: [] });
   expect(views.getCollectionView('c2')).toEqual({
     collapsedIds: ['a'],
-    sidebar: { shownIds: [], foldedIds: [] }
+    sidebar: { shownIds: [], foldedIds: [], hiddenIds: [] }
   });
 });

@@ -12,9 +12,10 @@ vi.hoisted(() => {
   Object.assign(window, { electron: new Proxy(() => undefined, handler) });
 });
 
-const { closeTabs, dropTabs, openTab, hostTabs } = vi.hoisted(() => ({
+const { closeTabs, dropTabs, listTabs, openTab, hostTabs } = vi.hoisted(() => ({
   closeTabs: vi.fn(),
   dropTabs: vi.fn(),
+  listTabs: vi.fn(),
   openTab: vi.fn(),
   hostTabs: vi.fn()
 }));
@@ -22,6 +23,7 @@ vi.mock('@host/renderer/tabs', async importOriginal => ({
   ...(await importOriginal<typeof HostTabs>()),
   closeTabs,
   dropTabs,
+  listTabs,
   openTab
 }));
 vi.mock('@host/renderer/cloudDocuments', async importOriginal => ({
@@ -43,10 +45,12 @@ import {
   showCollection,
   useCollectionsStore
 } from '../collections/collections.store';
-import { dropCollectionView, showInSidebar } from '../collections/collectionViews.store';
+import { openRequestTab } from '../collections/collectionTabs';
+import { dropCollectionView, getCollectionView } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { closeCollection } from './closeCollection';
 import { CollectionSidebarRows } from './CollectionSidebarRows';
+import { hideRequest, isAllInSidebar, showInSidebar } from './sidebarTree';
 
 const ID = 'doc-1';
 const requestTab = (requestId: string): SidebarSectionTab => ({
@@ -84,11 +88,21 @@ const renderRows = (tabs: SidebarSectionTab[], activeTabId: string | null = null
 const tabRows = () => screen.queryAllByTestId('tab').map(row => row.textContent);
 const treeRows = () => screen.queryAllByTestId('http-sidebar-row');
 const row = (name: string) => screen.getByTitle(name);
+const names = () =>
+  treeRows().map(treeRow => treeRow.querySelector('[title][tabindex]')?.getAttribute('title'));
+const close = (name: string) =>
+  fireEvent.click(screen.getByRole('button', { name: `Close ${name}` }));
+const isShown = (id: string) => {
+  const { sidebar } = getCollectionView(ID);
+  const { collection } = useCollectionsStore.getState().open[ID];
+  return sidebar !== undefined && isAllInSidebar(collection, sidebar, id);
+};
 
 beforeEach(() => {
   localStorage.clear();
   dropCollectionView(ID);
   vi.clearAllMocks();
+  listTabs.mockReturnValue([]);
   const collection = [
     (c = emptyCollection()) => addFolder(c, { id: 'f', name: 'Users' }),
     (c = emptyCollection()) => addRequest(c, { id: 'r1', name: 'List', parentId: 'f' }),
@@ -120,7 +134,7 @@ describe('the rows of a collection in the sidebar', () => {
           : item
       ) as typeof c.items
     }));
-    showInSidebar(ID, WHOLE_COLLECTION, true);
+    showInSidebar(ID, WHOLE_COLLECTION);
     renderRows([own]);
     expect(row('Users').textContent).toContain('PROD');
     expect(row('Health').textContent).toContain('No environment');
@@ -135,28 +149,61 @@ describe('the rows of a collection in the sidebar', () => {
     expect(treeRows()).toEqual([]);
   });
 
-  it('mark a request that is open in a shown folder, without a second row for its tab', () => {
-    showInSidebar(ID, 'f', true);
-    renderRows([own, requestTab('r1'), requestTab('r2')], 'tab-r1');
-    expect(tabRows()).toEqual(['Requests', 'GETRequest r2']);
-    expect(treeRows().map(({ dataset }) => dataset.open)).toEqual(['false', 'true']);
-    expect(row('List (open)').getAttribute('aria-current')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: 'Close List' }));
-    expect(closeTabs).toHaveBeenCalledWith(['tab-r1']);
+  it('are the same for a shown request and an open one, but for the one that is looked at', () => {
+    showInSidebar(ID, WHOLE_COLLECTION);
+    renderRows([own, requestTab('r1')], 'tab-r1');
+    expect(tabRows()).toEqual(['Requests']);
+    expect(names()).toEqual(['Users', 'List', 'Health']);
+    expect(row('List').getAttribute('aria-current')).toBe('true');
+    expect(row('Health').getAttribute('aria-current')).toBeNull();
   });
 
-  it('list the tab of a request again once its folder is folded', () => {
-    showInSidebar(ID, 'f', true);
-    renderRows([own, requestTab('r1')]);
+  it('have an open request in its folder, and one in no folder as a plain tab', () => {
+    renderRows([own, requestTab('r1'), requestTab('r2')]);
+    expect(names()).toEqual(['Users', 'List']);
+    expect(tabRows()).toEqual(['Requests', 'GETRequest r2']);
     fireEvent.click(row('Users'));
-    expect(treeRows()).toHaveLength(1);
-    expect(tabRows()).toEqual(['Requests', 'GETRequest r1']);
-    fireEvent.keyDown(row('Users'), { key: 'Enter' });
-    expect(treeRows()).toHaveLength(2);
+    expect(names()).toEqual(['Users']);
+    expect(tabRows()).toEqual(['Requests', 'GETRequest r2']);
+    // Opened from elsewhere, it is to be seen.
+    act(() => openRequestTab(ID, 'r1'));
+    expect(names()).toEqual(['Users', 'List']);
+  });
+
+  it('close a request: its tab, or its row when it has none', () => {
+    showInSidebar(ID, WHOLE_COLLECTION);
+    renderRows([own, requestTab('r1')]);
+    close('List');
+    expect(closeTabs).toHaveBeenCalledWith(['tab-r1']);
+    // The user can still keep the tab.
+    expect(names()).toContain('List');
+    close('Health');
+    expect(names()).toEqual(['Users', 'List']);
+    expect(isShown(WHOLE_COLLECTION)).toBe(false);
+    act(() => showInSidebar(ID, WHOLE_COLLECTION));
+    expect(names()).toEqual(['Users', 'List', 'Health']);
+    expect(isShown(WHOLE_COLLECTION)).toBe(true);
+  });
+
+  it('close a folder with the tabs of its requests', () => {
+    listTabs.mockReturnValue([
+      { tabId: 'tab-r1', payload: { collectionId: ID, requestId: 'r1' } },
+      { tabId: 'tab-r2', payload: { collectionId: ID, requestId: 'r2' } }
+    ]);
+    showInSidebar(ID, WHOLE_COLLECTION);
+    renderRows([own]);
+    close('Users');
+    expect(closeTabs).toHaveBeenCalledWith(['tab-r1']);
+    expect(names()).toEqual(['Health']);
+  });
+
+  it('keep nothing for a request that is closed where no folder is shown', () => {
+    hideRequest(ID, 'r1');
+    expect(getCollectionView(ID).sidebar).toBeUndefined();
   });
 
   it('open a request on one click', () => {
-    showInSidebar(ID, '', true);
+    showInSidebar(ID, WHOLE_COLLECTION);
     renderRows([own]);
     fireEvent.click(row('Health'));
     expect(openTab).toHaveBeenCalledWith(
@@ -167,7 +214,7 @@ describe('the rows of a collection in the sidebar', () => {
   });
 
   it('drop a shown folder that was deleted', () => {
-    showInSidebar(ID, 'f', true);
+    showInSidebar(ID, 'f');
     renderRows([own]);
     act(() => editCollection(ID, collection => deleteItem(collection, 'f')));
     expect(treeRows()).toEqual([]);
@@ -176,12 +223,15 @@ describe('the rows of a collection in the sidebar', () => {
 
 describe('closing a collection', () => {
   it('asks for its tabs at once, saves, and then drops the Requests tab', async () => {
+    showInSidebar(ID, 'f');
     hostTabs.mockReturnValue([own, requestTab('r1'), history]);
     closeTabs.mockImplementation(() => void hostTabs.mockReturnValue([own]));
     await closeCollection(ID);
     expect(closeTabs.mock.calls).toEqual([[['tab-r1', 'tab-history']]]);
     expect(flushCollection).toHaveBeenCalledWith(ID);
     expect(dropTabs).toHaveBeenCalledWith(['tab-own']);
+    // What was shown is closed too.
+    expect(getCollectionView(ID).sidebar?.shownIds).toEqual([]);
   });
 
   it('stays open when a tab was opened while it was saved', async () => {

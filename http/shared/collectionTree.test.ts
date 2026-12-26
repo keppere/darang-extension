@@ -6,7 +6,8 @@ import {
   collectionTreeRows,
   dropTargetOf,
   sidebarTreeRows,
-  WHOLE_COLLECTION
+  WHOLE_COLLECTION,
+  type SidebarView
 } from './collectionTree';
 
 function sample(): HttpCollection {
@@ -76,24 +77,33 @@ describe('what the sidebar shows', () => {
     (c: HttpCollection) => addRequest(c, { id: 'b1', name: 'B1', parentId: 'b' }),
     (c: HttpCollection) => addRequest(c, { id: 'z', name: 'Z' })
   ].reduce((c, edit) => edit(c), emptyCollection());
-  const shown = (shownIds: string[], foldedIds: string[] = []) =>
-    sidebarTreeRows(collection, shownIds, new Set(foldedIds)).map(
-      ({ item, depth }) => `${depth}${item.id}`
-    );
+  const rows = (view: Partial<SidebarView>, openIds: string[] = []) =>
+    sidebarTreeRows(
+      collection,
+      { shownIds: [], foldedIds: [], hiddenIds: [], ...view },
+      new Set(openIds)
+    ).map(({ item, depth }) => `${depth}${item.id}`);
 
-  it('is nothing, a folder with what is in it, or the whole tree', () => {
-    expect(shown([])).toEqual([]);
-    expect(shown(['b'])).toEqual(['0b', '1b1']);
-    expect(shown([WHOLE_COLLECTION])).toEqual(['0a', '1a1', '1b', '2b1', '0z']);
+  it('is nothing, a folder with what is in it and the folders it is in, or the whole tree', () => {
+    expect(rows({})).toEqual([]);
+    expect(rows({ shownIds: ['b'] })).toEqual(['0a', '1b', '2b1']);
+    expect(rows({ shownIds: ['b', 'a', 'gone'] })).toEqual(['0a', '1a1', '1b', '2b1']);
+    expect(rows({ shownIds: [WHOLE_COLLECTION] })).toEqual(['0a', '1a1', '1b', '2b1', '0z']);
   });
 
-  it('has a folder once that is in another one, and none that is gone', () => {
-    expect(shown(['b', 'a', 'gone'])).toEqual(['0a', '1a1', '1b', '2b1']);
-    expect(shown(['b', WHOLE_COLLECTION])).toEqual(shown([WHOLE_COLLECTION]));
+  it('has an open request with its folders only, and none that is in no folder', () => {
+    expect(rows({}, ['b1', 'z'])).toEqual(['0a', '1b', '2b1']);
+    expect(rows({ shownIds: ['b'] }, ['a1'])).toEqual(['0a', '1a1', '1b', '2b1']);
+  });
+
+  it('leaves out what was closed in a shown folder, until it is opened', () => {
+    expect(rows({ shownIds: ['a'], hiddenIds: ['a1'] })).toEqual(['0a', '1b', '2b1']);
+    expect(rows({ shownIds: ['a'], hiddenIds: ['b'] })).toEqual(['0a', '1a1']);
+    expect(rows({ shownIds: ['a'], hiddenIds: ['b'] }, ['b1'])).toEqual(['0a', '1a1', '1b', '2b1']);
   });
 
   it('leaves out what is in a folded folder', () => {
-    expect(shown(['a'], ['b'])).toEqual(['0a', '1a1', '1b']);
-    expect(shown(['a', 'b'], ['a'])).toEqual(['0a']);
+    expect(rows({ shownIds: ['a'], foldedIds: ['b'] })).toEqual(['0a', '1a1', '1b']);
+    expect(rows({ foldedIds: ['a'] }, ['b1'])).toEqual(['0a']);
   });
 });

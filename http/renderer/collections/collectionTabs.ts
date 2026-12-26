@@ -12,7 +12,7 @@ import { HISTORY_TAB } from '../history/openHistoryTab';
 import { MOCK_TAB } from '../mock/mockTabs';
 import { RUN_TAB } from '../run/runTabs';
 import { editCollection, getOpenCollection, useCollectionsStore } from './collections.store';
-import { selectItem, setExpanded } from './collectionViews.store';
+import { foldInSidebar, selectItem, setExpanded } from './collectionViews.store';
 
 export const REQUEST_TAB = 'http-request';
 
@@ -51,6 +51,9 @@ export function openTabCollectionId(tabId: string): string | undefined {
 }
 
 export function openRequestTab(collectionId: string, requestId: string): void {
+  const entry = getOpenCollection(collectionId);
+  // Its row is in the sidebar's folders.
+  if (entry) foldInSidebar(collectionId, ancestorIds(entry.collection, requestId), false);
   const open = listTabs(REQUEST_TAB).find(
     ({ payload }) => payload.collectionId === collectionId && payload.requestId === requestId
   );
@@ -58,7 +61,6 @@ export function openRequestTab(collectionId: string, requestId: string): void {
     focusTab(open.tabId);
     return;
   }
-  const entry = getOpenCollection(collectionId);
   const request = entry && findRequest(entry.collection, requestId);
   if (entry && !request) return;
   // A collection that is not open is loaded for the tab, which then gets the name of its request.

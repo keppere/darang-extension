@@ -16,7 +16,13 @@ import {
 import { askToDelete, askToRename, move, shift } from './collectionActions';
 import { collectionMenu } from './collectionMenu';
 import { openRequestTab } from './collectionTabs';
-import { selectItem, setExpanded, showInSidebar, useCollectionView } from './collectionViews.store';
+import { closeInSidebar, isAllInSidebar, showInSidebar } from '../sidebar/sidebarTree';
+import {
+  EMPTY_SIDEBAR_VIEW,
+  selectItem,
+  setExpanded,
+  useCollectionView
+} from './collectionViews.store';
 import { CollectionRootRow, CollectionTreeRowView, type DropMark } from './CollectionTreeRowView';
 import { isMenuKey, treeCommand } from './treeKeys';
 
@@ -60,7 +66,11 @@ export function CollectionTree({
   isVisible
 }: CollectionTreeProps) {
   const treeId = useId();
-  const { selectedId, collapsedIds, sidebar } = useCollectionView(collectionId);
+  const {
+    selectedId,
+    collapsedIds,
+    sidebar = EMPTY_SIDEBAR_VIEW
+  } = useCollectionView(collectionId);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
   const [draggedId, setDraggedId] = useState<string>();
   const [drop, setDrop] = useState<Drop>();
@@ -78,6 +88,8 @@ export function CollectionTree({
   const toggle = ({ item, isExpanded }: CollectionTreeRow) => {
     if (search.trim() === '') setExpanded(collectionId, [item.id], !isExpanded);
   };
+  const toggleInSidebar = (itemId: string, isShown: boolean) =>
+    (isShown ? showInSidebar : closeInSidebar)(collectionId, itemId);
   const endDrag = () => {
     setDraggedId(undefined);
     setDrop(undefined);
@@ -173,9 +185,9 @@ export function CollectionTree({
           id={rowDomId()}
           name={collectionName}
           isSelected={isRootSelected}
-          isInSidebar={sidebar?.shownIds.includes(WHOLE_COLLECTION) ?? false}
+          isInSidebar={isAllInSidebar(collection, sidebar, WHOLE_COLLECTION)}
           onSelect={() => select()}
-          onToggleInSidebar={isShown => showInSidebar(collectionId, WHOLE_COLLECTION, isShown)}
+          onToggleInSidebar={isShown => toggleInSidebar(WHOLE_COLLECTION, isShown)}
         />
         <VirtualTree
           rows={rows}
@@ -194,8 +206,8 @@ export function CollectionTree({
               id={rowDomId(row.item.id)}
               row={row}
               isSelected={row.item.id === selectedId}
-              isInSidebar={sidebar?.shownIds.includes(row.item.id) ?? false}
-              onToggleInSidebar={isShown => showInSidebar(collectionId, row.item.id, isShown)}
+              isInSidebar={isAllInSidebar(collection, sidebar, row.item.id)}
+              onToggleInSidebar={isShown => toggleInSidebar(row.item.id, isShown)}
               onOpen={() => {
                 if (row.item.kind === 'request') openRequestTab(collectionId, row.item.id);
               }}
