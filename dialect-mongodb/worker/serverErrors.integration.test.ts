@@ -156,3 +156,35 @@ describe.skipIf(!isLabUp)('an error with a huge value', () => {
     for (const text of texts) expect(text).toContain('Size must be between 0 and 16793600');
   });
 });
+
+describe.skipIf(!isLabUp)('a preview that takes too long', () => {
+  const name = `b547_${process.pid}_slow`;
+  let app: MongoClient;
+  let adapter: MongoAdapter;
+
+  beforeAll(async () => {
+    const [[, port]] = TOPOLOGIES;
+    [app, adapter] = await Promise.all([labClient(port), connectToLab(port)]);
+    await app.db(LAB_DATABASE).collection(name).insertOne({ a: 0 });
+  });
+  afterAll(async () => {
+    await app?.db(LAB_DATABASE).dropCollection(name);
+    await Promise.all([adapter?.disconnect(), app?.close()]);
+  });
+
+  it('says so, and what makes it faster', async () => {
+    const many = '{ $set: { r: { $range: ["$a", 100000] } } }, { $unwind: "$r" }';
+    const text = await said(
+      mongoPipelineOps['mongo.previewPipeline'].run(
+        adapter,
+        {
+          database: LAB_DATABASE,
+          collection: name,
+          pipelineEjson: ejson(`[${many}, ${many}, { $match: { r: -1 } }]`)
+        },
+        options
+      )
+    );
+    expect(text).toMatch(/The preview was stopped after \d+ seconds\. A \$match or \$limit/);
+  }, 30_000);
+});

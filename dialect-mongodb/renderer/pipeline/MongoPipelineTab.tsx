@@ -2,7 +2,15 @@
 // The pipeline builder of a collection: its stages as cards beside the same pipeline as text, with a preview after each stage.
 // ──────────────────────────────────────────────
 
-import { useEffect, useMemo, useReducer, useState, type Dispatch } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type Dispatch,
+  type FocusEvent
+} from 'react';
 import { Copy, Layers, Play, Save, Square } from 'lucide-react';
 import { useHostConnectionStatuses } from '@host/renderer/query';
 import type { TabViewProps } from '@host/renderer/tabKinds';
@@ -309,14 +317,28 @@ function StageList({
       return next;
     });
 
+  const addSelect = useRef<HTMLButtonElement>(null);
+  const cards = useRef<HTMLOListElement>(null);
+  const addedAt = useRef<number>(undefined);
+  // A select takes the focus back as it closes. After an added stage it goes on to that stage's body, whose starting text
+  // is selected, so that typing writes the stage instead of picking another.
+  const handleFocus = ({ target: focused }: FocusEvent<HTMLElement>) => {
+    setHasBeenUsed(true);
+    if (addedAt.current === undefined || focused !== addSelect.current) return;
+    const body = cards.current?.children[addedAt.current]?.querySelector('textarea');
+    addedAt.current = undefined;
+    body?.focus();
+    body?.select();
+  };
+
   return (
-    <div onFocus={() => setHasBeenUsed(true)}>
+    <div onFocus={handleFocus}>
       {stages.length === 0 && (
         <CentredMessage testId="mongo-pipeline-empty" title="No stages yet">
           <p className="m-0">Add a stage here, or write the pipeline as text.</p>
         </CentredMessage>
       )}
-      <ol className="m-0 flex flex-col gap-2 p-0">
+      <ol ref={cards} className="m-0 flex flex-col gap-2 p-0">
         {stages.map((stage, at) => (
           <StageCard
             key={stage.id}
@@ -335,6 +357,7 @@ function StageList({
       </ol>
       <div className="mt-2 w-48">
         <Select
+          ref={addSelect}
           size="sm"
           aria-label="Add a stage"
           data-testid="mongo-stage-add"
@@ -346,6 +369,7 @@ function StageList({
             // The select also reports that the chosen option has left the list, as those of Search do.
             if (operator === '') return;
             const afterId = isFirstOnly(operator) ? undefined : stages.at(-1)?.id;
+            addedAt.current = afterId === undefined ? 0 : stages.length;
             dispatch({ type: 'add', operator, afterId });
           }}
         />

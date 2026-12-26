@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const connection = vi.hoisted(() => ({ status: 'connected' }));
 vi.mock('@host/renderer/query', () => ({
@@ -84,6 +84,24 @@ const button = (testId: string) => screen.getByTestId<HTMLButtonElement>(testId)
 const pause = () => new Promise(resolve => setTimeout(resolve, 600));
 
 const TWO_STAGES = '[\n  // open only\n  { $match: { status: "open" } },\n  { $limit: 5 }\n]';
+
+describe('adding a stage', () => {
+  it('goes on to its body, so that typing writes the stage', async () => {
+    await openTab('[{ $limit: 5 }]');
+    const add = screen.getByTestId('mongo-stage-add');
+    fireEvent.click(add);
+    const option = await screen.findByRole('option', { name: '$match' });
+    fireEvent.pointerDown(option);
+    fireEvent.pointerUp(option);
+    fireEvent.click(option);
+    const body = stage(1).getByTestId<HTMLTextAreaElement>('mongo-stage-body');
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    expect([body.selectionStart, body.selectionEnd]).toEqual([0, body.value.length]);
+
+    act(() => add.focus());
+    expect(document.activeElement).toBe(add);
+  });
+});
 
 describe('closing the tab', () => {
   it('loses only what someone wrote and made no view from', () => {

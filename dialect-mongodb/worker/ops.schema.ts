@@ -2,7 +2,7 @@
 // ops.schema.ts: the schema of a collection, and creating, renaming and dropping collections and views.
 // ──────────────────────────────────────────────
 
-import type { Db, Document } from 'mongodb';
+import { MongoServerError, type Db, type Document } from 'mongodb';
 import type { DialectWorkerOps } from '@host/worker/dialect';
 import { mongoError } from '@ext/dialect-mongodb/shared';
 import { readEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
@@ -103,7 +103,17 @@ export const mongoSchemaOps = {
         dropTarget: false
       };
       await adapter.runStoppable(
-        (client, run) => client.db('admin').command(command, run.options()),
+        async (client, run) => {
+          try {
+            await client.db('admin').command(command, run.options());
+          } catch (err) {
+            if (!(err instanceof MongoServerError) || err.codeName !== 'NamespaceExists') throw err;
+            throw mongoError(
+              'MONGO_REFUSED',
+              `There is already a collection or view named "${newName}" in ${database}.`
+            );
+          }
+        },
         { signal }
       );
       return { done: true };

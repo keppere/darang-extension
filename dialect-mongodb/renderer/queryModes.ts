@@ -84,6 +84,7 @@ export const mongoQueryModes: Partial<Record<QueryMode, DialectQueryModeContribu
     description: 'MongoDB shell syntax',
     supportsParameters: false,
     monacoLanguage: 'mongo',
+    closesBrackets: true,
     monarchTokenizer: mongoTokenizer,
     registerCompletion: createMongoCompletionProviders,
     formatQuery: formatMongoText,

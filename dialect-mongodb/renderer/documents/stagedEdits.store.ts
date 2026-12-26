@@ -31,3 +31,6 @@ export function dispatchStaged(tabId: string, action: StagedAction): void {
 export function forgetStagedEdits(tabId: string): void {
   useStagedEditsStore.setState({ [tabId]: undefined });
 }
+
+export const subscribeStagedEdits = (listener: () => void): (() => void) =>
+  useStagedEditsStore.subscribe(listener);

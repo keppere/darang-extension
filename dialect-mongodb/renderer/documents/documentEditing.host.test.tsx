@@ -168,6 +168,14 @@ describe('editing a value', () => {
     expect(table().getByText('6')).toBeTruthy();
   });
 
+  it('opens with the old value selected, so that typing replaces it', async () => {
+    await openTab();
+    fireEvent.doubleClick(table().getByText('5'));
+    await screen.findByTestId('mongo-field-dialog');
+    await waitFor(() => expect(document.activeElement).toBe(valueField()));
+    expect([valueField().selectionStart, valueField().selectionEnd]).toEqual([0, 1]);
+  });
+
   it('says while typing what is wrong, and does not take it', async () => {
     await openTab();
     fireEvent.doubleClick(table().getByText('5'));

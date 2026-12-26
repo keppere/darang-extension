@@ -350,8 +350,8 @@ describe('what cannot be edited', () => {
 
   it('new names a path cannot reach', () => {
     for (const name of ['a.b', '$a', '']) {
-      expect(refusal('{ _id: 1 }', [set([name], '1')])).toMatch(/editing the document as JSON/);
-      expect(refusal('{ _id: 1, a: 1 }', [rename(['a'], name)])).toMatch(/as JSON/);
+      expect(refusal('{ _id: 1 }', [set([name], '1')])).toMatch(/Edit Document as Text…/);
+      expect(refusal('{ _id: 1, a: 1 }', [rename(['a'], name)])).toMatch(/Edit Document as Text…/);
     }
   });
 

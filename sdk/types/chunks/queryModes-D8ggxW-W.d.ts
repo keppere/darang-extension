@@ -102,6 +102,8 @@ interface DialectQueryModeContribution {
     readonly supportsParameters: boolean;
     readonly supportsTargetIndex?: boolean;
     readonly monacoLanguage: string;
+    /** The editor closes brackets and quotes as they are typed. */
+    readonly closesBrackets?: boolean;
     readonly monarchTokenizer: monaco.languages.IMonarchLanguage;
     readonly registerCompletion: (ctx: QueryModeCompletionContext) => {
         completionProvider: monaco.languages.CompletionItemProvider;

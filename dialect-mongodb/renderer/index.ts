@@ -24,7 +24,11 @@ import {
 import { mongoConnectionUi } from './connection';
 import { forgetSettings } from './documents/documentsMemory';
 import { LazyMongoDocumentsTab, MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
-import { forgetStagedEdits, stagedEdits } from './documents/stagedEdits.store';
+import {
+  forgetStagedEdits,
+  stagedEdits,
+  subscribeStagedEdits
+} from './documents/stagedEdits.store';
 import { mongoEditorUi } from './editor';
 import { forgetExplain } from './explain/explainMemory';
 import { LazyMongoExplainTab, MONGO_EXPLAIN_TAB_KIND } from './explain/explainTabKind';
@@ -46,7 +50,11 @@ import { mongoResultsUi } from './results';
 import { MongoTelemetryProvider } from './telemetry';
 import { LazyMongoTopologyTab, MONGO_TOPOLOGY_TAB_KIND } from './topology/topologyTabKind';
 import { mongoUi } from './ui';
-import { forgetValidationDraft, hasUnsavedRules } from './validation/validationDrafts.store';
+import {
+  forgetValidationDraft,
+  hasUnsavedRules,
+  subscribeValidationDrafts
+} from './validation/validationDrafts.store';
 
 const TAB_ICON = { size: 14, className: 'text-accent' };
 
@@ -71,7 +79,8 @@ export const mongoRenderer = defineRendererExtension({
       unsavedEdits: {
         count: tabId => stagedEdits(tabId).documents.length,
         describe: count =>
-          `${count} document${count === 1 ? '' : 's'} with changes that were never saved`
+          `${count} document${count === 1 ? '' : 's'} with changes that were never saved`,
+        subscribe: subscribeStagedEdits
       },
       onClosed: (_payload, tabId) => {
         forgetSettings(tabId);
@@ -87,7 +96,8 @@ export const mongoRenderer = defineRendererExtension({
       persisted: true,
       unsavedEdits: {
         count: tabId => (hasUnsavedRules(tabId) ? 1 : 0),
-        describe: () => 'validation rules that were never saved'
+        describe: () => 'validation rules that were never saved',
+        subscribe: subscribeValidationDrafts
       },
       onClosed: (_payload, tabId) => forgetValidationDraft(tabId)
     });
@@ -111,7 +121,9 @@ export const mongoRenderer = defineRendererExtension({
         describe: count =>
           count === 1
             ? 'a pipeline that was never saved'
-            : `${count} pipelines that were never saved`
+            : `${count} pipelines that were never saved`,
+        // The payload holds the text.
+        subscribe: () => () => {}
       }
     });
     ctx.tabKinds.register({

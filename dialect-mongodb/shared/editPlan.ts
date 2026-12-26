@@ -493,8 +493,7 @@ function nameProblem(name: string): string | undefined {
 
 function checkName(name: string | number): void {
   const problem = typeof name === 'string' ? nameProblem(name) : undefined;
-  if (problem)
-    refuse(`A field with ${problem} can only be written by editing the document as JSON.`);
+  if (problem) refuse(`A field with ${problem} can only be written with "Edit Document as Text…".`);
 }
 
 /** Paths must mean one field each in the whole document, or it is edited as JSON only. */
@@ -505,7 +504,9 @@ function checkAddressable(value: MongoValue): void {
   for (const [name, child] of value.entries) {
     const problem = names.has(name) ? 'the same name as another' : nameProblem(name);
     if (problem) {
-      refuse(`The document has a field with ${problem} ("${name}"). Edit it as JSON instead.`);
+      refuse(
+        `The document has a field with ${problem} ("${name}"). Use "Edit Document as Text…" instead.`
+      );
     }
     names.add(name);
     checkAddressable(child);

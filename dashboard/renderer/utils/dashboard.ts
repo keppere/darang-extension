@@ -1049,6 +1049,22 @@ export function expandTimeGroupMacro(
   });
 }
 
+/** The time macros in the dialect's own words, for a language in which a quoted time is only a text. */
+function expandOwnTimeMacros(
+  query: string,
+  from: Date,
+  to: Date,
+  { literal, range }: NonNullable<ReturnType<typeof getSqlSyntaxCapabilities>['timeMacros']>
+): string {
+  return query
+    .replace(/\$__timeFrom\(\)|\$\{__timeFrom\(\)\}/g, () => literal(from))
+    .replace(/\$__timeTo\(\)|\$\{__timeTo\(\)\}/g, () => literal(to))
+    .replace(
+      /\$\{__timeFilter\(([^)]+)\)\}|\$__timeFilter\(([^)]+)\)/g,
+      (_, braced?: string, bare?: string) => range((braced ?? bare ?? '').trim(), from, to)
+    );
+}
+
 /**
  * Full query compiler for dashboard widgets.
  * Combines variable resolution, time substitution, time filter macro, and dialect grouping.
@@ -1072,6 +1088,12 @@ export function expandQuery(
     mode
   );
   let expanded = withPlaceholders;
+
+  const timeMacros = mode === 'esql' ? undefined : getSqlSyntaxCapabilities(dialect).timeMacros;
+  if (timeMacros) {
+    expanded = expandOwnTimeMacros(expanded, fromDate, toDate, timeMacros);
+    return restorePlaceholders(expanded, placeholders);
+  }
 
   // 2. Resolve $__timeFrom() and $__timeTo() date strings
   expanded = replaceTimeVariables(expanded, fromDate, toDate, timezone, mode);

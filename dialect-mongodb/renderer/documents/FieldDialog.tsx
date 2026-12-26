@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { Button, Dialog, Input, SegmentedControl, Select } from '@host/renderer/ui';
 import { valueAt, type MongoPath } from '@ext/dialect-mongodb/shared/editPlan';
 import { sameMongoValue } from '@ext/dialect-mongodb/shared/mongoEjson';
@@ -173,6 +173,12 @@ function ValueFields({
   const problemId = useId();
   const { kind, syntax, text } = draft;
   const lines = text.split('\n').length;
+  const wasSelected = useRef(false);
+  // Typing replaces the old value, as in a grid; a later click keeps the caret where it was put.
+  const selectOnce = (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (isFocused && !wasSelected.current) event.target.select();
+    wasSelected.current = true;
+  };
   const setText = (next: string) => onChange({ ...draft, text: next });
   return (
     <>
@@ -205,6 +211,7 @@ function ValueFields({
           className={`resize-y font-mono! ${read.ok ? '' : 'border-error!'}`}
           value={text}
           autoFocus={isFocused}
+          onFocus={selectOnce}
           spellCheck={false}
           aria-invalid={!read.ok}
           aria-describedby={read.ok ? undefined : problemId}

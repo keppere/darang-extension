@@ -28,3 +28,6 @@ export function hasUnsavedRules(tabId: string): boolean {
   const draft = validationDraft(tabId);
   return draft !== undefined && isDraftChanged(draft);
 }
+
+export const subscribeValidationDrafts = (listener: () => void): (() => void) =>
+  useDraftsStore.subscribe(listener);
