@@ -28,9 +28,14 @@ export interface FilledUrl {
 const MAX_HEAD_LENGTH = 2048;
 /** The scheme and authority, up to where the path starts. */
 const HEAD = /^[^/?#\\]*:\/\/[^/?#\\]*/;
-/** What a value may put inside the host: nothing that ends it, or moves what comes before it. */
+/** What a value may put inside the host: nothing that ends it, or moves what comes before it. A scheme takes no colon. */
 const HOST_VALUE = /^[\p{L}\p{N}.\-:[\]]*$/u;
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+/** What every URL parser leaves out, wherever it stands. */
+const LEFT_OUT = /[\t\r\n]/g;
+/** So that `file:/x`, or a mistyped `https:/a` or `https:80`, never becomes a host. Any other name may have a port. */
+const SCHEME = /^(?:(?:https?|wss?):|[^/?#\\[]*:(?!\d))/i;
+const DEFAULT_SCHEME = 'http://';
 
 const NOT_PATH_SAFE = /[^A-Za-z0-9\-._~!$&'()*+,;=:@%/|[\]]+/g;
 const NOT_QUERY_SAFE = /[^A-Za-z0-9\-._~!$&()*+,;=:@%/?|[\]]+/g;
@@ -48,12 +53,17 @@ interface PathPiece {
 class UrlBuilder {
   readonly problems: FillProblem[] = [];
   private place: 'head' | 'path' | 'query' | 'fragment' = 'head';
-  private head = '';
+  private head: string;
   private readonly path: PathPiece[] = [];
   private readonly query: MarkedText[] = [];
 
+  /** `scheme` is what the URL starts with when its own text names none. */
+  constructor(private readonly scheme: '' | typeof DEFAULT_SCHEME) {
+    this.head = scheme;
+  }
+
   add(part: FilledPart): void {
-    const opensUrl = this.place === 'head' && this.head === '';
+    const opensUrl = this.place === 'head' && this.head === this.scheme;
     for (const { path, content } of part) {
       const isSyntax = path.length === 0 || (path.length === 1 && opensUrl);
       for (const segment of segmentsOf(content)) {
@@ -93,8 +103,7 @@ class UrlBuilder {
   }
 
   private addSyntax(text: string): void {
-    // As every URL parser does.
-    let rest = text.replace(/[\t\r\n]/g, '');
+    let rest = text.replace(LEFT_OUT, '');
     if (this.place === 'head') {
       const candidate = this.head + rest;
       const head = HEAD.exec(candidate)?.[0];
@@ -127,7 +136,7 @@ class UrlBuilder {
 
   private addToHost(text: string, names: readonly string[], variable: string | undefined): void {
     if (names.length > 0) this.problems.push({ kind: 'secret-in-host', names });
-    else if (!HOST_VALUE.test(text)) {
+    else if (!HOST_VALUE.test(text) || (text.includes(':') && !this.head.includes('://'))) {
       this.problems.push({ kind: 'invalid-host-value', names: variable ? [variable] : [] });
     } else this.extendHead(this.head + text);
   }
@@ -197,7 +206,13 @@ function asParsed(url: MarkedText, origin: string): MarkedText {
     : withSpans(href, [{ start: origin.length, end: href.length, names }]);
 }
 
-/** Fills in a request's URL and its enabled parameters. */
+/** Looks at all of the URL, since its scheme can come from several variables. */
+function missingScheme(parts: readonly FilledPart[]): '' | typeof DEFAULT_SCHEME {
+  const text = parts.flatMap(part => part.map(({ content }) => content.text)).join('');
+  return SCHEME.test(text.replace(LEFT_OUT, '')) ? '' : DEFAULT_SCHEME;
+}
+
+/** Fills in a request's URL and its enabled parameters. One without a scheme, such as `localhost:3000/x`, is `http`. */
 export function fillUrl(
   template: string,
   params: readonly HttpField[],
@@ -205,8 +220,8 @@ export function fillUrl(
   { isSocket = false }: { isSocket?: boolean } = {}
 ): Filled<FilledUrl> {
   const problems: FillProblem[] = [];
-  const builder = new UrlBuilder();
   const parts = fillParts(template.trim(), scope);
+  const builder = new UrlBuilder(parts.ok ? missingScheme(parts.value) : '');
   if (parts.ok) for (const part of parts.value) builder.add(part);
   else problems.push(...parts.problems);
 

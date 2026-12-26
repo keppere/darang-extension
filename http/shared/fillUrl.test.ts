@@ -118,14 +118,59 @@ describe('URLs', () => {
     expect(url('https://a.test/files/{{name}}', { name: '..a' })).toBe('https://a.test/files/..a');
   });
 
+  it('starts a URL that has no scheme with http://', () => {
+    expect(url('127.0.0.1:8780/json?a=1')).toBe('http://127.0.0.1:8780/json?a=1');
+    expect(url('localhost:3000')).toBe('http://localhost:3000/');
+    expect(url('[::1]:3000/x')).toBe('http://[::1]:3000/x');
+    expect(url('[{{ip}}]/x', { ip: '::1' })).toBe('http://[::1]/x');
+    expect(url('a.test/go?to=https://b.test/')).toBe('http://a.test/go?to=https://b.test/');
+    expect(url('{{host}}:{{port}}/{{id}}', { host: 'a.test', port: '81', id: 'x/y' })).toBe(
+      'http://a.test:81/x%2Fy'
+    );
+    expect(url('{{base}}/users', { base: 'a.test:81/v1' })).toBe('http://a.test:81/v1/users');
+    expect(url('api-{{stage}}.a.test/{{token}}', { stage: 'dev' }, { token: 's' })).toBe(
+      'http://api-dev.a.test/••••'
+    );
+    const socket = fillUrl('a.test/chat', [], scope({}), { isSocket: true });
+    expect(socket).toMatchObject({
+      ok: true,
+      value: { url: { text: 'http://a.test/chat' }, origin: 'http://a.test' }
+    });
+  });
+
+  it('guards the host of a URL without a scheme like any other', () => {
+    expect(problem('a.test{{x}}', { x: '/evil' })).toEqual(['invalid-host-value']);
+    expect(problem('{{x}}{{y}}', { x: 'a', y: '://evil.test' })).toEqual(['invalid-host-value']);
+    expect(problem('{{token}}.a.test/', {}, { token: 's' })).toEqual(['secret-in-host']);
+    expect(problem('a.test:80@evil.test/')).toEqual(['credentials-in-url']);
+    expect(problem('ada@evil.test/')).toEqual(['credentials-in-url']);
+  });
+
+  it('keeps a value from completing the scheme', () => {
+    expect(problem('https{{x}}//b.test', { x: ':' })).toEqual(['invalid-host-value']);
+    expect(problem('{{base}}', { base: '{{x}}//b.test', x: 'https:' })).toEqual([
+      'invalid-host-value'
+    ]);
+    expect(url('http{{s}}://b.test', { s: 's' })).toBe('https://b.test/');
+  });
+
   it('refuses what is not an http URL', () => {
     for (const template of [
       '',
       '/users',
-      'a.test/x',
-      'localhost:3000',
+      '//a.test/users',
+      '?a=1',
       'https:/a.test',
-      'http://'
+      'https:a.test',
+      'https:8080/x',
+      'WS:80',
+      'https:\n/a.test',
+      'http://',
+      'file:/etc/passwd',
+      'javascript:alert(1)',
+      'mailto:ada@a.test',
+      'ada:pw@a.test',
+      'localhost:'
     ]) {
       expect(problem(template)).toEqual(['invalid-url']);
     }

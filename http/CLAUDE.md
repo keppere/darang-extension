@@ -160,6 +160,7 @@ their tabs.
   environment and the field a reference; Send does that first, and sends nothing without an environment. Change a sign-in or a header only
   through `changeSignIn`, `changeCredential` and `changeHeaders`. A credential that is in the document already is left there, with a warning,
   until the user makes it a secret.
+- A URL without a scheme is `http` (`fillUrl`), a base URL too. Never test the text of a template for one: read what `fillUrl` or `baseOriginOf` makes of it.
 - The URL field shows the URL and `params` as one (`shared/urlParams.ts`). A pair that would not be sent as it is written stays in the URL.
 - **Checks run in the engine, on the body as it came, and their results are for the window:** masked, then cut, never with the length of a
   secret. What could not be looked at has failed: an unknown kind, a body that is cut, a variable without a value. A pattern comes from

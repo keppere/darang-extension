@@ -124,6 +124,18 @@ describe('the environment form', () => {
     expect(lastSaved()[0]).toMatchObject({ secrets: [{ id: 's1', value: 'new-token' }] });
   });
 
+  it.each([
+    ['https://api.example.com/v1', 'api.example.com'],
+    ['localhost:3000', 'localhost:3000'],
+    ['https://{{tenant}}.example.com', 'acme.example.com'],
+    ['', 'New environment']
+  ])('suggests a name for the base URL %j', (baseUrl, name) => {
+    const { variables } = saved;
+    expect(
+      HTTP_ENVIRONMENT_KIND.suggestName?.({ ...emptyEnvironmentDraft(), baseUrl, variables })
+    ).toBe(name);
+  });
+
   it('names the saved secrets that were removed, and forgets a new one', () => {
     render(
       <Form Section={EnvironmentSecretsSection} initial={draftFromEnvironment(saved).draft} />
@@ -316,7 +328,7 @@ describe('the environment form', () => {
   it('shows each problem in the section that owns it', () => {
     const errors = validateEnvironmentDraft({
       ...emptyEnvironmentDraft(),
-      baseUrl: 'api.example.com',
+      baseUrl: 'ftp://api.example.com',
       variables: [{ id: 'v1', name: '', value: 'x' }],
       secrets: [{ id: 's1', name: 'pin', isSaved: false }],
       network: { ...emptyNetworkDraft(), usesProxy: true, proxyUrl: 'p.test' }

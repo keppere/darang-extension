@@ -307,18 +307,21 @@ describe('http environments', () => {
   it.each([
     ['a name', { name: ' ' }],
     ['a value for a new secret', { secrets: [{ id: 's1', name: 'apiToken' }] }],
-    ['a base URL with a scheme', { baseUrl: 'api.example.com' }]
+    ['a base URL of the web', { baseUrl: 'ftp://api.example.com' }]
   ])('asks for %s', async (_what, overrides) => {
     await expect(save(change(overrides))).rejects.toThrow();
     expect(await list()).toEqual([]);
   });
 
-  it('keeps an address on this computer on this device, and syncs it once it has moved', async () => {
-    const { id } = await save(change({ baseUrl: 'http://localhost:3000' }));
-    expect(storedRow(id)).toMatchObject({ isLocalOnly: 1, isDirty: 0 });
-    await save(change({ id, secrets: [] }));
-    expect(storedRow(id)).toMatchObject({ isLocalOnly: 0, isDirty: 1 });
-  });
+  it.each(['http://localhost:3000', 'localhost:3000'])(
+    'keeps %s on this device, and syncs it once it has moved',
+    async baseUrl => {
+      const { id } = await save(change({ baseUrl }));
+      expect(storedRow(id)).toMatchObject({ isLocalOnly: 1, isDirty: 0 });
+      await save(change({ id, secrets: [] }));
+      expect(storedRow(id)).toMatchObject({ isLocalOnly: 0, isDirty: 1 });
+    }
+  );
 
   it('refuses an id that names nothing, and trims names', async () => {
     await expect(save(change({ id: '' }))).rejects.toThrow('no longer exists');

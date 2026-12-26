@@ -1,5 +1,6 @@
 import { Braces, Globe, KeyRound, Link, LogIn, Network } from 'lucide-react';
 import type { ConnectionKind, SectionErrors } from '@host/renderer/connectionDialog';
+import { baseOriginOf } from '@ext/http/shared/origins';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
 import {
@@ -99,6 +100,8 @@ export const HTTP_ENVIRONMENT_KIND: ConnectionKind<EnvironmentDraft> & { id: 'ht
           ctx.configId ? { id: ctx.configId } : { projects: ctx.initialProjects }
         )
       ),
-  suggestName: draft =>
-    (URL.canParse(draft.baseUrl) && new URL(draft.baseUrl).host) || 'New environment'
+  suggestName: ({ baseUrl, variables }) => {
+    const origin = baseOriginOf({ baseUrl, variables, secrets: [] });
+    return origin ? new URL(origin).host : 'New environment';
+  }
 };

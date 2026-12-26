@@ -34,7 +34,7 @@ describe('environmentProblems', () => {
   });
 
   it.each([
-    ['no scheme', 'localhost:3000'],
+    ['a mistyped scheme', 'https:/example.com'],
     ['another scheme', 'ftp://example.com'],
     ['a password', 'https://ada:pw@example.com'],
     ['an unknown variable', 'https://{{nowhere}}.example.com'],
@@ -46,6 +46,10 @@ describe('environmentProblems', () => {
     const variables = [variable('root', 'https://example.com')];
     expect(problems({ baseUrl, variables })).toMatchObject([{ field: 'baseUrl' }]);
   });
+
+  it.each(['localhost:3000', 'api.example.com/v1'])('accepts %s, without a scheme', baseUrl =>
+    expect(problems({ baseUrl })).toEqual([])
+  );
 
   it('takes a variable with a question mark, which is sent encoded', () => {
     const variables = [variable('prefix', 'v1?a=1')];
@@ -166,6 +170,7 @@ describe('isLocalOnlyEnvironment', () => {
 
   it.each([
     'http://localhost:3000',
+    'localhost:3000',
     'http://127.0.0.2/api',
     'http://[::1]:8080',
     'http://a.localhost'
