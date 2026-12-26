@@ -1,6 +1,7 @@
 import type { HttpField } from '@ext/http/shared/collection.types';
 import { headerField } from '@ext/http/shared/credentialFields';
 import { holdsLiteralCredential } from '@ext/http/shared/headers';
+import { HEADER_NAMES, headerValuesOf } from '@ext/http/shared/headerSuggestions';
 import { CredentialNote, ForgottenNote } from './CredentialNote';
 import { FieldTable } from './FieldTable';
 import {
@@ -12,23 +13,6 @@ import {
 } from './heldCredentials.store';
 import type { RequestRef } from './sends.store';
 import type { VariableHint } from './variableMarks';
-
-const COMMON_HEADERS = [
-  'Accept',
-  'Accept-Language',
-  'Authorization',
-  'Cache-Control',
-  'Content-Type',
-  'Cookie',
-  'If-Match',
-  'If-None-Match',
-  'Idempotency-Key',
-  'Origin',
-  'Referer',
-  'User-Agent',
-  'X-Api-Key',
-  'X-Request-Id'
-];
 
 export interface HeadersSectionProps {
   requestRef: RequestRef;
@@ -56,7 +40,8 @@ export function HeadersSection({
       onChange={next => changeHeaders(collectionId, requestId, next)}
       hintOf={hintOf}
       problems={problems}
-      nameSuggestions={COMMON_HEADERS}
+      nameSuggestions={HEADER_NAMES}
+      valueSuggestionsOf={headerValuesOf}
       isHidden={header => heldIds.has(header.id) || holdsLiteralCredential(header)}
       noteOf={header => {
         const field = headerField(header.id);

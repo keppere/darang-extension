@@ -20,6 +20,7 @@ function OAuthFields({ auth, ...credential }: SignInFieldsProps & { auth: HttpOA
       {opensBrowser && (
         <TextField
           label="Sign-in address"
+          refusesSecrets
           value={auth.authorizationUrl}
           placeholder="https://auth.example.com/authorize"
           onChange={authorizationUrl => change({ authorizationUrl })}
@@ -27,6 +28,7 @@ function OAuthFields({ auth, ...credential }: SignInFieldsProps & { auth: HttpOA
       )}
       <TextField
         label="Token address"
+        refusesSecrets
         value={auth.tokenUrl}
         placeholder="https://auth.example.com/token"
         onChange={tokenUrl => change({ tokenUrl })}
@@ -61,6 +63,7 @@ function OAuthFields({ auth, ...credential }: SignInFieldsProps & { auth: HttpOA
       {opensBrowser && (
         <TextField
           label="Redirect address"
+          isPlain
           value={auth.redirectUrl ?? ''}
           placeholder="Chosen by Darang"
           hint="Only when the provider needs a fixed one, such as http://127.0.0.1:8080/callback."
@@ -115,6 +118,7 @@ export function SignInFields(props: SignInFieldsProps) {
           />
           <TextField
             label="Name"
+            refusesSecrets={auth.placement === 'header'}
             value={auth.name}
             onChange={name => onChange({ ...auth, name })}
           />

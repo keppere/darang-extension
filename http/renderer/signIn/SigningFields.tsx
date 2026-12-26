@@ -46,6 +46,7 @@ export function JwtFields({ auth, ...credential }: SignInFieldsProps & { auth: H
       />
       <TextField
         label="Valid for (seconds)"
+        isPlain
         value={auth.lifetimeSeconds === undefined ? '' : String(auth.lifetimeSeconds)}
         placeholder="No limit"
         hint="Adds iat and exp to the claims, unless you wrote them."

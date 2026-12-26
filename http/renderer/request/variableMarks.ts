@@ -11,9 +11,15 @@ import {
 /** Says where a name gets its value, or answers `undefined` for one that has none. */
 export type VariableHint = (name: string) => string | undefined;
 
+/** What of an environment gives names a value. One that is being edited has it too. */
+export type VariablesOfEnvironment = Pick<
+  HttpEnvironmentSummary,
+  'baseUrl' | 'variables' | 'secrets'
+>;
+
 /** The window knows which secrets and captured values there are, and not what they hold. */
 export const sourcesInWindow = (
-  environment: HttpEnvironmentSummary | undefined,
+  environment: VariablesOfEnvironment | undefined,
   collectionVariables: readonly HttpVariable[],
   captured: readonly Pick<HttpCapturedValue, 'name'>[],
   values: readonly HttpVariable[]

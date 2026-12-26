@@ -1,9 +1,8 @@
 import type { HttpField, HttpVariable } from '@ext/http/shared/collection.types';
 import { valueField } from '@ext/http/shared/credentialFields';
-import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import { holdsLiteralValue, secretNamesOf } from '@ext/http/shared/valueRules';
 import { createVariableScope, VARIABLE_REFERENCE } from '@ext/http/shared/variables';
-import { sourcesInWindow } from './variableMarks';
+import { sourcesInWindow, type VariablesOfEnvironment } from './variableMarks';
 
 /** Where a variable of a request gets its value. */
 export type VariableOrigin =
@@ -14,10 +13,11 @@ export interface VariableDetail {
   /** Its value, or what is said in place of one that is not shown. */
   text: string;
   isValue: boolean;
+  isSecret?: true;
 }
 
 export interface VariablePlaces {
-  environment: HttpEnvironmentSummary | undefined;
+  environment: VariablesOfEnvironment | undefined;
   collectionVariables: readonly HttpVariable[];
   captured: readonly { name: string }[];
   /** Those of the request itself. */
@@ -38,7 +38,7 @@ export function variableDetail(name: string, places: VariablePlaces): VariableDe
   const all = sourcesInWindow(environment, collectionVariables, captured, values);
   const variable = createVariableScope(all)(name);
   if (!variable) return said('nowhere', 'It has no value');
-  if (variable.kind === 'secret') return said('environment', 'A secret');
+  if (variable.kind === 'secret') return { ...said('environment', 'A secret'), isSecret: true };
   if (variable.kind === 'captured') return said('reply', 'A value captured from a reply');
   if (name.startsWith('$')) {
     return said('built-in', `A new value for each request, such as ${variable.value}`);

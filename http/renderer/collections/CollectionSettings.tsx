@@ -5,11 +5,15 @@ import { isCredentialName } from '@ext/http/shared/transfer/credentialNames';
 import { importedScriptsOf } from '@ext/http/shared/transfer/importedScripts';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { useEnvironmentsStore } from '../environments.store';
+import { useCaptured } from '../request/checks/useCaptured';
 import { DocsSection } from '../request/DocsSection';
 import { FieldTable } from '../request/FieldTable';
 import { NameField } from '../request/NameField';
 import { ImportedScripts } from '../request/scripts/ImportedScripts';
+import { namesToCapture } from '../request/variableChoices';
+import { VariablesOffered } from '../request/VariableInput';
 import { variableHints } from '../request/variableMarks';
+import { wayToVariables } from '../request/wayToVariables';
 import { SignInSection } from '../signIn/SignInSection';
 import { editCollection } from './collections.store';
 import { EnvironmentPicker } from './EnvironmentPicker';
@@ -41,6 +45,13 @@ export function CollectionSettings({
     () => variableHints(environment, collection.variables),
     [environment, collection.variables]
   );
+  const places = {
+    environment,
+    collectionVariables: collection.variables,
+    captured: useCaptured(environmentId),
+    values: undefined,
+    held: {}
+  };
   return (
     <div
       className="@container flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4"
@@ -99,11 +110,17 @@ export function CollectionSettings({
         </>
       )}
       <Heading>Sign-in</Heading>
-      <SignInSection
-        place={{ collectionId, itemId: folder?.id }}
-        collection={collection}
-        environmentId={environmentId}
-      />
+      <VariablesOffered
+        places={places}
+        toCapture={namesToCapture(collection, places)}
+        {...wayToVariables(environment)}
+      >
+        <SignInSection
+          place={{ collectionId, itemId: folder?.id }}
+          collection={collection}
+          environmentId={environmentId}
+        />
+      </VariablesOffered>
       {folder && (
         <>
           <Heading>Notes</Heading>

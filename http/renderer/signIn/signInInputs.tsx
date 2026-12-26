@@ -3,6 +3,7 @@ import type { HttpAuth } from '@ext/http/shared/collection.types';
 import { credentialOf, type SignInCredential } from '@ext/http/shared/credentialFields';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { Input } from '@host/renderer/ui';
+import { VariableInput } from '../request/VariableInput';
 
 /** What was typed for the credentials of a sign-in, while they are no secrets yet. */
 export type TypedCredentials = Readonly<Partial<Record<SignInCredential, string>>>;
@@ -34,15 +35,16 @@ export function CredentialInput({
   const text = typed?.[field] ?? credentialOf(auth, field) ?? '';
   return (
     <div className="flex flex-col gap-1.5">
-      <Input
+      <VariableInput
         label={label}
+        isCredential
         type={hasLiteralText(text) ? 'password' : 'text'}
         autoComplete="off"
         spellCheck={false}
         className="font-mono text-xs"
         placeholder="{{secret}}"
         value={text}
-        onChange={event => onCredentialChange(field, event.target.value)}
+        onText={next => onCredentialChange(field, next)}
       />
       {credentialNote?.(field)}
     </div>
@@ -58,17 +60,23 @@ export interface TextFieldProps {
   error?: string;
   multiline?: boolean;
   rows?: number;
+  /** It is used as it is written, and no variable is filled in. */
+  isPlain?: boolean;
+  /** A secret would be refused here. */
+  refusesSecrets?: boolean;
   onChange: (value: string) => void;
 }
 
-export function TextField({ onChange, ...props }: TextFieldProps) {
-  return (
-    <Input
-      {...props}
-      autoComplete="off"
-      spellCheck={false}
-      className="font-mono text-xs"
-      onChange={event => onChange(event.target.value)}
-    />
+export function TextField({ onChange, isPlain = false, refusesSecrets, ...props }: TextFieldProps) {
+  const box = {
+    ...props,
+    autoComplete: 'off',
+    spellCheck: false,
+    className: 'font-mono text-xs'
+  };
+  return isPlain ? (
+    <Input {...box} onChange={event => onChange(event.target.value)} />
+  ) : (
+    <VariableInput {...box} refusesSecrets={refusesSecrets} onText={onChange} />
   );
 }

@@ -2,6 +2,7 @@ import { File, Plus, Trash2 } from 'lucide-react';
 import type { HttpPart } from '@ext/http/shared/collection.types';
 import { Button, Checkbox, Input } from '@host/renderer/ui';
 import { FilePickField } from './FilePickField';
+import { VariableInput } from './VariableInput';
 import { variablesTitle, type VariableHint } from './variableMarks';
 
 type EditablePart = Exclude<HttpPart, { kind: 'unsupported' }>;
@@ -49,7 +50,7 @@ export function MultipartFields({
         return (
           <div key={part.id} className="flex flex-col gap-0.5">
             <div
-              className={`grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)_1.75rem] items-center gap-1 ${part.enabled === false ? 'opacity-60' : ''}`}
+              className={`group/row grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)_1.75rem] items-center gap-1 ${part.enabled === false ? 'opacity-60' : ''}`}
             >
               <Checkbox
                 aria-label={`Send ${what}`}
@@ -67,19 +68,16 @@ export function MultipartFields({
                 onChange={event => change(part, { name: event.target.value })}
               />
               {part.kind === 'text' ? (
-                <Input
+                <VariableInput
                   size="sm"
+                  isInRow
                   className="font-mono"
                   aria-label={`Value of ${what}`}
                   placeholder="Value"
                   title={variablesTitle(part.value, hintOf)}
                   value={part.value}
-                  onChange={event =>
-                    onChange(
-                      parts.map(other =>
-                        other === part ? { ...part, value: event.target.value } : other
-                      )
-                    )
+                  onText={value =>
+                    onChange(parts.map(other => (other === part ? { ...part, value } : other)))
                   }
                 />
               ) : (

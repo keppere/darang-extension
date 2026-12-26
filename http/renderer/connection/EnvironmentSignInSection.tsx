@@ -8,11 +8,12 @@ import { SectionHeading, type SectionProps } from '@host/renderer/connectionDial
 import { Toggle } from '@host/renderer/ui';
 import { SignInFields } from '../signIn/SignInFields';
 import { SignInKindSelect } from '../signIn/SignInKindSelect';
+import { VariablesOffered } from '../request/VariableInput';
 import type { EnvironmentDraft } from './environmentDraft';
 
 /** How requests sign in that say nothing else, and whether to ask before some of them. */
 export function EnvironmentSignInSection({
-  draft: { auth, typedCredentials, asksBeforeChanges },
+  draft: { auth, typedCredentials, asksBeforeChanges, baseUrl, variables, secrets },
   patch,
   identity
 }: SectionProps<EnvironmentDraft>) {
@@ -32,23 +33,35 @@ export function EnvironmentSignInSection({
           })
         }
       />
-      <SignInFields
-        auth={auth}
-        typed={typedCredentials}
-        onChange={next => patch({ auth: next })}
-        onCredentialChange={(field, text) => {
-          const { saved, held } = gateCredential(text);
-          patch({
-            auth: withCredential(auth, saved, field),
-            typedCredentials: { ...typedCredentials, [field]: held }
-          });
+      <VariablesOffered
+        places={{
+          environment: { baseUrl, variables, secrets },
+          collectionVariables: [],
+          captured: [],
+          values: undefined,
+          held: {}
         }}
-        credentialNote={field =>
-          typedCredentials[field] !== undefined && (
-            <span className="field__hint">It is added to Secrets when you save.</span>
-          )
-        }
-      />
+        toCapture={[]}
+        emptyNote="Add secrets and variables under Secrets and Variables."
+      >
+        <SignInFields
+          auth={auth}
+          typed={typedCredentials}
+          onChange={next => patch({ auth: next })}
+          onCredentialChange={(field, text) => {
+            const { saved, held } = gateCredential(text);
+            patch({
+              auth: withCredential(auth, saved, field),
+              typedCredentials: { ...typedCredentials, [field]: held }
+            });
+          }}
+          credentialNote={field =>
+            typedCredentials[field] !== undefined && (
+              <span className="field__hint">It is added to Secrets when you save.</span>
+            )
+          }
+        />
+      </VariablesOffered>
       <span className="field__hint">
         For requests that have no sign-in of their own, nor one from their folder or collection.
       </span>

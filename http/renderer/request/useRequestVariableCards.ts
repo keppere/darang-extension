@@ -1,39 +1,28 @@
-import type { HttpCollection } from '@ext/http/shared/collection.types';
+import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import { isScratch, useCollectionsStore } from '../collections/collections.store';
 import { showInCollection } from '../collections/collectionTabs';
 import { editEnvironment } from '../environmentMenu';
-import { useHeldCredentials } from './heldCredentials.store';
-import type { RequestRef } from './sends.store';
 import type { VariableCards } from './useVariableCard';
 import { variableDetail, type VariablePlaces } from './variableDetails';
 
-interface RequestVariables extends Pick<VariablePlaces, 'environment' | 'captured' | 'values'> {
-  requestRef: RequestRef;
-  collection: HttpCollection;
+interface RequestVariables {
+  collectionId: string;
+  places: VariablePlaces;
+  environment: Pick<HttpEnvironmentSummary, 'id' | 'name'> | undefined;
   /** Opens the section with the request's environment and its own values. */
   onShowEnvironment: () => void;
 }
 
 /** What the card of a variable says in a request, and where it leads. */
 export function useRequestVariableCards({
-  requestRef: { collectionId, requestId },
-  collection,
+  collectionId,
+  places,
   environment,
-  captured,
-  values,
   onShowEnvironment
 }: RequestVariables): VariableCards {
-  const held = useHeldCredentials({ collectionId, itemId: requestId });
   const collectionName = useCollectionsStore(s => s.open[collectionId]?.name);
   return {
-    detailOf: name =>
-      variableDetail(name, {
-        environment,
-        collectionVariables: collection.variables,
-        captured,
-        values,
-        held
-      }),
+    detailOf: name => variableDetail(name, places),
     placeOf: ({ origin }) => {
       switch (origin) {
         case 'request':

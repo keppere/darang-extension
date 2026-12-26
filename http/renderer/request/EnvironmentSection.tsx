@@ -2,6 +2,7 @@ import type { HttpCollection, HttpField } from '@ext/http/shared/collection.type
 import { valueField } from '@ext/http/shared/credentialFields';
 import { holdsLiteralValue, secretNamesOf } from '@ext/http/shared/valueRules';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
+import { baseUrlNames } from '@ext/http/shared/variables';
 import { ItemEnvironmentPicker } from '../collections/ItemEnvironmentPicker';
 import { CredentialNote, ForgottenNote } from './CredentialNote';
 import { FieldTable } from './FieldTable';
@@ -38,6 +39,7 @@ export function EnvironmentSection({
   const held = useHeldCredentials(place);
   const forgotten = useForgottenFields(place);
   const secretNames = secretNamesOf(environment);
+  const namesOfBaseUrl = baseUrlNames({ environment, collection, values });
   const names = [
     'baseUrl',
     ...[...(environment?.variables ?? []), ...collection.variables].map(({ name }) => name.trim())
@@ -63,6 +65,8 @@ export function EnvironmentSection({
         hintOf={hintOf}
         problems={problems}
         hasDescriptions={false}
+        definesVariables
+        refusesSecrets={({ name }) => namesOfBaseUrl.has(name.trim())}
         nameSuggestions={[...new Set(names)].filter(name => name !== '')}
         isHidden={value =>
           held[valueField(value.id)] !== undefined || holdsLiteralValue(value, secretNames)

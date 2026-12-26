@@ -108,6 +108,9 @@ export interface ScopedVariable {
 
 export type VariableScope = (name: string) => ScopedVariable | undefined;
 
+/** The names that `builtInValue` knows. */
+export const BUILT_IN_NAMES = ['$uuid', '$timestamp', '$isoTimestamp', '$randomInt'] as const;
+
 function builtInValue(name: string, builtIns: BuiltInSource): string | undefined {
   switch (name) {
     case '$uuid':

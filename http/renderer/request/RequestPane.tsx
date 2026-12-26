@@ -41,6 +41,7 @@ import { DocsSection } from './DocsSection';
 import { EnvironmentSection } from './EnvironmentSection';
 import { ExamplesSection } from './examples/ExamplesSection';
 import { HeadersSection } from './HeadersSection';
+import { useHeldCredentials } from './heldCredentials.store';
 import { MissingEnvironment } from './MissingEnvironment';
 import { ParamsSection } from './ParamsSection';
 import { problemsIn, sectionOf, type SectionId } from './problemPlaces';
@@ -62,6 +63,9 @@ import { SplitView } from './SplitView';
 import { explained, type UnsavedUrl } from './UrlField';
 import { usePreview } from './usePreview';
 import { useRequestVariableCards } from './useRequestVariableCards';
+import { wayToVariables } from './wayToVariables';
+import { namesToCapture } from './variableChoices';
+import { VariablesOffered } from './VariableInput';
 import { variableHints, type VariableHint } from './variableMarks';
 
 const NO_PROBLEMS: readonly RequestProblem[] = [];
@@ -318,12 +322,18 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
   const section = chosen?.isSocket === isSocket ? chosen.section : isSocket ? 'messages' : initial;
   const setSection = (next: SectionId) => rememberSection(requestId, { section: next, isSocket });
   const live = running?.live;
-  const variableCards = useRequestVariableCards({
-    requestRef,
-    collection,
+  const held = useHeldCredentials({ collectionId, itemId: requestId });
+  const places = {
     environment,
+    collectionVariables: collection.variables,
     captured,
     values,
+    held
+  };
+  const variableCards = useRequestVariableCards({
+    collectionId,
+    places,
+    environment,
     onShowEnvironment: () => setSection('environment')
   });
   const edits = useRequestEdits(requestRef);
@@ -393,21 +403,27 @@ function RequestEditor({ collectionId, requestId, collection, item }: RequestEdi
               className="@container flex min-h-0 flex-1 flex-col overflow-auto p-3"
               data-testid={`http-section-${section}`}
             >
-              <SectionView
-                section={section}
-                collectionId={collectionId}
-                collection={collection}
-                item={item}
-                environmentId={environmentId}
-                environment={environment}
-                captured={captured}
-                live={live}
-                hintOf={hintOf}
-                problems={problemsIn(problems, section)}
-                edits={edits}
-                bodyDrafts={bodyDrafts}
-                onSend={() => void send()}
-              />
+              <VariablesOffered
+                places={places}
+                toCapture={namesToCapture(collection, places)}
+                {...wayToVariables(environment, () => setSection('environment'))}
+              >
+                <SectionView
+                  section={section}
+                  collectionId={collectionId}
+                  collection={collection}
+                  item={item}
+                  environmentId={environmentId}
+                  environment={environment}
+                  captured={captured}
+                  live={live}
+                  hintOf={hintOf}
+                  problems={problemsIn(problems, section)}
+                  edits={edits}
+                  bodyDrafts={bodyDrafts}
+                  onSend={() => void send()}
+                />
+              </VariablesOffered>
             </div>
           </>
         }

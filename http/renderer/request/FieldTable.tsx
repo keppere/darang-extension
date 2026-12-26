@@ -2,7 +2,8 @@ import { useId, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { HttpField } from '@ext/http/shared/collection.types';
 import { hasLiteralText } from '@ext/http/shared/variables';
-import { Button, Checkbox, Input } from '@host/renderer/ui';
+import { Button, Checkbox, Input, SuggestInput } from '@host/renderer/ui';
+import { VariableInput } from './VariableInput';
 import { variablesTitle, type VariableHint } from './variableMarks';
 
 export interface FieldTableProps {
@@ -18,6 +19,12 @@ export interface FieldTableProps {
   noteOf?: (field: HttpField) => ReactNode;
   hasDescriptions?: boolean;
   nameSuggestions?: readonly string[];
+  /** The usual values under a name. */
+  valueSuggestionsOf?: (name: string) => readonly string[];
+  /** Whether a secret would be refused in a value. */
+  refusesSecrets?: (field: HttpField) => boolean;
+  /** The values are those of variables: one cannot be made of itself. */
+  definesVariables?: boolean;
 }
 
 const GRID = 'grid items-center gap-1';
@@ -32,7 +39,10 @@ export function FieldTable({
   isHidden,
   noteOf,
   hasDescriptions = true,
-  nameSuggestions
+  nameSuggestions,
+  valueSuggestionsOf,
+  refusesSecrets,
+  definesVariables = false
 }: FieldTableProps) {
   const [addedId, setAddedId] = useState<string>();
   const change = (id: string, patch: Partial<HttpField>) =>
@@ -46,15 +56,26 @@ export function FieldTable({
     ? 'grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_1.75rem] @lg:grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)_1.75rem]'
     : 'grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.5fr)_1.75rem]';
   const tableId = useId();
-  const listId = nameSuggestions && `${tableId}-names`;
   return (
     <div className="flex flex-col gap-1" role="group" aria-label={`${label}s`}>
       {fields.map((field, index) => {
         const problem = problems?.get(field.id);
         const what = field.name.trim() || `${label} ${index + 1}`;
+        const nameBox = {
+          size: 'sm' as const,
+          className: 'font-mono',
+          'aria-label': `${label} name`,
+          placeholder: 'Name',
+          spellCheck: false,
+          autoComplete: 'off',
+          autoFocus: field.id === addedId,
+          value: field.name
+        };
         return (
           <div key={field.id} className="flex flex-col gap-0.5">
-            <div className={`${GRID} ${columns} ${field.enabled === false ? 'opacity-60' : ''}`}>
+            <div
+              className={`group/row ${GRID} ${columns} ${field.enabled === false ? 'opacity-60' : ''}`}
+            >
               <Checkbox
                 aria-label={`Send ${what}`}
                 checked={field.enabled !== false}
@@ -62,20 +83,24 @@ export function FieldTable({
                   change(field.id, { enabled: event.target.checked ? undefined : false })
                 }
               />
-              <Input
+              {nameSuggestions ? (
+                <SuggestInput
+                  {...nameBox}
+                  suggestions={nameSuggestions}
+                  onValueChange={name => change(field.id, { name })}
+                />
+              ) : (
+                <Input
+                  {...nameBox}
+                  onChange={event => change(field.id, { name: event.target.value })}
+                />
+              )}
+              <VariableInput
                 size="sm"
-                className="font-mono"
-                aria-label={`${label} name`}
-                placeholder="Name"
-                spellCheck={false}
-                autoComplete="off"
-                autoFocus={field.id === addedId}
-                list={listId}
-                value={field.name}
-                onChange={event => change(field.id, { name: event.target.value })}
-              />
-              <Input
-                size="sm"
+                isInRow
+                suggestions={valueSuggestionsOf?.(field.name)}
+                refusesSecrets={refusesSecrets?.(field)}
+                ownName={definesVariables ? field.name : undefined}
                 className={`font-mono ${problem ? 'border-error' : ''}`}
                 aria-label={`Value of ${what}`}
                 aria-invalid={problem ? true : undefined}
@@ -86,7 +111,7 @@ export function FieldTable({
                 type={isHidden?.(field) && hasLiteralText(field.value) ? 'password' : 'text'}
                 title={variablesTitle(field.value, hintOf)}
                 value={field.value}
-                onChange={event => change(field.id, { value: event.target.value })}
+                onText={value => change(field.id, { value })}
               />
               {hasDescriptions && (
                 <div className="hidden @lg:block">
@@ -125,13 +150,6 @@ export function FieldTable({
           Add {label.toLowerCase()}
         </Button>
       </div>
-      {listId && (
-        <datalist id={listId}>
-          {nameSuggestions.map(name => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
-      )}
     </div>
   );
 }
