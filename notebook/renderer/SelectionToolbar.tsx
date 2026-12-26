@@ -13,13 +13,21 @@ import {
   LinkEditorRow,
   TurnIntoDropdown
 } from '@ext/notebook/renderer/SelectionToolbarMenus';
+import { EXTENSION_BLOCK_NODE } from '@ext/notebook/renderer/extensionBlocks';
 import {
   isAllowedNotebookLinkUri,
   normalizeNotebookLinkInput
 } from '@ext/notebook/renderer/notebookSchema';
 
 const BUBBLE_MENU_KEY = new PluginKey('notebookSelectionToolbar');
-const HIDDEN_NODE_SELECTION_TYPES = new Set(['image', 'pageBlock', 'pageLink', 'horizontalRule']);
+
+const HIDDEN_NODE_SELECTION_TYPES = new Set([
+  'image',
+  'pageBlock',
+  'pageLink',
+  'horizontalRule',
+  EXTENSION_BLOCK_NODE
+]);
 
 function getBlockTypeLabel(editor: Editor): string {
   for (const level of [1, 2, 3, 4, 5, 6] as const) {

@@ -23,6 +23,7 @@ import {
   canonicalNotebookHash,
   stripDefaultNotebookAttrs
 } from '@ext/notebook/shared/notebookDocument';
+import { toEditorDoc, toStoredDoc } from '@ext/notebook/renderer/extensionBlocks';
 import { BlockDragHandle } from '@ext/notebook/renderer/BlockDragHandle';
 import { NotebookNavBar } from '@ext/notebook/renderer/NotebookNavBar';
 import {
@@ -64,7 +65,7 @@ function restoreStashedStateIfMatching(tabId: string, editor: Editor): void {
   const stashedHash = canonicalNotebookHash({
     version: 2,
     title: '',
-    doc: stashed.doc.toJSON() as ProseMirrorDoc
+    doc: toStoredDoc(stashed.doc.toJSON() as ProseMirrorDoc)
   });
   const storeHash = canonicalNotebookHash({
     version: 2,
@@ -164,12 +165,12 @@ function useNotebookEditorLifecycleEffects(
     const editorHash = canonicalNotebookHash({
       version: 2,
       title: '',
-      doc: stripDefaultNotebookAttrs(editor.getJSON() as ProseMirrorDoc)
+      doc: toStoredDoc(stripDefaultNotebookAttrs(editor.getJSON() as ProseMirrorDoc))
     });
     if (storeHash === editorHash) return;
 
     suppressNotebookAutosave(tabId, () => {
-      const nextNode = editor.schema.nodeFromJSON(docContent);
+      const nextNode = editor.schema.nodeFromJSON(toEditorDoc(docContent));
       const { state } = editor;
       const tr = state.tr
         .replaceWith(0, state.doc.content.size, nextNode.content)
@@ -215,7 +216,7 @@ function NotebookEditorCanvas({
 }: NotebookEditorCanvasProps) {
   const titleInputId = useId();
   const gutterId = useId();
-  const [initialContent] = useState<ProseMirrorDoc>(() => doc.doc);
+  const [initialContent] = useState<ProseMirrorDoc>(() => toEditorDoc(doc.doc));
   const [scrollerEl, setScrollerEl] = useState<HTMLDivElement | null>(null);
   const [emojiPickerRequest, setEmojiPickerRequest] = useState<EmojiPickerRequest | null>(null);
   const [pageLinkPickerRequest, setPageLinkPickerRequest] = useState<PageLinkPickerRequest | null>(
@@ -264,7 +265,7 @@ function NotebookEditorCanvas({
         if (useNotebookStore.getState().loadErrors[tabId]) return;
         if (isNotebookAutosaveSuppressed(tabId)) return;
 
-        const nextDoc = stripDefaultNotebookAttrs(updated.getJSON() as ProseMirrorDoc);
+        const nextDoc = toStoredDoc(stripDefaultNotebookAttrs(updated.getJSON() as ProseMirrorDoc));
         useNotebookStore.getState().setNotebookDoc(tabId, nextDoc);
         mirrorDocToSiblingTabs(tabId, nextDoc);
         scheduleNotebookAutosave(tabId);

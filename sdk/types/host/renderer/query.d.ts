@@ -1,6 +1,7 @@
 import { QueryResult, FieldInfo } from '@shared/types/query.types';
 import { QueryMode } from '@host/shared/dialects/queryExecution';
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
+import { TunnelConfigKey } from '@host/renderer/tunnelSources';
 import '../../chunks/core-CeT0ajQV.js';
 import { D as DisplayedTemporal } from '../../chunks/temporalDisplay-CBDMHVcW.js';
 import '../../chunks/tabs.types-B7_XyxD7.js';
@@ -139,10 +140,26 @@ type TunnelMatch = (config: ConnectionConfig) => {
 interface TunnelledConnection extends HostConnectionSummary {
     tunnelTarget?: string;
 }
-/** The saved connections that reach their database through a saved host's or cluster's tunnel. */
+/** The saved connections, and other kinds' items with a `route`, that go through a saved host's or cluster's tunnel. */
 declare function connectionsTunnelledThrough(match: TunnelMatch): readonly TunnelledConnection[];
 /** `connectionsTunnelledThrough`, kept current. `match` must be stable (a module function, or memoised). */
 declare function useConnectionsTunnelledThrough(match: TunnelMatch | undefined): readonly TunnelledConnection[];
+/** A saved host or cluster that another kind's item can be reached through (`KindItem.route`). */
+interface TunnelHost {
+    id: string;
+    name: string;
+    /** What it is, for a list that mixes them, or the name of the extension it needs. */
+    kindLabel: string;
+    /** The field of a `TunnelRoute` that names it. */
+    configKey: TunnelConfigKey;
+    /** Why no tunnel can go through it on this device now. */
+    problem?: 'locked' | 'not-installed';
+}
+/**
+ * The hosts and clusters to offer as a route: the selected workspace's, and `chosenId` wherever it is. Those of an
+ * extension that is not installed are listed with that problem.
+ */
+declare function useTunnelHosts(chosenId?: string): readonly TunnelHost[];
 
-export { cancelWidgetQuery, connectHostConnection, connectionsTunnelledThrough, createMountRegistry, executeReadOnlyQuery, executeWidgetQuery, generateExportData, getHostActiveConnection, getHostConnection, getHostConnections, isHostConnectionConnected, listHostDatabases, loadHostDatabaseSchema, refreshHostDatabaseSchema, useConnectionsTunnelledThrough, useHostConnectionStatuses, useHostConnections, useHostScopedConnectionsKeeping };
-export type { ExecuteWidgetParams, HostConnectionSummary, MountRegistry, RunSummary, TunnelMatch, TunnelledConnection, WidgetQueryResult };
+export { cancelWidgetQuery, connectHostConnection, connectionsTunnelledThrough, createMountRegistry, executeReadOnlyQuery, executeWidgetQuery, generateExportData, getHostActiveConnection, getHostConnection, getHostConnections, isHostConnectionConnected, listHostDatabases, loadHostDatabaseSchema, refreshHostDatabaseSchema, useConnectionsTunnelledThrough, useHostConnectionStatuses, useHostConnections, useHostScopedConnectionsKeeping, useTunnelHosts };
+export type { ExecuteWidgetParams, HostConnectionSummary, MountRegistry, RunSummary, TunnelHost, TunnelMatch, TunnelledConnection, WidgetQueryResult };

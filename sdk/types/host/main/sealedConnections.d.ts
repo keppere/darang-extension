@@ -1,3 +1,28 @@
+interface ConnectionSecretRow {
+    connectionId: string;
+    name: string;
+    sealedPayload: string;
+}
+/**
+ * Secrets of a saved connection that stay on this device (`connection_secrets`). They follow the master key:
+ * `MasterKeyService` re-seals them on a change and clears them on a reset.
+ */
+declare const ConnectionSecretStore: {
+    /** The value, or undefined when there is none, it does not open, or there is no master key. */
+    read(userId: string, connectionId: string, name: string): Promise<string | undefined>;
+    /** Seals and stores `value`. False when nothing was kept: no master key, or no such live connection of this user. */
+    write(userId: string, connectionId: string, name: string, value: string): Promise<boolean>;
+    /** Forgets one secret of the connection. */
+    remove(userId: string, connectionId: string, name: string): void;
+    /** Every sealed row of the user's live connections, for a key change. */
+    rowsOf(userId: string): ConnectionSecretRow[];
+    /** Puts ciphertext in place, inside the caller's transaction. */
+    replaceSealed(rows: readonly ConnectionSecretRow[]): void;
+    /** Deletes rows that still hold exactly this ciphertext, so one written since is kept. */
+    deleteSealed(rows: readonly ConnectionSecretRow[]): void;
+    deleteOrphans(): void;
+};
+
 declare function requireUserId(): Promise<string>;
 
 interface EncryptedPayload {
@@ -124,8 +149,10 @@ declare const SealedConnectionStore: {
     upgradeLegacyRows(userId: string, secretKey: string, _onBeforeWrite?: () => void | Promise<void>): Promise<number>;
 };
 
+/** Secrets of a saved connection kept on this device only (a sign-in token). They follow the master key by themselves. */
+declare const connectionSecrets: Readonly<Pick<typeof ConnectionSecretStore, 'read' | 'write' | 'remove'>>;
 /** Ask for a sync cycle after a local change to a sealed row (debounced by the sync service). */
 declare function requestSync(delayMs: number): void;
 
-export { SealedConnectionStore, requestSync, requireUserId, secretKeyService, waitForRotation };
+export { SealedConnectionStore, connectionSecrets, requestSync, requireUserId, secretKeyService, waitForRotation };
 export type { SealedConnectionRow };

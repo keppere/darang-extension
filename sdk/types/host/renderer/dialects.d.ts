@@ -1,11 +1,11 @@
 import { JSX, ComponentType } from 'react';
 import { FieldInfo } from '@shared/types/query.types';
 import { MenuItem } from './ui.js';
-import { S as SectionDef } from '../../chunks/types-CQln_gRI.js';
+import { S as SectionDef } from '../../chunks/types-BurBEWIN.js';
 import { DbDraft } from './connectionDialog.js';
 import { CompletionDialectStrategy } from './sqlCompletion.js';
 import { DialectKeywordCatalog } from './sqlKeywords.js';
-import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-I7B7himx.js';
+import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-C3pMBBSf.js';
 import { DatabaseMenuContext } from './explorerMenus.js';
 export { g as getConnectionCapabilities } from '../../chunks/registry-ok3KIaw2.js';
 import { DialectId } from '@shared/types/connection.types';
@@ -58,6 +58,8 @@ interface InsertScriptStrategy {
 }
 declare const GENERIC_INSERT_SCRIPT: InsertScriptStrategy;
 
+/** Whether its connections can be asked in SQL, whatever else they take. */
+declare function isQueriedInSql(dialect: DialectId): boolean;
 /** Whether a query tab or widget lets the person pick how its text is interpreted (e.g. a search engine). */
 declare function offersQueryModeChoice(dialect: DialectId): boolean;
 
@@ -164,5 +166,5 @@ interface DialectResultsUi {
     readonly cellJson?: (value: unknown, field: FieldInfo, indent?: string) => string | undefined;
 }
 
-export { GENERIC_INSERT_SCRIPT, getSqlSyntaxCapabilities, offersQueryModeChoice };
+export { GENERIC_INSERT_SCRIPT, getSqlSyntaxCapabilities, isQueriedInSql, offersQueryModeChoice };
 export type { DialectConnectionMeta, DialectConnectionUi, DialectEditorUi, DialectIcon, DialectIconProps, DialectPlanView, DialectResultsUi, DialectUi, ExtensionPlanViewKinds, InsertScriptStrategy, OpenTableTarget, QualifiedSequenceFields, SequenceFields, SequenceStatements, UserEnumContext };

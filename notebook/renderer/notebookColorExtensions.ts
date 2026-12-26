@@ -1,4 +1,4 @@
-import { Extension, Mark, mergeAttributes } from '@tiptap/core';
+import { Extension, Mark, mergeAttributes, type Attributes } from '@tiptap/core';
 import {
   isNoteColorId,
   resolveNoteColorFromCss,
@@ -211,6 +211,35 @@ function updateSelectedBlockAttr(
   };
 }
 
+export const BLOCK_COLOR_ATTRIBUTES: Attributes = {
+  blockTextColor: {
+    default: null,
+    validate: validateOptionalColorAttr,
+    parseHTML: element => {
+      const attr = element.getAttribute('data-note-block-color');
+      if (attr !== null) return isNoteColorId(attr) ? attr : null;
+      return resolveNoteColorFromCss(element.style?.color);
+    },
+    renderHTML: attributes =>
+      isNoteColorId(attributes.blockTextColor)
+        ? { 'data-note-block-color': attributes.blockTextColor }
+        : {}
+  },
+  blockBackground: {
+    default: null,
+    validate: validateOptionalColorAttr,
+    parseHTML: element => {
+      const attr = element.getAttribute('data-note-block-bg');
+      if (attr !== null) return isNoteColorId(attr) ? attr : null;
+      return resolveNoteColorFromCss(element.style?.backgroundColor);
+    },
+    renderHTML: attributes =>
+      isNoteColorId(attributes.blockBackground)
+        ? { 'data-note-block-bg': attributes.blockBackground }
+        : {}
+  }
+};
+
 /**
  * Global block colour attributes (`blockTextColor`, `blockBackground`) attached to
  * all colourable notebook block types (excludes `table` and `horizontalRule`).
@@ -222,34 +251,7 @@ export const NotebookBlockColors = Extension.create({
     return [
       {
         types: [...NOTE_COLOR_BLOCK_TYPES],
-        attributes: {
-          blockTextColor: {
-            default: null,
-            validate: validateOptionalColorAttr,
-            parseHTML: element => {
-              const attr = element.getAttribute('data-note-block-color');
-              if (attr !== null) return isNoteColorId(attr) ? attr : null;
-              return resolveNoteColorFromCss(element.style?.color);
-            },
-            renderHTML: attributes =>
-              isNoteColorId(attributes.blockTextColor)
-                ? { 'data-note-block-color': attributes.blockTextColor }
-                : {}
-          },
-          blockBackground: {
-            default: null,
-            validate: validateOptionalColorAttr,
-            parseHTML: element => {
-              const attr = element.getAttribute('data-note-block-bg');
-              if (attr !== null) return isNoteColorId(attr) ? attr : null;
-              return resolveNoteColorFromCss(element.style?.backgroundColor);
-            },
-            renderHTML: attributes =>
-              isNoteColorId(attributes.blockBackground)
-                ? { 'data-note-block-bg': attributes.blockBackground }
-                : {}
-          }
-        }
+        attributes: BLOCK_COLOR_ATTRIBUTES
       }
     ];
   },

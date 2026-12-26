@@ -1,3 +1,4 @@
+import { isStoredExtensionBlock } from '@ext/notebook/renderer/extensionBlocks';
 import type { AINotebookEdit } from '@ext/notebook/shared/ai';
 import {
   createEmptyProseMirrorDoc,
@@ -111,7 +112,8 @@ function replaceTextInLeafNodes(
   replace: string,
   replaceAll: boolean
 ): { node: ProseMirrorNode; count: number } {
-  if (isPageRefNodeTypeName(node.type)) {
+  // The text of another extension's block is ids, not words.
+  if (isPageRefNodeTypeName(node.type) || isStoredExtensionBlock(node)) {
     return { node, count: 0 };
   }
   if (node.type === 'text' && typeof node.text === 'string') {

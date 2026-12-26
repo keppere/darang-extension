@@ -1,5 +1,5 @@
-import { c as SectionProps, D as DbDraft, S as SectionDef } from '../../chunks/types-CQln_gRI.js';
-export { C as ConnectionKind, a as DialogContext, I as Identity, b as SectionErrors } from '../../chunks/types-CQln_gRI.js';
+import { c as SectionProps, D as DbDraft, S as SectionDef } from '../../chunks/types-BurBEWIN.js';
+export { C as ConnectionKind, a as DialogContext, I as Identity, b as SectionErrors } from '../../chunks/types-BurBEWIN.js';
 import * as React from 'react';
 import { ReactNode, ComponentType } from 'react';
 import { ParsedConnectionInfo } from '@host/shared/dialects/core';

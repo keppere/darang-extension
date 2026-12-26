@@ -49,6 +49,7 @@ it('registers the handlers, tunnel and assistant access, closes clusters when co
       }
     },
     tunnels: {
+      lease: vi.fn(),
       register: provider => {
         tunnels.push(provider);
         return { dispose: () => undefined };

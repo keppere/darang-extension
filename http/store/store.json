@@ -1,0 +1,42 @@
+{
+  "tagline": "Send HTTP requests from collections, with secrets that stay secret",
+  "about": "Work with HTTP APIs next to your databases. Write requests in collections that sync with your workspace, and send them in environments that hold the base URL, variables and secrets. Secrets are sealed on your devices and never written into a collection, so you can share one safely. Read replies of any size, search and filter them, sign in with OAuth 2.0, and reach internal APIs through your SSH hosts and Kubernetes clusters.",
+  "features": [
+    "Collections with folders, parameters, headers, JSON, form, multipart and file bodies, and notes in Markdown",
+    "Environments with a base URL, variables and secrets, and a question before a request changes production",
+    "Basic, bearer, API key and OAuth 2.0 sign-in, set on a request, a folder, a collection or an environment",
+    "Replies of any size: formatted or raw, searched, filtered by path, previewed, copied or saved",
+    "Secrets are masked in what you see, and never follow a redirect to another server unless you allow it",
+    "Requests through a saved SSH host or a Kubernetes cluster, which never go around it",
+    "Proxies, your own certificate authorities, client certificates and cookies per environment",
+    "Import of cURL commands, OpenAPI 3, collection JSON and environment JSON; export as collection JSON and cURL",
+    "History of what you sent on this device, without the secrets, ready to send again"
+  ],
+  "tags": ["http", "api", "rest", "oauth"],
+  "screenshots": [
+    {
+      "file": "request.webp",
+      "caption": "Requests in collections, sent in an environment",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "filter.webp",
+      "caption": "Find what you need in a reply of any size",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "body.webp",
+      "caption": "JSON bodies with variables, and secrets that stay in the environment",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "production.webp",
+      "caption": "Asks before a request changes production",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

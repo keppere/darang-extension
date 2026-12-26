@@ -44,6 +44,7 @@ describe('sshMain', () => {
         }
       },
       tunnels: {
+        lease: vi.fn(),
         register: provider => {
           tunnels.push(provider);
           return { dispose: () => undefined };

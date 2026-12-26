@@ -16,7 +16,7 @@ export interface PreviewRunTrackerOptions {
 
 export class PreviewRunTracker {
   private active: {
-    connectionId: string;
+    cancel: () => Promise<boolean>;
     runId: string;
     timer: ReturnType<typeof setTimeout>;
   } | null = null;
@@ -25,9 +25,14 @@ export class PreviewRunTracker {
 
   /**
    * Registers a run that is about to start. Any run still in flight is cancelled first.
-   * `onTimeout` runs, after the cancel was sent, when the run is still going at the time limit.
+   * `cancel` is for a run that is not a query on a connection. `onTimeout` runs, after the cancel was sent, when the run is still going at the time limit.
    */
-  start(connectionId: string, runId: string, onTimeout: (seconds: number) => void): void {
+  start(
+    connectionId: string,
+    runId: string,
+    onTimeout: (seconds: number) => void,
+    cancel = () => this.options.cancel(connectionId, runId)
+  ): void {
     this.cancelActive();
     const timeoutMs = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const timer = setTimeout(() => {
@@ -35,7 +40,7 @@ export class PreviewRunTracker {
       this.cancelActive();
       onTimeout(Math.round(timeoutMs / 1000));
     }, timeoutMs);
-    this.active = { connectionId, runId, timer };
+    this.active = { cancel, runId, timer };
   }
 
   /** The run ended by itself (a result or an error): nothing is left to cancel. */
@@ -62,7 +67,7 @@ export class PreviewRunTracker {
     clearTimeout(active.timer);
     this.active = null;
     try {
-      void this.options.cancel(active.connectionId, active.runId).catch(() => false);
+      void active.cancel().catch(() => false);
     } catch {
       // A cancel that throws before it returns a promise must not break an unmount.
     }

@@ -14,7 +14,7 @@ import type { LocalTableDef } from './localTables';
  * addition to `@host/*`, a shared module table or a contribution point, the major for a change that breaks a built
  * package. `scripts/extensions/hostApiCheck.mjs` fails CI when the public declarations change without a bump.
  */
-export const HOST_API_VERSION = '2.37.0';
+export const HOST_API_VERSION = '2.39.0';
 
 /** Format of `manifest.json` itself, so a reader can refuse a package written by a newer packer. */
 export const PACKAGE_FORMAT_VERSION = 1;

@@ -72,6 +72,10 @@ registered **first** in `activate` (the AI action handlers and anything else tha
 - The host reads packs through `kindRendererPacks()` (by `core.order`) and `kindRendererPack(id)`; a kind that is not installed
   is simply absent (its saved rows stay in the database). The sections use `@host/renderer/connectionDialog`, `query`
   (`connectionsTunnelledThrough`), `workspaceScope` and `files`; a kind's own prompt in the dialog is `ctx.askInDialog`.
+- A kind whose items reach their server through a saved host or cluster sets `route` on its `KindItem`s, so
+  `connectionsTunnelledThrough` lists them under that host or cluster, offers the choice from `useTunnelHosts`
+  (`@host/renderer/query`: the items of every kind with a `tunnelSource`, installed or not), and borrows the tunnel in main with
+  `ctx.tunnels.lease(route, target)`: once per request, `release(failure)` after it with the error it ended in, if any.
 - The assistant is offered the items as `AIAppContext.remotes` (`kind`, id, name, tag, and `readOnly` for a kind that has the
   switch). An action handler (`open_ssh`) is registered with `ctx.aiActions.register` after the kind; its `run` imports its module
   so `activate` stays loadable in plain Node, and checks that the id is in the selected workspace.
@@ -107,6 +111,10 @@ registered **first** in `activate` (the AI action handlers and anything else tha
   (`ui.ts`, `editor.ts`, `results.ts`, `connection.ts`, `icon.tsx`, `telemetry.ts`), and `worker/index.ts` exports
   `createAdapter` and its `core` (the DB worker registers it). A pack is bound to its package when its main half registers, and main sends
   its verified `worker/index.mjs` with each connect request. `extension-registry/dialects.ts` (`DIALECT_CORES`) is for tests only.
+- **A block in a notebook or a data source of a dashboard widget** comes from another extension through `ctx.notebookBlocks.register(def)`
+  and `ctx.widgetSources.register(def)` (`@host/renderer/notebookBlocks`, `@host/renderer/widgetSources`). A document holds
+  `<extension id>.<def.id>` and the block's own JSON config, so neither id may change. Without the extension the notebook and the
+  dashboard show what is missing and save the entry as it was. The config syncs: ids and choices only, no secret and no result.
 - Contribution-point registries accept registrations at any time and every `register` returns a `Disposable` (the extension's
   `ExtensionScope` disposes them together). A duplicate id throws, so renderer dev HMR of a module that registers needs a page
   reload. Components that render a registry subscribe with `useRegistryList(registry)`; ones that read it through helpers call
@@ -203,7 +211,8 @@ Extensions are first-party and run in-process with no sandbox; the host only kee
   `@shared/types/*` and their own `@ext/<id>/*`. `@renderer/*` and `@electron/*` are forbidden in every half, tests included;
   the imports that predate the rule are recorded in `eslint-suppressions.json` and only go down. What extensions share is
   re-exported there: `@host/renderer/ui` (the primitives), `icons`, `log`, `terminal`, `settings` (with `matchesShortcut`),
-  `sqlEditor` (async: `import()` it), `dialects` (query-mode types), `sqlCompletion` / `sqlKeywords` (column docs, snippets);
+  `sqlEditor` and `textEditor` (JSON, XML, HTML; both async: `import()` them), `dialects` (query-mode types), `sqlCompletion` / `sqlKeywords` (column docs, snippets);
+  `tableImport` (rows into a table of a connected database; the host picks the connections and asks on production);
   `@host/shared/sql` (the SQL helpers, every process); `@host/main/keyPath` and `@host/main/log` (both also in the worker
   table, for utility-process code in a `main/` half); `@host/main/testing/adapters` (a fake adapter for tests). Need something
   else? Re-export it from the matching `@host/*` module, add it to the host module tables, bump `HOST_API_VERSION` and run

@@ -948,6 +948,13 @@ export interface DashboardWidgetOptions {
   logsWrapLines?: boolean;
 }
 
+/** Rows from an extension instead of a query. The config is the extension's own. It is saved, so it holds no secret. */
+export interface DashboardWidgetSource {
+  /** `<extension>.<source>`. */
+  kind: string;
+  config: Readonly<Record<string, unknown>>;
+}
+
 export interface DashboardWidget {
   id: string;
   title: string;
@@ -958,6 +965,8 @@ export interface DashboardWidget {
   targets?: DashboardWidgetTarget[];
   connectionId?: string;
   database?: string;
+  /** Set, it is where the rows come from, and `sql` is not run. An app that does not know it keeps it. */
+  source?: DashboardWidgetSource;
   // Position/sizing on a 12-column grid
   x: number;
   y: number;

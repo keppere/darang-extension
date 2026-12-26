@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { A as AnyKind } from '../../chunks/types-CQln_gRI.js';
+import { A as AnyKind } from '../../chunks/types-BurBEWIN.js';
 import { Identity } from './connectionDialog.js';
 import 'lucide-react';
 import '@shared/types/connection.types';

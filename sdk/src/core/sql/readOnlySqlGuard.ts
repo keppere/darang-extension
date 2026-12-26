@@ -511,7 +511,7 @@ function assessSingleWidgetStatement(statement: string, dialect: DialectId): Rea
     if (hasAssignment) {
       return {
         allowed: false,
-        reason: `Widgets can only run read-only queries. PRAGMA ${pragmaName || 'statement'} with assignment is not allowed.`
+        reason: `Only read-only queries can run here. PRAGMA ${pragmaName || 'statement'} with assignment is not allowed.`
       };
     }
 
@@ -520,7 +520,7 @@ function assessSingleWidgetStatement(statement: string, dialect: DialectId): Rea
       if (hasArgument && !PRAGMAS_WITH_ARGUMENT.has(pragmaName)) {
         return {
           allowed: false,
-          reason: `Widgets can only run read-only queries. PRAGMA ${pragmaName} with a value changes the database.`
+          reason: `Only read-only queries can run here. PRAGMA ${pragmaName} with a value changes the database.`
         };
       }
       return { allowed: true };
@@ -528,7 +528,7 @@ function assessSingleWidgetStatement(statement: string, dialect: DialectId): Rea
 
     return {
       allowed: false,
-      reason: `Widgets can only run read-only queries. PRAGMA ${pragmaName || 'statement'} is not in the read-only allowlist.`
+      reason: `Only read-only queries can run here. PRAGMA ${pragmaName || 'statement'} is not in the read-only allowlist.`
     };
   }
 
@@ -584,8 +584,7 @@ function assessSingleWidgetStatement(statement: string, dialect: DialectId): Rea
     if (i >= tokens.length) {
       return {
         allowed: false,
-        reason:
-          'Widgets can only run read-only queries. Unable to find the statement being explained.'
+        reason: 'Only read-only queries can run here. Unable to find the statement being explained.'
       };
     }
 
@@ -598,7 +597,7 @@ function assessSingleWidgetStatement(statement: string, dialect: DialectId): Rea
     return {
       allowed: false,
       reason:
-        'Widgets can only run read-only queries. SELECT ... INTO creates a table or writes a file.'
+        'Only read-only queries can run here. SELECT ... INTO creates a table or writes a file.'
     };
   }
 
@@ -625,7 +624,7 @@ function assessSingleWidgetStatement(statement: string, dialect: DialectId): Rea
       if (writingTok) {
         return {
           allowed: false,
-          reason: `Widgets can only run read-only queries. This one contains ${writingTok.value.toUpperCase()}.`
+          reason: `Only read-only queries can run here. This one contains ${writingTok.value.toUpperCase()}.`
         };
       }
     }
@@ -635,8 +634,8 @@ function assessSingleWidgetStatement(statement: string, dialect: DialectId): Rea
     return {
       allowed: false,
       reason: stmtLeader
-        ? `Widgets can only run read-only queries. This one contains ${stmtLeader}.`
-        : 'Widgets can only run read-only queries.'
+        ? `Only read-only queries can run here. This one contains ${stmtLeader}.`
+        : 'Only read-only queries can run here.'
     };
   }
 

@@ -1,5 +1,6 @@
-import { ConnectionConfig } from '@shared/types/connection.types';
-export { g as getConnectionCapabilities } from '../../chunks/registry-ok3KIaw2.js';
+import { getConnectionCapabilities as getConnectionCapabilities$1 } from '../renderer/dialects.js';
+import { ConnectionConfig, TunnelRoute } from '@shared/types/connection.types';
+export { TunnelRoute } from '@shared/types/connection.types';
 import '@host/shared/dialects/connection';
 
 /** A tunnel main already listens on (a cluster's port-forward): the DB worker is handed only the socket. */
@@ -45,9 +46,42 @@ interface DbTunnelProvider {
     /** The connection test's step label (e.g. "Tunnel"). */
     label: string;
     appliesTo(config: ConnectionConfig): boolean;
+    /**
+     * With `via: 'worker'` it only looks up what the worker needs: it is asked again before each reuse of a leased tunnel,
+     * which is replaced when the answer changed.
+     */
     open(config: ConnectionConfig): Promise<OpenedDbTunnel>;
     /** Whether a failed connect is this tunnel's doing (its error code, or its message prefix), for the test steps. */
     ownsError(code: string | undefined, message: string): boolean;
 }
 
-export type { DbTunnelProvider, OpenedDbTunnel, SocketTunnelHandle };
+/** The server a leased tunnel leads to, as the far end of the route knows it. */
+interface TunnelTarget {
+    host: string;
+    port: number;
+}
+/** A borrowed tunnel. It says nothing about the host or cluster behind it. */
+interface TunnelLease {
+    /** Connect here instead of to the target: a private Unix socket, or a named pipe on Windows. */
+    readonly socketPath: string;
+    /**
+     * Gives the tunnel back; the first call counts. With the error a request through it ended in, resolves to the error
+     * to show: the tunnel's own words when the tunnel is what failed, else that error. Never rejects.
+     */
+    release(failure?: Error): Promise<Error | undefined>;
+}
+/**
+ * Borrows a tunnel for one request. Ask again for each request: the host checks that the tunnel still leads somewhere
+ * and shares it while it does. Rejects when there is no such route or it cannot be opened: never connect directly then.
+ * A route into a cluster leads to the Service or pod it names, whatever `target` says: the caller checks that the
+ * request belongs there.
+ */
+type LeaseTunnel = (source: TunnelRoute, target: TunnelTarget) => Promise<TunnelLease>;
+
+/** The dialect of the connection a leased tunnel is opened with: no database, so no package registers it. */
+declare const TUNNEL_LEASE_DIALECT = "tunnel-lease";
+/** A dialect's connection capabilities. Published remote-host packages ask them before they open a tunnel, a leased one too. */
+declare const getConnectionCapabilities: typeof getConnectionCapabilities$1;
+
+export { TUNNEL_LEASE_DIALECT, getConnectionCapabilities };
+export type { DbTunnelProvider, LeaseTunnel, OpenedDbTunnel, SocketTunnelHandle, TunnelLease, TunnelTarget };

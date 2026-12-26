@@ -148,6 +148,9 @@ export interface KubeTunnelConfig {
   port: number | string;
 }
 
+/** What a saved item goes through to reach its server: at most one of them. */
+export type TunnelRoute = Pick<ConnectionConfig, 'sshTunnel' | 'kubeTunnel'>;
+
 export interface ConnectionState {
   config: ConnectionConfig;
   status: 'disconnected' | 'connecting' | 'connected' | 'error';

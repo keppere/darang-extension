@@ -1,4 +1,4 @@
-import { K as KindId } from '../../chunks/types-CQln_gRI.js';
+import { K as KindId } from '../../chunks/types-BurBEWIN.js';
 export { hostDialogs } from '@host/renderer/dialogs';
 import 'react';
 import 'lucide-react';

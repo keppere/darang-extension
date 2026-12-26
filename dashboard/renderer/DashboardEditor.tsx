@@ -24,8 +24,10 @@ import { useGridInteractions } from './useGridInteractions';
 import { Button } from '@host/renderer/ui';
 import { DashboardRunner } from './execution/DashboardRunner';
 import { dashboardRunners, runDashboardWidget } from '@ext/dashboard/renderer/dashboardRun';
+import { useSourceWidgets } from './execution/useSourceWidgets';
 import { useWidgetRefresh } from './execution/useWidgetRefresh';
 import {
+  queryWidgets,
   widgetsFollowingDashboardTimeRange,
   widgetsReferencingVariable,
   globalTimeRangeFromKey,
@@ -187,6 +189,8 @@ export function DashboardEditor({ tabId }: Props) {
     await Promise.all(currentWidgets.map(w => executeWidgetQuery(w)));
   }, [tabId, executeWidgetQuery]);
 
+  useSourceWidgets({ widgets: doc?.widgets, isTabActive, run: executeWidgetQuery });
+
   const handleTimeRangeChange = useCallback(
     (key: string) => {
       useDashboardStore.getState().setDashboardTimeRange(tabId, globalTimeRangeFromKey(key));
@@ -201,7 +205,7 @@ export function DashboardEditor({ tabId }: Props) {
     (tz: string) => {
       useDashboardStore.getState().setDashboardTimezone(tabId, tz);
       const currentWidgets = useDashboardStore.getState().dashboards[tabId]?.widgets ?? [];
-      currentWidgets.forEach(w => executeWidgetQuery(w));
+      queryWidgets(currentWidgets).forEach(w => executeWidgetQuery(w));
     },
     [tabId, executeWidgetQuery]
   );
@@ -226,7 +230,7 @@ export function DashboardEditor({ tabId }: Props) {
   const handleResetOverrides = useCallback(() => {
     useDashboardStore.getState().clearWidgetOverrides(tabId);
     const currentWidgets = useDashboardStore.getState().dashboards[tabId]?.widgets ?? [];
-    currentWidgets.forEach(w => executeWidgetQuery(w));
+    queryWidgets(currentWidgets).forEach(w => executeWidgetQuery(w));
   }, [tabId, executeWidgetQuery]);
 
   const handleFullscreen = useCallback((widgetId: string) => {
@@ -235,12 +239,12 @@ export function DashboardEditor({ tabId }: Props) {
     setFullscreenWidgetId(widgetId);
   }, []);
 
-  // ── Auto-run all widgets the first time this dashboard's document loads ──
+  // ── Auto-run every query the first time this dashboard's document loads (`useSourceWidgets` starts the others) ──
   useEffect(() => {
     if (autoRanRef.current || !doc) return;
     autoRanRef.current = true;
-    if (doc.widgets.length > 0) handleRunAllWidgets();
-  }, [doc, handleRunAllWidgets]);
+    queryWidgets(doc.widgets).forEach(w => executeWidgetQuery(w));
+  }, [doc, executeWidgetQuery]);
 
   if (!doc) {
     if (loadError) {
@@ -408,7 +412,16 @@ export function DashboardEditor({ tabId }: Props) {
           dialect={configs.find(c => c.id === configWidget.connectionId)?.dialect || 'mysql'}
           startingSource={startingSource(doc)}
           onSave={config => {
-            useDashboardStore.getState().updateWidgetConfig(tabId, configWidget.id, config);
+            const { updateWidgetConfig, setWidgetRunning } = useDashboardStore.getState();
+            // What still runs is what the widget asked for before, and would replace the rows of the preview.
+            if (runnerRef.current?.cancel(configWidget.id)) {
+              setWidgetRunning(tabId, configWidget.id, false);
+            }
+            updateWidgetConfig(tabId, configWidget.id, config);
+            // A source chosen without a preview has nothing to show yet.
+            if (config.source && !config.output && !config.error) {
+              void executeWidgetQuery({ ...configWidget, ...config });
+            }
           }}
           onClose={() => setConfigWidgetId(null)}
           dashboardVariables={doc?.variables || []}

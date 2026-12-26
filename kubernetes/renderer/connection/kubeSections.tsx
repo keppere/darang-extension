@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { Database, FileText, TriangleAlert } from 'lucide-react';
+import { Cable, FileText, TriangleAlert } from 'lucide-react';
 import { useConnectionsTunnelledThrough } from '@host/renderer/query';
 import { throughCluster } from './throughCluster';
 import { kubeApi } from '../kube.api';
@@ -452,7 +452,7 @@ export function KubeSafetySection({ draft, patch, identity }: Props) {
 
 // ── Used by ─────────────────────────────────────
 
-/** Database connections that reach their server through this cluster (their tunnel names it). */
+/** Connections, of any kind, that reach their server through this cluster (their tunnel names it). */
 export function KubeUsedBySection({ ctx }: Props) {
   const configId = ctx.configId;
   const match = useMemo(() => (configId ? throughCluster(configId) : undefined), [configId]);
@@ -462,14 +462,13 @@ export function KubeUsedBySection({ ctx }: Props) {
     <div className="flex flex-col gap-3">
       <SectionHeading title="Used by" />
       <span className="field__hint -mt-2">
-        Database connections that go through this cluster. Removing the cluster stops them from
-        connecting.
+        Connections that go through this cluster. Removing the cluster stops them from connecting.
       </span>
       {through.length === 0 ? (
         <div className="border-border-subtle text-text-muted rounded-md border border-dashed p-4 text-center text-xs">
           {ctx.isNew
             ? 'A new cluster isn’t used by anything yet.'
-            : 'No database connection goes through this cluster.'}
+            : 'No connection goes through this cluster.'}
         </div>
       ) : (
         <div className="border-border-subtle overflow-hidden rounded-md border">
@@ -478,7 +477,7 @@ export function KubeUsedBySection({ ctx }: Props) {
               key={c.id}
               className="border-border-subtle flex items-center gap-2 border-b px-2.5 py-1.5 text-sm last:border-b-0"
             >
-              <Database size={13} className="text-text-muted" /> {c.name}
+              <Cable size={13} className="text-text-muted" /> {c.name}
               <span className="text-text-muted ml-auto font-mono text-xs">
                 {c.tunnelTarget ?? ''}
               </span>

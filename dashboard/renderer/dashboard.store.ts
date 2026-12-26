@@ -117,6 +117,9 @@ function contentHash(doc: DashboardDocument): string {
 
 const GRID_COLUMNS = 12;
 
+const isRunnable = (widget: DashboardWidget): boolean =>
+  Boolean(widget.source || widget.sql?.trim());
+
 /**
  * Determine whether an undo/redo transition between `currentDoc` and `targetDoc`
  * changes what a widget asks for (data-invalidating) versus presentation/layout only.
@@ -128,9 +131,13 @@ export function isWidgetDataInvalidated(
   currentDoc: DashboardDocument
 ): boolean {
   if (!currentWidget) {
-    // Newly introduced widget on undo/redo: if it has sql, it needs to run.
-    return Boolean(targetWidget.sql?.trim());
+    // Newly introduced widget on undo/redo: if it has something to run, it needs to.
+    return isRunnable(targetWidget);
   }
+
+  if (JSON.stringify(targetWidget.source) !== JSON.stringify(currentWidget.source)) return true;
+  // An extension's source gets the row limit and nothing else of the widget.
+  if (targetWidget.source) return targetWidget.maxRows !== currentWidget.maxRows;
 
   // 1. Query text and mode
   if (targetWidget.sql !== currentWidget.sql) return true;
@@ -284,7 +291,7 @@ function restoreSnapshot(
         lastRunAt: cw.lastRunAt
       };
     }
-    if (invalidated && restored.sql?.trim()) invalidatedWidgetIds.push(restored.id);
+    if (invalidated && isRunnable(restored)) invalidatedWidgetIds.push(restored.id);
     return {
       ...restored,
       output: undefined,

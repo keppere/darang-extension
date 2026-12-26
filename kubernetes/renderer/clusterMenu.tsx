@@ -2,6 +2,8 @@ import type { MenuItem } from '@host/renderer/ui';
 import { editSavedConnection } from '@host/renderer/uiState';
 import { hostDialogs } from '@host/renderer/dialogs';
 import { EditIcon, OpenIcon, TerminalIcon, TrashIcon } from '@host/renderer/icons';
+import { connectionsTunnelledThrough } from '@host/renderer/query';
+import { throughCluster } from './connection/throughCluster';
 import { useKubeStore } from './kube.store';
 import { closeKubeCluster } from './closeKubeCluster';
 import { openKubeCluster } from './openKubeCluster';
@@ -21,11 +23,16 @@ function editKubeCluster(clusterId: string): void {
 async function deleteKubeCluster(clusterId: string): Promise<void> {
   const cluster = useKubeStore.getState().clusters.find(c => c.id === clusterId);
   if (!cluster) return;
+  const dependents = connectionsTunnelledThrough(throughCluster(clusterId)).map(({ name }) => name);
   const ok = await hostDialogs.confirm({
     title: `Delete ${cluster.name}?`,
     message:
       'The saved cluster and its credentials are removed from this device and your other devices. ' +
-      'Nothing in the cluster itself is touched.',
+      'Nothing in the cluster itself is touched.' +
+      (dependents.length > 0
+        ? ` ${dependents.join(', ')} connect${dependents.length === 1 ? 's' : ''} through it` +
+          ' and will need another route.'
+        : ''),
     confirmText: 'Delete',
     isDangerous: true
   });

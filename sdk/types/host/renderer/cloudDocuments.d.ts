@@ -69,6 +69,8 @@ declare function useHostTabs(): readonly HostDocumentTab[];
 declare function useCloudDocuments(): readonly CloudDocument[];
 /** Saved cloud documents scoped to the selected workspace (for extension pickers). */
 declare function useScopedCloudDocuments(): readonly CloudDocument[];
+/** The same, read now. */
+declare function getScopedCloudDocuments(): readonly CloudDocument[];
 declare function getHostCloudDocuments(): readonly CloudDocument[];
 declare function useCloudHasLoaded(): boolean;
 declare function useCloudDocumentById(docId: string): CloudDocument | undefined;
@@ -123,11 +125,15 @@ declare function upsertCloudDocument(doc: CloudDocument, opts?: {
     clearError?: boolean;
 }): void;
 declare function isCloudDocumentBeingDeleted(docId: string): boolean;
+/** Deleted in this window, or about to be. False again when the delete failed or the document is back. */
+declare function isCloudDocumentDeletedHere(docId: string): boolean;
 declare function isHostSwitchingWorkspace(): boolean;
 declare function isHostSyncOrAuthBusy(): boolean;
+/** The same for a component: it renders again when that ends, which no document or tab has to change for. */
+declare function useHostSyncOrAuthBusy(): boolean;
 declare function createCloudDocumentRecord(input: CreateCloudDocumentInput): Promise<CloudDocument>;
 declare function updateCloudDocumentRecord(input: UpdateCloudDocumentInput): Promise<CloudDocument>;
 declare function pushDocumentConflictNotice(event: DocumentConflictEvent): void;
 
-export { closeHostTab, createCloudDocumentInStore, createCloudDocumentRecord, deleteHostCloudDocument, focusHostTab, getActiveHostTabId, getCloudSyncState, getHostCloudDocuments, getHostDocumentTab, getHostTabs, isCloudDocumentBeingDeleted, isHostExtensionTabOpen, isHostSwitchingWorkspace, isHostSyncOrAuthBusy, listHostExtensionTabs, loadCloudDocuments, openHostCloudDocumentTab, openHostExtensionTab, pushDocumentConflictNotice, registerDocumentFlusher, renameHostTab, setHostTabCloudDocumentId, setHostTabFilePath, setHostTabSaved, switchHostTabCloudDocument, updateCloudDocumentRecord, updateHostExtensionTabPayload, updateHostTabConnectionAndDatabase, upsertCloudDocument, useActiveHostTabId, useAuthLoading, useCloudDocumentById, useCloudDocuments, useCloudDocumentsAndFolders, useCloudHasLoaded, useCloudSyncStatus, useHostTab, useHostTabByDocId, useHostTabs, useHostTabsSummary, useScopedCloudDocuments };
+export { closeHostTab, createCloudDocumentInStore, createCloudDocumentRecord, deleteHostCloudDocument, focusHostTab, getActiveHostTabId, getCloudSyncState, getHostCloudDocuments, getHostDocumentTab, getHostTabs, getScopedCloudDocuments, isCloudDocumentBeingDeleted, isCloudDocumentDeletedHere, isHostExtensionTabOpen, isHostSwitchingWorkspace, isHostSyncOrAuthBusy, listHostExtensionTabs, loadCloudDocuments, openHostCloudDocumentTab, openHostExtensionTab, pushDocumentConflictNotice, registerDocumentFlusher, renameHostTab, setHostTabCloudDocumentId, setHostTabFilePath, setHostTabSaved, switchHostTabCloudDocument, updateCloudDocumentRecord, updateHostExtensionTabPayload, updateHostTabConnectionAndDatabase, upsertCloudDocument, useActiveHostTabId, useAuthLoading, useCloudDocumentById, useCloudDocuments, useCloudDocumentsAndFolders, useCloudHasLoaded, useCloudSyncStatus, useHostSyncOrAuthBusy, useHostTab, useHostTabByDocId, useHostTabs, useHostTabsSummary, useScopedCloudDocuments };
 export type { CloudSyncState, CreateCloudDocumentInput, DocumentFlusher, HostDocumentTab, UpdateCloudDocumentInput };

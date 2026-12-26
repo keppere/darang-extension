@@ -52,6 +52,7 @@ export const RENDERER_HOST_MODULES = [
   { id: '@host/renderer/launcherApps', kind: 'sync' },
   { id: '@host/renderer/localFiles', kind: 'sync' },
   { id: '@host/renderer/log', kind: 'sync' },
+  { id: '@host/renderer/notebookBlocks', kind: 'sync' },
   { id: '@host/renderer/objectEditors', kind: 'sync' },
   { id: '@host/renderer/platform', kind: 'sync' },
   { id: '@host/renderer/query', kind: 'sync' },
@@ -62,13 +63,17 @@ export const RENDERER_HOST_MODULES = [
   // Monaco, like SqlEditor below.
   { id: '@host/renderer/sqlEditor', kind: 'async' },
   { id: '@host/renderer/sqlKeywords', kind: 'sync' },
+  { id: '@host/renderer/tableImport', kind: 'sync' },
   { id: '@host/renderer/tabs', kind: 'sync' },
   { id: '@host/renderer/telemetry', kind: 'sync' },
   { id: '@host/renderer/terminal', kind: 'sync' },
+  // Monaco, like sqlEditor above.
+  { id: '@host/renderer/textEditor', kind: 'async' },
   { id: '@host/renderer/themeColors', kind: 'sync' },
   { id: '@host/renderer/time', kind: 'sync' },
   { id: '@host/renderer/ui', kind: 'sync' },
   { id: '@host/renderer/uiState', kind: 'sync' },
+  { id: '@host/renderer/widgetSources', kind: 'sync' },
   { id: '@host/renderer/workspaceScope', kind: 'sync' },
   // Monaco too, like SqlEditor.
   { id: '@host/renderer/yamlBox', kind: 'async' },
@@ -161,6 +166,7 @@ export const MAIN_HOST_MODULES = [
   { id: '@host/main/localDatabase', kind: 'sync' },
   { id: '@host/main/log', kind: 'sync' },
   { id: '@host/main/privateEndpoint', kind: 'sync' },
+  { id: '@host/main/readOnlyQuery', kind: 'sync' },
   { id: '@host/main/sealedConnections', kind: 'sync' },
   { id: '@host/main/terminal', kind: 'sync' },
   { id: '@host/shared/aiPolicy', kind: 'sync' },

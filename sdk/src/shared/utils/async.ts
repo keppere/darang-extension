@@ -22,6 +22,16 @@ export function yieldToEventLoop(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 0));
 }
 
+/** Rejects when the signal aborts, without waiting for work that takes a moment to notice. */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const leave = (): void => reject(signal.reason as Error);
+    if (signal.aborted) leave();
+    signal.addEventListener('abort', leave, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', leave));
+  });
+}
+
 /**
  * Run work whose failure is acceptable (closing a cursor, a best-effort ROLLBACK, a telemetry ping).
  * Never rejects: on failure it logs `${reason} failed: ${message}` at debug level and resolves undefined.

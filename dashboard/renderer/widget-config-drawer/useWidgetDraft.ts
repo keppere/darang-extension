@@ -4,6 +4,7 @@ import type {
   DashboardWidget,
   DashboardWidgetType,
   DashboardWidgetOutput,
+  DashboardWidgetSource,
   DashboardVariable,
   DataTransformation,
   ThresholdStep,
@@ -20,7 +21,9 @@ import {
 } from '@host/renderer/query';
 import { assessWidgetSql } from '@host/shared/sql';
 import { dialectCore } from '@host/shared/dialects/registry';
+import { mapColumns } from './mapColumns';
 import { PreviewRunTracker } from './previewRun';
+import { previewSource } from './previewSource';
 import { offersQueryModeChoice } from '@host/renderer/dialects';
 import {
   resolveTimeRange,
@@ -91,6 +94,7 @@ export function useWidgetDraft({
   const [title, setTitle] = useState(widget.title);
   const [type, setType] = useState<DashboardWidgetType>(widget.type);
   const [sql, setSql] = useState(widget.sql);
+  const [widgetSource, setWidgetSource] = useState(widget.source);
   const [queryMode, setQueryMode] = useState<'sql' | 'esql'>(widget.queryMode || 'sql');
 
   const [source, setSource] = useState({
@@ -178,6 +182,7 @@ export function useWidgetDraft({
     if (prev.title !== widget.title) setTitle(widget.title);
     if (prev.type !== widget.type) setType(widget.type);
     if (prev.sql !== widget.sql) setSql(widget.sql);
+    if (prev.source !== widget.source) setWidgetSource(widget.source);
     if (prev.connectionId !== widget.connectionId || prev.database !== widget.database) {
       setSource({ connectionId: widget.connectionId || '', database: widget.database || '' });
     }
@@ -256,7 +261,8 @@ export function useWidgetDraft({
     return {
       title: title ?? '',
       type: type ?? 'auto',
-      sql: sql ?? '',
+      sql: widgetSource ? '' : (sql ?? ''),
+      source: widgetSource,
       connectionId: connectionId ?? '',
       database: database ?? '',
       xAxisColumn: xAxisColumn ?? '',
@@ -301,6 +307,7 @@ export function useWidgetDraft({
     title,
     type,
     sql,
+    widgetSource,
     effectiveQueryMode,
     connectionId,
     database,
@@ -332,9 +339,9 @@ export function useWidgetDraft({
   const getCurrentConfig = useCallback(
     (): Partial<DashboardWidget> => ({
       ...buildConfig(),
-      sql: editorRef.current?.getValue() ?? sql
+      ...(!widgetSource && { sql: editorRef.current?.getValue() ?? sql })
     }),
-    [buildConfig, sql]
+    [buildConfig, sql, widgetSource]
   );
 
   // Snapshot initial configuration string on component mount
@@ -367,7 +374,43 @@ export function useWidgetDraft({
     return () => previewRun.cancelActive();
   }, [previewRun]);
 
+  const changeWidgetSource = (next: DashboardWidgetSource | undefined) => {
+    // The editor goes away with a query; it reports what was typed last too late for that.
+    if (!widgetSource && editorRef.current) setSql(editorRef.current.getValue());
+    // What an earlier choice showed is not a preview of this one.
+    previewRun.cancelActive();
+    setIsRunning(false);
+    setPreviewOutput(null);
+    setRunError(null);
+    setWidgetSource(next);
+  };
+
   const handleRunQuery = useCallback(async () => {
+    const showPreview = (output: DashboardWidgetOutput) => {
+      setPreviewOutput(output);
+      const mapped = mapColumns(output.fields, {
+        xAxisColumn,
+        yAxisColumns,
+        labelColumn,
+        valueColumn
+      });
+      setXAxisColumn(mapped.xAxisColumn);
+      setYAxisColumns(mapped.yAxisColumns);
+      setLabelColumn(mapped.labelColumn);
+      setValueColumn(mapped.valueColumn);
+    };
+
+    if (widgetSource) {
+      setIsRunning(true);
+      setRunError(null);
+      const result = await previewSource(previewRun, widgetSource, PREVIEW_MAX_ROWS);
+      if (result.status === 'stale') return;
+      setIsRunning(false);
+      if (result.status === 'ok') showPreview(result.output);
+      else setRunError(result.message);
+      return;
+    }
+
     const currentSql = editorRef.current?.getValue() ?? sql;
 
     if (!connectionId) {
@@ -458,38 +501,7 @@ export function useWidgetDraft({
         totalRows: res.totalRows
       };
 
-      setPreviewOutput(output);
-
-      // Auto-detect columns if unselected
-      if (res.fields.length > 0) {
-        const fieldNames = res.fields.map(f => f.name);
-        if (!xAxisColumn || !fieldNames.includes(xAxisColumn)) {
-          setXAxisColumn(fieldNames[0]);
-        }
-        if (!labelColumn || !fieldNames.includes(labelColumn)) {
-          setLabelColumn(fieldNames[0]);
-        }
-
-        const numericFields = res.fields
-          .filter(
-            f =>
-              f.type?.toLowerCase().includes('int') ||
-              f.type?.toLowerCase().includes('float') ||
-              f.type?.toLowerCase().includes('double') ||
-              f.type?.toLowerCase().includes('decimal') ||
-              f.type?.toLowerCase().includes('number') ||
-              f.type?.toLowerCase().includes('numeric')
-          )
-          .map(f => f.name);
-
-        const targetYs = numericFields.length > 0 ? numericFields : fieldNames.slice(1);
-        if (yAxisColumns.length === 0) {
-          setYAxisColumns(targetYs.slice(0, 3));
-        }
-        if (!valueColumn || !fieldNames.includes(valueColumn)) {
-          setValueColumn(targetYs[0] || fieldNames[0]);
-        }
-      }
+      showPreview(output);
     } catch (err: unknown) {
       const msg = errorMessage(err);
       setRunError(msg);
@@ -501,6 +513,7 @@ export function useWidgetDraft({
     editorRef,
     connectionId,
     sql,
+    widgetSource,
     database,
     connectionStatuses,
     xAxisColumn,
@@ -524,6 +537,7 @@ export function useWidgetDraft({
     title,
     type,
     sql,
+    source: widgetSource,
     queryMode: effectiveQueryMode,
     connectionId,
     database,
@@ -577,6 +591,8 @@ export function useWidgetDraft({
     setType,
     sql,
     setSql,
+    widgetSource,
+    setWidgetSource: changeWidgetSource,
     queryMode: effectiveQueryMode ?? 'sql',
     setQueryMode,
     offersQueryModes,

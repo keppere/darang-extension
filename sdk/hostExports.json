@@ -11,7 +11,9 @@
       "getHostCloudDocuments",
       "getHostDocumentTab",
       "getHostTabs",
+      "getScopedCloudDocuments",
       "isCloudDocumentBeingDeleted",
+      "isCloudDocumentDeletedHere",
       "isHostExtensionTabOpen",
       "isHostSwitchingWorkspace",
       "isHostSyncOrAuthBusy",
@@ -37,6 +39,7 @@
       "useCloudDocumentsAndFolders",
       "useCloudHasLoaded",
       "useCloudSyncStatus",
+      "useHostSyncOrAuthBusy",
       "useHostTab",
       "useHostTabByDocId",
       "useHostTabs",
@@ -71,6 +74,7 @@
       "GENERIC_INSERT_SCRIPT",
       "getConnectionCapabilities",
       "getSqlSyntaxCapabilities",
+      "isQueriedInSql",
       "offersQueryModeChoice"
     ],
     "@host/renderer/dialogs": [
@@ -225,6 +229,12 @@
     "@host/renderer/log": [
       "log"
     ],
+    "@host/renderer/notebookBlocks": [
+      "NotebookBlockView",
+      "listNotebookBlocks",
+      "notebookBlockRegistry",
+      "registerNotebookBlock"
+    ],
     "@host/renderer/objectEditors": [
       "ObjectTitle",
       "SQLCodeView",
@@ -260,7 +270,8 @@
       "useConnectionsTunnelledThrough",
       "useHostConnectionStatuses",
       "useHostConnections",
-      "useHostScopedConnectionsKeeping"
+      "useHostScopedConnectionsKeeping",
+      "useTunnelHosts"
     ],
     "@host/renderer/recentConnections": [
       "forgetConnection",
@@ -287,6 +298,13 @@
       "buildFunctionSnippet",
       "fn",
       "formatFunctionSignature"
+    ],
+    "@host/renderer/tableImport": [
+      "importRows",
+      "listImportColumns",
+      "listImportDatabases",
+      "listImportTables",
+      "useImportConnections"
     ],
     "@host/renderer/tabs": [
       "closeTabs",
@@ -375,6 +393,14 @@
       "useThemeMode",
       "writeHostClipboardText"
     ],
+    "@host/renderer/widgetSources": [
+      "MissingWidgetSource",
+      "WidgetSourceEditor",
+      "getWidgetSource",
+      "registerWidgetSource",
+      "useWidgetSources",
+      "widgetSourceRegistry"
+    ],
     "@host/renderer/workspaceScope": [
       "activeWorkspaceProjects",
       "isInSelectedWorkspace",
@@ -418,6 +444,7 @@
       "warnStep"
     ],
     "@host/main/dbTunnels": [
+      "TUNNEL_LEASE_DIALECT",
       "getConnectionCapabilities"
     ],
     "@host/main/define": [
@@ -462,8 +489,12 @@
     "@host/main/privateEndpoint": [
       "privateEndpoint"
     ],
+    "@host/main/readOnlyQuery": [
+      "runReadOnlyQuery"
+    ],
     "@host/main/sealedConnections": [
       "SealedConnectionStore",
+      "connectionSecrets",
       "requestSync",
       "requireUserId",
       "secretKeyService",
