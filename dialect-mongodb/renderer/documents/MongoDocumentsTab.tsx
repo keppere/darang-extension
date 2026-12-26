@@ -145,18 +145,21 @@ function Header({
   const { view, format, info } = state;
   const importRefusal = info.kind === 'known' ? info.info.insertRefusal : undefined;
   return (
-    <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-1.5">
-      <FileJson size={14} className="text-accent shrink-0" aria-hidden="true" />
-      <h2
-        className="text-text-primary m-0 flex min-w-0 font-mono text-sm font-semibold"
-        title={`${database}.${collection}`}
-      >
-        {/* Where there is no room for both, the database is cut before the collection. */}
-        <span className="min-w-0 truncate">{database}</span>
-        <span className="max-w-full shrink-0 truncate">.{collection}</span>
-      </h2>
-      {info.kind === 'known' && <InfoBadges info={info.info} />}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+    <div className="border-border-subtle flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
+      {/* A long name is cut down to this width before the buttons move to a line of their own. */}
+      <div className="flex min-w-0 flex-1 basis-24 items-center gap-2">
+        <FileJson size={14} className="text-accent shrink-0" aria-hidden="true" />
+        <h2
+          className="text-text-primary m-0 flex min-w-0 font-mono text-sm font-semibold"
+          title={`${database}.${collection}`}
+        >
+          {/* Where there is no room for both, the database is cut before the collection. */}
+          <span className="min-w-0 truncate">{database}</span>
+          <span className="max-w-full shrink-0 truncate">.{collection}</span>
+        </h2>
+        {info.kind === 'known' && <InfoBadges info={info.info} />}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" data-testid="mongo-document-add" onClick={onAdd}>
           <Plus size={13} aria-hidden="true" />
           Add Document

@@ -102,7 +102,16 @@ describe('serverErrorText', () => {
     ],
     [
       '"userCommand.indexes[0].fields[0].numDimensions" must be within bounds [1..8192]',
-      '"fields[0].numDimensions" must be within bounds [1..8192]'
+      '"fields[0].numDimensions" must be from 1 to 8192.'
+    ],
+    [
+      '"userCommand.indexes[0].fields[0].numDimensions" must be a integer',
+      '"fields[0].numDimensions" must be a whole number.'
+    ],
+    ['No index with name three exists in namespace shop.orders', 'There is no index "three".'],
+    [
+      'references non-existent analyzers: nope',
+      'The definition names an analyzer that does not exist: nope.'
     ]
   ])('says in plain words: %s', (text, words) => {
     expect(serverErrorText(text)).toBe(words);

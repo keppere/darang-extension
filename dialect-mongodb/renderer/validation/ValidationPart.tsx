@@ -386,6 +386,8 @@ function CheckPanel({
   readonly reading: DraftReading;
 }) {
   if (!isRunning && !outcome) return null;
+  // Without rules there is nothing that documents could meet or break.
+  if (reading.ok && reading.rules.validatorEjson === undefined) return null;
   const isOutdated = !reading.ok || reading.rules.validatorEjson !== checkedEjson;
   return (
     <section

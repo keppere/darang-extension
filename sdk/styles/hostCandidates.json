@@ -133,6 +133,7 @@
   "backdrop-blur-[1px]",
   "backdrop-blur-md",
   "backdrop-blur-xs",
+  "basis-24",
   "basis-full",
   "before:-left-px",
   "before:absolute",

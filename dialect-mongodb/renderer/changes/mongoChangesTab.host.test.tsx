@@ -135,6 +135,14 @@ describe('the Changes tab', () => {
     expect(screen.getAllByTestId('mongo-change')).toHaveLength(1);
   });
 
+  it('does not promise changes from now on while it is paused', async () => {
+    await openTab();
+    expect(screen.getByTestId('mongo-changes-empty').textContent).toContain('from now on');
+    click('mongo-changes-pause');
+    expect(screen.getByTestId('mongo-changes-empty').textContent).toContain('once you resume');
+    expect(screen.getByTestId('mongo-changes-empty').textContent).not.toContain('from now on');
+  });
+
   it('ends the stream when it closes, and one that was put away goes on', async () => {
     const view = await openTab();
     await send(change('a'));

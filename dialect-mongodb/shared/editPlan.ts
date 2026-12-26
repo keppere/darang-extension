@@ -125,6 +125,7 @@ export function planFieldEdits(
     checkAddressable(loaded);
     const { edited, touched, renames } = applyEdits(loaded, edits);
     const paths = outermost(touched.map(path => beforeArray(loaded, path)));
+    paths.forEach(path => path.forEach(checkName));
     const changes = paths
       .map(path => ({ path, before: valueAt(loaded, path), after: valueAt(edited, path) }))
       .filter(change => !sameMongoValue(change.before, change.after));
@@ -496,13 +497,20 @@ function checkName(name: string | number): void {
   if (problem) refuse(`A field with ${problem} can only be written with "Edit Document as Text…".`);
 }
 
-/** Paths must mean one field each in the whole document, or it is edited as JSON only. */
+/**
+ * Paths must mean one field each in the whole document, or it is edited as text only. A name that starts with "$", such
+ * as those of a DBRef, is in the way only of a path through it.
+ */
 function checkAddressable(value: MongoValue): void {
   if (value.kind === 'array') value.items.forEach(checkAddressable);
   if (value.kind !== 'object') return;
   const names = new Set<string>();
   for (const [name, child] of value.entries) {
-    const problem = names.has(name) ? 'the same name as another' : nameProblem(name);
+    const problem = names.has(name)
+      ? 'the same name as another'
+      : name.startsWith('$') && !name.includes('.')
+        ? undefined
+        : nameProblem(name);
     if (problem) {
       refuse(
         `The document has a field with ${problem} ("${name}"). Use "Edit Document as Text…" instead.`

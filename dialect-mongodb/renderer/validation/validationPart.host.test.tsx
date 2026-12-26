@@ -215,6 +215,15 @@ describe('checking', () => {
     expect(screen.getByTestId('mongo-validation-outdated')).toBeTruthy();
   });
 
+  it('says nothing of documents that meet the rules once there are none', async () => {
+    await openPart();
+    type('{ status: 1 }');
+    click('mongo-validation-check');
+    await screen.findByTestId('mongo-validation-summary');
+    type('');
+    expect(screen.queryByTestId('mongo-validation-result')).toBeNull();
+  });
+
   it('can be stopped, and stops when the tab goes', async () => {
     server.check = () => new Promise(() => undefined);
     const view = await openPart();

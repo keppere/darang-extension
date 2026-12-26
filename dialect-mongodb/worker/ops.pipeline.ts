@@ -85,7 +85,7 @@ async function previewPipeline(
           ...(note !== undefined && { note })
         };
       } catch (err) {
-        if (err instanceof MongoServerError) refusal = previewFailure(err);
+        if (err instanceof MongoServerError) refusal = previewFailure(err, asked);
         throw err;
       }
     },
@@ -101,10 +101,14 @@ async function previewPipeline(
 
 const MAX_TIME_EXPIRED = 50;
 
-function previewFailure(err: MongoServerError): string {
-  return err.code === MAX_TIME_EXPIRED
-    ? `The preview was stopped after ${PREVIEW_MAX_TIME_MS / 1000} seconds. A $match or $limit in front makes it faster.`
-    : mongoErrorText(err);
+function previewFailure(err: MongoServerError, { items }: MongoArray): string {
+  if (err.code !== MAX_TIME_EXPIRED) return mongoErrorText(err);
+  const first = items[0]?.kind === 'object' ? items[0].entries[0]?.[0] : undefined;
+  const hint =
+    first === '$match'
+      ? 'An index on the fields of the first $match can make it faster.'
+      : 'A $match or $limit in front makes it faster.';
+  return `The preview was stopped after ${PREVIEW_MAX_TIME_MS / 1000} seconds. ${hint}`;
 }
 
 /** Whether the limit before a stage left nothing out, so that there is nothing to warn of. */

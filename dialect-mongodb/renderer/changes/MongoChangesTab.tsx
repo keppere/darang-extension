@@ -86,8 +86,12 @@ export function MongoChangesTab({ tabId, isActive, payload }: TabViewProps<'mong
           />
         ) : (
           <CentredMessage testId="mongo-changes-empty" title="No changes yet">
-            <p className="m-0">What changes in {name} from now on appears here.</p>
-            {state.isSharded && (
+            <p className="m-0">
+              {status.kind === 'paused'
+                ? `Paused. What changes in ${name} meanwhile appears once you resume.`
+                : `What changes in ${name} from now on appears here.`}
+            </p>
+            {state.isSharded && status.kind !== 'paused' && (
               <p className="m-0">
                 On a sharded cluster where little is written, it can take about ten seconds.
               </p>
