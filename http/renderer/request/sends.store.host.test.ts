@@ -274,6 +274,18 @@ describe('production', () => {
     expect(httpApi.send).toHaveBeenCalledOnce();
   });
 
+  it('forgets what was wrong once that is mended, also when the answer is no', async () => {
+    const problems = [{ kind: 'unknown-variable', name: 'id', place: 'url' }];
+    httpApi.preview.mockResolvedValueOnce({ ok: false, problems });
+    await startSend(ref, change);
+    expect(now().ended?.result.kind).toBe('problems');
+    httpApi.preview.mockResolvedValueOnce({ ok: true });
+    confirm.mockResolvedValueOnce(false);
+    await startSend(ref, change);
+    expect(httpApi.send).not.toHaveBeenCalled();
+    expect(now().ended).toBeUndefined();
+  });
+
   it('knows production also before the window has listed the environments', async () => {
     const [environment] = useEnvironmentsStore.getState().environments;
     const { load } = useEnvironmentsStore.getState();

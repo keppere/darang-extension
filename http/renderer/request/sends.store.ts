@@ -133,6 +133,7 @@ export async function startSend(
         endUnsent(ref, { kind: 'problems', problems });
         return;
       }
+      forgetProblems(key);
     }
     if (!(await confirmSend(request))) return;
     if (!isWanted() || !(await ensureScriptsAllowed([request], 'send')) || !isWanted()) return;
@@ -194,6 +195,11 @@ export async function answerSend(
 /** Says why a request was not sent, where its reply would be. */
 export function refuseSend(ref: RequestRef, message: string): void {
   endUnsent(ref, { kind: 'failed', message, hops: [], isUnsent: true });
+}
+
+/** What had to be fixed is, whatever becomes of this send. */
+function forgetProblems(key: string): void {
+  if (getSend(key).ended?.result.kind === 'problems') setSend(key, IDLE);
 }
 
 function endUnsent(ref: RequestRef, result: SendResult): void {
