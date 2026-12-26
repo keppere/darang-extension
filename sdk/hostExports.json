@@ -368,16 +368,19 @@
       "Label",
       "LogoLoader",
       "MultiSelectCombobox",
+      "PickButton",
       "RunButton",
       "SearchBox",
       "SegmentedControl",
       "Select",
+      "SuggestInput",
       "Tab",
       "Tabs",
       "Toggle",
       "Toolbar",
       "Tooltip",
-      "VirtualTree"
+      "VirtualTree",
+      "suggestionsFor"
     ],
     "@host/renderer/uiState": [
       "addHostWorkspaceTool",

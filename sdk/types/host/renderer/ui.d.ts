@@ -395,6 +395,58 @@ interface SegmentedControlProps<T extends string> {
  */
 declare function SegmentedControl<T extends string>({ value, onChange, options, label, ariaLabel, hint, size, disabled, className }: SegmentedControlProps<T>): React__default.JSX.Element;
 
+interface SuggestInputProps extends Omit<React__default.ComponentProps<typeof Input>, 'value' | 'onChange' | 'multiline' | 'rows'> {
+    value: string;
+    /** Takes what is typed and what is chosen. */
+    onValueChange: (value: string) => void;
+    /** Offered beneath the box, and nothing more: any other text can be typed. */
+    suggestions: readonly string[];
+}
+/** All of them before anything is typed, then those that hold the text: the ones that begin with it first. */
+declare function suggestionsFor(suggestions: readonly string[], text: string, isTyped: boolean): readonly string[];
+/**
+ * A text box with a list of usual texts, which opens with the focus. Enter and Tab take the row the arrows highlighted. A caller whose
+ * `onFocus` prevents the default gives the box the focus without the list.
+ */
+declare function SuggestInput({ value, onValueChange, suggestions, ref, onFocus, onBlur, onClick, onKeyDown, ...props }: SuggestInputProps): React__default.JSX.Element;
+
+/** One row of a list that `SuggestInput` or `PickButton` opens. */
+interface ListOption {
+    value: string;
+    label: string;
+    /** Muted, after the label. */
+    detail?: string;
+}
+interface ListSection {
+    heading?: string;
+    options: readonly ListOption[];
+}
+
+/** What a `PickButton` offers, read when its list opens. */
+interface PickList {
+    sections: readonly ListSection[];
+    /** Said above the rows. */
+    note?: string;
+    /** Last in the list, whatever is searched for. */
+    action?: {
+        label: string;
+        onClick: () => void;
+    };
+}
+interface PickButtonProps {
+    /** The name of the button and of its list. */
+    label: string;
+    /** What the button shows. */
+    children: React__default.ReactNode;
+    list: () => PickList;
+    onPick: (value: string) => void;
+    /** Gets the focus once something was chosen. The button gets it back otherwise. */
+    focusAfterPick?: React__default.RefObject<HTMLElement | null>;
+    className?: string;
+}
+/** A button that opens a list of names under headings, searched once it is long. */
+declare function PickButton({ label, children, list, onPick, focusAfterPick, className }: PickButtonProps): React__default.JSX.Element;
+
 interface ResultDrawerProps {
     isOpen: boolean;
     onClose: () => void;
@@ -537,5 +589,5 @@ interface TabDrawerFooterProps {
     className?: string;
 }
 
-export { Badge, Button, Checkbox, ColorPicker, Combobox, DevPlayground, Dialog, ErrorBoundary, Input, InsightsChart, Label, LogoLoader, MultiSelectCombobox, ResultDrawer, RunButton, SearchBox, SegmentedControl, Select, StatusFacts, StatusVersionBadge, Tab, TabDrawer, Tabs, Toggle, Toolbar, Tooltip, TreeHeader, VirtualTree };
-export type { ColorSwatch, ComboboxOption, SegmentOption, StatusTone };
+export { Badge, Button, Checkbox, ColorPicker, Combobox, DevPlayground, Dialog, ErrorBoundary, Input, InsightsChart, Label, LogoLoader, MultiSelectCombobox, PickButton, ResultDrawer, RunButton, SearchBox, SegmentedControl, Select, StatusFacts, StatusVersionBadge, SuggestInput, Tab, TabDrawer, Tabs, Toggle, Toolbar, Tooltip, TreeHeader, VirtualTree, suggestionsFor };
+export type { ColorSwatch, ComboboxOption, ListSection, PickList, SegmentOption, StatusTone };
