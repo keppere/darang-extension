@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import type { HttpAuth, HttpCollection, HttpField } from '@ext/http/shared/collection.types';
+import type {
+  HttpAuth,
+  HttpCollection,
+  HttpField,
+  HttpRequestItem
+} from '@ext/http/shared/collection.types';
 import {
   ancestorIds,
   capturedNames,
@@ -208,6 +213,18 @@ export const shownHeaders = (headers: readonly HttpField[], held: HeldCredential
 /** The request's own values as they were typed. */
 export const shownValues = (values: readonly HttpField[], held: HeldCredentials): HttpField[] =>
   values.map(value => ({ ...value, value: heldValue(held, value) ?? value.value }));
+
+/** The headers and own values of a request whose credential was typed and is held back. */
+export const heldFieldIds = (
+  { request: { headers }, environment }: HttpRequestItem,
+  held: HeldCredentials
+): ReadonlySet<string> =>
+  new Set(
+    [
+      ...headers.filter(header => heldHeader(held, header) !== undefined),
+      ...(environment?.values ?? []).filter(value => heldValue(held, value) !== undefined)
+    ].map(({ id }) => id)
+  );
 
 interface FieldList {
   /** As they are saved now. */

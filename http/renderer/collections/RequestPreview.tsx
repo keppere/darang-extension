@@ -11,6 +11,7 @@ import { shownUrl } from '@ext/http/shared/urlParams';
 import { useEnvironmentsStore } from '../environments.store';
 import { useCaptured } from '../request/checks/useCaptured';
 import { isProduction } from '../request/confirmChange';
+import { heldFieldIds, useHeldCredentials } from '../request/heldCredentials.store';
 import { problemsIn } from '../request/problemPlaces';
 import { usePreview } from '../request/usePreview';
 import { inheritedSignIn } from '../signIn/inheritedSignIn';
@@ -44,7 +45,8 @@ export function RequestPreview({ collectionId, collection, item }: RequestPrevie
   const isMissing = useIsMissing(environmentId);
   const captured = useCaptured(environmentId);
   const preview = usePreview({ collectionId, requestId: item.id }, collection, chosen, captured);
-  const parts = useMemo(() => requestDetail(item), [item]);
+  const held = useHeldCredentials({ collectionId, itemId: item.id });
+  const parts = useMemo(() => requestDetail(item, heldFieldIds(item, held)), [item, held]);
   // Main masks what comes from a secret; this masks what was typed.
   const typed = useMemo(() => historyTemplate({ ...request, body: undefined }), [request]);
   const filledUrl = preview?.ok

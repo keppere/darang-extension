@@ -1,6 +1,6 @@
 import type { DetailPart, DetailRow } from '@ext/http/shared/requestDetail';
 
-function Row({ name, value, isOff }: DetailRow) {
+function Row({ name, value, isOff, isHeld }: DetailRow) {
   return (
     <div
       className={`flex gap-3 font-mono ${isOff ? 'opacity-50' : ''}`}
@@ -16,7 +16,12 @@ function Row({ name, value, isOff }: DetailRow) {
       >
         {name || '(no name)'}
       </dt>
-      {value !== undefined && (
+      {isHeld && (
+        <dd className="text-text-muted min-w-0 flex-1 font-sans">
+          A value was typed here. It is not saved in the collection.
+        </dd>
+      )}
+      {value !== undefined && !isHeld && (
         <dd className="text-text-primary min-w-0 flex-1 break-all whitespace-pre-wrap">{value}</dd>
       )}
     </div>

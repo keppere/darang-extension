@@ -14,6 +14,8 @@ export interface DetailRow {
   name: string;
   value?: string;
   isOff: boolean;
+  /** A credential was typed here that is not saved. The value itself is never in a row. */
+  isHeld?: true;
 }
 
 /** One part of a request, to read. */
@@ -90,19 +92,27 @@ function bodyPart(body: HttpBody): DetailPart {
   }
 }
 
-/** What a request holds, part by part, without the credentials typed into it. A part with nothing in it is left out. */
-export function requestDetail(item: HttpRequestItem): DetailPart[] {
+/**
+ * What a request holds, part by part, without the credentials typed into it. A part with nothing in it is left out.
+ * `heldIds` are its headers and values with a credential that is not in the collection.
+ */
+export function requestDetail(
+  item: HttpRequestItem,
+  heldIds: ReadonlySet<string> = new Set()
+): DetailPart[] {
+  const credentialRows = (fields: readonly HttpField[]): DetailRow[] =>
+    fieldRows(fields).map(row => (heldIds.has(row.id) ? { ...row, isHeld: true } : row));
   const { request, checks = [], captures = [], scripts = {}, examples = [], environment } = item;
   const { template } = historyTemplate({ ...request, body: undefined });
   const isSocket = request.socket !== undefined;
   const parts: DetailPart[] = [
-    { label: 'Values', rows: fieldRows(historyValues(environment?.values ?? [])) },
+    { label: 'Values', rows: credentialRows(historyValues(environment?.values ?? [])) },
     {
       label: 'Messages',
       rows: (request.socket?.messages ?? []).map(({ id, name }) => ({ id, name, isOff: false }))
     },
     { label: 'Params', rows: fieldRows(template.params) },
-    { label: 'Headers', rows: fieldRows(template.headers) },
+    { label: 'Headers', rows: credentialRows(template.headers) },
     ...(request.body && !isSocket ? [bodyPart(request.body)] : []),
     {
       label: 'Checks',

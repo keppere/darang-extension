@@ -59,6 +59,7 @@ import { emptyCollection } from '@ext/http/shared/collectionDocument';
 import { addFolder, addRequest, editRequest, findRequest } from '@ext/http/shared/collectionEdits';
 import { RequestTab } from '../request/RequestTab';
 import { useEnvironmentsStore } from '../environments.store';
+import { changeHeaders, changeValues, dropHeldCredentials } from '../request/heldCredentials.store';
 import { RequestsTab } from './RequestsTab';
 import { REQUEST_TAB } from './collectionTabs';
 import {
@@ -115,6 +116,7 @@ const press = (key: string, options = {}) =>
 beforeEach(() => {
   localStorage.clear();
   dropCollectionView(ID);
+  dropHeldCredentials(ID);
   confirm.mockReset();
   prompt.mockReset();
   useEnvironmentsStore.setState({ environments: [] });
@@ -180,6 +182,32 @@ describe('the Requests tab', () => {
     // Each row of the tree says which environment its item names itself.
     expect(within(row('Health')).getByTitle('Environment: Staging').textContent).toBe('Staging');
     expect(within(row('Users')).getByTitle('Environment: Live').textContent).toBe('PROD');
+  });
+
+  it('says that a typed credential is held back, and never what it is', () => {
+    show(
+      editRequest(sample(), 'r2', request => ({
+        ...request,
+        headers: [
+          { id: 'h', name: 'Authorization', value: '' },
+          { id: 'e', name: 'X-Empty', value: '' }
+        ]
+      }))
+    );
+    changeHeaders(ID, 'r2', [
+      { id: 'h', name: 'Authorization', value: 'Bearer typed1' },
+      { id: 'e', name: 'X-Empty', value: '' }
+    ]);
+    changeValues(ID, 'r2', [{ id: 'v', name: 'apiToken', value: 'typed2' }]);
+    renderTab();
+    fireEvent.click(row('Health'));
+    const details = screen.getByTestId('http-request-details');
+    const part = (name: string) => within(details).getByRole('region', { name }).textContent;
+    const note = 'A value was typed here. It is not saved in the collection.';
+    expect(part('Headers')).toBe(`HeadersAuthorization${note}X-Empty`);
+    expect(part('Values')).toBe(`ValuesapiToken${note}`);
+    expect(details.textContent).not.toContain('typed1');
+    expect(details.textContent).not.toContain('typed2');
   });
 
   it('shows the collection first, and the settings of what is clicked beside the tree', () => {
