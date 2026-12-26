@@ -6,11 +6,17 @@ const { httpApi } = vi.hoisted(() => ({ httpApi: { addSecrets: vi.fn() } }));
 vi.mock('../http.api', () => ({ httpApi }));
 
 import { serializeCollection } from '@ext/http/shared/collectionDocument';
-import { getOpenCollection, showCollection } from '../collections/collections.store';
+import { duplicateItem } from '@ext/http/shared/collectionEdits';
+import {
+  editCollection,
+  getOpenCollection,
+  showCollection
+} from '../collections/collections.store';
 import {
   changeCredential,
   changeHeaders,
   changeSignIn,
+  copyHeldCredentials,
   dropHeldCredentials,
   forgottenCredential,
   hasHeldCredentials,
@@ -193,6 +199,26 @@ it('gives way to what another device saved in its place', () => {
   expect(hasHeldCredentials('c1', 'r1')).toBe(false);
 });
 
+it('goes with a copy of a request, and so does what was forgotten', async () => {
+  changeCredential(place, bearer(''), 'typed-here');
+  changeHeaders('c1', 'r1', [{ id: 'h1', name: 'X-Api-Key', value: 'typed-too' }]);
+  const { collection: copied, copyIds } = duplicateItem(collection(), 'r1', () => 'r2');
+  editCollection('c1', () => copied);
+  copyHeldCredentials('c1', copyIds);
+  expect(hasHeldCredentials('c1', 'r2')).toBe(true);
+  await saveHeldCredentials('c1', 'r2', 'e1');
+  expect(httpApi.addSecrets).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      secrets: [
+        expect.objectContaining({ value: 'typed-here' }),
+        expect.objectContaining({ value: 'typed-too' })
+      ]
+    })
+  );
+  // The original still has its own.
+  expect(hasHeldCredentials('c1', 'r1')).toBe(true);
+});
+
 it('forgets only the items it is told to', () => {
   changeCredential(place, bearer(''), 'one');
   dropHeldCredentials('c1', new Set(['other']));
@@ -249,6 +275,8 @@ describe('after a restart', () => {
     open([], { kind: 'inherit' });
     const next = await restart();
     expect(next.forgottenCredential('c1', 'r1')).toContain('takes its sign-in from');
+    next.copyHeldCredentials('c1', new Map([['f1', 'f2']]));
+    expect(JSON.stringify({ ...localStorage })).toContain('c1/f2');
   });
 
   it('lets go of the mark with another kind of sign-in, and with the row of a header', async () => {
@@ -272,6 +300,19 @@ describe('after a restart', () => {
     const stored = JSON.stringify({ ...localStorage });
     expect(stored).toContain('c1/r1');
     expect(stored).toContain('c1/f1');
+  });
+
+  it('misses nothing that was entered again in another window', async () => {
+    open([], bearer(''));
+    changeCredential(place, bearer(''), 'lost-6');
+    const next = await restart();
+    expect(next.forgottenCredential('c1', 'r1')).toBeDefined();
+    const [key] = Object.keys(localStorage);
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+    expect(next.forgottenCredential('c1', 'r1')).toBeUndefined();
+    next.changeHeaders('c1', 'r1', [{ id: 'h1', name: 'X-Api-Key', value: 'typed-here' }]);
+    expect(localStorage.getItem(key)).toBe('{"c1/r1":["header:h1"]}');
   });
 
   it('says nothing of a password that was left empty, or that is a secret now', async () => {

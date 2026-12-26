@@ -4,12 +4,13 @@ import { credentialOf, ownSignIn, SIGN_IN_CREDENTIALS } from '@ext/http/shared/c
 import { signInAbove, type SignInSource } from '@ext/http/shared/signIn';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { useEnvironmentsStore } from '../environments.store';
-import { CredentialNote } from '../request/CredentialNote';
+import { CredentialNote, ForgottenNote } from '../request/CredentialNote';
 import {
   changeCredential,
   changeSignIn,
   heldSignIn,
   saveCredential,
+  useForgottenFields,
   useHeldCredentials,
   type CredentialPlace
 } from '../request/heldCredentials.store';
@@ -59,6 +60,7 @@ function inherited(
 /** How a request, a folder or a collection signs in. */
 export function SignInSection({ place, collection, environmentId, problem }: SignInSectionProps) {
   const held = useHeldCredentials(place);
+  const forgotten = useForgottenFields(place);
   const environment = useEnvironmentsStore(s => s.environments.find(e => e.id === environmentId));
   const { itemId } = place;
   const auth: HttpAuth = ownSignIn(collection, itemId) ?? { kind: 'inherit' };
@@ -90,6 +92,8 @@ export function SignInSection({ place, collection, environmentId, problem }: Sig
         onChange={next => changeSignIn(place, next)}
         onCredentialChange={(field, text) => changeCredential(place, auth, text, field)}
         credentialNote={field => {
+          const isEmpty = typed[field] === undefined && credentialOf(auth, field) === '';
+          if (isEmpty && forgotten.includes(field)) return <ForgottenNote />;
           const isInCollection =
             typed[field] === undefined && hasLiteralText(credentialOf(auth, field) ?? '');
           return (

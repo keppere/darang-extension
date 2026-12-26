@@ -36,10 +36,10 @@ describe('finding secrets in text we did not build', () => {
       );
 
     it.each(['pw"Quote', 'back\\slash', 'a\nb\tc', 'wörd"é', 'a/b"c', '\\"\\\\""', '🔑"x'])(
-      'finds %j however deep it is, up to three strings',
+      'finds %j however deep it is, up to four strings',
       value => {
         let text = JSON.stringify({ k: value });
-        for (let depth = 1; depth <= 3; depth += 1) {
+        for (let depth = 1; depth <= 4; depth += 1) {
           for (const form of [text, ascii(text), text.replaceAll('/', '\\/')]) {
             expect(mask(form, value)).toMatch(/^[{"\\]*k["\\]*:["\\]*••••["\\]*\}["\\]*$/);
           }
@@ -60,6 +60,38 @@ describe('finding secrets in text we did not build', () => {
         expect(mask(encodeURIComponent(body), value)).toBe('%7B%22k%22%3A%22••••%22%7D');
       }
     });
+  });
+
+  describe('in a page', () => {
+    const value = `p<w>"&'é/\\7`;
+    const page = (text: string): string =>
+      text.replace(
+        /[&<>"']/g,
+        c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? '&#39;'
+      );
+
+    it.each([
+      ['with names', page(value)],
+      ['escaped twice', page(page(value))],
+      ['with numbers', [...value].map(c => `&#${c.codePointAt(0)};`).join('')],
+      ['in hex', [...value].map(c => `&#x${c.codePointAt(0)?.toString(16)};`).join('')],
+      ['of a JSON body', page(JSON.stringify(value).slice(1, -1))]
+    ])('finds it %s', (_how, text) => {
+      const plain = text.replace(/&#(?:112|119|55|x70|x77|x37);/g, digit =>
+        String.fromCodePoint(Number(digit.slice(2, -1).replace('x', '0x')))
+      );
+      expect(mask(`<p>${plain}</p>`, value)).toBe('<p>••••</p>');
+    });
+  });
+
+  it.each([0, 1, 2, 3, 4, 5, 7, 8, 12, 15])('finds a slash after %i backslashes', count => {
+    // Some of the writers of JSON within JSON escape a slash, and the others double what those wrote.
+    expect(mask(`"a${'\\'.repeat(count)}/b"`, 'a/b')).toBe('"••••"');
+  });
+
+  it.each([1, 2, 4, 8])('finds plain letters written as codes after %i backslashes', count => {
+    const text = [...'abc'].map(c => `${'\\'.repeat(count)}u00${c.charCodeAt(0).toString(16)}`);
+    expect(mask(`"${text.join('')}"`, 'abc')).toBe('"••••"');
   });
 
   it('finds Base64 with a slash that JSON escapes', () => {
@@ -123,6 +155,20 @@ describe('finding secrets in text we did not build', () => {
       }
     });
 
+    it.each(['&amp;', '&#38;', '&&'])('is found where %s is at the end of an expression', end => {
+      const page = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+      for (let length = 238; length < 252; length += 1) {
+        const value = `<${'k'.repeat(length)}${end}${'m'.repeat(300)}`;
+        expect(mask(page(value), value)).toBe('••••');
+        expect(mask(page(page(value)), value)).toBe('••••');
+      }
+    });
+
+    it('is found when it is a percent sign that is encoded very often', () => {
+      const value = `%${'25'.repeat(3000)}`;
+      expect(mask(value, value)).toBe('••••');
+    });
+
     it('is not found when only its beginning is there, and is found right after that', () => {
       const value = `${'ab'.repeat(300)}c`;
       const beginning = 'ab'.repeat(299);
@@ -140,6 +186,8 @@ describe('finding secrets in text we did not build', () => {
       mask(`${backslashes}u0001`.repeat(2000), `${'\x01'.repeat(40)}x`);
       mask(`${backslashes}/`.repeat(2000), `${'/'.repeat(40)}x`);
     }
+    mask('&amp;'.repeat(4000), `${'&'.repeat(40)}x`);
+    mask(`&${'amp;'.repeat(4000)}`, `${'&'.repeat(40)}x`);
     expect(performance.now() - started).toBeLessThan(3000);
   });
 });

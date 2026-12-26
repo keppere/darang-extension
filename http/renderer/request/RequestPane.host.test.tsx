@@ -201,6 +201,7 @@ describe('a typed credential', () => {
     type('Token', 'sk-live-1');
     fireEvent.click(screen.getByTestId('http-request-send'));
     await waitFor(() => expect(screen.getByText(/Choose an environment first/)).toBeTruthy());
+    expect(screen.getByText('Nothing was sent')).toBeTruthy();
     expect(httpApi.send).not.toHaveBeenCalled();
   });
 

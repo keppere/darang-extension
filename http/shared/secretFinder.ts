@@ -15,6 +15,9 @@ const MIN_BASE64_LENGTH = 4;
 
 /** V8 runs out of stack on one expression for a few thousand characters, and its error quotes the expression. */
 const CHARACTERS_PER_EXPRESSION = 250;
+const MAX_CHARACTERS_PER_EXPRESSION = 1000;
+/** More than any way to write an `&` in HTML has after it. */
+const CHARACTERS_AFTER_AMPERSAND = 12;
 
 /** One form of a secret: an expression for each character of it. */
 interface SecretForm {
@@ -48,9 +51,10 @@ function percentForm(value: string): string[] {
 }
 
 /** JSON in a string of other JSON, as a server repeats a body it got. Each string escapes the one within it again. */
-const JSON_DEPTHS = [1, 2, 3];
+const JSON_DEPTHS = [1, 2, 3, 4];
+const MAX_JSON_DEPTH = 4;
 
-/** Characters that no writer of JSON escapes: a value of these looks the same at any depth. */
+/** Characters that no writer of JSON has to escape. One that escapes them all is found by the greatest depth. */
 const NEVER_ESCAPED = /^[\w .~-]*$/;
 
 const escapedInJson = (text: string): string => JSON.stringify(text).slice(1, -1);
@@ -71,9 +75,8 @@ function jsonForm(value: string, depth: number): string[] {
     if (character === '\\') return `(?:${backslashes(doubled)}|${code})`;
     if (character === '"') return `(?:${backslashes(doubled - 1)}"|${code})`;
     if (character === '/') {
-      // Escaped by some of the writers. Another number of backslashes is not all its own.
-      const counts = JSON_DEPTHS.slice(0, depth).map(each => `${backslashes(2 ** each - 1)}\\/`);
-      return `(?:${counts.join('|')}|\\/|${code})`;
+      // Some writers escape it. Which of them did decides the number.
+      return `(?:${backslashes(0, doubled - 1)}\\/|${code})`;
     }
     const escaped = escapedInJson(character);
     // Two ways to match the same text would double the work with each character.
@@ -84,10 +87,29 @@ function jsonForm(value: string, depth: number): string[] {
   });
 }
 
+const HTML_NAMES: Readonly<Record<string, string>> = {
+  '&': 'amp',
+  '<': 'lt',
+  '>': 'gt',
+  '"': 'quot',
+  "'": 'apos'
+};
+
+/** As an HTML or XML page repeats it, such as an error page. Escaped twice, `&quot;` is `&amp;quot;`. */
+const htmlForm = (value: string): string[] =>
+  [...value].map(character => {
+    const raw = escapeRegExp(character);
+    if (/[\w ]/.test(character)) return raw;
+    const code = character.codePointAt(0) ?? 0;
+    const name = HTML_NAMES[character];
+    const numbers = `#0*${code}|#[xX]0*${anyCaseHex(code.toString(16))}`;
+    return `(?:&(?:amp;)*(?:${name ? `${name}|` : ''}${numbers});|${raw})`;
+  });
+
 const base64Form = (core: string): string[] =>
   core.split('').map(character => {
     if (character === '+') return `(?:[+-]|${percentByte('2b')})`;
-    if (character === '/') return `(?:\\\\{0,7}/|_|${percentByte('2f')})`;
+    if (character === '/') return `(?:\\\\{0,${2 ** MAX_JSON_DEPTH - 1}}/|_|${percentByte('2f')})`;
     return character === '=' ? `(?:=|${percentByte('3d')})` : character;
   });
 
@@ -121,16 +143,22 @@ function base64Forms(value: string): SecretForm[] {
 
 /**
  * The expressions that find a form, one after the other. In a run of `2` and `5` after a `%` it is still open which of
- * them belong to an encoded `%`, and only one expression can go back on that: none ends there.
+ * them belong to an encoded `%`, and only one expression can go back on that: none ends there. It is the same soon
+ * after an `&`, with `amp;`.
  */
 function splitForm(characters: readonly string[]): string[] {
   const parts: string[] = [];
   let start = 0;
-  let isOpen = false;
+  let isInPercent = false;
+  let ampersand = -Infinity;
   characters.forEach((character, index) => {
-    isOpen = character.endsWith('|%)') || (isOpen && /\|[25]\)$/.test(character));
+    isInPercent = character.endsWith('|%)') || (isInPercent && /\|[25]\)$/.test(character));
+    if (character.endsWith('|&)')) ampersand = index;
+    const isOpen = isInPercent || index - ampersand < CHARACTERS_AFTER_AMPERSAND;
     const end = index + 1;
-    if (end === characters.length || (end - start >= CHARACTERS_PER_EXPRESSION && !isOpen)) {
+    const length = end - start;
+    const isFull = length >= (isOpen ? MAX_CHARACTERS_PER_EXPRESSION : CHARACTERS_PER_EXPRESSION);
+    if (end === characters.length || isFull) {
       parts.push(characters.slice(start, end).join(''));
       start = end;
     }
@@ -170,9 +198,10 @@ function formFinder({ characters, sharesStart, sharesEnd }: SecretForm): FindFor
 }
 
 function formsOf(value: string): SecretForm[] {
-  const depths = NEVER_ESCAPED.test(value) ? [1] : JSON_DEPTHS;
+  const depths = NEVER_ESCAPED.test(value) ? [MAX_JSON_DEPTH] : JSON_DEPTHS;
   const forms = [
     { characters: percentForm(value) },
+    { characters: htmlForm(value) },
     ...depths.map(depth => ({ characters: jsonForm(value, depth) })),
     ...base64Forms(value)
   ];
@@ -180,11 +209,16 @@ function formsOf(value: string): SecretForm[] {
   const escaped = escapedInJson(value);
   return escaped === value
     ? forms
-    : [...forms, { characters: percentForm(escaped) }, ...base64Forms(escaped)];
+    : [
+        ...forms,
+        { characters: percentForm(escaped) },
+        { characters: htmlForm(escaped) },
+        ...base64Forms(escaped)
+      ];
 }
 
 /**
- * Finds secrets by value: raw, percent-encoded, escaped in JSON, and in Base64, alone or within a longer text. A value
+ * Finds secrets by value: raw, percent-encoded, escaped in JSON or HTML, and in Base64, alone or within a longer text. A value
  * of one or two characters is found too, so it can hide more than the secret.
  */
 export function createSecretFinder(secrets: readonly SecretValue[]): SecretFinder {

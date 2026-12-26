@@ -111,7 +111,7 @@ export function RequestBar({
           hintOf={hintOf}
           problem={problem}
           onSignInTaken={onSignInTaken}
-          onEnter={isRunning ? undefined : onSend}
+          onEnter={isRunning || stopLabel !== undefined ? undefined : onSend}
         />
       </div>
       {stopLabel !== undefined ? (

@@ -27,7 +27,12 @@ import { hasLiteralText } from '@ext/http/shared/variables';
 import { editCollection, getOpenCollection } from '../collections/collections.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
-import { readHeldFields, storeHeldFields, type FieldsByPlace } from './forgottenCredentials';
+import {
+  onHeldFieldsChange,
+  readHeldFields,
+  storeHeldFields,
+  type FieldsByPlace
+} from './forgottenCredentials';
 
 /** A request, a folder, or the collection itself without an item. */
 export interface CredentialPlace {
@@ -64,7 +69,20 @@ useHeldStore.subscribe((now, before) => {
   }
 });
 
+// What was entered again in another window is not missing here either, and must not be stored as missing again.
+onHeldFieldsChange(stored =>
+  useHeldStore.setState(({ forgotten }) => ({
+    forgotten: Object.fromEntries(
+      Object.entries(forgotten).map(([key, fields]) => [
+        key,
+        fields.filter(field => stored[key]?.includes(field))
+      ])
+    )
+  }))
+);
+
 const NONE: HeldCredentials = {};
+const NO_FIELDS: readonly string[] = [];
 
 const keyOf = ({ collectionId, itemId = '' }: CredentialPlace): string =>
   `${collectionId}/${itemId}`;
@@ -75,6 +93,12 @@ const getHeld = (place: CredentialPlace): HeldCredentials =>
 export function useHeldCredentials(place: CredentialPlace): HeldCredentials {
   const key = keyOf(place);
   return useHeldStore(s => s.held[key] ?? NONE);
+}
+
+/** The fields of a place whose credential was typed before Darang closed. One that is filled in again is none of them. */
+export function useForgottenFields(place: CredentialPlace): readonly string[] {
+  const key = keyOf(place);
+  return useHeldStore(s => s.forgotten[key] ?? NO_FIELDS);
 }
 
 function setHeld(place: CredentialPlace, credentials: HeldCredentials): void {
@@ -89,8 +113,6 @@ function setHeld(place: CredentialPlace, credentials: HeldCredentials): void {
     };
   });
 }
-
-const NO_FIELDS: readonly string[] = [];
 
 /** The fields were typed in again, or emptied by the user. */
 function clearForgotten(place: CredentialPlace, fields: readonly CredentialField[]): void {
@@ -112,6 +134,26 @@ export function dropHeldCredentials(collectionId: string, itemIds?: ReadonlySet<
   useHeldStore.setState(({ held, forgotten }) => ({
     held: without(held),
     forgotten: without(forgotten)
+  }));
+}
+
+/** For items that were duplicated, by the ids of their copies: the copies have what was typed too, or miss it as well. */
+export function copyHeldCredentials(
+  collectionId: string,
+  copyIds: ReadonlyMap<string, string>
+): void {
+  const withCopies = <T>(places: Readonly<Record<string, T>>): Readonly<Record<string, T>> => ({
+    ...places,
+    ...Object.fromEntries(
+      [...copyIds].flatMap(([itemId, copyId]) => {
+        const original = places[keyOf({ collectionId, itemId })];
+        return original === undefined ? [] : [[keyOf({ collectionId, itemId: copyId }), original]];
+      })
+    )
+  });
+  useHeldStore.setState(({ held, forgotten }) => ({
+    held: withCopies(held),
+    forgotten: withCopies(forgotten)
   }));
 }
 
@@ -205,9 +247,8 @@ export function changeSignIn({ collectionId, itemId }: CredentialPlace, auth: Ht
   const place = { collectionId, itemId };
   const gone = SIGN_IN_CREDENTIALS.filter(field => credentialOf(auth, field) === undefined);
   const collection = getOpenCollection(collectionId)?.collection;
-  if (collection && ownSignIn(collection, itemId)?.kind !== auth.kind) {
-    clearForgotten(place, SIGN_IN_CREDENTIALS);
-  }
+  const isOtherKind = collection && ownSignIn(collection, itemId)?.kind !== auth.kind;
+  clearForgotten(place, isOtherKind ? SIGN_IN_CREDENTIALS : gone);
   setHeld(place, {
     ...getHeld(place),
     ...Object.fromEntries(gone.map(field => [field, undefined]))

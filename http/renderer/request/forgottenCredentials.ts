@@ -26,6 +26,14 @@ export function readHeldFields(): FieldsByPlace {
   }
 }
 
+/** Another window changed which there are. */
+export function onHeldFieldsChange(listener: (stored: FieldsByPlace) => void): void {
+  if (typeof window === 'undefined') return;
+  window.addEventListener('storage', ({ key }) => {
+    if (key === STORAGE_KEY) listener(readHeldFields());
+  });
+}
+
 /** Of one place, beside what another window stored of others since. */
 export function storeHeldFields(place: string, fields: readonly string[]): void {
   try {

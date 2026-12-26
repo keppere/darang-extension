@@ -184,7 +184,9 @@ export function refuseSend(ref: RequestRef, message: string): void {
   const { running, ended } = getSend(key);
   if (running) return;
   discardBody(ended?.result);
-  setSend(key, { ended: { result: { kind: 'failed', message, hops: [] }, endedAt: Date.now() } });
+  setSend(key, {
+    ended: { result: { kind: 'failed', message, hops: [], isUnsent: true }, endedAt: Date.now() }
+  });
 }
 
 export function cancelSend(ref: RequestRef): void {

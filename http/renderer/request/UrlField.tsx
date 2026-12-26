@@ -60,9 +60,11 @@ export function UrlField({
   const field = useRef<HTMLInputElement>(null);
   const isNew = request.url === '';
   useEffect(() => {
-    // Not from a tree the user moves through with the keyboard, nor from a dialog.
-    if (isNew && document.activeElement === document.body) field.current?.focus();
-  }, [isNew]);
+    const focused = document.activeElement;
+    // Not from a tree the user moves through with the keyboard, nor from a dialog. The button that made it has done its work.
+    const isFree = focused === document.body || focused instanceof HTMLButtonElement;
+    if (isNew && isFree) field.current?.focus();
+  }, [isNew, requestRef.requestId]);
 
   const save = (text: string) => {
     const { params } = request;

@@ -1,12 +1,13 @@
 import type { HttpField } from '@ext/http/shared/collection.types';
 import { headerField } from '@ext/http/shared/credentialFields';
 import { holdsLiteralCredential } from '@ext/http/shared/headers';
-import { CredentialNote } from './CredentialNote';
+import { CredentialNote, ForgottenNote } from './CredentialNote';
 import { FieldTable } from './FieldTable';
 import {
   changeHeaders,
   heldHeader,
   shownHeaders,
+  useForgottenFields,
   useHeldCredentials
 } from './heldCredentials.store';
 import type { RequestRef } from './sends.store';
@@ -44,6 +45,7 @@ export function HeadersSection({
 }: HeadersSectionProps) {
   const place = { collectionId, itemId: requestId };
   const held = useHeldCredentials(place);
+  const forgotten = useForgottenFields(place);
   const heldIds = new Set(
     headers.filter(header => heldHeader(held, header) !== undefined).map(({ id }) => id)
   );
@@ -56,17 +58,21 @@ export function HeadersSection({
       problems={problems}
       nameSuggestions={COMMON_HEADERS}
       isHidden={header => heldIds.has(header.id) || holdsLiteralCredential(header)}
-      noteOf={header =>
-        (heldIds.has(header.id) || holdsLiteralCredential(header)) && (
+      noteOf={header => {
+        const field = headerField(header.id);
+        const isHeld = heldIds.has(header.id);
+        const isForgotten = !isHeld && header.value === '' && forgotten.includes(field);
+        if (!isHeld && !isForgotten && !holdsLiteralCredential(header)) return false;
+        return (
           <div className="pl-7">
-            <CredentialNote
-              place={place}
-              field={headerField(header.id)}
-              isInCollection={!heldIds.has(header.id)}
-            />
+            {isForgotten ? (
+              <ForgottenNote />
+            ) : (
+              <CredentialNote place={place} field={field} isInCollection={!isHeld} />
+            )}
           </div>
-        )
-      }
+        );
+      }}
     />
   );
 }

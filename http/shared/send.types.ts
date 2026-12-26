@@ -211,7 +211,14 @@ export type HttpSendOutcome =
   | { kind: 'ask'; ask: HttpAsk }
   /** Nothing was sent. */
   | { kind: 'problems'; problems: RequestProblem[] }
-  | { kind: 'failed'; message: string; hops: HttpHop[]; scripts?: HttpScriptReport[] }
+  | {
+      kind: 'failed';
+      message: string;
+      hops: HttpHop[];
+      scripts?: HttpScriptReport[];
+      /** The window did not send it, for the reason in `message`. */
+      isUnsent?: true;
+    }
   /** Nothing was sent: the request has a script that nobody allowed on this device (`http:scripts-allow`). */
   | { kind: 'scripts-not-allowed' }
   | { kind: 'cancelled' };

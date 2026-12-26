@@ -16,7 +16,7 @@ import {
 } from '@ext/http/shared/collectionEdits';
 import { editCollection, getOpenCollection } from './collections.store';
 import { closeRequestTabs } from './collectionTabs';
-import { dropHeldCredentials } from '../request/heldCredentials.store';
+import { copyHeldCredentials, dropHeldCredentials } from '../request/heldCredentials.store';
 import { dropSends } from '../request/sends.store';
 import { getCollectionView, selectItem, setExpanded } from './collectionViews.store';
 
@@ -57,11 +57,14 @@ export async function askToRename(collectionId: string, item: HttpItem): Promise
 
 export function duplicate(collectionId: string, item: HttpItem): void {
   let copyId: string | undefined;
+  let copyIds: ReadonlyMap<string, string> = new Map();
   editCollection(collectionId, collection => {
     const result = duplicateItem(collection, item.id, () => crypto.randomUUID());
     copyId = result.copyId;
+    copyIds = result.copyIds;
     return result.collection;
   });
+  copyHeldCredentials(collectionId, copyIds);
   if (copyId !== undefined) {
     selectItem(collectionId, copyId, { isRequest: item.kind === 'request' });
   }

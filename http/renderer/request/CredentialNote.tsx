@@ -6,6 +6,15 @@ import { useCollectionView } from '../collections/collectionViews.store';
 import { useEnvironmentsStore } from '../environments.store';
 import { saveCredential, type CredentialPlace } from './heldCredentials.store';
 
+/** Under an empty field whose credential was typed and never became a secret. */
+export function ForgottenNote() {
+  return (
+    <p className="text-warning-text text-xs" data-testid="http-credential-forgotten">
+      What was typed here was forgotten when Darang closed. Enter it again.
+    </p>
+  );
+}
+
 export interface CredentialNoteProps {
   place: CredentialPlace;
   field: CredentialField;

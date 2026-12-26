@@ -70,8 +70,8 @@ export async function holdsSecret(
   { path, size, charset, findSecrets, longestSecret }: TextFile,
   signal: AbortSignal
 ): Promise<boolean> {
-  const file = await open(path, 'r');
   const decoder = new TextDecoder(charset);
+  const file = await open(path, 'r');
   try {
     for (let start = 0; start < size; start += SEARCHED_BYTES) {
       signal.throwIfAborted();
@@ -99,10 +99,10 @@ export async function readMaskedPart(
 }
 
 /**
- * How many bytes the longest secret can take: `\u0041` in a string of a string of JSON is nine characters for one, each
- * of up to four bytes.
+ * How many bytes the longest secret can take. A backslash in four strings of JSON is sixteen characters, and a control
+ * character of a JSON body that is encoded twice for an address is thirty, each of up to four bytes.
  */
 export function longestSecretBytes(secrets: readonly { value: string }[]): number {
   const longest = Math.max(0, ...secrets.map(({ value }) => value.length));
-  return longest * 9 * 4;
+  return longest * 32 * 4;
 }

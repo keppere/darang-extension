@@ -133,14 +133,22 @@ describe('messages over a WebSocket', () => {
     const { connect, send, received, captured } = await setUp();
     const end = await connect();
     captured.keep('e', [{ name: 'said', value: 'say "hi"' }], undefined);
-    for (const text of ['{"t":"{{said}}"}', '{{said}}!', 'note: "{{said}}"']) {
+    for (const text of [
+      '{"t":"{{said}}"}',
+      '"{{said}}"',
+      '{{said}}!',
+      'note: "{{said}}"',
+      '[INFO] {{said}}'
+    ]) {
       expect(await send({ text })).toEqual({ kind: 'sent' });
     }
-    await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(5));
     expect(received.mock.calls.map(([text]) => text)).toEqual([
       '{"t":"say \\"hi\\""}',
+      '"say \\"hi\\""',
       'say "hi"!',
-      'note: "say "hi""'
+      'note: "say "hi""',
+      '[INFO] say "hi"'
     ]);
     await end();
   });

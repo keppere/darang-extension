@@ -32,7 +32,7 @@ function Ended({ requestRef, onSend, ended: { result, environmentId } }: EndedPr
         <ReplyView reply={result.reply} environmentId={environmentId} requestRef={requestRef} />
       );
     case 'failed':
-      return <Failure message={result.message} hops={result.hops} scripts={result.scripts} />;
+      return <Failure {...result} />;
     case 'problems':
       return <Problems problems={result.problems} />;
     case 'scripts-not-allowed':

@@ -275,9 +275,9 @@ export function duplicateItem(
   collection: HttpCollection,
   id: string,
   newId: () => string
-): { collection: HttpCollection; copyId?: string } {
+): { collection: HttpCollection; copyId?: string; copyIds: ReadonlyMap<string, string> } {
   const item = findItem(collection, id);
-  if (!item) return { collection };
+  if (!item) return { collection, copyIds: new Map() };
   const originals = subtreeIds(collection.items, id);
   const copyIds = new Map([...originals].map(original => [original, newId()]));
   const copies = collection.items.flatMap((original): HttpItem[] => {
@@ -296,7 +296,8 @@ export function duplicateItem(
       ...copies,
       ...collection.items.slice(at)
     ]),
-    copyId: copyIds.get(id)
+    copyId: copyIds.get(id),
+    copyIds
   };
 }
 

@@ -259,6 +259,7 @@ describe('the response pane', () => {
       hops: [hop({ status: undefined })]
     });
     expect(screen.queryByText('What was sent')).toBeNull();
+    expect(screen.queryByText('No reply came')).toBeNull();
   });
 
   it('lists what must be fixed first', async () => {

@@ -21,6 +21,7 @@ import {
   cancelSend,
   stopLive,
   dropSends,
+  refuseSend,
   startSend,
   useRequestSend,
   type RequestRef
@@ -41,11 +42,8 @@ async function sendBlock(
   const missing =
     forgottenCredential(collectionId, item.id) ??
     (hasHeldCredentials(collectionId, item.id) ? HELD_CREDENTIAL : undefined);
-  await startSend(
-    blockRef,
-    sending,
-    missing === undefined ? undefined : () => Promise.reject(new Error(missing))
-  );
+  if (missing !== undefined) refuseSend(blockRef, missing);
+  else await startSend(blockRef, sending);
 }
 
 /** The name of an environment, once it is known whether it is here. */
