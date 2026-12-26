@@ -203,12 +203,21 @@ export function cancelSend(ref: RequestRef): void {
   void bestEffort(httpApi.cancel(running.sendId), 'cancel a request', log);
 }
 
-/** For a request that is put into another collection: its last result goes along, and a send that still runs ends. */
+const MOVED: SendResult = {
+  kind: 'failed',
+  message: 'It was cancelled because the request was moved. The server may have received it.',
+  hops: []
+};
+
+/** For a request that is put into another collection: its last result goes along, and a send that still runs ends, and says so. */
 export function moveSends(from: RequestRef, to: RequestRef): void {
   const { ended, running } = getSend(keyOf(from));
-  if (ended) {
+  if (running) {
+    const { environmentId } = running;
+    setSend(keyOf(to), { ended: { result: MOVED, environmentId, endedAt: Date.now() } });
+  } else if (ended) {
     setSend(keyOf(to), { ended });
-    setSend(keyOf(from), { running });
+    setSend(keyOf(from), IDLE);
   }
   dropSends(from.collectionId, new Set([from.requestId]));
 }

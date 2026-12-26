@@ -26,6 +26,7 @@ import {
   dropSends,
   followAsking,
   startSend,
+  moveSends,
   useRequestSend
 } from './sends.store';
 
@@ -121,6 +122,29 @@ it('lets go of a cancelled or dropped request, also of what still comes back for
 });
 
 it('drops the requests of one collection only', async () => {
+it('says of a request that is moved while it is sent that this ended it, and that it may have arrived', async () => {
+  const to = { collectionId: 'c10', requestId: 'r1' };
+  httpApi.send.mockResolvedValueOnce(reply('one'));
+  await startSend(ref, request);
+  const late = Promise.withResolvers<HttpSendOutcome>();
+  httpApi.send.mockReturnValueOnce(late.promise);
+  const sending = startSend(ref, request);
+  await vi.waitFor(() => expect(now().running).toBeDefined());
+  moveSends(ref, to);
+  expect(httpApi.cancel).toHaveBeenCalledWith(sentId());
+  expect(now(to).running).toBeUndefined();
+  const result = now(to).ended?.result;
+  expect(result).toMatchObject({ kind: 'failed', message: expect.stringContaining('moved') });
+  expect(result).toMatchObject({ message: expect.stringContaining('may have received it') });
+  expect(result).not.toHaveProperty('isUnsent');
+  expect(httpApi.discard).toHaveBeenCalledExactlyOnceWith(['one']);
+  late.resolve(reply('late'));
+  await sending;
+  expect(now(to).ended?.result).toBe(result);
+  expect(now().ended).toBeUndefined();
+  dropSends('c10');
+});
+
   const other = { collectionId: 'c10', requestId: 'r1' };
   httpApi.send.mockResolvedValueOnce(reply('one')).mockResolvedValueOnce(reply('ten'));
   await startSend(ref, request);
