@@ -19,7 +19,7 @@ import {
   type KeyTreeState
 } from '@ext/dialect-redis/shared/redisKeyTree';
 import { normalizeRedisMatchPattern } from './redisKeysFormat';
-import { createInitialScanState, redisScanReducer } from './redisScanReducer';
+import { createInitialScanState, redisScanReducer, type RedisScanFilter } from './redisScanReducer';
 
 const log = rootLog.child('redis-keys');
 
@@ -40,8 +40,12 @@ export function cancelRedisRequest(connectionId: string, requestId: string): voi
  * Drives sequential pull-based `redis:scan-keys` paging: at most one page in flight, capped at `state.target`
  * (initially `REDIS_KEY_LOAD_LIMIT`), cancelling any running page on filter change, refresh or unmount.
  */
-export function useRedisKeyScan(connectionId: string, database: number) {
-  const [state, dispatch] = useReducer(redisScanReducer, undefined, createInitialScanState);
+export function useRedisKeyScan(
+  connectionId: string,
+  database: number,
+  initialFilter?: RedisScanFilter
+) {
+  const [state, dispatch] = useReducer(redisScanReducer, initialFilter, createInitialScanState);
 
   const deduperCacheRef = useRef<{
     generation: number;

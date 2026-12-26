@@ -111,6 +111,22 @@ describe('RedisOtherValue', () => {
     );
   });
 
+  it('opens and saves a large number with all its digits', async () => {
+    setup(ALL, { $: '[{"id":12345678901234567890,"price":1.0,"n":1}]' });
+    fireEvent.click(await screen.findByTestId('redis-json-edit'));
+    const input = screen.getByTestId('redis-json-value') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: input.value.replace('"n": 1', '"n": 2') } });
+    fireEvent.click(screen.getByTestId('redis-json-save'));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        'redis:json-set',
+        expect.objectContaining({
+          value: '{\n  "id": 12345678901234567890,\n  "price": 1.0,\n  "n": 2\n}'
+        })
+      )
+    );
+  });
+
   it('deletes the whole document after a confirmation and tells the key list', async () => {
     const { onKeyChanged } = setup(ALL, { $: '[{"a":1}]' });
     fireEvent.click(await screen.findByTestId('redis-json-delete'));

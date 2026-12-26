@@ -92,15 +92,6 @@ export function formatRedisHexDump(bytes: Uint8Array, maxBytes = 65_536): string
   return lines.join('\n');
 }
 
-/** Returns pretty-printed JSON when `text` parses as JSON, or `null` otherwise. */
-export function tryPrettyJson(text: string): string | null {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return null;
-  }
-}
-
 /** Number of entries currently loaded in a value page. */
 export function countLoadedValueEntries(page: RedisValuePage): number {
   switch (page.type) {

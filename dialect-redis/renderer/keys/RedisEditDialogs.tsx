@@ -4,7 +4,7 @@
 // when the loaded bytes are not UTF-8, so saving an untouched binary field writes back the same bytes.
 // ──────────────────────────────────────────────
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button, Dialog, Input, SegmentedControl, Select } from '@host/renderer/ui';
 import {
   isRedisScore,
@@ -26,6 +26,17 @@ const MODE_OPTIONS = [
   { value: 'hex' as const, label: 'Hex' }
 ];
 
+const OUTDATED_ERROR =
+  'This key changed since it was loaded, so nothing was saved. Copy what you still need, then close this to see the new value.';
+const TTL_ERROR = 'Whole seconds, from 1 up to 100 years; empty for none.';
+
+/** Ctrl+Enter (or ⌘ Enter) saves from any field: in a text area, Enter alone is a new line. */
+function submitOnCtrlEnter(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+  event.preventDefault();
+  event.currentTarget.requestSubmit();
+}
+
 interface BytesInput {
   readonly text: string;
   readonly mode: RedisBytesInputMode;
@@ -43,10 +54,20 @@ interface BytesFieldProps {
   readonly onChange: (next: BytesInput) => void;
   readonly multiline?: boolean;
   readonly disabled?: boolean;
+  readonly autoFocus?: boolean;
   readonly error?: string;
 }
 
-function BytesField({ id, label, value, onChange, multiline, disabled, error }: BytesFieldProps) {
+function BytesField({
+  id,
+  label,
+  value,
+  onChange,
+  multiline,
+  disabled,
+  autoFocus,
+  error
+}: BytesFieldProps) {
   const switchMode = (mode: RedisBytesInputMode) => {
     if (mode === value.mode) return;
     // Convert what was typed so far, when it converts; otherwise start the other mode empty.
@@ -80,6 +101,7 @@ function BytesField({ id, label, value, onChange, multiline, disabled, error }: 
         rows={multiline ? 8 : undefined}
         value={value.text}
         disabled={disabled}
+        autoFocus={autoFocus}
         error={error}
         spellCheck={false}
         onChange={e => onChange({ ...value, text: e.target.value })}
@@ -107,18 +129,27 @@ export type RedisEditField =
   | {
       readonly id: string;
       readonly label: string;
+      /** Whole seconds until a key expires, or empty for never. */
+      readonly kind: 'ttl';
+      readonly initial: string;
+    }
+  | {
+      readonly id: string;
+      readonly label: string;
       readonly kind: 'choice';
       readonly initial: string;
       readonly options: readonly { value: string; label: string }[];
     };
 
-/** What a submitted form holds: base64 bytes for byte fields, the trimmed text for scores and choices. */
+/** What a submitted form holds: base64 bytes, a TTL in ms (or empty), the trimmed text of a score, a choice. */
 export type RedisEditValues = Readonly<Record<string, string>>;
 
 export interface RedisEntryDialogProps {
   readonly title: string;
   readonly fields: readonly RedisEditField[];
   readonly submitLabel?: string;
+  /** The key changed since the form opened: what was typed stays to be copied, but can't be saved. */
+  readonly isOutdated?: boolean;
   readonly busy: boolean;
   readonly error: string | null;
   readonly onSubmit: (values: RedisEditValues) => void;
@@ -129,6 +160,7 @@ export function RedisEntryDialog({
   title,
   fields,
   submitLabel = 'Save',
+  isOutdated = false,
   busy,
   error,
   onSubmit,
@@ -144,8 +176,13 @@ export function RedisEntryDialog({
   );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
+  const firstEditable = fields.find(
+    field => field.kind !== 'choice' && !(field.kind === 'bytes' && field.readOnly)
+  );
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (isOutdated || busy) return;
     const values: Record<string, string> = {};
     const errors: Record<string, string> = {};
     for (const field of fields) {
@@ -159,6 +196,11 @@ export function RedisEntryDialog({
         const score = (input as string).trim();
         if (!isRedisScore(score)) errors[field.id] = 'A score is a number, +inf or -inf.';
         else values[field.id] = score;
+      } else if (field.kind === 'ttl') {
+        const seconds = (input as string).trim();
+        const ms = seconds === '' ? '' : ttlSecondsToMs(seconds);
+        if (ms === null) errors[field.id] = TTL_ERROR;
+        else values[field.id] = ms;
       } else {
         values[field.id] = input as string;
       }
@@ -169,7 +211,12 @@ export function RedisEntryDialog({
 
   return (
     <Dialog isOpen onClose={onClose} title={title} size="lg">
-      <form data-testid="redis-edit-dialog" className="flex min-h-0 flex-col" onSubmit={submit}>
+      <form
+        data-testid="redis-edit-dialog"
+        className="flex min-h-0 flex-col"
+        onSubmit={submit}
+        onKeyDown={submitOnCtrlEnter}
+      >
         <Dialog.Body>
           {fields.map(field => {
             const input = inputs[field.id];
@@ -182,12 +229,13 @@ export function RedisEntryDialog({
                   value={input as BytesInput}
                   multiline={field.multiline}
                   disabled={field.readOnly}
+                  autoFocus={field === firstEditable}
                   error={fieldErrors[field.id]}
                   onChange={next => setInputs(prev => ({ ...prev, [field.id]: next }))}
                 />
               );
             }
-            if (field.kind === 'score') {
+            if (field.kind === 'score' || field.kind === 'ttl') {
               return (
                 <Input
                   key={field.id}
@@ -197,6 +245,7 @@ export function RedisEntryDialog({
                   size="sm"
                   className="font-mono"
                   value={input as string}
+                  autoFocus={field === firstEditable}
                   error={fieldErrors[field.id]}
                   onChange={e => setInputs(prev => ({ ...prev, [field.id]: e.target.value }))}
                 />
@@ -213,21 +262,22 @@ export function RedisEntryDialog({
               />
             );
           })}
-          {error && (
+          {(isOutdated || error) && (
             <div data-testid="redis-edit-error" className="text-status-error text-xs">
-              {error}
+              {isOutdated ? OUTDATED_ERROR : error}
             </div>
           )}
         </Dialog.Body>
         <Dialog.Footer>
           <Button type="button" variant="secondary" size="sm" onClick={onClose}>
-            Cancel
+            {isOutdated ? 'Close' : 'Cancel'}
           </Button>
           <Button
             type="submit"
             variant="primary"
             size="sm"
             loading={busy}
+            disabled={isOutdated}
             data-testid="redis-edit-save"
           >
             {submitLabel}
@@ -310,6 +360,7 @@ export function RedisNewKeyDialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const next: Record<string, string> = {};
     const key = inputToBase64(name.text, name.mode);
     if (key === null) next.name = 'Hex must be pairs of hex digits.';
@@ -326,7 +377,7 @@ export function RedisNewKeyDialog({
       second = bytes ?? '';
     }
     const ttlMs = ttl.trim() === '' ? undefined : ttlSecondsToMs(ttl);
-    if (ttlMs === null) next.ttl = 'Whole seconds, from 1 up to 100 years; empty for none.';
+    if (ttlMs === null) next.ttl = TTL_ERROR;
     setErrors(next);
     if (Object.keys(next).length > 0 || key === null || firstBytes === null || ttlMs === null) {
       return;
@@ -336,12 +387,18 @@ export function RedisNewKeyDialog({
 
   return (
     <Dialog isOpen onClose={onClose} title="New key" size="lg">
-      <form data-testid="redis-new-key-dialog" className="flex min-h-0 flex-col" onSubmit={submit}>
+      <form
+        data-testid="redis-new-key-dialog"
+        className="flex min-h-0 flex-col"
+        onSubmit={submit}
+        onKeyDown={submitOnCtrlEnter}
+      >
         <Dialog.Body>
           <BytesField
             id="new-key-name"
             label="Key name"
             value={name}
+            autoFocus
             onChange={setName}
             error={errors.name}
           />

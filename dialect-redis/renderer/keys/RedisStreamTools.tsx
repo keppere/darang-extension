@@ -113,7 +113,11 @@ export function RedisStreamTools({
           size="sm"
           ariaLabel="Stream view"
           value={view}
-          onChange={setView}
+          onChange={next => {
+            // What the last action did belongs to the view it was done in.
+            writes.clear();
+            setView(next);
+          }}
           options={VIEWS}
         />
         {info && (

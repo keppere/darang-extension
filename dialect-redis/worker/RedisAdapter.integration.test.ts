@@ -11,6 +11,7 @@ import { sendBinarySafe } from './redisCommand';
 import { replyBytes, replyText } from './redisBytes';
 import { yieldToEventLoop } from '@shared/utils/async';
 import {
+  parseRedisClientList,
   parseRedisConnectionStats,
   parseRedisIndexReadRatio,
   parseRedisKeyspace,
@@ -49,6 +50,59 @@ function makeConfig(
 describe.skipIf(!REDIS_PORT)('RedisAdapter integration (Redis 8)', () => {
   const host = REDIS_HOST;
   const port = REDIS_PORT ?? 6379;
+
+  it.each([
+    ['no password', {}, '', 'This server needs a password.'],
+    ['Cluster mode', { redisOptions: { mode: 'cluster' } }, REDIS_PASSWORD, 'Standalone mode'],
+    [
+      'TLS',
+      { sslConfig: { mode: 'require' }, connectTimeoutSec: 1 },
+      REDIS_PASSWORD,
+      'turn TLS off'
+    ]
+  ] as const)('says what to change for %s', async (_name, options, password, words) => {
+    const adapter = new RedisAdapter();
+    await expect(
+      adapter.connect({ ...makeConfig({ host, port }), ...options }, password)
+    ).rejects.toThrow(words);
+  });
+
+  it('works on after the server dropped every client', async () => {
+    const adapter = new RedisAdapter();
+    const other = new RedisAdapter();
+    try {
+      await adapter.connect(makeConfig({ host, port }), REDIS_PASSWORD);
+      await other.connect(makeConfig({ host, port }), REDIS_PASSWORD);
+      const clients = [
+        await adapter.getMetadataClient(0),
+        await adapter.getMetadataClient(1),
+        await adapter.getConsoleClient('tab-1', 1)
+      ];
+      const killer = await other.getMetadataClient(0);
+      for (const client of clients) {
+        const id = String(await client.sendCommand(['CLIENT', 'ID']));
+        await killer.sendCommand(['CLIENT', 'KILL', 'ID', id]);
+      }
+      await expect.poll(() => clients.some(client => client.isOpen)).toBe(false);
+
+      expect(await adapter.ping()).toBe(true);
+      expect((await adapter.getDatabases()).length).toBeGreaterThan(0);
+      const reply = await adapter.query(
+        'CLIENT INFO',
+        undefined,
+        'db1',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { sessionKey: 'tab-1' }
+      );
+      expect(JSON.stringify(reply.rows)).toContain(' db=1 ');
+    } finally {
+      await adapter.disconnect();
+      await other.disconnect();
+    }
+  });
 
   it('connects, pings, formats Redis version, lists databases, and closes every D3a client', async () => {
     const adapter = new RedisAdapter();
@@ -1078,11 +1132,9 @@ describe.each(KEY_TARGETS)('RedisAdapter server info (%s)', (_label, host, port,
         undefined,
         undefined
       );
-      const allClients = [
-        ...parseRedisRunningQueries(listRes.rows, false),
-        ...parseRedisRunningQueries(listRes.rows, true)
-      ];
-      expect(allClients.length).toBeGreaterThanOrEqual(1);
+      expect(parseRedisClientList(String(listRes.rows[0]?.value)).length).toBeGreaterThanOrEqual(1);
+      const running = parseRedisRunningQueries(listRes.rows, false);
+      expect(running.map(query => query.query)).not.toContain('client|list');
 
       const meta = await adapter.getMetadataClient(0);
       const original = await meta.sendCommand(['CONFIG', 'GET', 'slowlog-log-slower-than']);

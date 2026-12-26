@@ -11,7 +11,7 @@ import { extensionInvoke } from '@host/renderer/ipc';
 import { Button, Dialog, Input, LogoLoader } from '@host/renderer/ui';
 import { errorMessage } from '@shared/utils/errors';
 import { REDIS_JSON_TYPE, type RedisModuleFeatures } from '@ext/dialect-redis/shared/redisModules';
-import { tryPrettyJson } from './redisKeysFormat';
+import { prettyJsonText, singleJsonMatch } from '@ext/dialect-redis/shared/redisJsonText';
 import { useRedisModuleFeatures } from './useRedisModuleFeatures';
 
 interface JsonTarget {
@@ -145,7 +145,7 @@ export function RedisJsonViewer({
 
   const loaded = load.status === 'ready' ? load.json : null;
   // A `$…` path answers with the list of its matches; one match is edited as that value.
-  const single = loaded !== null && path.startsWith('$') ? singleMatch(loaded) : loaded;
+  const single = loaded !== null && path.startsWith('$') ? singleJsonMatch(loaded) : loaded;
 
   const save = async (text: string) => {
     if (loaded === null) return;
@@ -244,7 +244,7 @@ export function RedisJsonViewer({
             disabled={busy}
             onClick={() => {
               setError(null);
-              setEditing(tryPrettyJson(single) ?? single);
+              setEditing(prettyJsonText(single) ?? single);
             }}
           >
             <PenLine size={13} /> Edit
@@ -278,7 +278,7 @@ export function RedisJsonViewer({
           data-testid="redis-json-text"
           className="text-text-primary min-h-0 flex-1 overflow-auto p-3 font-mono text-xs"
         >
-          {tryPrettyJson(load.json) ?? load.json}
+          {prettyJsonText(load.json) ?? load.json}
         </pre>
       )}
       {editing !== null && (
@@ -307,16 +307,6 @@ function ErrorLine({ error }: { readonly error: string }) {
       {error}
     </div>
   );
-}
-
-/** `[x]` → `x` as text; null for no match or several. */
-function singleMatch(json: string): string | null {
-  try {
-    const parsed: unknown = JSON.parse(json);
-    return Array.isArray(parsed) && parsed.length === 1 ? JSON.stringify(parsed[0]) : null;
-  } catch {
-    return null;
-  }
 }
 
 function JsonEditDialog(props: {

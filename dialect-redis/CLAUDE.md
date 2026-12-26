@@ -24,6 +24,20 @@
 - `renderer/` — `redisConnectionUi` (network sections + `SentinelFields.tsx`: the Mode control, Sentinel and Cluster
   fields, the address map in Advanced), `redisUi`, `redisEditorUi`, `redisResultsUi`, `redisIcon`, `RedisTelemetryProvider`.
 
+## Values and saved tabs
+
+- What an editor shows is what it saves, so JSON is never re-serialized: `JSON.parse` rounds integers above 2^53. Indent and
+  unwrap it as text (`shared/redisJsonText.ts`).
+- Every tab kind registered with `persisted: true` needs its `onTabKind:<id>` in the manifest's `activation`; without it a
+  restored tab says that the extension is not installed.
+- After an edit conflict the form stays open with what was typed, and can only be closed.
+
+## Dropped connections
+
+- node-redis never reconnects by itself (`reconnectStrategy: false`), so a dropped client stays closed. Get a client from
+  `primaryClient()`, `getMetadataClient()`, `getConsoleClient()` or `openRoleClient()` for each piece of work, never from a field kept
+  across requests: these open a new one, the primary first. What was in flight fails and is not sent again.
+
 ## Sentinel mode (R10)
 
 - `createSentinel` is only the **watcher**: it finds the master and reports failovers (`MASTER_CHANGE`). Every client

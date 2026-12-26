@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
-// The value pane's write actions (R4): which form opens, the confirmations, and what runs on submit. A conflict closes
-// the form and reloads the key; any other failure keeps the form open with its message.
+// The value pane's write actions (R4): which form opens, the confirmations, and what runs on submit. A failure keeps
+// the form open with its message; after a conflict the key reloads behind it and the form can only be closed.
 // ──────────────────────────────────────────────
 
 import { useCallback, useState } from 'react';
@@ -19,12 +19,14 @@ import {
   type RedisEntryForm,
   type RedisValueEntry
 } from './redisEntryActions';
-import { redisBytesFromBase64, ttlMsToSecondsInput, ttlSecondsToMs } from './redisEditBytes';
+import { redisBytesFromBase64, ttlMsToSecondsInput } from './redisEditBytes';
 
 /** An open entry form and what its submit does. */
 export interface OpenForm {
   readonly form: RedisEntryForm;
   readonly submit: (values: RedisEditValues) => Promise<RedisEditOutcome>;
+  /** A save found that the key changed since this form opened. */
+  readonly isOutdated?: boolean;
 }
 
 const NOTHING_CHANGED: RedisEditOutcome = { ok: true };
@@ -76,9 +78,13 @@ export function useValuePaneActions({
 
   const submitForm = useCallback(
     async (values: RedisEditValues) => {
-      if (!openForm) return;
+      if (!openForm || openForm.isOutdated) return;
       const outcome = await openForm.submit(values);
-      if (outcome.ok || outcome.code === 'REDIS_CONFLICT') setOpenForm(null);
+      // The form may have been closed, or another one opened, while this one was saving.
+      const settle = (next: OpenForm | null) =>
+        setOpenForm(current => (current === openForm ? next : current));
+      if (outcome.ok) settle(null);
+      else if (outcome.code === 'REDIS_CONFLICT') settle({ ...openForm, isOutdated: true });
     },
     [openForm]
   );
@@ -134,26 +140,36 @@ export function useValuePaneActions({
         confirmText: 'Delete',
         isDangerous: true
       });
-      if (ok) await applyEdits([deleteEditFor(entry)]);
+      if (!ok) return;
+      const outcome = await applyEdits([deleteEditFor(entry)]);
+      // Without its last entry a key is gone (only a stream stays), so the key list should drop it.
+      if (outcome.ok && info?.length === '1' && info.type !== 'stream') onKeyDeleted?.();
     },
-    [applyEdits]
+    [applyEdits, info, onKeyDeleted]
   );
 
-  const changeTtl = useCallback(async () => {
+  const changeTtl = useCallback(() => {
     if (!edits || !info) return;
-    const input = await hostDialogs.prompt({
-      title: 'Set TTL',
-      message: 'Seconds until this key expires. Leave it empty to remove the expiry.',
-      promptDefaultValue: ttlMsToSecondsInput(info.ttlMs),
-      confirmText: 'Save',
-      validator: text =>
-        text.trim() === '' || ttlSecondsToMs(text) !== null
-          ? { isValid: true }
-          : { isValid: false, message: 'Whole seconds, from 1 up to 100 years.' }
+    edits.clearError();
+    setOpenForm({
+      form: {
+        title: 'Set TTL',
+        submitLabel: 'Save',
+        fields: [
+          {
+            id: 'ttl',
+            label: 'Seconds until this key expires. Leave it empty to remove the expiry.',
+            kind: 'ttl',
+            initial: ttlMsToSecondsInput(info.ttlMs)
+          }
+        ]
+      },
+      submit: async values => {
+        const outcome = await edits.setTtl(key, values.ttl === '' ? null : values.ttl);
+        if (outcome.ok || outcome.code === 'REDIS_CONFLICT') onReload();
+        return outcome;
+      }
     });
-    if (input === null) return;
-    const outcome = await edits.setTtl(key, input.trim() === '' ? null : ttlSecondsToMs(input));
-    if (outcome.ok) onReload();
   }, [edits, info, key, onReload]);
 
   const renameKey = useCallback(() => {

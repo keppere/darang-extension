@@ -31,6 +31,7 @@ export function confirmRedisCommand(
     title: `Run ${command}?`,
     productionTitle: `Destructive Redis Command on Production`,
     scope: `You are about to run ${command}.`,
-    body
+    body,
+    changesNothing: command === 'KEYS'
   };
 }

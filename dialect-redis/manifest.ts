@@ -6,7 +6,8 @@ export const manifest: ExtensionManifest = {
   description: 'Connect to Redis and Valkey servers: inspect databases, keys and run commands.',
   version: '1.0.0',
   kind: 'dialect',
-  activation: ['onDialect:redis'],
+  // The kinds with `persisted: true`: a restored tab must find its extension before any connection opens.
+  activation: ['onDialect:redis', 'onTabKind:redis-keys'],
   ipc: { prefixes: ['redis:'], portEvents: ['redis:pubsub-port', 'redis:stream-port'] },
   dialects: [
     {

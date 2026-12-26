@@ -7,8 +7,7 @@ import {
   formatRedisHexDump,
   formatRedisTtl,
   mergeRedisValuePage,
-  normalizeRedisMatchPattern,
-  tryPrettyJson
+  normalizeRedisMatchPattern
 } from './redisKeysFormat';
 
 const bytesOf = (s: string): RedisBytes => ({
@@ -54,11 +53,6 @@ describe('redisKeysFormat', () => {
     expect(dump).toContain('00000000  41 42 00 ff');
     expect(dump).toContain('|AB..');
     expect(formatRedisHexDump(new Uint8Array(0))).toBe('(empty)');
-  });
-
-  it('pretty-prints valid JSON and returns null for non-JSON', () => {
-    expect(tryPrettyJson('{"a":1,"b":[2]}')).toBe('{\n  "a": 1,\n  "b": [\n    2\n  ]\n}');
-    expect(tryPrettyJson('hello')).toBeNull();
   });
 
   it('merges paged value responses across Load more calls', () => {

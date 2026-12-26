@@ -20,7 +20,6 @@ import {
   formatRedisByteSize,
   formatRedisHexDump,
   formatRedisTtl,
-  tryPrettyJson,
   valuePageNextCursor
 } from './redisKeysFormat';
 import type { RedisKeyValueState } from './useRedisKeyValue';
@@ -28,6 +27,7 @@ import type { RedisKeyEdits } from './useRedisKeyEdits';
 import { RedisEntryDialog } from './RedisEditDialogs';
 import { editFormFor, type RedisValueEntry } from './redisEntryActions';
 import { useValuePaneActions } from './useValuePaneActions';
+import { prettyJsonText } from '@ext/dialect-redis/shared/redisJsonText';
 import { RedisOtherValue } from './RedisJsonViewer';
 import { RedisStreamTools } from './RedisStreamTools';
 
@@ -57,7 +57,7 @@ function StringViewer({ value, totalBytes, truncated, editable, onEdit }: String
   const [mode, setMode] = useState<StringViewMode>('text');
 
   const prettyJson = useMemo(
-    () => (mode === 'json' && value.isUtf8 ? tryPrettyJson(value.display) : null),
+    () => (mode === 'json' && value.isUtf8 ? prettyJsonText(value.display) : null),
     [mode, value.isUtf8, value.display]
   );
 
@@ -297,7 +297,9 @@ function CollectionViewer({
         className="min-h-0 flex-1 overflow-y-auto"
         header={
           <div className="border-border bg-bg-surface text-text-secondary sticky top-0 z-10 flex items-center gap-2 border-b px-3 py-1.5 text-xs font-semibold">
-            <span className={twoCols ? 'w-56 shrink-0' : 'min-w-0 flex-1'}>{model.headerA}</span>
+            <span className={twoCols ? 'w-2/5 max-w-56 shrink-0' : 'min-w-0 flex-1'}>
+              {model.headerA}
+            </span>
             {twoCols && <span className="min-w-0 flex-1">{model.headerB}</span>}
             <span className={editable ? 'w-24 shrink-0' : 'w-8 shrink-0'} />
           </div>
@@ -308,7 +310,7 @@ function CollectionViewer({
             className="border-border-subtle hover:bg-bg-hover flex items-center gap-2 border-b px-3 py-1.5 font-mono text-xs"
           >
             <span
-              className={`text-text-primary min-w-0 truncate ${twoCols ? 'w-56 shrink-0' : 'flex-1'}`}
+              className={`text-text-primary min-w-0 truncate ${twoCols ? 'w-2/5 max-w-56 shrink-0' : 'flex-1'}`}
               title={row.colA}
             >
               {row.colA}
@@ -587,7 +589,7 @@ function KeyValuePane({
           {editable && (
             <KeyActions
               busy={edits?.busy ?? false}
-              onTtl={() => void changeTtl()}
+              onTtl={changeTtl}
               onRename={renameKey}
               onDelete={() => void deleteKey()}
             />
@@ -637,6 +639,7 @@ function KeyValuePane({
         <RedisEntryDialog
           title={openForm.form.title}
           submitLabel={openForm.form.submitLabel}
+          isOutdated={openForm.isOutdated}
           fields={openForm.form.fields}
           busy={edits?.busy ?? false}
           error={edits?.error ?? null}

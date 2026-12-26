@@ -2,30 +2,16 @@
 // Left pane of the Redis key browser: filters, progress line, load-more, and virtualized key tree.
 // ──────────────────────────────────────────────
 
-import { useEffect, useState, type ReactNode } from 'react';
-import {
-  Braces,
-  ChevronDown,
-  ChevronRight,
-  Folder,
-  FolderOpen,
-  Hash,
-  KeyRound,
-  Layers,
-  List,
-  ListOrdered,
-  Plus,
-  Radio,
-  RefreshCw,
-  Type
-} from 'lucide-react';
-import { Badge, Button, Input, Select, VirtualTree } from '@host/renderer/ui';
+import { useEffect, useState } from 'react';
+import { Plus, RefreshCw } from 'lucide-react';
+import { Button, Input, Select } from '@host/renderer/ui';
 import {
   DEFAULT_REDIS_KEY_DELIMITER,
   MAX_REDIS_KEY_DELIMITER_LENGTH
 } from '@ext/dialect-redis/shared/redisConfig';
 import type { RedisBytes } from '@ext/dialect-redis/shared/redisKeys';
 import type { KeyTreeRow } from '@ext/dialect-redis/shared/redisKeyTree';
+import { RedisKeyTree } from './RedisKeyTree';
 import type { RedisScanState } from './redisScanReducer';
 
 const ALL_TYPES_OPTION = 'all';
@@ -41,28 +27,6 @@ const TYPE_OPTIONS = [
 ];
 
 const PATTERN_DEBOUNCE_MS = 250;
-
-function keyTypeIcon(typeName: string | undefined): ReactNode {
-  if (!typeName) return null;
-  switch (typeName) {
-    case 'string':
-      return <Type size={13} className="text-accent shrink-0" aria-hidden="true" />;
-    case 'hash':
-      return <Hash size={13} className="text-status-info shrink-0" aria-hidden="true" />;
-    case 'list':
-      return <List size={13} className="text-status-success shrink-0" aria-hidden="true" />;
-    case 'set':
-      return <Layers size={13} className="text-status-warning shrink-0" aria-hidden="true" />;
-    case 'zset':
-      return <ListOrdered size={13} className="text-status-warning shrink-0" aria-hidden="true" />;
-    case 'stream':
-      return <Radio size={13} className="text-ai shrink-0" aria-hidden="true" />;
-    case 'ReJSON-RL':
-      return <Braces size={13} className="text-accent shrink-0" aria-hidden="true" />;
-    default:
-      return <KeyRound size={13} className="text-text-muted shrink-0" aria-hidden="true" />;
-  }
-}
 
 export interface RedisKeyTreePaneProps {
   readonly scanState: RedisScanState;
@@ -80,98 +44,6 @@ export interface RedisKeyTreePaneProps {
   readonly onKeyVisible: (key: RedisBytes) => void;
   /** Opens the new-key form; absent on a read-only connection. */
   readonly onNewKey?: () => void;
-}
-
-interface KeyTreeRowViewProps {
-  readonly row: KeyTreeRow;
-  readonly keyTypes: Readonly<Record<string, string>>;
-  readonly selectedKeyBytes: string | null;
-  readonly onToggleFolder: (path: string) => void;
-  readonly onSelectKey: (key: RedisBytes) => void;
-  readonly onKeyVisible: (key: RedisBytes) => void;
-}
-
-function KeyTreeRowView({
-  row,
-  keyTypes,
-  selectedKeyBytes,
-  onToggleFolder,
-  onSelectKey,
-  onKeyVisible
-}: KeyTreeRowViewProps) {
-  const rowKey = row.kind === 'key' ? row.key : null;
-  useEffect(() => {
-    if (rowKey) onKeyVisible(rowKey);
-  }, [rowKey, onKeyVisible]);
-
-  const indentPx = row.depth * 14 + 8;
-  if (row.kind === 'folder') {
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        data-testid="redis-folder-row"
-        data-folder-name={row.name}
-        aria-expanded={row.isExpanded}
-        onClick={() => onToggleFolder(row.path)}
-        className="hover:bg-bg-hover text-text-primary h-7 w-full justify-start gap-1.5 rounded-none px-2 font-normal"
-        style={{ paddingLeft: `${indentPx}px` }}
-      >
-        {row.isExpanded ? (
-          <ChevronDown size={13} className="text-text-muted shrink-0" aria-hidden="true" />
-        ) : (
-          <ChevronRight size={13} className="text-text-muted shrink-0" aria-hidden="true" />
-        )}
-        {row.isExpanded ? (
-          <FolderOpen size={13} className="text-text-secondary shrink-0" aria-hidden="true" />
-        ) : (
-          <Folder size={13} className="text-text-secondary shrink-0" aria-hidden="true" />
-        )}
-        <span
-          className={`min-w-0 flex-1 truncate text-left font-mono text-xs ${
-            row.isEmptySegment ? 'text-text-muted italic' : ''
-          }`}
-        >
-          {row.name}
-        </span>
-        <span className="text-text-muted shrink-0 font-mono text-[11px]">
-          {row.keyCount.toLocaleString()}
-        </span>
-      </Button>
-    );
-  }
-
-  const isSelected = selectedKeyBytes === row.key.bytes;
-  const typeName = keyTypes[row.key.bytes];
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      data-testid="redis-key-row"
-      data-key-display={row.key.display}
-      data-key-type={typeName ?? ''}
-      aria-selected={isSelected}
-      onClick={() => onSelectKey(row.key)}
-      className={`h-7 w-full justify-start gap-1.5 rounded-none px-2 font-normal ${
-        isSelected ? 'bg-accent-subtle text-text-primary' : 'hover:bg-bg-hover text-text-primary'
-      }`}
-      style={{ paddingLeft: `${indentPx + 14}px` }}
-    >
-      <span className="flex w-3.5 shrink-0 items-center justify-center">
-        {keyTypeIcon(typeName)}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-left font-mono text-xs" title={row.key.display}>
-        {row.name}
-      </span>
-      {!row.key.isUtf8 && (
-        <Badge variant="warning" data-testid="redis-key-binary-badge" className="shrink-0">
-          binary
-        </Badge>
-      )}
-    </Button>
-  );
 }
 
 export function RedisKeyTreePane({
@@ -220,7 +92,7 @@ export function RedisKeyTreePane({
   })();
 
   return (
-    <div className="border-border bg-bg-surface flex h-full w-90 shrink-0 flex-col border-r">
+    <div className="border-border bg-bg-surface flex h-full w-90 max-w-2/5 shrink-0 flex-col border-r">
       <div className="border-border-subtle flex flex-col gap-2 border-b p-2">
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
@@ -341,29 +213,15 @@ export function RedisKeyTreePane({
         )}
       </div>
 
-      <VirtualTree
+      <RedisKeyTree
         rows={rows}
-        getRowId={row => row.id}
-        renderRow={row => (
-          <KeyTreeRowView
-            row={row}
-            keyTypes={keyTypes}
-            selectedKeyBytes={selectedKeyBytes}
-            onToggleFolder={onToggleFolder}
-            onSelectKey={onSelectKey}
-            onKeyVisible={onKeyVisible}
-          />
-        )}
-        estimateRowSize={() => 28}
+        keyTypes={keyTypes}
+        selectedKeyBytes={selectedKeyBytes}
         isVisible={isVisible}
-        className="min-h-0 flex-1 overflow-y-auto"
-        role="tree"
-        ariaLabel="Redis keys"
-        emptyState={
-          <div className="text-text-muted px-3 py-6 text-center text-xs">
-            {scanState.status === 'scanning' ? 'Scanning keys…' : 'No matching keys.'}
-          </div>
-        }
+        emptyText={scanState.status === 'scanning' ? 'Scanning keys…' : 'No matching keys.'}
+        onToggleFolder={onToggleFolder}
+        onSelectKey={onSelectKey}
+        onKeyVisible={onKeyVisible}
       />
     </div>
   );

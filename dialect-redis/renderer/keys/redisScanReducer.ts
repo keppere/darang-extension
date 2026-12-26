@@ -44,11 +44,17 @@ export type RedisScanAction =
   | { type: 'retry' }
   | { type: 'error'; generation: number; message: string };
 
-export function createInitialScanState(): RedisScanState {
+/** What a scan looks for. */
+export interface RedisScanFilter {
+  readonly matchInput: string;
+  readonly typeFilter: string;
+}
+
+export function createInitialScanState(filter?: RedisScanFilter): RedisScanState {
   return {
     generation: 1,
-    matchInput: '',
-    typeFilter: '',
+    matchInput: filter?.matchInput ?? '',
+    typeFilter: filter?.typeFilter ?? '',
     batches: [],
     keyCount: 0,
     cursor: undefined,

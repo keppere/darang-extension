@@ -2,7 +2,7 @@
 // `redis-keys` tab view: split pane pairing the virtualized key tree and the read-only value viewer.
 // ──────────────────────────────────────────────
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { updateTabPayload } from '@host/renderer/tabs';
 import {
@@ -14,6 +14,7 @@ import { flattenKeyTree } from '@ext/dialect-redis/shared/redisKeyTree';
 import { RedisKeyTreePane } from './RedisKeyTreePane';
 import { RedisValueViewer } from './RedisValueViewer';
 import { REDIS_KEYS_TAB_KIND } from './redisKeysTabKind';
+import { readKeysViewState, saveKeysViewState } from './redisKeysViewState';
 import { useIncrementalKeyTree, useRedisKeyScan, useRedisKeyTypes } from './useRedisKeyScan';
 import { useRedisKeyValue } from './useRedisKeyValue';
 import { useRedisKeyEdits } from './useRedisKeyEdits';
@@ -27,10 +28,22 @@ export function RedisKeysTab({ tabId, isActive, payload }: TabViewProps<'redis-k
   const readOnly = payload.readOnly === true;
   const delimiter = sanitizeRedisKeyDelimiter(payload.delimiter) ?? DEFAULT_REDIS_KEY_DELIMITER;
 
-  const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(() => new Set());
-  const [selectedKey, setSelectedKey] = useState<RedisBytes | null>(null);
+  const [restored] = useState(() => readKeysViewState(tabId));
+  const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(
+    () => restored?.expandedPaths ?? new Set()
+  );
+  const [selectedKey, setSelectedKey] = useState<RedisBytes | null>(restored?.selectedKey ?? null);
 
-  const { state: scanState, startScan, loadMore, retry } = useRedisKeyScan(connectionId, database);
+  const {
+    state: scanState,
+    startScan,
+    loadMore,
+    retry
+  } = useRedisKeyScan(connectionId, database, restored);
+  const { matchInput, typeFilter } = scanState;
+  useEffect(() => {
+    saveKeysViewState(tabId, { matchInput, typeFilter, expandedPaths, selectedKey });
+  }, [tabId, matchInput, typeFilter, expandedPaths, selectedKey]);
   const tree = useIncrementalKeyTree(scanState.generation, scanState.batches, delimiter);
 
   const rows = useMemo(() => flattenKeyTree(tree, expandedPaths), [tree, expandedPaths]);
@@ -94,9 +107,8 @@ export function RedisKeysTab({ tabId, isActive, payload }: TabViewProps<'redis-k
     (nextRaw: string) => {
       const sanitized = sanitizeRedisKeyDelimiter(nextRaw);
       updateTabPayload(tabId, REDIS_KEYS_TAB_KIND, prev => ({
-        connectionId: prev.connectionId,
-        database: prev.database,
-        ...(sanitized !== undefined ? { delimiter: sanitized } : {})
+        ...prev,
+        delimiter: sanitized
       }));
     },
     [tabId]

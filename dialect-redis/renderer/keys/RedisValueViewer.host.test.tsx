@@ -239,7 +239,7 @@ describe('RedisValueViewer editing (R4)', () => {
     expect((screen.getByTestId('redis-value-edit') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('adds a hash field as a new field, and reloads on a conflict', async () => {
+  it('adds a hash field as a new field; a conflict reloads and keeps what was typed', async () => {
     const edits = fakeEdits({
       editValue: vi.fn(async () => ({ ok: false, code: 'REDIS_CONFLICT', message: 'changed' }))
     });
@@ -265,7 +265,84 @@ describe('RedisValueViewer editing (R4)', () => {
       value: bytesOf('36').bytes,
       expected: null
     });
+    expect(screen.getByTestId('redis-edit-error').textContent).toContain('nothing was saved');
+    expect((screen.getByTestId('redis-edit-value') as HTMLTextAreaElement).value).toBe('36');
+    expect((screen.getByTestId('redis-edit-save') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText('Close'));
     expect(screen.queryByTestId('redis-edit-dialog')).toBeNull();
+  });
+
+  it.each([
+    ['', null],
+    ['90', '90000']
+  ])('saves the TTL %j as %j', async (typed, ttlMs) => {
+    const edits = fakeEdits();
+    const onReload = vi.fn();
+    render(
+      <RedisValueViewer
+        selectedKey={bytesOf('user:1')}
+        state={readyState({ ...baseInfo('hash'), ttlMs: '3600000' }, hashPage)}
+        isVisible
+        onLoadMore={vi.fn()}
+        onReload={onReload}
+        edits={edits}
+      />
+    );
+    fireEvent.click(screen.getByTestId('redis-key-ttl'));
+    const input = screen.getByTestId('redis-edit-ttl') as HTMLInputElement;
+    expect(input.value).toBe('3600');
+    fireEvent.change(input, { target: { value: 'soon' } });
+    fireEvent.click(screen.getByTestId('redis-edit-save'));
+    expect(edits.setTtl).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: typed } });
+    fireEvent.click(screen.getByTestId('redis-edit-save'));
+    await waitFor(() => expect(onReload).toHaveBeenCalled());
+    expect(edits.setTtl).toHaveBeenCalledWith(bytesOf('user:1').bytes, ttlMs);
+    expect(screen.queryByTestId('redis-edit-dialog')).toBeNull();
+  });
+
+  it('focuses the value and saves with Ctrl+Enter', async () => {
+    const edits = fakeEdits();
+    render(
+      <RedisValueViewer
+        selectedKey={bytesOf('user:1')}
+        state={readyState(baseInfo('string'), {
+          type: 'string',
+          value: bytesOf('v1'),
+          totalBytes: '2',
+          truncated: false
+        })}
+        isVisible
+        onLoadMore={vi.fn()}
+        onReload={vi.fn()}
+        edits={edits}
+      />
+    );
+    fireEvent.click(screen.getByTestId('redis-value-edit'));
+    const input = screen.getByTestId('redis-edit-value');
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    fireEvent.change(input, { target: { value: 'v2' } });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(edits.editValue).toHaveBeenCalled());
+  });
+
+  it('shows the digits of a large number in the JSON view', () => {
+    render(
+      <RedisValueViewer
+        selectedKey={bytesOf('order')}
+        state={readyState(baseInfo('string'), {
+          type: 'string',
+          value: bytesOf('{"id":12345678901234567890}'),
+          totalBytes: '27',
+          truncated: false
+        })}
+        isVisible
+        onLoadMore={vi.fn()}
+        onReload={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByText('JSON'));
+    expect(screen.getByTestId('redis-value-json').textContent).toContain('12345678901234567890');
   });
 
   it('deletes the key after confirming', async () => {

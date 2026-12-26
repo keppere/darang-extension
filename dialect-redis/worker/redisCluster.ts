@@ -605,7 +605,9 @@ export async function openRedisCluster(
   assertClusterReachableDirectly(config);
   for (const resp of [3, 2] as const) {
     const cluster = factory(buildRedisClusterOptions(config, password, resp));
+    let lastError: unknown;
     cluster.on('error', err => {
+      lastError = err;
       log.debug('Redis cluster error', {
         connectionId: config.id,
         error: String(errorCode(err) ?? 'error')
@@ -615,13 +617,15 @@ export async function openRedisCluster(
       await cluster.connect();
       return { client: new RedisClusterClient(cluster), resp };
     } catch (err) {
+      // node-redis only says that no node could be used; what the last one answered is in its error event.
+      const cause = lastError ?? err;
       try {
         cluster.destroy();
       } catch {
         // Already closed.
       }
-      if (resp === 3 && shouldFallbackToResp2(err)) continue;
-      throw clusterError(err);
+      if (resp === 3 && shouldFallbackToResp2(cause)) continue;
+      throw clusterError(cause);
     }
   }
   throw redisError('REDIS_NOT_CONNECTED', 'Could not connect to the cluster.');
