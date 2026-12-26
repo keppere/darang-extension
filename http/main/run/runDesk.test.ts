@@ -13,6 +13,7 @@ const start = (more: Partial<HttpRunStart> = {}): HttpRunStart => ({
   collectionId: 'c',
   name: 'API',
   environmentId: 'e',
+  environmentName: 'Dev',
   collectionVariables: [],
   requests: [
     {
@@ -109,7 +110,10 @@ it('stops the runs of an environment that is deleted, and keeps their reports', 
   desk.stopEnvironment('another');
   expect(desk.get(runId)?.isRunning).toBe(true);
   desk.stopEnvironment('e');
-  expect(desk.get(runId)?.read(0).state).toBe('cancelled');
+  expect(desk.get(runId)?.read(0)).toMatchObject({
+    state: 'cancelled',
+    deletedEnvironment: 'Dev'
+  });
 });
 
 it('does not start with an environment that was deleted meanwhile', async () => {
@@ -150,4 +154,5 @@ it('opens every environment of its requests, and stops when any of them is delet
   expect(desk.find('c', undefined).runningId).toBe(runId);
   desk.stopEnvironment('f');
   expect(desk.find('c', undefined).runningId).toBeUndefined();
+  expect(desk.get(runId)?.read(0).deletedEnvironment).toBe('Live');
 });

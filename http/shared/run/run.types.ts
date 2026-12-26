@@ -162,6 +162,8 @@ export interface HttpRunPage {
   /** With the first part. */
   info?: HttpRunInfo;
   state: HttpRunState;
+  /** The name of the environment that was deleted, where that is why it was cancelled. */
+  deletedEnvironment?: string;
   endedAt?: number;
   totals: HttpRunTotals;
   ask?: HttpRunAsk;

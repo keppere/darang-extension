@@ -15,14 +15,22 @@ export function runStateText({
   totals,
   info,
   endedAt,
-  ask
-}: Pick<RunReport, 'state' | 'totals' | 'info' | 'endedAt' | 'ask'>): string {
+  ask,
+  deletedEnvironment
+}: Pick<
+  RunReport,
+  'state' | 'totals' | 'info' | 'endedAt' | 'ask' | 'deletedEnvironment'
+>): string {
   const done = (totals.passed + totals.failed).toLocaleString('en');
   const progress = `${done} of ${totals.planned.toLocaleString('en')}`;
   if (state === 'running')
     return `${ask ? 'Waiting for your answer' : STATES.running}, ${progress}`;
   const time = endedAt === undefined ? '' : ` in ${formatDuration(endedAt - info.startedAt)}`;
-  return `${STATES[state]}${state === 'finished' ? '' : `, ${progress}`}${time}`;
+  const reason =
+    deletedEnvironment === undefined
+      ? ''
+      : ` because the environment “${deletedEnvironment}” was deleted`;
+  return `${STATES[state]}${reason}${state === 'finished' ? '' : `, ${progress}`}${time}`;
 }
 
 /** Why a request failed, in one line. */

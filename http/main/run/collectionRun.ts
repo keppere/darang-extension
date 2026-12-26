@@ -68,6 +68,7 @@ export class CollectionRun {
   readonly info: HttpRunInfo;
   private state: HttpRunState = 'running';
   private endedAt?: number;
+  private deletedEnvironment?: string;
   private readonly controller = new AbortController();
   private readonly entries: HttpRunEntry[] = [];
   private readonly totals: HttpRunTotals;
@@ -285,6 +286,15 @@ export class CollectionRun {
     this.end('cancelled');
   }
 
+  /** Ends it when it uses an environment that was deleted. */
+  cancelWithout(environmentId: string): void {
+    if (!this.isRunning || !environmentIdsOf(this.info).has(environmentId)) return;
+    const { requests, environmentName } = this.info;
+    const own = requests.find(({ environment }) => environment?.id === environmentId)?.environment;
+    this.deletedEnvironment = own?.name ?? environmentName;
+    this.cancel();
+  }
+
   /** Stops it, and lets go of the replies it kept. */
   close(): void {
     this.cancel();
@@ -305,6 +315,7 @@ export class CollectionRun {
     return {
       info: from === 0 ? this.info : undefined,
       state: this.state,
+      deletedEnvironment: this.deletedEnvironment,
       endedAt: this.endedAt,
       totals: { ...this.totals },
       ask: this.question?.ask,

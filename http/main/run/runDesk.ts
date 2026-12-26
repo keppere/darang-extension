@@ -98,9 +98,7 @@ export class RunDesk {
   /** For an environment that was deleted: ends its runs. */
   stopEnvironment(environmentId: string): void {
     this.deletedEnvironments.add(environmentId);
-    for (const run of this.runs.values()) {
-      if (environmentIdsOf(run.info).has(environmentId)) run.cancel();
-    }
+    for (const run of this.runs.values()) run.cancelWithout(environmentId);
   }
 
   /** Ends every run and forgets every report. */
