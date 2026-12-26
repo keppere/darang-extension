@@ -405,7 +405,8 @@ interface SuggestInputProps extends Omit<React__default.ComponentProps<typeof In
 /** All of them before anything is typed, then those that hold the text: the ones that begin with it first. */
 declare function suggestionsFor(suggestions: readonly string[], text: string, isTyped: boolean): readonly string[];
 /**
- * A text box with a list of usual texts, which opens with the focus. Enter and Tab take the row the arrows highlighted. A caller whose
+ * A text box with a list of usual texts, which opens with the focus. Enter and Tab take the row the arrows highlighted, never one the
+ * pointer crossed: the user may be typing something else. A caller whose
  * `onFocus` prevents the default gives the box the focus without the list.
  */
 declare function SuggestInput({ value, onValueChange, suggestions, ref, onFocus, onBlur, onClick, onKeyDown, ...props }: SuggestInputProps): React__default.JSX.Element;
