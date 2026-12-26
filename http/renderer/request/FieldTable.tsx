@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { HttpField } from '@ext/http/shared/collection.types';
+import { credentialStart } from '@ext/http/shared/headers';
 import { hasLiteralText } from '@ext/http/shared/variables';
 import { Button, Checkbox, Input, SuggestInput } from '@host/renderer/ui';
 import { VariableInput } from './VariableInput';
@@ -60,6 +61,7 @@ export function FieldTable({
     <div className="flex flex-col gap-1" role="group" aria-label={`${label}s`}>
       {fields.map((field, index) => {
         const problem = problems?.get(field.id);
+        const isMasked = isHidden?.(field) === true && hasLiteralText(field.value);
         const what = field.name.trim() || `${label} ${index + 1}`;
         const nameBox = {
           size: 'sm' as const,
@@ -108,7 +110,8 @@ export function FieldTable({
                 placeholder="Value"
                 spellCheck={false}
                 autoComplete="off"
-                type={isHidden?.(field) && hasLiteralText(field.value) ? 'password' : 'text'}
+                type={isMasked ? 'password' : 'text'}
+                credentialFrom={isMasked ? credentialStart(field) : undefined}
                 title={variablesTitle(field.value, hintOf)}
                 value={field.value}
                 onText={value => change(field.id, { value })}

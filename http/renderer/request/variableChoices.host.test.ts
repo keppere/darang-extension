@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HttpCollection } from '@ext/http/shared/collection.types';
 import {
-  hasOwnNames,
+  emptyReason,
   namesToCapture,
   variableChoices,
   withReference,
@@ -71,11 +71,23 @@ describe('the names a box can hold', () => {
     });
   });
 
+  it('say why there are none of them', () => {
+    const none = { collectionVariables: [], captured: [], values: undefined, held: {} };
+    const secrets = [{ id: 's', name: 'token' }];
+    const onlySecret = { ...none, environment: { baseUrl: '', variables: [], secrets } };
+    const nothing = { ...none, environment: undefined };
+    expect(emptyReason(onlySecret, [], {})).toBeUndefined();
+    expect(emptyReason(onlySecret, [], { refusesSecrets: true })).toBe('refused');
+    expect(emptyReason(nothing, ['session'], { refusesSecrets: true })).toBe('refused');
+    expect(emptyReason(nothing, [], { refusesSecrets: true })).toBe('none');
+    const own = { ...nothing, values: [field('limit', '10')] };
+    expect(emptyReason(own, [], { ownName: 'limit' })).toBe('only-itself');
+  });
+
   it('are only the built-in ones where nothing is defined', () => {
     const none = { collectionVariables: [], captured: [], values: undefined, held: {} };
     const sections = variableChoices({ ...none, environment: undefined }, []);
     expect(sections.map(({ heading }) => heading)).toEqual(['Built in']);
-    expect(hasOwnNames(sections)).toBe(false);
   });
 });
 

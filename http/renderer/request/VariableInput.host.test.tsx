@@ -67,7 +67,7 @@ describe('VariableInput', () => {
   });
 
   it('replaces all of a credential', async () => {
-    show(<Editor start="half a token" type="password" isCredential />);
+    show(<Editor start="half a token" type="password" credentialFrom={0} />);
     fireEvent.click(button());
     fireEvent.click(await row(/^token.*A secret/));
     expect(box().value).toBe('{{token}}');
@@ -88,6 +88,33 @@ describe('VariableInput', () => {
     render(<Editor start="" />);
     expect(screen.queryByRole('button')).toBeNull();
   });
+});
+
+function Values({ name, value }: { name: string; value: string }) {
+  const [fields, setFields] = useState<HttpField[]>([{ id: 'h', name, value }]);
+  return (
+    <FieldTable
+      label="Header"
+      fields={fields}
+      onChange={setFields}
+      hintOf={() => undefined}
+      isHidden={() => true}
+    />
+  );
+}
+
+it.each([
+  ['X-Api-Key', 'sk-123', '{{token}}'],
+  ['Authorization', 'Bearer sk-123', 'Bearer {{token}}'],
+  ['Authorization', 'Bearer ', 'Bearer {{token}}'],
+  ['password', 'correct horse', '{{token}}'],
+  // Nothing in it is hidden, so it goes in where the cursor is.
+  ['X-Api-Key', '{{user}}', '{{user}}{{token}}']
+])('replaces what is masked in %s: %s', async (name, before, after) => {
+  show(<Values name={name} value={before} />);
+  fireEvent.click(button());
+  fireEvent.click(await row(/^token/));
+  expect(screen.getByLabelText<HTMLInputElement>(`Value of ${name}`).value).toBe(after);
 });
 
 function Headers() {

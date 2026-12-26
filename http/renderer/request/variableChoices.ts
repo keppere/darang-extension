@@ -112,9 +112,20 @@ export function variableChoices(
   })).filter(({ options }) => options.length > 0);
 }
 
-/** Whether there is a name beside those that are always there. */
-export const hasOwnNames = (sections: readonly ListSection[]): boolean =>
-  sections.some(({ heading }) => heading !== HEADINGS['built-in']);
+/** Why a box is offered only the names that are always there. `undefined` when it is offered others. */
+export function emptyReason(
+  places: VariablePlaces,
+  toCapture: readonly string[],
+  limits: ChoiceLimits
+): 'none' | 'refused' | 'only-itself' | undefined {
+  const isEmpty = (under: ChoiceLimits) =>
+    variableChoices(places, toCapture, under).every(
+      ({ heading }) => heading === HEADINGS['built-in']
+    );
+  if (!isEmpty(limits)) return undefined;
+  if (!isEmpty({ ...limits, refusesSecrets: false })) return 'refused';
+  return isEmpty({}) ? 'none' : 'only-itself';
+}
 
 export interface Edited {
   text: string;

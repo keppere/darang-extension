@@ -74,6 +74,18 @@ const ENGINE_HEADERS = new Set([
 /** `X-Acme-Token` and its like, of APIs that name the header after themselves. */
 const CREDENTIAL_SUFFIX = /[-_](?:token|secret|password|api-?key)$/;
 
+/** `Bearer ` and its like, in front of a credential. */
+const ANY_SCHEME = /^\s*[A-Za-z][\w-]*\s+/;
+/** Where another word than these could be the credential itself. */
+const KNOWN_SCHEME = /^\s*(?:basic|bearer|digest|token|apikey)\s+/i;
+
+const hasScheme = (name: string): boolean => /^(?:proxy-)?authorization$/i.test(name.trim());
+
+/** Where the credential begins in a value that holds one: behind its scheme, which is none. */
+export function credentialStart({ name, value }: Pick<HttpField, 'name' | 'value'>): number {
+  return (hasScheme(name) ? ANY_SCHEME : KNOWN_SCHEME).exec(value)?.[0].length ?? 0;
+}
+
 export function isCredentialHeader(name: string): boolean {
   const lower = name.trim().toLowerCase();
   return CREDENTIAL_HEADERS.has(lower) || CREDENTIAL_SUFFIX.test(lower);
@@ -152,8 +164,7 @@ export function holdsLiteralCredential(header: Pick<HttpField, 'name' | 'value'>
   if (first?.kind !== 'text') return hasLiteralText(header.value);
   if (rest.length === 0) return true;
   // `Bearer {{token}}`: the scheme is not the credential. Other headers have no scheme.
-  const isScheme =
-    /^(?:proxy-)?authorization$/.test(headerName) && /^[A-Za-z][\w-]*\s+$/.test(first.text);
+  const isScheme = hasScheme(headerName) && ANY_SCHEME.exec(first.text)?.[0] === first.text;
   return !isScheme || rest.some(part => part.kind === 'text' && part.text.trim() !== '');
 }
 

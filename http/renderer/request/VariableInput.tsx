@@ -8,7 +8,7 @@ import {
   type ReactNode
 } from 'react';
 import { Input, PickButton, SuggestInput, type PickList } from '@host/renderer/ui';
-import { hasOwnNames, variableChoices, withReference, type ChoiceLimits } from './variableChoices';
+import { emptyReason, variableChoices, withReference, type ChoiceLimits } from './variableChoices';
 import type { VariablePlaces } from './variableDetails';
 
 /** The variables that the boxes of a form can use. */
@@ -42,23 +42,29 @@ export interface VariableInputProps
   onText: (text: string) => void;
   /** Usual texts, offered beneath the box. */
   suggestions?: readonly string[];
-  /** A variable replaces all of the text: half a credential and a variable are no credential. */
-  isCredential?: boolean;
+  /** The text is a credential from here on, and a variable replaces it: half a credential and a variable are none. */
+  credentialFrom?: number;
   /** One of many in a table. Where that is narrow, the button is there only while the row is used, so that the text can be read. */
   isInRow?: boolean;
 }
 
-/** In a row that is a `group/row`, of a pane that is a `@container`. */
+/** In a row that is a `group/row`, of a pane that is a `@container`. While its list is open, the focus is outside the row. */
 const IN_ROW_BUTTON =
-  '@max-lg:group-[:not(:hover,:focus-within)]/row:opacity-0 aria-expanded:opacity-100!';
-const IN_ROW_TEXT = 'pr-9 @max-lg:group-[:not(:hover,:focus-within)]/row:pr-2';
+  '@max-lg:group-[:not(:hover,:focus-within,:has([aria-expanded=true]))]/row:opacity-0';
+const IN_ROW_TEXT =
+  'pr-9 @max-lg:group-[:not(:hover,:focus-within,:has([aria-expanded=true]))]/row:pr-2';
+/** Said over a list that has only what is always there. */
+const EMPTY_NOTES = {
+  refused: 'A secret or a captured value cannot be used in this box.',
+  'only-itself': 'There is nothing else to use here: a variable cannot be made of itself.'
+};
 
 /** A text box with a button in it that lists the variables, and writes `{{name}}` for the one that is chosen. */
 export function VariableInput({
   value,
   onText,
   suggestions = [],
-  isCredential = false,
+  credentialFrom,
   isInRow = false,
   refusesSecrets,
   ownName,
@@ -80,9 +86,10 @@ export function VariableInput({
 
   const pick = (name: string) => {
     const { length } = value;
-    const { start, end } = isCredential
-      ? { start: 0, end: length }
-      : (selection.current ?? { start: length, end: length });
+    const { start, end } =
+      credentialFrom === undefined
+        ? (selection.current ?? { start: length, end: length })
+        : { start: credentialFrom, end: length };
     const edited = withReference(value, name, {
       start: Math.min(start, length),
       end: Math.min(end, length)
@@ -91,8 +98,10 @@ export function VariableInput({
     onText(edited.text);
   };
   const list = ({ places, toCapture, emptyNote, action }: OfferedVariables): PickList => {
-    const sections = variableChoices(places, toCapture, { refusesSecrets, ownName });
-    return { sections, action, note: hasOwnNames(sections) ? undefined : emptyNote };
+    const limits = { refusesSecrets, ownName };
+    const reason = emptyReason(places, toCapture, limits);
+    const note = reason === 'none' ? emptyNote : reason && EMPTY_NOTES[reason];
+    return { sections: variableChoices(places, toCapture, limits), action, note };
   };
 
   const shared = {
