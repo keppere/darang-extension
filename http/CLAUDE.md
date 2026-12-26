@@ -122,10 +122,15 @@ their tabs.
 - A collection holds no secret and nothing of one device: the chosen environment, the selection, closed folders and what the sidebar shows are in
   `collectionViews.store.ts`.
 - **A request is edited and sent in its own tab only.** The Requests tab shows what it is and would be sent with; nothing there changes or sends one.
+  It reads the request through `requestDetail` and `historyUrl`, which mask a credential typed as plain text: show no field of it past them.
 - **The user reads "API Client"**, never "HTTP client". "HTTP" stays for the protocol, and in every id, channel, table and file name.
 - **A request in no collection is in the default collection**, a document with `isDefault`, made with the first one. It is hidden as a document, its
   requests are listed instead, and it is not renamed, deleted, exported or linked to a folder. Two devices can each make one: both are kept, and numbered.
 - Moving a request writes it to the target before it leaves the source, under the same id, so that a failure leaves two and never none.
+- **A move never changes in silence what a request is sent with.** `planMove` compares both places: another environment when either is production, another
+  sign-in and a variable that stays behind are asked about first. The move at the start asks nothing, so it leaves such a request where it is.
+- `renderer/icons.tsx` has the three logos: `ApiClientIcon` for the whole and for a section's header, `CollectionIcon` for one collection, `EnvironmentIcon`
+  with the `stage` where it stands for one environment. Their colours are tokens, and stay as they are where the text around them changes.
 - A request that is on this device only is removed from there after the default collection was saved with it.
 - A tab that belongs to a collection gives `collectionSectionKey` as its `sectionKey` and is found by `tabCollectionId`, or closing the section
   leaves it behind. In `CollectionSidebarRows` every tab has a row: its own, or the tree row of its request while that is in sight.

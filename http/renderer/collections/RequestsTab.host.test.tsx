@@ -25,6 +25,9 @@ vi.mock('@host/renderer/uiState', async importOriginal => ({
   ...(await importOriginal<typeof UiState>()),
   hostDialogs: { confirm, prompt }
 }));
+// These ask main, which is not here.
+vi.mock('../request/checks/useCaptured', () => ({ useCaptured: () => [] }));
+vi.mock('../request/usePreview', () => ({ usePreview: () => undefined }));
 // happy-dom cannot draw the editor of the notes.
 vi.mock('@host/renderer/textEditor', () => ({ TextBox: () => null }));
 // happy-dom has no layout, so the virtual list would draw no rows.
@@ -134,6 +137,49 @@ describe('the Requests tab', () => {
     expect(row('New request 2').getAttribute('aria-level')).toBe('3');
     expect(detailsTitle()).toBe('New request 2');
     expect(openRequests()).toHaveLength(2);
+  });
+
+  it('shows what a request holds, without what was typed into it as a password', () => {
+    useEnvironmentsStore.setState({
+      environments: [
+        { id: 'e1', name: 'Staging', variables: [], secrets: [] },
+        { id: 'p', name: 'Live', environment: 'production', variables: [], secrets: [] }
+      ] as never
+    });
+    const field = (name: string, value: string, enabled = true) => ({
+      id: name,
+      name,
+      value,
+      enabled
+    });
+    const health = editRequest(sample(), 'r2', request => ({
+      ...request,
+      url: 'https://a.example/h?api_key=typed1',
+      params: [field('page', '{{page}}'), field('old', '1', false)],
+      headers: [field('Authorization', 'Bearer typed2')],
+      body: { kind: 'json', text: '{"password":"typed3","name":"Ann"}' }
+    }));
+    show({
+      ...health,
+      items: health.items.map(item =>
+        item.kind === 'unsupported'
+          ? item
+          : { ...item, environment: { environmentId: item.id === 'f' ? 'p' : 'e1' } }
+      )
+    });
+    renderTab();
+    fireEvent.click(row('Health'));
+    const details = screen.getByTestId('http-request-details');
+    const part = (name: string) => within(within(details).getByRole('region', { name }));
+    expect(part('Params').getByText('{{page}}')).toBeDefined();
+    expect(part('Params').getByTitle('Off: it is not sent').textContent).toBe('old1');
+    expect(part('Headers').getByText('Authorization')).toBeDefined();
+    expect(part('Body').getByText(/"Ann"/)).toBeDefined();
+    expect(within(details).queryByRole('region', { name: 'Checks' })).toBeNull();
+    expect(details.textContent).not.toMatch(/typed\d/);
+    // Each row of the tree says which environment its item names itself.
+    expect(within(row('Health')).getByTitle('Environment: Staging').textContent).toBe('Staging');
+    expect(within(row('Users')).getByTitle('Environment: Live').textContent).toBe('PROD');
   });
 
   it('shows the collection first, and the settings of what is clicked beside the tree', () => {

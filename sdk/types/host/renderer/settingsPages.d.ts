@@ -1,5 +1,4 @@
 import { ComponentType } from 'react';
-import { LucideIcon } from 'lucide-react';
 
 interface SettingBase {
     /** Stable id of the setting. */
@@ -62,6 +61,10 @@ type SettingDefinition = ValueSetting | ActionSetting;
 
 /** A setting on an extension's page: a core `SettingDefinition`, minus the page it is on. */
 type ExtensionSetting = SettingDefinition extends infer D ? D extends SettingDefinition ? Omit<D, 'page'> : never : never;
+type SettingsPageIcon = ComponentType<{
+    size?: number;
+    className?: string;
+}>;
 /**
  * A page a connection kind adds to the Settings window, after the app's pages (`KindRendererPack.settingsPages`). A
  * `component` page's `Component` is `lazy`, so the pack loads without the page's code.
@@ -71,7 +74,7 @@ interface SettingsPageDef<Id extends string = string> {
     title: string;
     /** The heading it is listed under. */
     group: string;
-    icon: LucideIcon;
+    icon: SettingsPageIcon;
     intro: string;
     /** What the Settings search matches for the page's own content. */
     terms: readonly string[];
@@ -85,4 +88,4 @@ interface SettingsPageDef<Id extends string = string> {
     };
 }
 
-export type { ExtensionSetting, SettingsPageDef };
+export type { ExtensionSetting, SettingsPageDef, SettingsPageIcon };

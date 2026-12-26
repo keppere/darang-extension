@@ -3,6 +3,7 @@ import type { HttpCollection } from '@ext/http/shared/collection.types';
 import { chooseItemEnvironment, findItem } from '@ext/http/shared/collectionEdits';
 import { environmentAbove } from '@ext/http/shared/itemEnvironment';
 import { Select } from '@host/renderer/ui';
+import { environmentOption } from '../environmentOption';
 import { findEnvironment, useEnvironmentsStore } from '../environments.store';
 import { editCollection } from './collections.store';
 import { useCollectionView } from './collectionViews.store';
@@ -50,7 +51,7 @@ export function ItemEnvironmentPicker({
         ...(ownId !== undefined && !isListed
           ? [{ value: GONE, label: hasLoaded ? 'Not on this device' : '…' }]
           : []),
-        ...environments.map(({ id, name }) => ({ value: id, label: name }))
+        ...environments.map(environmentOption)
       ]}
       onChange={({ target: { value } }) => {
         if (value === GONE) return;

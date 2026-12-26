@@ -79,6 +79,8 @@ interface ConnectionKind<D> {
     id: KindId;
     family: KindFamily;
     label: string;
+    /** What the user calls one, where the dialog would say "connection". */
+    noun?: string;
     /** Under the label on the picker card. */
     blurb: string;
     icon: (size: number) => ReactNode;

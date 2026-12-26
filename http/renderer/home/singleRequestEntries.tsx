@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Pencil, Trash2 } from 'lucide-react';
+import { ArrowRight, Copy, ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import type { HomeDocumentContent, HomeDocumentEntry } from '@host/renderer/documentKinds';
 import { hostDialogs } from '@host/renderer/uiState';
 import type { CloudDocument } from '@shared/types/document.types';
@@ -7,16 +7,34 @@ import { methodLabelOf } from '@ext/http/shared/socketRequest';
 import { shownUrl } from '@ext/http/shared/urlParams';
 import { askToDelete, askToRename } from '../collections/collectionActions';
 import { openRequestTab } from '../collections/collectionTabs';
-import { MethodLabel } from '../collections/MethodLabel';
+import { methodBadgeColors, methodColor } from '../collections/MethodLabel';
 import { openScratchTab, storedScratchIds } from '../request/scratch';
 import { copyText } from '../response/copyText';
 import { defaultCollectionsOf, readDefaultCollection } from '../single/defaultCollection';
 import { moveToCollectionItem } from '../single/moveMenu';
+import { secretsInScratch } from '../single/moveRequest';
 import { deleteOldRequest, scratchRequest } from '../single/moveOldRequests';
 
 const ICON_PX = 13;
 
-const iconOf = ({ request }: HttpRequestItem) => <MethodLabel method={methodLabelOf(request)} />;
+/** What the sheet of paper that Home draws for a file is wide enough for. */
+const MAX_BADGE_CHARS = 7;
+
+const iconOf = ({ request }: HttpRequestItem) => {
+  const method = methodLabelOf(request);
+  const label =
+    method.length > MAX_BADGE_CHARS ? `${method.slice(0, MAX_BADGE_CHARS - 1)}…` : method;
+  return (
+    <span className="flex flex-col items-center gap-1" title={method}>
+      <ArrowRight size={14} className={methodColor(method)} aria-hidden="true" />
+      <span
+        className={`rounded-sm px-0.5 py-0.5 font-mono text-[8px] leading-none font-bold ${methodBadgeColors(method)}`}
+      >
+        {label}
+      </span>
+    </span>
+  );
+};
 
 function savedEntry(collectionId: string, item: HttpRequestItem): HomeDocumentEntry {
   const url = shownUrl(item.request);
@@ -45,7 +63,7 @@ function savedEntry(collectionId: string, item: HttpRequestItem): HomeDocumentEn
   };
 }
 
-/** One that still is where such requests used to be kept: it holds a credential, and does not sync until that is a secret. */
+/** One that still is where such requests used to be kept, since it could not be moved. */
 function oldEntry(collectionId: string): HomeDocumentEntry[] {
   const item = scratchRequest(collectionId);
   if (!item) return [];
@@ -63,7 +81,10 @@ function oldEntry(collectionId: string): HomeDocumentEntry[] {
     {
       id: collectionId,
       name: item.name,
-      detail: 'On this device only, since it holds a password or key',
+      detail:
+        secretsInScratch(collectionId).length > 0
+          ? 'On this device only, since it holds a password or key'
+          : 'On this device only, and not moved yet',
       icon: iconOf(item),
       open,
       remove: () => void remove(),

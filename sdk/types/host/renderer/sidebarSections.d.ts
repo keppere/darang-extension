@@ -41,10 +41,11 @@ interface SidebarSectionRowsProps {
     activeTabId: string | null;
     /**
      * The host's own row for one of the tabs, with its icon, menu, rename and close button. `label` is shown in place of
-     * the tab's title, where the section says what the tab belongs to already.
+     * the tab's title, where the section says what the tab belongs to already, and `icon` in place of its kind's.
      */
     renderTabRow: (tabId: string, options?: {
         label?: string;
+        icon?: ReactNode;
     }) => ReactNode;
 }
 /**

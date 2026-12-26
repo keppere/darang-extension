@@ -4,6 +4,7 @@ import type { SidebarSectionRowsProps, SidebarSectionTab } from '@host/renderer/
 import { closeTabs } from '@host/renderer/tabs';
 import { Button, ContextMenu, VirtualTree, type MenuItem } from '@host/renderer/ui';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
+import { findRequest } from '@ext/http/shared/collectionEdits';
 import { sidebarTreeRows, type CollectionTreeRow } from '@ext/http/shared/collectionTree';
 import { methodLabelOf } from '@ext/http/shared/socketRequest';
 import { useCollectionsStore } from '../collections/collections.store';
@@ -15,6 +16,7 @@ import {
   useCollectionView
 } from '../collections/collectionViews.store';
 import { MethodLabel } from '../collections/MethodLabel';
+import { OwnEnvironmentMark } from '../collections/OwnEnvironmentMark';
 import { HISTORY_TAB } from '../history/openHistoryTab';
 import { MOCK_TAB } from '../mock/mockTabs';
 
@@ -104,6 +106,7 @@ function TreeRow({ collectionId, row, tabId, isActive, onOpenMenu }: TreeRowProp
       >
         <RowIcon row={row} />
         <span className="min-w-0 flex-1 truncate">{item.name}</span>
+        <OwnEnvironmentMark item={item} />
         {isOpen && (
           <span className="bg-chrome-accent h-1.5 w-1.5 shrink-0 rounded-full" aria-hidden="true" />
         )}
@@ -150,8 +153,13 @@ export function CollectionSidebarRows({
   );
   const listedIds = new Set(rows.map(({ item }) => item.id));
   const isListed = (tab: SidebarSectionTab) => listedIds.has(requestIdOf(tab) ?? '');
-  const tabRow = (tab: SidebarSectionTab): ReactNode =>
-    renderTabRow(tab.id, { label: shortLabel(tab) });
+  const tabRow = (tab: SidebarSectionTab): ReactNode => {
+    const request = collection && findRequest(collection, requestIdOf(tab) ?? '')?.request;
+    return renderTabRow(tab.id, {
+      label: shortLabel(tab),
+      icon: request && <MethodLabel method={methodLabelOf(request)} />
+    });
+  };
   const treeRow = (row: CollectionTreeRow) => {
     const tabId = tabOfRequest.get(row.item.id);
     return (

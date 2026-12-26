@@ -1,9 +1,10 @@
-import { FolderInput, FolderTree, Plus } from 'lucide-react';
+import { FolderInput, Plus } from 'lucide-react';
 import { getScopedCloudDocuments } from '@host/renderer/cloudDocuments';
 import type { MenuItem } from '@host/renderer/ui';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { DEFAULT_COLLECTION_NAME } from '@ext/http/shared/singleRequests';
 import { isScratch } from '../collections/collections.store';
+import { CollectionIcon } from '../icons';
 import type { RequestRef } from '../request/sends.store';
 import { readDefaultCollection } from './defaultCollection';
 import { moveRequestTo, moveRequestToNew } from './moveRequest';
@@ -29,7 +30,7 @@ export function moveToCollectionItem(ref: RequestRef): MenuItem {
         : []),
       ...collections.map(({ id, name }) => ({
         label: name,
-        icon: <FolderTree size={13} />,
+        icon: <CollectionIcon size={13} />,
         onClick: () => void moveRequestTo(ref, id)
       })),
       ...(collections.length > 0 ? [{ divider: true }] : []),

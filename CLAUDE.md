@@ -46,11 +46,11 @@ register one close guard with `ctx.tabs.guardClose`. Tests activate an extension
 
 - Tabs that belong to no connection kind get a section with `ctx.sidebarSections.register(def)` (`@host/renderer/sidebarSections`), the same
   `SidebarSectionDef` a kind's pack has. A header without a `status` shows none. `Rows` draws the rows beneath the header and has to show every
-  tab: `renderTabRow(tabId)` gives the host's own row, with its menu and close button.
+  tab: `renderTabRow(tabId, { label, icon })` gives the host's own row, with its menu and close button.
 - A document kind whose tab kind has a `sectionKey` has a section per document, and is no longer a tool with one section for all.
 - `DocumentKindUi.home` is what Home shows of a kind beside its documents and folders: the name of the place, documents that are no
   files of their own with their parts listed instead (`content`, called while drawing: read a document once and keep it), items for
-  "New", and a `Group` beneath.
+  "New", and a `Group` beneath. Its `icon` is the place's, and the extension's own in the Extensions list; documents keep the kind's.
 
 ## Connection kinds
 
@@ -79,6 +79,7 @@ registered **first** in `activate` (the AI action handlers and anything else tha
   Tunnel section's option, start value, `Fields`, `summary`, and what discarding a connection offers for items made with
   `ctx.createItem`), `settingsPages` (`SettingsPageDef`: its own lazy `Component`, or settings the window draws, searches and
   resets like the app's) and `appWindows` (lazy windows over the app by id, opened with `showAppWindow`).
+- The connection dialog says "connection" of an item unless its `ConnectionKind` has a `noun` ("environment").
 - A kind whose items nothing connects to (settings that something else is sent with) sets `isListedAsConnection: false` on its pack: Home's cards,
   counts and filters and the New Connection picker leave it out. Its dialog, the launcher, sync, workspaces, the master key and the
   assistant do not. Such a kind may leave `sidebarSection` out too.

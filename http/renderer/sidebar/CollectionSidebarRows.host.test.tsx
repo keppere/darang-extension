@@ -36,13 +36,15 @@ import type * as HostDocuments from '@host/renderer/cloudDocuments';
 import type { SidebarSectionTab } from '@host/renderer/sidebarSections';
 import type * as HostTabs from '@host/renderer/tabs';
 import { emptyCollection } from '@ext/http/shared/collectionDocument';
-import { addFolder, addRequest, deleteItem } from '@ext/http/shared/collectionEdits';
+import { addFolder, addRequest, deleteItem, editRequest } from '@ext/http/shared/collectionEdits';
+import { WHOLE_COLLECTION } from '@ext/http/shared/collectionTree';
 import {
   editCollection,
   showCollection,
   useCollectionsStore
 } from '../collections/collections.store';
 import { dropCollectionView, showInSidebar } from '../collections/collectionViews.store';
+import { useEnvironmentsStore } from '../environments.store';
 import { closeCollection } from './closeCollection';
 import { CollectionSidebarRows } from './CollectionSidebarRows';
 
@@ -72,6 +74,7 @@ const renderRows = (tabs: SidebarSectionTab[], activeTabId: string | null = null
         activeTabId={activeTabId}
         renderTabRow={(tabId, options) => (
           <p key={tabId} data-testid="tab">
+            {options?.icon}
             {options?.label ?? tabs.find(({ id }) => id === tabId)?.title}
           </p>
         )}
@@ -104,16 +107,38 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the rows of a collection in the sidebar', () => {
+  it('name the environment an item has of its own, also one that is gone', () => {
+    useEnvironmentsStore.setState({
+      hasLoaded: true,
+      environments: [{ id: 'p', name: 'Live', environment: 'production' }] as never
+    });
+    editCollection(ID, c => ({
+      ...c,
+      items: c.items.map(item =>
+        item.id === 'f' || item.id === 'r2'
+          ? { ...item, environment: { environmentId: item.id === 'f' ? 'p' : 'gone' } }
+          : item
+      ) as typeof c.items
+    }));
+    showInSidebar(ID, WHOLE_COLLECTION, true);
+    renderRows([own]);
+    expect(row('Users').textContent).toContain('PROD');
+    expect(row('Health').textContent).toContain('No environment');
+    expect(row('List').textContent).not.toMatch(/PROD|environment/);
+  });
+
   it('are its tabs, by short names, with the Requests tab first', () => {
     renderRows([requestTab('r2'), history, own]);
-    expect(tabRows()).toEqual(['Requests', 'Request r2', 'History']);
+    expect(tabRows()).toEqual(['Requests', 'GETRequest r2', 'History']);
+    act(() => editCollection(ID, c => editRequest(c, 'r2', r => ({ ...r, method: 'DELETE' }))));
+    expect(tabRows()[1]).toBe('DELETERequest r2');
     expect(treeRows()).toEqual([]);
   });
 
   it('mark a request that is open in a shown folder, without a second row for its tab', () => {
     showInSidebar(ID, 'f', true);
     renderRows([own, requestTab('r1'), requestTab('r2')], 'tab-r1');
-    expect(tabRows()).toEqual(['Requests', 'Request r2']);
+    expect(tabRows()).toEqual(['Requests', 'GETRequest r2']);
     expect(treeRows().map(({ dataset }) => dataset.open)).toEqual(['false', 'true']);
     expect(row('List (open)').getAttribute('aria-current')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Close List' }));
@@ -125,7 +150,7 @@ describe('the rows of a collection in the sidebar', () => {
     renderRows([own, requestTab('r1')]);
     fireEvent.click(row('Users'));
     expect(treeRows()).toHaveLength(1);
-    expect(tabRows()).toEqual(['Requests', 'Request r1']);
+    expect(tabRows()).toEqual(['Requests', 'GETRequest r1']);
     fireEvent.keyDown(row('Users'), { key: 'Enter' });
     expect(treeRows()).toHaveLength(2);
   });

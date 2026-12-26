@@ -1,17 +1,11 @@
 import { methodLabelOf } from '@ext/http/shared/socketRequest';
 import type { DragEvent, MouseEvent } from 'react';
-import {
-  ChevronDown,
-  ChevronRight,
-  CircleHelp,
-  Folder,
-  FolderOpen,
-  FolderTree,
-  PanelLeft
-} from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleHelp, Folder, FolderOpen, PanelLeft } from 'lucide-react';
 import { Button } from '@host/renderer/ui';
 import type { CollectionTreeRow } from '@ext/http/shared/collectionTree';
+import { CollectionIcon } from '../icons';
 import { MethodLabel } from './MethodLabel';
+import { OwnEnvironmentMark } from './OwnEnvironmentMark';
 
 const INDENT_PX = 14;
 
@@ -85,7 +79,7 @@ export function CollectionRootRow({
         isSelected ? 'bg-accent-subtle' : 'hover:bg-bg-hover'
       }`}
     >
-      <FolderTree size={13} className="text-text-secondary shrink-0" aria-hidden="true" />
+      <CollectionIcon size={14} />
       <span className="min-w-0 flex-1 truncate" title={name}>
         {name}
       </span>
@@ -176,6 +170,7 @@ export function CollectionTreeRowView({
       >
         {item.name}
       </span>
+      <OwnEnvironmentMark item={item} />
       {item.kind === 'folder' && (
         <SidebarToggle name={item.name} isShown={isInSidebar} onToggle={onToggleInSidebar} />
       )}

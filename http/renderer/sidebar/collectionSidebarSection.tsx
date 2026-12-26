@@ -1,4 +1,4 @@
-import { FolderPlus, FolderTree, History, Play, Plus, Server, Settings2 } from 'lucide-react';
+import { FolderPlus, History, Play, Plus, Server, Settings2 } from 'lucide-react';
 import {
   documentChangeItems,
   getCloudSyncState,
@@ -16,6 +16,7 @@ import { addFolderHere, addRequestHere } from '../collections/collectionActions'
 import { showInCollection } from '../collections/collectionTabs';
 import { useCollectionView } from '../collections/collectionViews.store';
 import { openHistoryTab } from '../history/openHistoryTab';
+import { ApiClientIcon } from '../icons';
 import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { collectionTransferItems } from '../transfer/transferMenu';
@@ -26,6 +27,8 @@ import { CollectionSidebarRows } from './CollectionSidebarRows';
 
 const nameOf = (collectionId: string): string | undefined =>
   getCloudSyncState().documents.find(({ id }) => id === collectionId)?.name;
+
+const SectionIcon = ({ width = 16 }: { width?: number }) => <ApiClientIcon size={width} />;
 
 const openItems = (collectionId: string): MenuItem[] => [
   {
@@ -83,7 +86,7 @@ export const collectionSidebarSection: SidebarSectionDef = {
       name: document ? collectionTitle(document, documents) : 'Collection',
       detail: environment?.name ?? '',
       environment: environment?.environment,
-      Icon: FolderTree,
+      Icon: SectionIcon,
       exists: document !== undefined
     };
   },

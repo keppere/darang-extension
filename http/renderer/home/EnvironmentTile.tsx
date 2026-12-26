@@ -1,19 +1,14 @@
 import { useState, type MouseEvent } from 'react';
-import { Globe, MoreHorizontal } from 'lucide-react';
-import type { DbEnvironment } from '@shared/types/connection.types';
+import { MoreHorizontal } from 'lucide-react';
 import { errorMessage } from '@shared/utils/errors';
 import type { HttpEnvironmentSummary } from '@ext/http/shared/environmentSummary';
 import { workspaceMenuItems } from '@host/renderer/homeResources';
 import { Button, ContextMenu, type MenuItem } from '@host/renderer/ui';
 import { hostDialogs } from '@host/renderer/uiState';
+import { ENVIRONMENT_BADGES, EnvironmentBadge } from '../EnvironmentBadge';
 import { editEnvironment, environmentManageItems } from '../environmentMenu';
+import { EnvironmentIcon } from '../icons';
 import { useEnvironmentsStore } from '../environments.store';
-
-const BADGES: Record<DbEnvironment, { short: string; label: string }> = {
-  development: { short: 'DEV', label: 'Development' },
-  staging: { short: 'STG', label: 'Staging' },
-  production: { short: 'PROD', label: 'Production' }
-};
 
 function menuOf({ id, problem, projects }: HttpEnvironmentSummary): MenuItem[] {
   // Saving one that cannot be read would wipe what it holds.
@@ -54,29 +49,20 @@ export function EnvironmentTile({ environment }: { environment: HttpEnvironmentS
       <Button
         variant="ghost"
         className="h-auto! min-w-0 flex-1 justify-start! gap-2.5! px-3! py-2.5! text-left"
-        aria-label={`Environment ${name}, ${BADGES[tag].label}`}
+        aria-label={`Environment ${name}, ${ENVIRONMENT_BADGES[tag].label}`}
         onClick={event => {
           event.stopPropagation();
           void editEnvironment(id);
         }}
       >
-        <Globe size={16} className="text-text-muted shrink-0" />
+        <EnvironmentIcon size={22} stage={tag} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="text-text-primary truncate text-[13px] font-medium">{name}</span>
           <span className="text-text-muted truncate font-mono text-[11px]">
             {problem ? 'Cannot be read now' : baseUrl || 'No base URL'}
           </span>
         </span>
-        <span
-          title={BADGES[tag].label}
-          className="shrink-0 rounded px-1.5 py-0.5 text-[10px] leading-none font-bold tracking-wide"
-          style={{
-            color: `var(--color-env-${tag})`,
-            backgroundColor: `var(--color-env-${tag}-bg)`
-          }}
-        >
-          {BADGES[tag].short}
-        </span>
+        <EnvironmentBadge tag={tag} />
       </Button>
       <Button
         variant="icon"

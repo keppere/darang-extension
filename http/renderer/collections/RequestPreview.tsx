@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { Badge, Button } from '@host/renderer/ui';
 import type { HttpCollection, HttpRequestItem } from '@ext/http/shared/collection.types';
 import { missingEnvironmentText } from '@ext/http/shared/itemEnvironment';
+import { historyTemplate, historyUrl } from '@ext/http/shared/historyTemplate';
+import { requestDetail } from '@ext/http/shared/requestDetail';
 import { inheritsSignIn } from '@ext/http/shared/signIn';
 import { methodLabelOf, socketUrl } from '@ext/http/shared/socketRequest';
 import { shownUrl } from '@ext/http/shared/urlParams';
@@ -10,13 +12,13 @@ import { useEnvironmentsStore } from '../environments.store';
 import { useCaptured } from '../request/checks/useCaptured';
 import { isProduction } from '../request/confirmChange';
 import { problemsIn } from '../request/problemPlaces';
-import { countIn, sectionsOf } from '../request/requestSections';
 import { usePreview } from '../request/usePreview';
 import { inheritedSignIn } from '../signIn/inheritedSignIn';
 import { SIGN_IN_LABELS } from '../signIn/signInKinds';
 import { openRequestTab } from './collectionTabs';
 import { sourceText, useIsMissing, useItemEnvironment } from './itemEnvironments';
 import { MethodLabel } from './MethodLabel';
+import { RequestDetail } from './RequestDetail';
 
 export interface RequestPreviewProps {
   collectionId: string;
@@ -42,7 +44,12 @@ export function RequestPreview({ collectionId, collection, item }: RequestPrevie
   const isMissing = useIsMissing(environmentId);
   const captured = useCaptured(environmentId);
   const preview = usePreview({ collectionId, requestId: item.id }, collection, chosen, captured);
-  const filledUrl = preview?.ok ? preview.url : shownUrl(request);
+  const parts = useMemo(() => requestDetail(item), [item]);
+  // Main masks what comes from a secret; this masks what was typed.
+  const typed = useMemo(() => historyTemplate({ ...request, body: undefined }), [request]);
+  const filledUrl = preview?.ok
+    ? historyUrl(preview.url, request, typed.hidden)
+    : shownUrl(typed.template);
   const url = request.socket ? socketUrl(filledUrl) : filledUrl;
   const urlProblem =
     request.url !== '' && preview?.ok === false
@@ -51,10 +58,6 @@ export function RequestPreview({ collectionId, collection, item }: RequestPrevie
   const signIn = inheritsSignIn(request.auth)
     ? inheritedSignIn(collection, item.id, environment).label
     : SIGN_IN_LABELS[request.auth?.kind ?? 'none'];
-  const parts = sectionsOf(request).flatMap(({ id, label }) => {
-    const count = id === 'docs' ? 0 : countIn(id, item);
-    return count > 0 ? [`${label} ${count}`] : [];
-  });
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4 text-xs"
@@ -96,8 +99,8 @@ export function RequestPreview({ collectionId, collection, item }: RequestPrevie
           )}
         </Line>
         <Line label="Sign-in">{signIn}</Line>
-        <Line label="Holds">{parts.length > 0 ? parts.join(', ') : 'Nothing else yet'}</Line>
       </dl>
+      <RequestDetail parts={parts} />
       {item.docs?.markdown && (
         <section aria-label="Notes" className="border-border-subtle border-t pt-3">
           <p className="text-text-secondary whitespace-pre-wrap">{item.docs.markdown}</p>

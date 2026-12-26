@@ -8,6 +8,7 @@ import { Combobox } from '@host/renderer/ui';
 import type { RequestReference } from '@ext/http/shared/blocks/requestReference';
 import { COLLECTION_TYPE, parseCollection } from '@ext/http/shared/collectionDocument';
 import { getCollectionView } from '../collections/collectionViews.store';
+import { environmentOption } from '../environmentOption';
 import { useEnvironmentsStore } from '../environments.store';
 
 const NONE = '';
@@ -87,7 +88,7 @@ export function RequestReferenceFields({
         }
         options={[
           ...(isForWidget ? [] : [{ value: NONE, label: 'No environment' }]),
-          ...environments.map(({ id, name }) => ({ value: id, label: name }))
+          ...environments.map(environmentOption)
         ]}
         value={environmentId ?? NONE}
         onChange={id => onChange({ ...value, environmentId: id === NONE ? undefined : id })}

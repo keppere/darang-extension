@@ -1,8 +1,9 @@
-import { Braces, Globe, KeyRound, Link, LogIn, Network } from 'lucide-react';
+import { Braces, KeyRound, Link, LogIn, Network } from 'lucide-react';
 import type { ConnectionKind, SectionErrors } from '@host/renderer/connectionDialog';
 import { baseOriginOf } from '@ext/http/shared/origins';
 import { useEnvironmentsStore } from '../environments.store';
 import { httpApi } from '../http.api';
+import { EnvironmentIcon } from '../icons';
 import {
   changeFromDraft,
   draftProblems,
@@ -47,8 +48,9 @@ export const HTTP_ENVIRONMENT_KIND: ConnectionKind<EnvironmentDraft> & { id: 'ht
   id: 'http',
   family: 'remote',
   label: 'API environment',
+  noun: 'environment',
   blurb: 'Base URL, variables & secrets',
-  icon: size => <Globe size={size} />,
+  icon: size => <EnvironmentIcon size={size} />,
   primaryLabel: 'Save',
   productionHint: 'Production: Darang asks before it sends a request that can change data.',
   empty: emptyEnvironmentDraft,

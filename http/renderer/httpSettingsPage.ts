@@ -1,7 +1,7 @@
-import { Globe } from 'lucide-react';
 import { formatBytesKB } from '@host/renderer/platform';
 import type { SettingsPageDef } from '@host/renderer/settingsPages';
 import { DEFAULT_REPLY_BYTES } from '../shared/replyLimit';
+import { EnvironmentIcon } from './icons';
 import {
   getReplyLimit,
   REPLY_LIMITS,
@@ -14,7 +14,7 @@ export const httpSettingsPage: SettingsPageDef<'http-requests'> = {
   id: 'http-requests',
   title: 'Requests',
   group: 'API Client',
-  icon: Globe,
+  icon: EnvironmentIcon,
   intro: 'How this device sends API requests and keeps their replies.',
   terms: ['http', 'request', 'reply', 'response', 'body', 'size', 'limit', 'download'],
   content: {

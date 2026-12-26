@@ -1,6 +1,7 @@
 import { Select } from '@host/renderer/ui';
 import { newConnectionOfKind } from '@host/renderer/uiState';
 import { editEnvironment } from '../environmentMenu';
+import { environmentOption } from '../environmentOption';
 import { useEnvironmentsStore } from '../environments.store';
 import { chooseEnvironment, useCollectionView } from './collectionViews.store';
 
@@ -25,7 +26,7 @@ export function EnvironmentPicker({ collectionId }: { collectionId: string }) {
       options={[
         ...(isGone ? [{ value: GONE, label: 'Deleted environment' }] : []),
         { value: NO_ENVIRONMENT, label: 'No environment' },
-        ...environments.map(({ id, name }) => ({ value: id, label: name })),
+        ...environments.map(environmentOption),
         { value: NEW, label: 'New environment…' },
         ...(isListed ? [{ value: EDIT, label: 'Edit…' }] : [])
       ]}

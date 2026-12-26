@@ -1,10 +1,11 @@
 import { useEffect, useMemo } from 'react';
-import { Globe, History, Plus, Send } from 'lucide-react';
+import { History, Send } from 'lucide-react';
 import { useScopedCloudDocuments } from '@host/renderer/cloudDocuments';
 import type { LauncherKindResult } from '@host/renderer/launcherKinds';
 import { newConnectionOfKind } from '@host/renderer/uiState';
 import { COLLECTION_TYPE } from '@ext/http/shared/collectionDocument';
 import { openRequestTab } from '../collections/collectionTabs';
+import { ApiClientIcon, EnvironmentIcon } from '../icons';
 import { openHistoryTab } from '../history/openHistoryTab';
 import { copyText } from '../response/copyText';
 import { startNewRequest } from '../single/newRequest';
@@ -21,20 +22,20 @@ function commandResult(
   open: () => void
 ): LauncherKindResult {
   const menu = () => [{ label: 'Open', onClick: open }];
-  return { key: `http:${title}`, section: SECTION, icon, title, badge: 'http', detail, open, menu };
+  return { key: `http:${title}`, section: SECTION, icon, title, badge: 'api', detail, open, menu };
 }
 
 const COMMANDS = [
   commandResult(
     'New API request',
     'In no collection',
-    <Plus size={ICON_PX} />,
+    <ApiClientIcon size={ICON_PX} />,
     () => void startNewRequest()
   ),
   commandResult(
     'New API environment',
     'Base URL, variables and secrets',
-    <Globe size={ICON_PX} />,
+    <EnvironmentIcon size={ICON_PX} />,
     () => newConnectionOfKind('http')
   ),
   commandResult('API history', 'Requests sent from this device', <History size={ICON_PX} />, () =>

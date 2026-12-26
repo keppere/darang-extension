@@ -1,5 +1,5 @@
 import { createElement, lazy } from 'react';
-import { FileText, FolderTree, History } from 'lucide-react';
+import { ArrowRight, History, ListTree } from 'lucide-react';
 import type { AppEffectProps } from '@host/renderer/appEffects';
 import type { RendererContext } from '@host/renderer/lifecycle';
 import { log as rootLog } from '@host/renderer/log';
@@ -12,6 +12,7 @@ import { openTabCollectionId, renameTabRequest, REQUEST_TAB } from './collection
 import { dropCollectionView } from './collectionViews.store';
 import { folderFileActions } from '../folder/folderMenu';
 import { HISTORY_TAB } from '../history/openHistoryTab';
+import { CollectionIcon } from '../icons';
 import { openMockTab } from '../mock/mockTabs';
 import { openRunTab } from '../run/runTabs';
 import { collectionSectionKey } from '../sidebar/collectionSection';
@@ -47,7 +48,7 @@ export function registerCollections(ctx: RendererContext): void {
     id: COLLECTION_TYPE,
     title: 'Untitled Collection',
     component: LazyRequestsTab,
-    icon: () => createElement(FolderTree, { size: 14 }),
+    icon: () => createElement(ListTree, { size: 14 }),
     persisted: true,
     sticky: true,
     sectionKey: ({ docId }) => collectionSectionKey(docId)
@@ -56,7 +57,7 @@ export function registerCollections(ctx: RendererContext): void {
     id: REQUEST_TAB,
     title: 'Request',
     component: LazyRequestTab,
-    icon: () => createElement(FileText, { size: 14 }),
+    icon: () => createElement(ArrowRight, { size: 14 }),
     persisted: true,
     sectionKey: ({ collectionId }) =>
       isScratch(collectionId) ? undefined : collectionSectionKey(collectionId),
@@ -85,12 +86,7 @@ export function registerCollections(ctx: RendererContext): void {
     tabKind: COLLECTION_TYPE,
     createTabPayload: docId => ({ docId }),
     docIdFromPayload: ({ docId }) => docId,
-    icon: props =>
-      createElement(FolderTree, {
-        className: props?.className,
-        width: props?.width ?? 13,
-        height: props?.height ?? 13
-      }),
+    icon: props => createElement(CollectionIcon, { size: Number(props?.width ?? 14) }),
     home: apiClientHome,
     autosaves: true,
     supportsManualSave: false,

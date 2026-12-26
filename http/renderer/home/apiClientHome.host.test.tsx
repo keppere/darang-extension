@@ -34,7 +34,11 @@ vi.mock('../collections/collectionTabs', () => ({
 vi.mock('../collections/collectionSync', () => ({}));
 vi.mock('../transfer/import.store', () => ({ openImport: vi.fn() }));
 vi.mock('../single/newRequest', () => ({ startNewRequest: vi.fn() }));
-vi.mock('../single/moveRequest', () => ({}));
+vi.mock('../single/moveRequest', async () => {
+  const { readScratch } = await import('../request/scratch');
+  const { findPlacesOfSecrets } = await import('@ext/http/shared/transfer/exportedSecrets');
+  return { secretsInScratch: (id: string) => findPlacesOfSecrets(readScratch(id)!) };
+});
 vi.mock('../collections/collectionAutosave', () => ({}));
 vi.mock('../response/copyText', () => ({ copyText: vi.fn() }));
 vi.mock('../http.api', () => ({ httpApi: {} }));
@@ -96,13 +100,26 @@ it('lists a request that still is on this device only', () => {
   const item = newRequestItem('old', { name: 'Old' });
   storeScratch('scratch:1', serializeCollection(placeRequest(emptyCollection(), item)));
   const old = apiClientHome.content([]).entries[0];
-  expect(old).toMatchObject({ name: 'Old', detail: expect.stringContaining('this device only') });
+  expect(old).toMatchObject({ name: 'Old', detail: 'On this device only, and not moved yet' });
+  const auth = { kind: 'bearer', token: 'abc' } as const;
+  storeScratch(
+    'scratch:1',
+    serializeCollection({ ...placeRequest(emptyCollection(), item), auth })
+  );
+  expect(apiClientHome.content([]).entries[0].detail).toContain('holds a password or key');
   old.open();
   expect(actions.openTab).toHaveBeenCalledWith(
     'http-request',
     { collectionId: 'scratch:1', requestId: 'old' },
     { title: 'Old' }
   );
+});
+
+it('draws a request with its method, a long one shortened with the whole in its tooltip', () => {
+  const item = newRequestItem('m', { name: 'M', request: { method: 'PROPPATCH' } });
+  storeScratch('scratch:2', serializeCollection(placeRequest(emptyCollection(), item)));
+  render(apiClientHome.content([]).entries[0].icon);
+  expect(screen.getByTitle('PROPPATCH').textContent).toBe('PROPPA…');
 });
 
 it('shows the environments of the workspace with their badges, and opens their dialog', () => {

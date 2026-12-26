@@ -10,6 +10,7 @@ import { getCollectionView } from '../collections/collectionViews.store';
 import { readScratch, removeScratch, storedScratchIds } from '../request/scratch';
 import { ensureDefaultCollection } from './defaultCollection';
 import { moveRequest, secretsInScratch } from './moveRequest';
+import { planMove } from './planMove';
 
 const log = rootLog.child('http-old-requests');
 
@@ -36,7 +37,10 @@ async function moveOne(collectionId: string): Promise<void> {
     return;
   }
   if (secretsInScratch(collectionId).length > 0 || !isEnvironmentKnown(collectionId, item)) return;
-  await moveRequest({ collectionId, requestId: item.id }, await ensureDefaultCollection());
+  const from = { collectionId, requestId: item.id };
+  const target = await ensureDefaultCollection();
+  // The user has not asked for this move, so one that would change what is sent waits for them.
+  if (planMove(from, target)?.changes.length === 0) await moveRequest(from, target);
 }
 
 async function moveAll(): Promise<void> {

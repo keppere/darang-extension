@@ -65,6 +65,8 @@ interface HomeDocumentContent {
 interface DocumentKindHome {
     /** The name of the place, in place of the kind's plural. */
     readonly label: string;
+    /** Of the place; without it, the kind's own. */
+    icon?(props?: DocumentKindIconProps): ReactNode;
     /** Called while Home draws, with the documents of the selected workspace: read each document once and keep it. */
     content(documents: readonly CloudDocument[]): HomeDocumentContent;
     /** What else can be made here, after the kind's own document. */
