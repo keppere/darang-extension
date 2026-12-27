@@ -4,14 +4,10 @@ import { readModuleFeatures, readSearchIndexInfo } from './RedisAdapter.modules'
 describe('readModuleFeatures', () => {
   it('marks a command present when COMMAND INFO describes it and absent when it answers nil', () => {
     const entry = ['json.get', -2, ['readonly'], 1, 1, 1];
-    expect(readModuleFeatures([entry, entry, entry, entry, entry, entry, null])).toEqual({
-      jsonGet: true,
-      jsonSet: true,
-      jsonDel: true,
+    expect(readModuleFeatures([entry, entry, null])).toEqual({
       searchList: true,
       searchInfo: true,
-      search: true,
-      aggregate: false
+      search: false
     });
     expect(Object.values(readModuleFeatures([null, null]))).not.toContain(true);
     expect(Object.values(readModuleFeatures('ERR'))).not.toContain(true);

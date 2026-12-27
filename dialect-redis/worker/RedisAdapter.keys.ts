@@ -8,7 +8,6 @@ import {
   REDIS_STANDALONE_NODE,
   type RedisKeyInfo,
   type RedisKeyRequest,
-  type RedisKeyTypesRequest,
   type RedisScanPage,
   type RedisScanRequest
 } from '@ext/dialect-redis/shared/redisKeys';
@@ -25,14 +24,14 @@ import { errorCode, errorMessage } from '@shared/utils/errors';
 const log = rootLog.child('redis-keys');
 
 /** The command that gives a key's length, by `TYPE`. */
-const LENGTH_COMMAND: Readonly<Record<string, string>> = {
-  string: 'STRLEN',
-  hash: 'HLEN',
-  list: 'LLEN',
-  set: 'SCARD',
-  zset: 'ZCARD',
-  stream: 'XLEN'
-};
+export const LENGTH_COMMAND: ReadonlyMap<string, string> = new Map([
+  ['string', 'STRLEN'],
+  ['hash', 'HLEN'],
+  ['list', 'LLEN'],
+  ['set', 'SCARD'],
+  ['zset', 'ZCARD'],
+  ['stream', 'XLEN']
+]);
 
 function parseScanReply(reply: unknown): ScanNodeReply {
   if (!Array.isArray(reply) || reply.length !== 2 || !Array.isArray(reply[1])) {
@@ -119,7 +118,6 @@ function textOrNull(reply: unknown): string | null {
 export interface RedisAdapterKeysMixin {
   scanKeys(req: RedisScanRequest, signal: AbortSignal): Promise<RedisScanPage>;
   keyInfo(req: RedisKeyRequest, signal: AbortSignal): Promise<RedisKeyInfo>;
-  keyTypes(req: RedisKeyTypesRequest, signal: AbortSignal): Promise<string[]>;
 }
 
 export const redisAdapterKeysMixin: RedisAdapterKeysMixin & ThisType<RedisAdapterCore> = {
@@ -131,8 +129,12 @@ export const redisAdapterKeysMixin: RedisAdapterKeysMixin & ThisType<RedisAdapte
       'COUNT',
       String(REDIS_SCAN_COUNT)
     ];
-    if (client instanceof RedisClusterClient) return scanCluster(client, req, filters, signal);
-    return scanPage({
+    const total = req.cursor === undefined ? await sendOptional(client, ['DBSIZE']) : null;
+    const totalKeys = total === null ? {} : { totalKeys: replyText(total) };
+    if (client instanceof RedisClusterClient) {
+      return { ...(await scanCluster(client, req, filters, signal)), ...totalKeys };
+    }
+    const page = await scanPage({
       nodes: [REDIS_STANDALONE_NODE],
       cursor: req.cursor,
       pageKeys: req.pageKeys,
@@ -141,6 +143,7 @@ export const redisAdapterKeysMixin: RedisAdapterKeysMixin & ThisType<RedisAdapte
       scan: async (_node, cursor) =>
         parseScanReply(await sendBinarySafe(client, ['SCAN', cursor, ...filters]))
     });
+    return { ...page, ...totalKeys };
   },
 
   async keyInfo(req, signal) {
@@ -155,9 +158,7 @@ export const redisAdapterKeysMixin: RedisAdapterKeysMixin & ThisType<RedisAdapte
     ]);
     signal.throwIfAborted();
     const typeName = replyText(type);
-    const lengthCommand = Object.hasOwn(LENGTH_COMMAND, typeName)
-      ? LENGTH_COMMAND[typeName]
-      : undefined;
+    const lengthCommand = LENGTH_COMMAND.get(typeName);
     const length = lengthCommand ? await sendBinarySafe(client, [lengthCommand, key]) : null;
     return {
       type: typeName,
@@ -166,15 +167,5 @@ export const redisAdapterKeysMixin: RedisAdapterKeysMixin & ThisType<RedisAdapte
       encoding: textOrNull(encoding),
       length: textOrNull(length)
     };
-  },
-
-  async keyTypes(req, signal) {
-    const client = await this.getMetadataClient(req.database);
-    signal.throwIfAborted();
-    // Concurrent commands on one client go out as one pipeline.
-    const types = await Promise.all(
-      req.keys.map(key => sendBinarySafe(client, ['TYPE', fromBase64Key(key)]))
-    );
-    return types.map(replyText);
   }
 };

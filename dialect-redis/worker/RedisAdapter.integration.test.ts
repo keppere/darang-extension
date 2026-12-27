@@ -604,9 +604,31 @@ describe.each(KEY_TARGETS)('RedisAdapter keys backend (%s)', (_label, host, port
     expect(await adapter.readValue({ database: KEYS_DB, key: b('absent') }, live)).toEqual({
       type: 'missing'
     });
+    const [details, absent] = await adapter.keyDetails(
+      {
+        database: KEYS_DB,
+        keys: [b('hash'), b('absent')],
+        columns: ['type', 'ttl', 'memory', 'encoding', 'length', 'idle', 'preview']
+      },
+      live
+    );
+    expect(details).toMatchObject({ type: 'hash', ttlMs: expect.stringMatching(/^-?\d+$/) });
+    expect(Number(details.memoryBytes)).toBeGreaterThan(0);
+    expect(details.preview).toContain(': ');
+    expect(details.encoding).toBeTruthy();
+    expect(absent).toEqual({
+      type: 'none',
+      ttlMs: '-2',
+      memoryBytes: null,
+      encoding: null,
+      length: null,
+      idleSeconds: null,
+      preview: null
+    });
+    // Only what was asked for: a database sort reads one column of every key.
     expect(
-      await adapter.keyTypes({ database: KEYS_DB, keys: [b('hash'), b('absent')] }, live)
-    ).toEqual(['hash', 'none']);
+      await adapter.keyDetails({ database: KEYS_DB, keys: [b('hash')], columns: ['length'] }, live)
+    ).toEqual([{ length: details.length }]);
     expect(await adapter.keyInfo({ database: KEYS_DB, key: b('absent') }, live)).toMatchObject({
       type: 'none',
       ttlMs: '-2',

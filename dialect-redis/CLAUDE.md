@@ -21,7 +21,7 @@
   `redisSocketOptions.ts`, `redisSentinel.ts`, `redisCluster.ts`, `.modules.ts` for RedisJSON and Search) using `redis` v5 (`node-redis`), bundled into the worker half (not a
   production dependency; invariant 7). `ops.ts` maps the ops onto it; `redisCommand.ts` sends every key-browser command
   with the binary-safe type mapping; `redisBytes.ts` turns Buffers into `RedisBytes`.
-- `renderer/` — `redisConnectionUi` (network sections + `SentinelFields.tsx`: the Mode control, Sentinel and Cluster
+- `renderer/` — `keys/` (the key table and a key's detail), `redisConnectionUi` (network sections + `SentinelFields.tsx`: the Mode control, Sentinel and Cluster
   fields, the address map in Advanced), `redisUi`, `redisEditorUi`, `redisResultsUi`, `redisIcon`, `RedisTelemetryProvider`.
 
 ## Values and saved tabs
@@ -31,7 +31,7 @@
 - Every tab kind registered with `persisted: true` needs its `onTabKind:<id>` in the manifest's `activation`; without it a
   restored tab says that the extension is not installed. It is also drawn before its connection is open: wait for
   `useHostConnectionStatuses()` before the first request.
-- After an edit conflict the form stays open with what was typed, and can only be closed.
+- After an edit conflict the draft stays with what was typed; reloading the key discards it.
 
 ## Dropped connections
 
@@ -88,40 +88,45 @@
   from holding the worker. Reads run on the database's metadata client (`getMetadataClient`), never the console's.
 - A field the server or a restricted ACL user may refuse (`MEMORY USAGE`, `OBJECT ENCODING`) reads as null
   (`sendOptional`), not as an error.
+- `redis.keyDetails` reads the columns of up to `REDIS_KEY_DETAILS_MAX` keys. Its previews are bounded reads (a prefix or a
+  few entries, none for a collection of very large entries). The idle time is read before the preview, which would reset it.
 
-## Key browser UI (R3)
+## Key table and key detail
 
-- `redisRenderer` contributes a `Keys` child under every database via `DialectRendererPack.databaseChildren` and
-  registers the lazy, persisted `redis-keys` tab kind inside `activate(ctx)`. One tab is kept per `(connectionId, database)`.
-- `shared/redisKeyTree.ts` groups `RedisBytes.display` segments by `redisOptions.keyDelimiter` (default `:`, 1–8 chars,
-  overridable in the tab toolbar and persisted on the tab payload). Empty segments stay visible as `(empty)` folders;
-  every leaf keeps its exact `RedisBytes` and is addressed by canonical base64 `bytes`.
-- `renderer/keys/useRedisKeyScan.ts` pulls sequential `redis:scan-keys` pages (at most one in flight) up to
-  `REDIS_KEY_LOAD_LIMIT` (10 000) with `createKeyDeduper`, raising the target by 10 000 on Load more and cancelling
-  in-flight requests via `redis:cancel` on filter change, refresh or unmount. Types come from `redis:key-types` only for
-  viewport-rendered leaf rows reported by `VirtualTree`, batched per animation frame in chunks of at most `REDIS_KEY_TYPES_MAX`.
-- `renderer/keys/RedisValueViewer.tsx` is strictly read-only in R3 (editing arrives in R4): string Text/JSON/Hex with
-  1 MB truncation notice, paged virtualized viewers for hash, list, set, zset and stream, plus `missing` and `other`.
-- Never log key names or values in `log.child('redis-keys')`; log ids and op names only.
+- Two tab kinds, both in the connection's own section (`renderer/keys/redisKeysTabs.ts`): `redis-keys`, one per
+  `(connectionId, database)`, and `redis-key`, one per key. They are drawn before their connection is open (`RedisConnectGate`).
+- `keys/list/` is the table. `redisKeyListReducer.ts` is pure and has one request at a time; `loadKeys.ts` answers it and stops
+  it (`readRedis` in `redisRequest.ts` also tells the worker). `state.query` is what was asked and `state.shown` what the rows
+  are: they differ until the first rows of a new search are there.
+- Search and filter always run on the server. A Local sort orders the rows that are loaded; a Database sort reads every
+  matching key first (at most `KEY_SORT_MAX`), since Redis cannot sort keys.
+- `keys/detail/` is one key, in the drawer or in its own tab. What is typed lives in `redisDrafts.store.ts`, by connection,
+  database and key, in memory only. `redisKeyDraft.ts` is pure: it counts and names the changes, says what stops a save
+  (`draftProblem`), and builds the one request that writes all of them.
+- A write is announced with `announceKeyChange`; the table, the open detail and the tabs follow it (`onKeyChange`). Nothing else
+  keeps them in step.
+- A key, field or value that is not UTF-8 is edited as the escaped text it is shown in (`\xff`); `typedToBase64` gives back
+  the exact bytes.
+- The entries grid is the host's `AbcGrid`, whose cell inputs also use Escape: `RedisKeysTab` tells such an Escape from one for
+  the drawer.
+- Never log key names or values in `log.child('redis-keys')`; log ids, counts and op names only.
 
-## Key editing (R4)
+## Key editing
 
-- Writes are the dialect ops `redis.editValue`, `redis.createKey`, `redis.setKeyTtl`, `redis.renameKey` and
-  `redis.deleteKey`, all `writes: true` (the worker host refuses them on a read-only connection) and all passed
-  through `guardRedisCommands` in `RedisAdapter.edits.ts` as well.
-- `worker/redisEditPlan.ts` is pure: per edit kind, the checks read under `WATCH` (always `TYPE` first, then what the
-  editor loaded: the string, the hash field's value, the list element at its index, membership or the score), the
-  optional reads (a hash field's `HPEXPIRETIME`) and the writes for `MULTI … EXEC`. `runEditPlan` runs it on a leased
-  edit client and releases it. A failed check, a `WRONGTYPE` while checking or a null `EXEC` is `REDIS_CONFLICT`; a
-  name already taken is `REDIS_EXISTS`.
-- Data-preserving rules: a string save is `SET … KEEPTTL`; a hash field rename keeps its field TTL where the server has
-  them (Redis 7.4+); a list element is removed by its index (`LSET` to a unique tombstone, then `LREM 1`), never by
-  value; renames are `RENAMENX` unless the user chose to replace, and in cluster mode both names must share a slot
-  (`CLUSTER KEYSLOT`). Strings over the 1 MB read limit stay read-only.
+- Writes are the dialect ops `redis.saveKey`, `redis.createKey` and `redis.deleteKey`, all `writes: true` (the worker host
+  refuses them on a read-only connection) and all passed through `guardRedisCommands` in `RedisAdapter.edits.ts` as well.
+- `redis.saveKey` writes every change of one key (entries, expiry, name) in one `WATCH … MULTI … EXEC`, or nothing.
+  `worker/redisEditPlan.ts` is pure: per edit kind, the checks read under `WATCH` (always `TYPE` first, then what the editor
+  loaded), the optional reads (a hash field's `HPEXPIRETIME`) and the writes. All checks run before any write, so the edits of
+  one save must not depend on each other. `runEditPlan` runs it on a leased edit client and releases it. A failed check, a
+  `WRONGTYPE` while checking or a null `EXEC` is `REDIS_CONFLICT`; a name already taken is `REDIS_EXISTS`.
+- Data-preserving rules: a value write keeps the key's expiry; a hash field keeps its own TTL where the server has them
+  (Redis 7.4+); a list element is removed by its index (`LSET` to a unique tombstone, then `LREM 1`), never by value; a rename
+  is `RENAMENX`, runs first, and in cluster mode both names must share a slot (`CLUSTER KEYSLOT`). Strings over the 1 MB read
+  limit stay read-only.
 - Only an error's message crosses IPC to the window, so the renderer tells a conflict and a taken name apart with
   `redisEditFailureCode` (the worker's messages are shared constants in `shared/redisEdits.ts`). Keep the two in step.
-- Byte inputs (`RedisEditDialogs.tsx`) open in hex when the loaded bytes are not UTF-8, so an untouched save writes the
-  same bytes back. The keys tab payload carries `readOnly` from the connection when it opens; the pane then views only.
+- The tab payloads carry `readOnly` from the connection when they open; the detail then views only.
 
 ## Server info (R6)
 
@@ -169,7 +174,7 @@
   `redis.streamPending` (the `XPENDING` summary plus one extended page after an id, exclusive, with `IDLE` and a
   consumer filter) on the metadata client. Writes: `redis.streamAction` (`XACK`, `XCLAIM … JUSTID`,
   `XAUTOCLAIM … JUSTID`, `XGROUP CREATE/DESTROY/SETID/DELCONSUMER`, `XTRIM MAXLEN|MINID [~]`), `writes: true` and
-  passed through `guardRedisCommands`. `XADD` and `XDEL` stay R4's entry edits.
+  passed through `guardRedisCommands`. `XADD` and `XDEL` are entry edits of `redis.saveKey`.
 - `worker/redisStreamCommands.ts` is pure: the command builders and the reply readers. Replies use the binary-safe
   mapping, so RESP2 arrays and RESP3 maps both arrive as flat `[k, v, …]` lists. Stream ids and counters stay text
   everywhere (`compareStreamIds` compares them as decimals); group and consumer names travel as `RedisBytes`/base64.
@@ -186,16 +191,13 @@
 
 - Features come from `COMMAND INFO` of the commands themselves (`REDIS_MODULE_COMMANDS` in `shared/redisModules.ts`),
   never `MODULE LIST` or the server name (decision Q6): `redis.moduleFeatures`, read once per connection in the window
-  (`renderer/keys/useRedisModuleFeatures.ts`). A refused `COMMAND INFO` means no module actions.
-- JSON: a `ReJSON-RL` key opens in `renderer/keys/RedisJsonViewer.tsx` (any other unknown type keeps the plain
-  message). `redis.jsonGet` reads one path (documents over 4 MB are refused); `redis.jsonSet` and `redis.jsonDel` are
-  declared writes that run R4's edit plan on a leased client: `WATCH`, `TYPE` still `ReJSON-RL` and `JSON.GET` at the
-  path still equal to what the editor loaded, then `MULTI … EXEC` (`REDIS_CONFLICT` otherwise). Edit and Delete show
-  only where `JSON.SET`/`JSON.DEL` exist and the connection is writable; deleting `$` deletes the key.
-- Search: the database child `Search` shows under db0 (Search indexes live there) and hides once the window has read
-  that the server has no `FT._LIST`. `renderer/search/RedisSearchTab.tsx` lists `FT._LIST`, shows `FT.INFO`
-  (`readSearchIndexInfo`, also Valkey's `backfill_complete_percent`) and runs `FT.SEARCH`, or `FT.AGGREGATE` where it
-  exists (Valkey's bundle has none, and its Search answers only KNN queries over a vector attribute).
+  (`renderer/keys/useRedisModuleFeatures.ts`). A refused `COMMAND INFO` means no search by content.
+- JSON: a `ReJSON-RL` key is edited in the detail like a string, at one path. `redis.jsonGet` reads it (documents over 4 MB
+  are refused); a `json.set` edit of `redis.saveKey` checks that `JSON.GET` at the path still answers what the editor loaded.
+- Search: "By content" in the key table's header, in db0 only (search indexes live there) and only where the server has the
+  commands. It lists `FT._LIST`, takes the columns from `FT.INFO` (`readSearchIndexInfo`, also Valkey's
+  `backfill_complete_percent`) and runs `FT.SEARCH … RETURN <fields>`. `FT.AGGREGATE`, and the KNN queries that Valkey's
+  Search answers, run in the console.
 - `shared/redisFtMapper.ts` turns `FT.SEARCH`/`FT.AGGREGATE` replies (RESP2 flags `NOCONTENT`, `WITHSCORES`,
   `WITHPAYLOADS`, `WITHSORTKEYS`, `WITHCURSOR`; RESP3 maps) into rows; the console grid uses it too
   (`mapRedisReply`), with the total and any aggregate cursor as messages.

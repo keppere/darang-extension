@@ -469,7 +469,10 @@ function PendingView({
     });
 
   return (
-    <div data-testid="redis-stream-pending" className="flex min-h-0 flex-1 flex-col text-xs">
+    <div
+      data-testid="redis-stream-pending"
+      className="flex min-h-0 flex-1 flex-col overflow-auto text-xs"
+    >
       <div className="border-border-subtle flex flex-wrap items-end gap-2 border-b px-3 py-2">
         <Select
           label="Group"
@@ -546,7 +549,7 @@ function PendingView({
           </Button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-32 flex-1 overflow-auto">
         {pending.entries.map(entry => (
           <div
             key={entry.id}
@@ -596,7 +599,10 @@ function TailView({ target }: { target: RedisStreamTarget }) {
   const tail = useRedisStreamTail(target);
   const live = tail.status === 'live' || tail.status === 'starting';
   return (
-    <div data-testid="redis-stream-tail" className="flex min-h-0 flex-1 flex-col text-xs">
+    <div
+      data-testid="redis-stream-tail"
+      className="flex min-h-0 flex-1 flex-col overflow-auto text-xs"
+    >
       <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-2">
         {live ? (
           <Button
@@ -636,7 +642,7 @@ function TailView({ target }: { target: RedisStreamTarget }) {
           {tail.dropped > 0 && ` · ${tail.dropped} older entries not kept`}
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-32 flex-1 overflow-auto">
         {tail.entries.map(entry => (
           <div
             key={entry.id}

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ConnectionConfig } from '@shared/types/connection.types';
-import type { RedisValueEdit } from '@ext/dialect-redis/shared/redisEdits';
+import { REDIS_EDIT_TYPE, type RedisValueEdit } from '@ext/dialect-redis/shared/redisEdits';
 import { RedisAdapter } from './RedisAdapter';
 import { replyBytes, replyText } from './redisBytes';
 import { sendBinarySafe } from './redisCommand';
@@ -43,7 +43,10 @@ for (const server of SERVERS) {
     const other = (args: (string | Buffer)[]) =>
       adapter.getMetadataClient(DB).then(c => sendBinarySafe(c, args));
     const edit = (key: string, e: RedisValueEdit) =>
-      adapter.editValue({ database: DB, key: b64(key), edit: e }, signal());
+      adapter.saveKey(
+        { database: DB, key: b64(key), type: REDIS_EDIT_TYPE[e.kind], edits: [e] },
+        signal()
+      );
 
     beforeAll(async () => {
       await adapter.connect(config(), server.password);
@@ -103,7 +106,7 @@ for (const server of SERVERS) {
       ).rejects.toMatchObject({ code: 'REDIS_CONFLICT' });
       await other(['DEL', key]);
       await expect(edit(key, { kind: 'set.add', members: [b64('m')] })).rejects.toMatchObject({
-        code: 'REDIS_CONFLICT'
+        code: 'REDIS_MISSING'
       });
       expect(replyText(await other(['EXISTS', key]))).toBe('0');
     });
@@ -117,7 +120,13 @@ for (const server of SERVERS) {
         edit(key, { kind: 'hash.set', field: b64('c'), value: b64('4'), expected: null })
       ).rejects.toMatchObject({ code: 'REDIS_EXISTS' });
       await expect(
-        edit(key, { kind: 'hash.rename', field: b64('a'), newField: b64('b'), expected: b64('10') })
+        edit(key, {
+          kind: 'hash.rename',
+          field: b64('a'),
+          newField: b64('b'),
+          value: b64('10'),
+          expected: b64('10')
+        })
       ).rejects.toMatchObject({ code: 'REDIS_EXISTS' });
 
       const fieldTtls = await other(['HPEXPIRE', key, '600000', 'FIELDS', '1', 'a']).then(
@@ -128,9 +137,10 @@ for (const server of SERVERS) {
         kind: 'hash.rename',
         field: b64('a'),
         newField: b64('z'),
+        value: b64('11'),
         expected: b64('10')
       });
-      expect(replyText(await other(['HGET', key, 'z']))).toBe('10');
+      expect(replyText(await other(['HGET', key, 'z']))).toBe('11');
       expect(replyText(await other(['HEXISTS', key, 'a']))).toBe('0');
       if (fieldTtls) {
         const [ttl] = (await other(['HPTTL', key, 'FIELDS', '1', 'z'])) as unknown[];
@@ -237,43 +247,104 @@ for (const server of SERVERS) {
       expect(replyText(await other(['TYPE', name('new:hash')]))).toBe('hash');
     });
 
-    it('sets and removes a TTL, renames with RENAMENX by default, and deletes', async () => {
+    it('sets and removes an expiry, renames only to a free name, and deletes', async () => {
       const key = name('ttl');
       await other(['SET', key, 'v']);
-      await adapter.setKeyTtl({ database: DB, key: b64(key), ttlMs: '600000' }, signal());
+      const save = (from: string, change: { ttlMs?: string | null; newKey?: string }) =>
+        adapter.saveKey(
+          { database: DB, key: b64(from), type: 'string', edits: [], ...change },
+          signal()
+        );
+      await save(key, { ttlMs: '600000' });
       expect(Number(replyText(await other(['PTTL', key])))).toBeGreaterThan(500_000);
-      await expect(
-        adapter.setKeyTtl({ database: DB, key: b64(key), ttlMs: null }, signal())
-      ).resolves.toEqual({ applied: true });
+      await save(key, { ttlMs: null });
       expect(replyText(await other(['PTTL', key]))).toBe('-1');
-      await expect(
-        adapter.setKeyTtl({ database: DB, key: b64(key), ttlMs: null }, signal())
-      ).resolves.toEqual({ applied: false });
-      await expect(
-        adapter.setKeyTtl({ database: DB, key: b64(name('gone')), ttlMs: '1000' }, signal())
-      ).rejects.toMatchObject({ code: 'REDIS_MISSING' });
+      await expect(save(name('gone'), { ttlMs: '1000' })).rejects.toMatchObject({
+        code: 'REDIS_MISSING'
+      });
 
       const taken = name('taken');
       await other(['SET', taken, 't']);
-      await expect(
-        adapter.renameKey({ database: DB, key: b64(key), newKey: b64(taken) }, signal())
-      ).rejects.toMatchObject({ code: 'REDIS_EXISTS' });
+      await expect(save(key, { newKey: b64(taken) })).rejects.toMatchObject({
+        code: 'REDIS_EXISTS'
+      });
       expect(replyText(await other(['GET', taken]))).toBe('t');
-      await adapter.renameKey(
-        { database: DB, key: b64(key), newKey: b64(taken), overwrite: true },
+
+      const deleted = await adapter.deleteKey({ database: DB, key: b64(taken) }, signal());
+      expect(deleted).toEqual({ applied: true });
+      const again = await adapter.deleteKey({ database: DB, key: b64(taken) }, signal());
+      expect(again).toEqual({ applied: false });
+    });
+
+    it('saves entries, a new name and an expiry together, or nothing at all', async () => {
+      const key = name('all');
+      const renamed = name('all:renamed');
+      await other(['RPUSH', key, 'a', 'b', 'c', 'd']);
+      const save = (expected: string) =>
+        adapter.saveKey(
+          {
+            database: DB,
+            key: b64(key),
+            type: 'list',
+            edits: [
+              { kind: 'list.push', side: 'tail', values: [b64('e')] },
+              { kind: 'list.remove', index: '0', expected: b64('a') },
+              { kind: 'list.remove', index: '2', expected: b64('c') },
+              { kind: 'list.set', index: '3', value: b64('D'), expected: b64(expected) }
+            ],
+            ttlMs: '600000',
+            newKey: b64(renamed)
+          },
+          signal()
+        );
+      const list = async (of: string) =>
+        ((await other(['LRANGE', of, '0', '-1'])) as unknown[]).map(replyText);
+
+      await expect(save('stale')).rejects.toMatchObject({ code: 'REDIS_CONFLICT' });
+      expect(await list(key)).toEqual(['a', 'b', 'c', 'd']);
+      expect(replyText(await other(['PTTL', key]))).toBe('-1');
+
+      await save('d');
+      expect(replyText(await other(['EXISTS', key]))).toBe('0');
+      expect(await list(renamed)).toEqual(['b', 'D', 'e']);
+      expect(Number(replyText(await other(['PTTL', renamed])))).toBeGreaterThan(500_000);
+    });
+
+    it('replaces the only entry of a key and renames it, keeping its expiry', async () => {
+      const key = name('emptied');
+      await other(['SADD', key, 'm']);
+      await other(['PEXPIRE', key, '600000']);
+      await adapter.saveKey(
+        {
+          database: DB,
+          key: b64(key),
+          type: 'set',
+          edits: [
+            { kind: 'set.remove', member: b64('m') },
+            { kind: 'set.add', members: [b64('n')] }
+          ],
+          newKey: b64(name('emptied:2'))
+        },
         signal()
       );
-      expect(replyText(await other(['GET', taken]))).toBe('v');
-      await expect(
-        adapter.renameKey({ database: DB, key: b64(key), newKey: b64(name('x')) }, signal())
-      ).rejects.toMatchObject({ code: 'REDIS_MISSING' });
+      expect(((await other(['SMEMBERS', name('emptied:2')])) as unknown[]).map(replyText)).toEqual([
+        'n'
+      ]);
+    });
 
-      await expect(adapter.deleteKey({ database: DB, key: b64(taken) }, signal())).resolves.toEqual(
-        { applied: true }
+    it('keeps the expiry of a hash field when its value changes', async () => {
+      const key = name('field-ttl');
+      await other(['HSET', key, 'a', '1']);
+      const hasFieldTtls = await other(['HPEXPIRE', key, '600000', 'FIELDS', '1', 'a']).then(
+        () => true,
+        () => false
       );
-      await expect(adapter.deleteKey({ database: DB, key: b64(taken) }, signal())).resolves.toEqual(
-        { applied: false }
-      );
+      await edit(key, { kind: 'hash.set', field: b64('a'), value: b64('2'), expected: b64('1') });
+      expect(replyText(await other(['HGET', key, 'a']))).toBe('2');
+      if (hasFieldTtls) {
+        const [ttl] = (await other(['HPTTL', key, 'FIELDS', '1', 'a'])) as unknown[];
+        expect(Number(replyText(ttl))).toBeGreaterThan(500_000);
+      }
     });
 
     it('refuses every write op family on a read-only connection', async () => {
@@ -282,17 +353,23 @@ for (const server of SERVERS) {
       const k = b64(key);
       const attempts = [
         () =>
-          readOnly.editValue(
+          readOnly.saveKey(
             {
               database: DB,
               key: k,
-              edit: { kind: 'string.set', value: b64('x'), expected: b64('v') }
+              type: 'string',
+              edits: [{ kind: 'string.set', value: b64('x'), expected: b64('v') }]
             },
             signal()
           ),
         () =>
-          readOnly.editValue(
-            { database: DB, key: k, edit: { kind: 'set.add', members: [b64('m')] } },
+          readOnly.saveKey(
+            { database: DB, key: k, type: 'string', edits: [], ttlMs: '1000' },
+            signal()
+          ),
+        () =>
+          readOnly.saveKey(
+            { database: DB, key: k, type: 'string', edits: [], newKey: b64(name('ro:2')) },
             signal()
           ),
         () =>
@@ -300,8 +377,6 @@ for (const server of SERVERS) {
             { database: DB, key: b64(name('ro:new')), value: { type: 'string', value: '' } },
             signal()
           ),
-        () => readOnly.setKeyTtl({ database: DB, key: k, ttlMs: '1000' }, signal()),
-        () => readOnly.renameKey({ database: DB, key: k, newKey: b64(name('ro:2')) }, signal()),
         () => readOnly.deleteKey({ database: DB, key: k }, signal())
       ];
       for (const attempt of attempts) {

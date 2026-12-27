@@ -129,21 +129,23 @@ describe.skipIf(!PORT)('RedisAdapter cluster mode', () => {
 
   it('edits under WATCH on the key’s own master, and refuses a cross-slot rename', async () => {
     const key = keys[3]!;
-    await adapter.editValue(
+    await adapter.saveKey(
       {
         database: 0,
         key: b64(key),
-        edit: { kind: 'string.set', value: b64('v2'), expected: b64('v') }
+        type: 'string',
+        edits: [{ kind: 'string.set', value: b64('v2'), expected: b64('v') }]
       },
       signal()
     );
     expect(replyText(await run(['GET', key]))).toBe('v2');
     await expect(
-      adapter.editValue(
+      adapter.saveKey(
         {
           database: 0,
           key: b64(key),
-          edit: { kind: 'string.set', value: b64('v3'), expected: b64('v') }
+          type: 'string',
+          edits: [{ kind: 'string.set', value: b64('v3'), expected: b64('v') }]
         },
         signal()
       )
@@ -155,13 +157,19 @@ describe.skipIf(!PORT)('RedisAdapter cluster mode', () => {
       signal()
     );
     await expect(
-      adapter.renameKey(
-        { database: 0, key: b64(tagged), newKey: b64(`${prefix}elsewhere-${Date.now()}`) },
+      adapter.saveKey(
+        {
+          database: 0,
+          key: b64(tagged),
+          type: 'string',
+          edits: [],
+          newKey: b64(`${prefix}elsewhere-${Date.now()}`)
+        },
         signal()
       )
     ).rejects.toMatchObject({ code: 'REDIS_CROSSSLOT' });
-    await adapter.renameKey(
-      { database: 0, key: b64(tagged), newKey: b64(`{${prefix}t}b`) },
+    await adapter.saveKey(
+      { database: 0, key: b64(tagged), type: 'string', edits: [], newKey: b64(`{${prefix}t}b`) },
       signal()
     );
     expect(replyText(await run(['GET', `{${prefix}t}b`]))).toBe('x');

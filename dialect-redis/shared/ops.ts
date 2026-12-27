@@ -6,25 +6,18 @@
 import { isRecord } from '@shared/utils/guards';
 import {
   REDIS_KEY_LOAD_LIMIT,
-  REDIS_KEY_TYPES_MAX,
   REDIS_VALUE_PAGE_MAX,
   type RedisKeyInfo,
   type RedisKeyRequest,
-  type RedisKeyTypesRequest,
   type RedisReadValueRequest,
   type RedisScanCursor,
   type RedisScanPage,
   type RedisScanRequest,
   type RedisValuePage
 } from './redisKeys';
+import type { RedisKeyDetails, RedisKeyDetailsRequest } from './redisKeyDetails';
 import type { RedisCommandDoc } from './redisCommandCatalog';
-import type {
-  RedisCreateKeyRequest,
-  RedisEditResult,
-  RedisEditValueRequest,
-  RedisRenameKeyRequest,
-  RedisSetTtlRequest
-} from './redisEdits';
+import type { RedisCreateKeyRequest, RedisEditResult, RedisSaveKeyRequest } from './redisEdits';
 import type {
   RedisPubSubChannelsRequest,
   RedisPubSubChannelsResult,
@@ -48,9 +41,7 @@ import type {
 } from './redisStreams';
 import type { RedisClusterOverview } from './redisCluster';
 import type {
-  RedisJsonDelRequest,
   RedisJsonPathRequest,
-  RedisJsonSetRequest,
   RedisJsonValue,
   RedisModuleFeatures,
   RedisSearchIndexInfo,
@@ -63,13 +54,11 @@ declare module '@host/shared/dialects/ops' {
   interface DialectOps {
     'redis.scanKeys': { req: RedisScanRequest; res: RedisScanPage };
     'redis.keyInfo': { req: RedisKeyRequest; res: RedisKeyInfo };
-    'redis.keyTypes': { req: RedisKeyTypesRequest; res: string[] };
+    'redis.keyDetails': { req: RedisKeyDetailsRequest; res: RedisKeyDetails[] };
     'redis.readValue': { req: RedisReadValueRequest; res: RedisValuePage };
     'redis.commandDocs': { req: Record<string, never>; res: RedisCommandDoc[] };
-    'redis.editValue': { req: RedisEditValueRequest; res: RedisEditResult };
+    'redis.saveKey': { req: RedisSaveKeyRequest; res: RedisEditResult };
     'redis.createKey': { req: RedisCreateKeyRequest; res: RedisEditResult };
-    'redis.setKeyTtl': { req: RedisSetTtlRequest; res: RedisEditResult };
-    'redis.renameKey': { req: RedisRenameKeyRequest; res: RedisEditResult };
     'redis.deleteKey': { req: RedisKeyRequest; res: RedisEditResult };
     'redis.pubsubSubscribe': { req: RedisPubSubSubRequest; res: RedisPubSubSubscriptions };
     'redis.pubsubUnsubscribe': { req: RedisPubSubSubRequest; res: RedisPubSubSubscriptions };
@@ -82,8 +71,6 @@ declare module '@host/shared/dialects/ops' {
     'redis.clusterOverview': { req: Record<string, never>; res: RedisClusterOverview };
     'redis.moduleFeatures': { req: Record<string, never>; res: RedisModuleFeatures };
     'redis.jsonGet': { req: RedisJsonPathRequest; res: RedisJsonValue | null };
-    'redis.jsonSet': { req: RedisJsonSetRequest; res: RedisEditResult };
-    'redis.jsonDel': { req: RedisJsonDelRequest; res: RedisEditResult };
     'redis.searchIndexes': { req: { database: number }; res: string[] };
     'redis.searchInfo': { req: RedisSearchIndexRequest; res: RedisSearchIndexInfo };
     'redis.searchQuery': { req: RedisSearchQueryRequest; res: RedisSearchQueryResult };
@@ -172,10 +159,14 @@ export function parseKeyRequest(req: unknown): RedisKeyRequest {
   return { database: intIn(r.database, 0, MAX_DATABASE, 'database'), key: base64Key(r.key) };
 }
 
-export function parseKeyTypesRequest(req: unknown): RedisKeyTypesRequest {
+/** A request about up to `max` keys of one database. */
+export function parseKeyListRequest(
+  req: unknown,
+  max: number
+): { database: number; keys: string[] } {
   const r = record(req);
-  if (!Array.isArray(r.keys) || r.keys.length > REDIS_KEY_TYPES_MAX) {
-    throw invalid(`keys must be a list of at most ${REDIS_KEY_TYPES_MAX}`);
+  if (!Array.isArray(r.keys) || r.keys.length > max) {
+    throw invalid(`keys must be a list of at most ${max}`);
   }
   return {
     database: intIn(r.database, 0, MAX_DATABASE, 'database'),

@@ -44,3 +44,8 @@ export function singleJsonMatch(text: string): string | null {
     return null;
   }
 }
+
+/** `text` on one line, every value as it is written; null when it is not JSON. */
+export function compactJsonText(text: string): string | null {
+  return isJson(text) ? (text.match(TOKEN) ?? []).join('') : null;
+}

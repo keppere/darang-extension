@@ -15,7 +15,8 @@ describe('redisRenderer', () => {
     const register = vi.fn();
     redisRenderer.activate?.({
       dialects: { register: vi.fn() },
-      tabKinds: { register }
+      tabKinds: { register },
+      appEffects: { register: vi.fn() }
     } as unknown as Parameters<NonNullable<typeof redisRenderer.activate>>[0]);
     const persisted = register.mock.calls.map(([kind]) => kind).filter(kind => kind.persisted);
     expect(persisted.length).toBeGreaterThan(0);

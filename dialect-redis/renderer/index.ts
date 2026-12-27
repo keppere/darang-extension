@@ -1,5 +1,5 @@
 import { createElement, lazy } from 'react';
-import { KeyRound, Network, Radio, Search } from 'lucide-react';
+import { KeyRound, Network, Radio } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import {
   isRedisReadOnly,
@@ -11,8 +11,7 @@ import { focusTab, listTabs, openTab } from '@host/renderer/tabs';
 import { redisConnectionUi } from './connection';
 import { redisEditorUi } from './editor';
 import { redisIcon } from './icon';
-import { knownRedisModuleFeatures } from './keys/useRedisModuleFeatures';
-import { LazyRedisKeysTab, REDIS_KEYS_TAB_KIND, openRedisKeysTab } from './keys/redisKeysTabKind';
+import { openRedisKeysTab, registerRedisKeyTabs } from './keys/redisKeysTabs';
 import { redisQueryModes } from './queryModes';
 import { redisResultsUi } from './results';
 import { RedisTelemetryProvider } from './telemetry';
@@ -22,7 +21,6 @@ declare module '@host/renderer/tabKinds' {
   interface TabPayloads {
     'redis-pubsub': { connectionId: string; database: string };
     'redis-cluster': { connectionId: string };
-    'redis-search': { connectionId: string; database: number };
   }
 }
 
@@ -38,24 +36,6 @@ function openRedisClusterTab(connectionId: string): void {
     return;
   }
   openTab('redis-cluster', { connectionId }, { title: 'Cluster', connectionId, database: 'db0' });
-}
-
-const RedisSearchTab = lazy(() =>
-  import('./search/RedisSearchTab').then(m => ({ default: m.RedisSearchTab }))
-);
-
-/** Opens (or focuses) the connection's Search tab (R11), which belongs to the connection's session. */
-function openRedisSearchTab(connectionId: string): void {
-  const existing = listTabs('redis-search').find(ref => ref.payload.connectionId === connectionId);
-  if (existing) {
-    focusTab(existing.tabId);
-    return;
-  }
-  openTab(
-    'redis-search',
-    { connectionId, database: 0 },
-    { title: 'Search', connectionId, database: 'db0' }
-  );
 }
 
 const PubSubTab = lazy(() => import('./PubSubTab').then(m => ({ default: m.PubSubTab })));
@@ -80,7 +60,6 @@ export const redisRenderer = defineRendererExtension({
         openRedisKeysTab({
           connectionId,
           database: parseRedisDbIndex(database),
-          delimiter: config?.redisOptions?.keyDelimiter,
           readOnly: isRedisReadOnly(config)
         });
       }
@@ -92,39 +71,15 @@ export const redisRenderer = defineRendererExtension({
       icon: size => createElement(Network, { size }),
       visible: config => redisConnectionMode(config) === 'cluster',
       open: ({ connectionId }) => openRedisClusterTab(connectionId)
-    },
-    {
-      id: 'search',
-      label: 'Search',
-      detail: 'Indexes and queries',
-      icon: size => createElement(Search, { size }),
-      // Search indexes live in db0. Once a tab has read the server's commands, a server without FT._LIST loses the row.
-      visible: (config, database) =>
-        database === 'db0' && knownRedisModuleFeatures(config.id)?.searchList !== false,
-      open: ({ connectionId }) => openRedisSearchTab(connectionId)
     }
   ],
   activate(ctx) {
-    ctx.tabKinds.register({
-      id: REDIS_KEYS_TAB_KIND,
-      title: 'Keys',
-      component: LazyRedisKeysTab,
-      persisted: true,
-      icon: () => createElement(KeyRound, { size: 14, className: 'text-accent' })
-    });
+    registerRedisKeyTabs(ctx);
     ctx.tabKinds.register({
       id: 'redis-cluster',
       title: 'Cluster',
       component: RedisClusterTab,
       icon: () => createElement(Network, { size: 14, className: 'text-accent' }),
-      scope: 'session',
-      persisted: false
-    });
-    ctx.tabKinds.register({
-      id: 'redis-search',
-      title: 'Search',
-      component: RedisSearchTab,
-      icon: () => createElement(Search, { size: 14, className: 'text-accent' }),
       scope: 'session',
       persisted: false
     });

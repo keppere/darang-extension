@@ -1,5 +1,5 @@
 // The pack's dialect ops and stream ops in the DB worker. Every op that
-// writes (R4's key-browser writes, PUBLISH, R8's stream tools, R11's JSON edits) declares `writes: true`, so the worker refuses it on a read-only connection.
+// writes (the key browser's writes, PUBLISH, the stream tools) declares `writes: true`, so the worker refuses it on a read-only connection.
 
 import type { DialectWorkerOps, DialectWorkerStreams } from '@host/worker/dialect';
 import type { RedisAdapter } from './RedisAdapter';
@@ -13,9 +13,9 @@ export const redisWorkerOps: DialectWorkerOps<RedisAdapter> = {
     writes: false,
     run: (adapter, req, { signal }) => adapter.keyInfo(req, signal)
   },
-  'redis.keyTypes': {
+  'redis.keyDetails': {
     writes: false,
-    run: (adapter, req, { signal }) => adapter.keyTypes(req, signal)
+    run: (adapter, req, { signal }) => adapter.keyDetails(req, signal)
   },
   'redis.readValue': {
     writes: false,
@@ -25,21 +25,13 @@ export const redisWorkerOps: DialectWorkerOps<RedisAdapter> = {
     writes: false,
     run: (adapter, _req, { signal }) => adapter.commandDocs(signal)
   },
-  'redis.editValue': {
+  'redis.saveKey': {
     writes: true,
-    run: (adapter, req, { signal }) => adapter.editValue(req, signal)
+    run: (adapter, req, { signal }) => adapter.saveKey(req, signal)
   },
   'redis.createKey': {
     writes: true,
     run: (adapter, req, { signal }) => adapter.createKey(req, signal)
-  },
-  'redis.setKeyTtl': {
-    writes: true,
-    run: (adapter, req, { signal }) => adapter.setKeyTtl(req, signal)
-  },
-  'redis.renameKey': {
-    writes: true,
-    run: (adapter, req, { signal }) => adapter.renameKey(req, signal)
   },
   'redis.deleteKey': {
     writes: true,
@@ -85,14 +77,6 @@ export const redisWorkerOps: DialectWorkerOps<RedisAdapter> = {
     writes: false,
     run: (adapter, req, { signal }) => adapter.jsonGet(req, signal)
   },
-  'redis.jsonSet': {
-    writes: true,
-    run: (adapter, req, { signal }) => adapter.jsonSet(req, signal)
-  },
-  'redis.jsonDel': {
-    writes: true,
-    run: (adapter, req, { signal }) => adapter.jsonDel(req, signal)
-  },
   'redis.searchIndexes': {
     writes: false,
     run: (adapter, req, { signal }) => adapter.searchIndexes(req, signal)
@@ -102,7 +86,7 @@ export const redisWorkerOps: DialectWorkerOps<RedisAdapter> = {
     run: (adapter, req, { signal }) => adapter.searchIndexInfo(req, signal)
   },
   'redis.searchQuery': {
-    // FT.SEARCH and FT.AGGREGATE only read; the worker checks the query's options cannot write.
+    // FT.SEARCH only reads.
     writes: false,
     run: (adapter, req, { signal }) => adapter.searchQuery(req, signal)
   },

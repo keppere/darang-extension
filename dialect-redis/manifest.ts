@@ -7,7 +7,7 @@ export const manifest: ExtensionManifest = {
   version: '1.0.0',
   kind: 'dialect',
   // The kinds with `persisted: true`: a restored tab must find its extension before any connection opens.
-  activation: ['onDialect:redis', 'onTabKind:redis-keys'],
+  activation: ['onDialect:redis', 'onTabKind:redis-keys', 'onTabKind:redis-key'],
   ipc: { prefixes: ['redis:'], portEvents: ['redis:pubsub-port', 'redis:stream-port'] },
   dialects: [
     {

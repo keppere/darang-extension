@@ -92,25 +92,6 @@ export function formatRedisHexDump(bytes: Uint8Array, maxBytes = 65_536): string
   return lines.join('\n');
 }
 
-/** Number of entries currently loaded in a value page. */
-export function countLoadedValueEntries(page: RedisValuePage): number {
-  switch (page.type) {
-    case 'hash':
-      return page.entries.length;
-    case 'list':
-      return page.items.length;
-    case 'set':
-    case 'zset':
-      return page.members.length;
-    case 'stream':
-      return page.entries.length;
-    case 'string':
-    case 'missing':
-    case 'other':
-      return 0;
-  }
-}
-
 /** Next cursor of a paged value, or null when no further page exists. */
 export function valuePageNextCursor(page: RedisValuePage): string | null {
   switch (page.type) {

@@ -4,9 +4,6 @@ import { DEFAULT_REDIS_PORT, DEFAULT_SENTINEL_PORT } from './redisNodes';
 
 export type RedisConnectionMode = 'standalone' | 'sentinel' | 'cluster';
 
-export const DEFAULT_REDIS_KEY_DELIMITER = ':';
-export const MAX_REDIS_KEY_DELIMITER_LENGTH = 8;
-
 /**
  * Redis connection settings beyond host and login. The whole object is sealed with the rest of the connection
  * (`SealedConnectionStore` seals every config field but id, name and dialect), so `sentinelPassword` is a credential
@@ -31,8 +28,6 @@ export interface RedisOptions {
   readOnly?: boolean;
   /** When true (the default; absent means true), confirm-list commands require user confirmation. */
   confirmDangerous?: boolean;
-  /** Key browser folder delimiter (1-8 chars; absent means `:`). */
-  keyDelimiter?: string;
 }
 
 declare module '@shared/types/connection.types' {
@@ -67,24 +62,6 @@ export function redisConfirmDangerous(config?: Pick<ConnectionConfig, 'redisOpti
   return config?.redisOptions?.confirmDangerous !== false;
 }
 
-/**
- * Sanitizes a key-browser delimiter: empty returns undefined (meaning default `:`), longer strings are truncated to
- * `MAX_REDIS_KEY_DELIMITER_LENGTH`, and the default `:` itself is dropped so saved configs stay minimal.
- * Whitespace delimiters (e.g. a single space) are kept as entered.
- */
-export function sanitizeRedisKeyDelimiter(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const bounded = raw.slice(0, MAX_REDIS_KEY_DELIMITER_LENGTH);
-  return bounded === DEFAULT_REDIS_KEY_DELIMITER ? undefined : bounded;
-}
-
-/** Effective key-browser delimiter for a connection (`:` when unset). */
-export function redisKeyDelimiter(config?: Pick<ConnectionConfig, 'redisOptions'>): string {
-  return (
-    sanitizeRedisKeyDelimiter(config?.redisOptions?.keyDelimiter) ?? DEFAULT_REDIS_KEY_DELIMITER
-  );
-}
-
 function defaultPortFor(mode: RedisConnectionMode): number {
   return mode === 'sentinel' ? DEFAULT_SENTINEL_PORT : DEFAULT_REDIS_PORT;
 }
@@ -112,11 +89,9 @@ export function sanitizeRedisNetworkOptions(
 ): Partial<ConnectionConfig> {
   const options = draft.redisOptions;
   if (!options) return { redisOptions: undefined };
-  const keyDelimiter = sanitizeRedisKeyDelimiter(options.keyDelimiter);
   const shared: Partial<RedisOptions> = {
     ...(options.readOnly === true ? { readOnly: true } : {}),
-    ...(options.confirmDangerous === false ? { confirmDangerous: false } : {}),
-    ...(keyDelimiter !== undefined ? { keyDelimiter } : {})
+    ...(options.confirmDangerous === false ? { confirmDangerous: false } : {})
   };
   const mode = redisConnectionMode(draft);
   if (mode === 'cluster') {

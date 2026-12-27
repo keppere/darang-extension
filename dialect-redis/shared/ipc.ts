@@ -2,20 +2,14 @@ import type { DialectStreamOpenResult, DialectStreamPortHandoff } from '@host/sh
 import type {
   RedisKeyInfo,
   RedisKeyRequest,
-  RedisKeyTypesRequest,
   RedisReadValueRequest,
   RedisScanPage,
   RedisScanRequest,
   RedisValuePage
 } from './redisKeys';
+import type { RedisKeyDetails, RedisKeyDetailsRequest } from './redisKeyDetails';
 import type { RedisCommandDoc } from './redisCommandCatalog';
-import type {
-  RedisCreateKeyRequest,
-  RedisEditResult,
-  RedisEditValueRequest,
-  RedisRenameKeyRequest,
-  RedisSetTtlRequest
-} from './redisEdits';
+import type { RedisCreateKeyRequest, RedisEditResult, RedisSaveKeyRequest } from './redisEdits';
 import type {
   RedisPubSubChannelsRequest,
   RedisPubSubChannelsResult,
@@ -40,9 +34,7 @@ import type {
 } from './redisStreams';
 import type { RedisClusterOverview } from './redisCluster';
 import type {
-  RedisJsonDelRequest,
   RedisJsonPathRequest,
-  RedisJsonSetRequest,
   RedisJsonValue,
   RedisModuleFeatures,
   RedisSearchIndexInfo,
@@ -70,20 +62,19 @@ declare module '@shared/types/ipc.types' {
     'redis:scan-keys': { req: RedisCallTarget & RedisScanRequest; res: RedisScanPage };
     /** TYPE, PTTL, MEMORY USAGE, OBJECT ENCODING and length of one key. */
     'redis:key-info': { req: RedisCallTarget & RedisKeyRequest; res: RedisKeyInfo };
-    /** TYPE of each key, in the same order. */
-    'redis:key-types': { req: RedisCallTarget & RedisKeyTypesRequest; res: string[] };
+    /** The asked columns of each key, in the same order: a page of the key table, or one column to sort by. */
+    'redis:key-details': { req: RedisCallTarget & RedisKeyDetailsRequest; res: RedisKeyDetails[] };
     /** One page of a key's value, read binary-safe. */
     'redis:read-value': { req: RedisCallTarget & RedisReadValueRequest; res: RedisValuePage };
     /** Cached `COMMAND DOCS` for completion and hover in the command console (empty when refused). */
     'redis:command-docs': { req: RedisCallTarget; res: RedisCommandDoc[] };
-    /** One value edit, compared under WATCH against what the editor loaded (REDIS_CONFLICT when it changed). */
-    'redis:edit-value': { req: RedisCallTarget & RedisEditValueRequest; res: RedisEditResult };
+    /**
+     * Every change of one key (entries, expiry, name) as one transaction, compared under WATCH with what the editor
+     * loaded: REDIS_CONFLICT when it changed, and then nothing is written.
+     */
+    'redis:save-key': { req: RedisCallTarget & RedisSaveKeyRequest; res: RedisEditResult };
     /** A new key with its first value and optional TTL (REDIS_EXISTS when the name is taken). */
     'redis:create-key': { req: RedisCallTarget & RedisCreateKeyRequest; res: RedisEditResult };
-    /** PEXPIRE, or PERSIST when ttlMs is null. */
-    'redis:set-key-ttl': { req: RedisCallTarget & RedisSetTtlRequest; res: RedisEditResult };
-    /** RENAMENX, or RENAME with overwrite. */
-    'redis:rename-key': { req: RedisCallTarget & RedisRenameKeyRequest; res: RedisEditResult };
     /** UNLINK (the window confirms first). */
     'redis:delete-key': { req: RedisCallTarget & RedisKeyRequest; res: RedisEditResult };
     /** Cancels the call started with this `requestId` on that connection; false when it already finished. */
@@ -145,10 +136,6 @@ declare module '@shared/types/ipc.types' {
     'redis:module-features': { req: RedisCallTarget; res: RedisModuleFeatures };
     /** `JSON.GET key path`; null when nothing is there. */
     'redis:json-get': { req: RedisCallTarget & RedisJsonPathRequest; res: RedisJsonValue | null };
-    /** `JSON.SET key path value`, compared under WATCH with what the editor loaded (a declared write). */
-    'redis:json-set': { req: RedisCallTarget & RedisJsonSetRequest; res: RedisEditResult };
-    /** `JSON.DEL key path`, compared the same way (a declared write). */
-    'redis:json-del': { req: RedisCallTarget & RedisJsonDelRequest; res: RedisEditResult };
     /** `FT._LIST`: the Search indexes (database 0 only). */
     'redis:search-indexes': { req: RedisCallTarget & { database: number }; res: string[] };
     /** `FT.INFO` of one index. */
@@ -156,7 +143,7 @@ declare module '@shared/types/ipc.types' {
       req: RedisCallTarget & RedisSearchIndexRequest;
       res: RedisSearchIndexInfo;
     };
-    /** `FT.SEARCH` or `FT.AGGREGATE` on one index, as rows. */
+    /** `FT.SEARCH` on one index, as rows with their keys. */
     'redis:search-query': {
       req: RedisCallTarget & RedisSearchQueryRequest;
       res: RedisSearchQueryResult;

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RedisBytes, RedisValuePage } from '@ext/dialect-redis/shared/redisKeys';
 import {
-  countLoadedValueEntries,
   decodeBase64Bytes,
   formatRedisByteSize,
   formatRedisHexDump,
@@ -70,7 +69,6 @@ describe('redisKeysFormat', () => {
     };
     const merged = mergeRedisValuePage(first, second);
     expect(merged.type).toBe('hash');
-    expect(countLoadedValueEntries(merged)).toBe(2);
     if (merged.type === 'hash') {
       expect(merged.nextCursor).toBeNull();
       expect(merged.entries.map(e => e.field.display)).toEqual(['a', 'b']);
