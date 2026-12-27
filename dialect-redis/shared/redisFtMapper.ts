@@ -38,9 +38,17 @@ function isMapLike(value: unknown): boolean {
   );
 }
 
-/** `[f, v, f, v]` or a map, into `row`, recording new column names in order. */
+/** The column of a document's own field named `key`, beside the `key` column of a search. */
+export const FT_KEY_FIELD = '@key';
+
+/**
+ * `[f, v, f, v]` or a map, into `row`, recording new column names in order. A field named like something the reply says
+ * about the document (`key`, `score`) gets an `@`, as queries write it.
+ */
 function addFields(row: Record<string, unknown>, fields: unknown, columns: string[]): void {
-  const put = (name: string, value: unknown) => {
+  const own = new Set(Object.keys(row));
+  const put = (field: string, value: unknown) => {
+    const name = own.has(field) ? `@${field}` : field;
     if (!columns.includes(name)) columns.push(name);
     row[name] = value;
   };

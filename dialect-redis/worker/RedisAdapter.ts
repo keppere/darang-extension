@@ -10,6 +10,7 @@
 import type { DatabaseAdapter } from '@host/worker/dialect';
 import { RedisAdapterCore } from './RedisAdapter.core';
 import { redisAdapterClusterMixin, type RedisAdapterClusterMixin } from './RedisAdapter.cluster';
+import { redisAdapterDetailsMixin, type RedisAdapterDetailsMixin } from './RedisAdapter.details';
 import { redisAdapterEditsMixin, type RedisAdapterEditsMixin } from './RedisAdapter.edits';
 import { redisAdapterKeysMixin, type RedisAdapterKeysMixin } from './RedisAdapter.keys';
 import { redisAdapterModulesMixin, type RedisAdapterModulesMixin } from './RedisAdapter.modules';
@@ -27,6 +28,7 @@ export interface RedisAdapter
   extends
     RedisAdapterCore,
     RedisAdapterKeysMixin,
+    RedisAdapterDetailsMixin,
     RedisAdapterPubSubMixin,
     RedisAdapterQueryMixin,
     RedisAdapterValuesMixin,
@@ -42,6 +44,7 @@ export class RedisAdapter extends RedisAdapterCore implements DatabaseAdapter {}
 Object.assign(
   RedisAdapter.prototype,
   redisAdapterKeysMixin,
+  redisAdapterDetailsMixin,
   redisAdapterPubSubMixin,
   redisAdapterQueryMixin,
   redisAdapterValuesMixin,

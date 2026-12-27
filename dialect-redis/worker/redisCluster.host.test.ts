@@ -5,6 +5,7 @@ import {
   buildRedisClusterOptions,
   clusterError,
   mergeMemoryStats,
+  openRedisCluster,
   RedisClusterClient,
   routingKey,
   type ClusterNodeHandle,
@@ -94,6 +95,30 @@ function fakeCluster(nodeReplies: Record<string, (args: string[]) => unknown> = 
   };
   return { handle, sent, nodeSent };
 }
+
+describe('openRedisCluster', () => {
+  it('reports what the server answered, not that no node could be used', async () => {
+    let emit: (err: unknown) => void = () => undefined;
+    const open = openRedisCluster(
+      { id: 'c', name: 'c', dialect: 'redis', host: '10.0.0.1', port: 7000, user: '' },
+      '',
+      () => ({
+        ...fakeCluster().handle,
+        on: (_event, listener) => {
+          emit = listener;
+        },
+        connect: () => {
+          emit(new Error('ERR This instance has cluster support disabled'));
+          return Promise.reject(new Error('All the root nodes are unavailable'));
+        },
+        // Closing reports an error of its own.
+        destroy: () => emit(new Error('Socket closed unexpectedly'))
+      }),
+      () => false
+    );
+    await expect(open).rejects.toThrow('cluster support disabled');
+  });
+});
 
 describe('RedisClusterClient', () => {
   it('lists each master once with the first slot it serves, ordered', () => {

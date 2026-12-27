@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  parseKeyRequest,
-  parseKeyTypesRequest,
-  parseReadValueRequest,
-  parseScanRequest,
-  valueCursor
-} from './ops';
+import { parseKeyRequest, parseReadValueRequest, parseScanRequest, valueCursor } from './ops';
 
 describe('Redis op request checks', () => {
   it('keeps the fields of a valid SCAN request and drops anything else', () => {
@@ -45,9 +39,6 @@ describe('Redis op request checks', () => {
   it('takes keys only as base64 bytes', () => {
     expect(parseKeyRequest({ database: 0, key: '/wA=' })).toEqual({ database: 0, key: '/wA=' });
     expect(() => parseKeyRequest({ database: 0, key: 'not base64!' })).toThrow(/base64/);
-    expect(() => parseKeyTypesRequest({ database: 0, keys: new Array(1001).fill('YQ==') })).toThrow(
-      /at most 1000/
-    );
   });
 
   it('takes a value cursor as a SCAN cursor, an offset or a stream id', () => {

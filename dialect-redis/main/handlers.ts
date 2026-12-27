@@ -16,7 +16,6 @@ import { isRecord } from '@shared/utils/guards';
 import {
   invalidRedisRequest,
   parseKeyRequest,
-  parseKeyTypesRequest,
   parseReadValueRequest,
   parseScanRequest
 } from '@ext/dialect-redis/shared/ops';
@@ -29,12 +28,8 @@ import {
   REDIS_PUBSUB_PORT_EVENT
 } from '@ext/dialect-redis/shared/redisPubsub';
 import type { RedisCallTarget, RedisCancelRequest } from '@ext/dialect-redis/shared/ipc';
-import {
-  parseCreateKeyRequest,
-  parseEditValueRequest,
-  parseRenameKeyRequest,
-  parseSetTtlRequest
-} from '@ext/dialect-redis/shared/redisEdits';
+import { parseCreateKeyRequest, parseSaveKeyRequest } from '@ext/dialect-redis/shared/redisEdits';
+import { parseKeyDetailsRequest } from '@ext/dialect-redis/shared/redisKeyDetails';
 import {
   parseStreamActionRequest,
   parseStreamGroupRequest,
@@ -45,9 +40,7 @@ import {
 } from '@ext/dialect-redis/shared/redisStreams';
 
 import {
-  parseJsonDelRequest,
   parseJsonPathRequest,
-  parseJsonSetRequest,
   parseSearchIndexRequest,
   parseSearchListRequest,
   parseSearchQueryRequest
@@ -110,24 +103,18 @@ export function registerRedisHandlers(ctx: MainContext): void {
   ctx.ipc.handle('redis:key-info', async req =>
     run(callTarget(req), 'redis.keyInfo', parseKeyRequest(req))
   );
-  ctx.ipc.handle('redis:key-types', async req =>
-    run(callTarget(req), 'redis.keyTypes', parseKeyTypesRequest(req))
+  ctx.ipc.handle('redis:key-details', async req =>
+    run(callTarget(req), 'redis.keyDetails', parseKeyDetailsRequest(req))
   );
   ctx.ipc.handle('redis:read-value', async req =>
     run(callTarget(req), 'redis.readValue', parseReadValueRequest(req))
   );
   ctx.ipc.handle('redis:command-docs', async req => run(callTarget(req), 'redis.commandDocs', {}));
-  ctx.ipc.handle('redis:edit-value', async req =>
-    run(callTarget(req), 'redis.editValue', parseEditValueRequest(req))
+  ctx.ipc.handle('redis:save-key', async req =>
+    run(callTarget(req), 'redis.saveKey', parseSaveKeyRequest(req))
   );
   ctx.ipc.handle('redis:create-key', async req =>
     run(callTarget(req), 'redis.createKey', parseCreateKeyRequest(req))
-  );
-  ctx.ipc.handle('redis:set-key-ttl', async req =>
-    run(callTarget(req), 'redis.setKeyTtl', parseSetTtlRequest(req))
-  );
-  ctx.ipc.handle('redis:rename-key', async req =>
-    run(callTarget(req), 'redis.renameKey', parseRenameKeyRequest(req))
   );
   ctx.ipc.handle('redis:delete-key', async req =>
     run(callTarget(req), 'redis.deleteKey', parseKeyRequest(req))
@@ -196,12 +183,6 @@ export function registerRedisHandlers(ctx: MainContext): void {
   );
   ctx.ipc.handle('redis:json-get', async req =>
     run(callTarget(req), 'redis.jsonGet', parseJsonPathRequest(req))
-  );
-  ctx.ipc.handle('redis:json-set', async req =>
-    run(callTarget(req), 'redis.jsonSet', parseJsonSetRequest(req))
-  );
-  ctx.ipc.handle('redis:json-del', async req =>
-    run(callTarget(req), 'redis.jsonDel', parseJsonDelRequest(req))
   );
   ctx.ipc.handle('redis:search-indexes', async req =>
     run(callTarget(req), 'redis.searchIndexes', parseSearchListRequest(req))

@@ -1,10 +1,10 @@
 import { defineDialectCore } from '@host/shared/dialects';
 import { manifest } from '../manifest';
 import { GENERIC_SQL_VALUE_STRATEGY, type DialectCore } from '@host/shared/dialects';
-import { SHOW_STATEMENT_INTROSPECTION_LOG } from '@host/shared/dialects/introspectionLog';
 import { redisConnectionCapabilities } from './caps/connection';
 import { redisConnectionDefaults } from './caps/connectionDefaults';
 import { redisExportCapabilities } from './caps/export';
+import { redisIntrospectionLog } from './caps/introspectionLog';
 import { redisQueryExecution } from './caps/queryExecution';
 import { redisSchemaCapabilities } from './caps/schema';
 import { redisSqlSyntaxCapabilities } from './caps/sqlSyntax';
@@ -42,7 +42,7 @@ export const redisCore: DialectCore<'redis'> = defineDialectCore<'redis'>({
     export: redisExportCapabilities,
     terminology: redisTerminology,
     queryExecution: redisQueryExecution,
-    introspectionLog: SHOW_STATEMENT_INTROSPECTION_LOG
+    introspectionLog: redisIntrospectionLog
   },
   sqlValue: GENERIC_SQL_VALUE_STRATEGY,
   previewBuilders: () => '',
@@ -75,6 +75,7 @@ export * from './redisAssistant';
 export * from './redisCommandCatalog';
 export * from './redisCommandClassifier';
 export * from './redisConfig';
+export * from './redisConnectErrors';
 export * from './redisConnectionString';
 export * from './redisErrors';
 export * from './redisInfo';

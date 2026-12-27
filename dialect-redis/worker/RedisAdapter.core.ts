@@ -5,6 +5,9 @@
 // blocking console command, SELECT or WATCH never interferes with the key browser or metadata
 // reads, and disconnect() closes every client the adapter opened.
 //
+// node-redis never reconnects by itself (`reconnectStrategy: false`): a client whose socket dropped stays closed, and
+// its role opens a new one on its next use, the primary first (`primaryClient`).
+//
 // Sentinel mode (R10) points those same clients at the master the Sentinel watcher reports, and on a
 // failover drops them all and reopens the primary against the new master (redisSentinel.ts).
 // Cluster mode (R9) makes each of them a cluster instance that routes by key (redisCluster.ts); db0 only.
@@ -18,6 +21,7 @@ import { bestEffort, bestEffortSync } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import type { DialectStreamSink } from '@host/worker/dialect';
 import {
+  explainRedisConnectError,
   formatRedisDatabaseList,
   formatRedisServerVersion,
   normalizeRedisError,
@@ -27,11 +31,12 @@ import {
   REDIS_TYPE_KEYWORDS,
   redisConnectionMode,
   redisError,
+  standaloneModeNote,
   type RedisCommandDoc,
   type RedisCommandFlags,
   type RedisPubSubMessage
 } from '@ext/dialect-redis/shared';
-import { buildRedisClientOptions } from './redisSocketOptions';
+import { buildRedisClientOptions, resolveRedisTlsMode } from './redisSocketOptions';
 import {
   assertClusterDatabase,
   defaultClusterFactory,
@@ -46,6 +51,9 @@ import {
 } from './redisSentinel';
 
 const log = rootLog.child('redis-adapter');
+
+/** A server or proxy that accepts and closes at once must not be dialled forever. */
+const PRIMARY_REOPEN_ATTEMPTS = 3;
 
 /** State of one open Pub/Sub stream owned by a `RedisAdapter` instance (D3a). */
 export interface RedisPubSubSession {
@@ -197,9 +205,9 @@ export class RedisAdapterCore {
   protected config: ConnectionConfig | null = null;
   /** Sentinel mode: the watcher and the master it reports. Null in standalone mode. */
   protected sentinel: RedisSentinelTopology | null = null;
-  /** Sentinel mode: a client of the current master, with the connection's login and RESP version. */
-  private masterClientOptions: (() => RedisClientOptions) | null = null;
-  /** Sentinel mode: the primary being reopened after a failover, awaited by every caller that needs it. */
+  /** The primary's options (Sentinel: of the current master), with the login and RESP version. Null in a cluster. */
+  private primaryClientOptions: (() => RedisClientOptions) | null = null;
+  /** The primary being reopened after a drop or a failover, awaited by every caller that needs it. */
   private reopening: Promise<void> | null = null;
   /** Bumped by every disconnect (and so every connect): work started before it belongs to a closed session. */
   private session = 0;
@@ -208,6 +216,8 @@ export class RedisAdapterCore {
   protected primaryDb = 0;
   protected respVersion: 2 | 3 = 3;
   protected cachedVersion: string | null = null;
+  /** `redis_mode` of the server's INFO: `standalone`, `cluster` or `sentinel`. */
+  private redisMode: string | undefined;
   /** Pre-flight cardinality limit for unbounded console reads (`KEYS`, `HGETALL`, `SMEMBERS`, `LRANGE`, `ZRANGE`). */
   readonly unboundedReadThreshold = 10_000;
 
@@ -271,25 +281,30 @@ export class RedisAdapterCore {
   }
 
   /**
-   * The primary client, waiting for a Sentinel failover to reopen it when one is under way (or reopening it
-   * when a failover left none). In standalone mode this is `requirePrimaryClient()`.
+   * The primary client, opened again when its connection dropped or a Sentinel failover left none. Callers that
+   * arrive meanwhile share one reopen. In cluster mode this is `requirePrimaryClient()`.
    */
   protected async primaryClient(): Promise<ManagedRedisClient> {
-    for (;;) {
-      const topology = this.sentinel;
-      if (!topology || this.metadataClients.get(this.primaryDb)?.isOpen) {
+    const session = this.session;
+    for (let attempt = 0; attempt < PRIMARY_REOPEN_ATTEMPTS; attempt++) {
+      const options = this.primaryClientOptions;
+      if (!options || this.metadataClients.get(this.primaryDb)?.isOpen) {
         return this.requirePrimaryClient();
       }
       let reopening = this.reopening;
       if (!reopening) {
-        const started = this.reopenPrimary(topology).finally(() => {
+        const started = this.reopenPrimary(options).finally(() => {
           if (this.reopening === started) this.reopening = null;
         });
         this.reopening = reopening = started;
       }
       // Another failover may drop the reopened primary before this resumes: look again.
       await reopening;
+      if (session !== this.session) {
+        throw redisError('REDIS_NOT_CONNECTED', 'Not connected to a Redis server.');
+      }
     }
+    return this.requirePrimaryClient();
   }
 
   /**
@@ -324,12 +339,15 @@ export class RedisAdapterCore {
     }
   }
 
-  /** Opens the primary against the master `topology` reports, again if the master moved while it was opening. */
-  private async reopenPrimary(topology: RedisSentinelTopology): Promise<void> {
-    const options = this.masterClientOptions;
-    if (!options) throw redisError('REDIS_NOT_CONNECTED', 'Not connected to a Redis server.');
+  /** Opens the primary, again if a Sentinel master moved while it was opening. */
+  private async reopenPrimary(options: () => RedisClientOptions): Promise<void> {
+    const session = this.session;
+    // The server may come back as another version, with other commands.
+    this.cachedVersion = null;
+    this.cachedCommandDocs = null;
+    this.commandInfoCache.clear();
     for (;;) {
-      const master = topology.master;
+      const master = this.sentinel?.master;
       const client = this.clientFactory(options());
       const role = `metadata:db${this.primaryDb}`;
       this.attachErrorHandler(client, role);
@@ -339,12 +357,12 @@ export class RedisAdapterCore {
         bestEffort(() => client.destroy(), 'destroy a primary that failed to reopen', log);
         throw normalizeRedisError(err);
       }
-      if (this.sentinel !== topology) {
+      if (session !== this.session) {
         // Disconnected (or reconnected elsewhere) while this was opening.
         bestEffort(() => client.destroy(), 'destroy a primary opened for a closed session', log);
         throw redisError('REDIS_NOT_CONNECTED', 'Not connected to a Redis server.');
       }
-      if (topology.master === master) {
+      if (this.sentinel?.master === master) {
         this.metadataClients.set(this.primaryDb, client);
         return;
       }
@@ -477,10 +495,10 @@ export class RedisAdapterCore {
       stillCurrent();
       this.cachedVersion = await this.readServerVersion(client);
       stillCurrent();
+      const opened = topology;
+      this.primaryClientOptions = () =>
+        buildRedisClientOptions({ ...config, ...opened?.masterTarget() }, password, { resp });
       if (topology) {
-        const opened = topology;
-        this.masterClientOptions = () =>
-          buildRedisClientOptions({ ...config, ...opened.masterTarget() }, password, { resp });
         this.sentinel = topology;
         const { host, port } = topology.master;
         if (host !== target.host || port !== target.port) this.followMaster(topology);
@@ -496,18 +514,21 @@ export class RedisAdapterCore {
       if (session === this.session) {
         this.metadataClients.clear();
         this.sentinel = null;
-        this.masterClientOptions = null;
+        this.primaryClientOptions = null;
         this.config = null;
         this.cachedVersion = null;
       }
-      throw normalizeRedisError(err);
+      throw explainRedisConnectError(err, resolveRedisTlsMode(config) !== 'disable');
     }
   }
 
   private async readServerVersion(client: ManagedRedisClient): Promise<string> {
+    this.redisMode = undefined;
     try {
       const raw = await client.info('server');
-      return formatRedisServerVersion(parseRedisInfo(raw));
+      const info = parseRedisInfo(raw);
+      this.redisMode = info.redis_mode;
+      return formatRedisServerVersion(info);
     } catch (err) {
       log.debug('INFO server failed; using default Redis product label', {
         connectionId: this.config?.id,
@@ -539,11 +560,18 @@ export class RedisAdapterCore {
   /** D3a: returns (or opens via duplicate) the dedicated metadata/browser client for a logical database. */
   async getMetadataClient(database: number): Promise<ManagedRedisClient> {
     if (this.clusterPrimary()) assertClusterDatabase(database);
+    if (database === this.primaryDb) return this.primaryClient();
     const existing = this.metadataClients.get(database);
     if (existing?.isOpen) return existing;
     const client = await this.openRoleClient(`metadata:db${database}`, primary =>
       primary.duplicate({ database })
     );
+    // Two requests may open it at once: the first one stays, so that no client is left untracked.
+    const first = this.metadataClients.get(database);
+    if (first?.isOpen) {
+      bestEffort(() => client.destroy(), 'destroy a second metadata client', log);
+      return first;
+    }
     this.metadataClients.set(database, client);
     return client;
   }
@@ -658,11 +686,13 @@ export class RedisAdapterCore {
       : this.cachedVersion;
   }
 
-  /** The connection test's note: in Sentinel mode, which master the nodes reported. */
+  /** The connection test's note: in Sentinel mode the master the nodes reported, in Standalone mode a mode that fits the server better. */
   async getConnectionNote(): Promise<string | undefined> {
     const cluster = this.clusterPrimary();
     if (cluster) return `Cluster with ${cluster.shards().length} masters.`;
-    return this.sentinel ? `Sentinel master ${this.sentinel.describe()}.` : undefined;
+    return this.sentinel
+      ? `Sentinel master ${this.sentinel.describe()}.`
+      : standaloneModeNote(this.redisMode);
   }
 
   async getDatabases(): Promise<string[]> {
@@ -720,7 +750,7 @@ export class RedisAdapterCore {
     this.pubsubFailovers.clear();
     const topology = this.sentinel;
     this.sentinel = null;
-    this.masterClientOptions = null;
+    this.primaryClientOptions = null;
     this.reopening = null;
     this.config = null;
     this.cachedVersion = null;

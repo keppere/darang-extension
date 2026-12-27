@@ -150,6 +150,8 @@ describe('RedisStreamTools', () => {
     );
     expect(confirmMock).toHaveBeenCalled();
     expect((await screen.findByTestId('redis-stream-notice')).textContent).toBe('Group deleted.');
+    fireEvent.click(screen.getByRole('radio', { name: 'Live tail' }));
+    expect(screen.queryByTestId('redis-stream-notice')).toBeNull();
     expect(infoMock.mock.calls.length).toBeGreaterThan(1);
   });
 

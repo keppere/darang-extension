@@ -3,9 +3,7 @@ import {
   isRedisScore,
   isRedisTtlMs,
   parseCreateKeyRequest,
-  parseEditValueRequest,
-  parseRenameKeyRequest,
-  parseSetTtlRequest,
+  parseSaveKeyRequest,
   parseValueEdit,
   REDIS_EDIT_MAX_ITEMS,
   REDIS_MAX_TTL_MS
@@ -24,16 +22,23 @@ describe('parseValueEdit', () => {
       { kind: 'string.set', value: b64('v'), expected: b64('o') },
       { kind: 'hash.set', field: b64('f'), value: b64('v'), expected: null },
       { kind: 'hash.delete', field: b64('f'), expected: b64('v') },
-      { kind: 'hash.rename', field: b64('f'), newField: b64('g'), expected: b64('v') },
-      { kind: 'list.set', index: '-1', value: b64('v'), expected: b64('o') },
+      {
+        kind: 'hash.rename',
+        field: b64('f'),
+        newField: b64('g'),
+        value: b64('w'),
+        expected: b64('v')
+      },
+      { kind: 'list.set', index: '3', value: b64('v'), expected: b64('o') },
       { kind: 'list.push', side: 'head', values: [b64('a')] },
       { kind: 'list.remove', index: '0', expected: b64('a') },
       { kind: 'set.add', members: [b64('m')] },
       { kind: 'set.remove', member: b64('m') },
       { kind: 'zset.set', member: b64('m'), score: '+inf', expected: '1' },
       { kind: 'zset.remove', member: b64('m'), expected: '1.5e3' },
-      { kind: 'stream.add', fields: [{ field: b64('f'), value: b64('v') }], id: '*' },
-      { kind: 'stream.delete', id: '1700000000000-0' }
+      { kind: 'stream.add', fields: [{ field: b64('f'), value: b64('v') }] },
+      { kind: 'stream.delete', id: '1700000000000-0' },
+      { kind: 'json.set', path: '$.a', value: '{"b":1}', expected: '[1]' }
     ];
     for (const edit of edits) expect(parseValueEdit(edit)).toEqual(edit);
   });
@@ -48,6 +53,7 @@ describe('parseValueEdit', () => {
     einval(() => parseValueEdit({ kind: 'string.del' }));
     einval(() => parseValueEdit({ kind: 'string.set', value: 'not base64!', expected: '' }));
     einval(() => parseValueEdit({ kind: 'list.set', index: '1.5', value: '', expected: '' }));
+    einval(() => parseValueEdit({ kind: 'list.set', index: '00', value: '', expected: '' }));
     einval(() => parseValueEdit({ kind: 'zset.set', member: '', score: 'NaN', expected: null }));
     einval(() => parseValueEdit({ kind: 'zset.set', member: '', score: '1e999', expected: null }));
     einval(() => parseValueEdit({ kind: 'list.push', side: 'middle', values: [''] }));
@@ -56,7 +62,7 @@ describe('parseValueEdit', () => {
       parseValueEdit({ kind: 'set.add', members: Array(REDIS_EDIT_MAX_ITEMS + 1).fill('') })
     );
     einval(() => parseValueEdit({ kind: 'stream.delete', id: '*' }));
-    einval(() => parseValueEdit({ kind: 'stream.add', fields: [], id: '*' }));
+    einval(() => parseValueEdit({ kind: 'stream.add', fields: [] }));
     einval(() => parseValueEdit(null));
   });
 
@@ -68,17 +74,6 @@ describe('parseValueEdit', () => {
 });
 
 describe('request parsers', () => {
-  it('parseEditValueRequest keeps only the database, key and edit', () => {
-    expect(
-      parseEditValueRequest({
-        connectionId: 'c',
-        database: 1,
-        key: KEY,
-        edit: { kind: 'set.remove', member: b64('m') }
-      })
-    ).toEqual({ database: 1, key: KEY, edit: { kind: 'set.remove', member: b64('m') } });
-  });
-
   it('parseCreateKeyRequest needs a non-empty name and a valid TTL', () => {
     expect(
       parseCreateKeyRequest({
@@ -104,27 +99,48 @@ describe('request parsers', () => {
     );
   });
 
-  it('parseSetTtlRequest takes a TTL or null for PERSIST', () => {
-    expect(parseSetTtlRequest({ database: 0, key: KEY, ttlMs: null })).toEqual({
+  it('parseSaveKeyRequest takes edits, an expiry and a new name together', () => {
+    const save = {
       database: 0,
       key: KEY,
-      ttlMs: null
-    });
-    einval(() => parseSetTtlRequest({ database: 0, key: KEY, ttlMs: -5 }));
-    einval(() => parseSetTtlRequest({ database: 0, key: KEY }));
+      type: 'set',
+      edits: [{ kind: 'set.add', members: [b64('m')] }],
+      ttlMs: null,
+      newKey: b64('n')
+    };
+    expect(parseSaveKeyRequest({ ...save, connectionId: 'c' })).toEqual(save);
+    expect(
+      parseSaveKeyRequest({ database: 0, key: KEY, type: 'set', edits: [], ttlMs: '5' })
+    ).toEqual({ database: 0, key: KEY, type: 'set', edits: [], ttlMs: '5' });
   });
 
-  it('parseRenameKeyRequest refuses the same name and a non-boolean overwrite', () => {
-    expect(parseRenameKeyRequest({ database: 0, key: KEY, newKey: b64('n') })).toEqual({
-      database: 0,
-      key: KEY,
-      newKey: b64('n')
-    });
-    einval(() => parseRenameKeyRequest({ database: 0, key: KEY, newKey: KEY }));
-    einval(() => parseRenameKeyRequest({ database: 0, key: KEY, newKey: '' }));
+  it('parseSaveKeyRequest refuses an edit for another type, the same name and an empty save', () => {
+    const save = { database: 0, key: KEY, type: 'hash', edits: [], ttlMs: '5' };
     einval(() =>
-      parseRenameKeyRequest({ database: 0, key: KEY, newKey: b64('n'), overwrite: 'yes' })
+      parseSaveKeyRequest({ ...save, edits: [{ kind: 'set.add', members: [b64('m')] }] })
     );
+    einval(() => parseSaveKeyRequest({ ...save, newKey: KEY }));
+    einval(() => parseSaveKeyRequest({ ...save, newKey: '' }));
+    einval(() => parseSaveKeyRequest({ ...save, ttlMs: -5 }));
+    einval(() => parseSaveKeyRequest({ ...save, ttlMs: undefined }));
+    einval(() => parseSaveKeyRequest({ ...save, type: undefined }));
+    einval(() => parseSaveKeyRequest({ ...save, edits: 'none' }));
+  });
+});
+
+describe('parseSaveKeyRequest: edits about the same entry', () => {
+  const save = (type: string, edits: unknown[]) => () =>
+    parseSaveKeyRequest({ database: 0, key: KEY, type, edits });
+
+  it('refuses two changes of one entry and two new entries with one name', () => {
+    const remove = { kind: 'list.remove', index: '2', expected: b64('a') };
+    einval(save('list', [remove, { ...remove }]));
+    const add = { kind: 'hash.set', field: b64('f'), value: b64('v'), expected: null };
+    einval(save('hash', [add, { ...add, value: b64('w') }]));
+    // The name of a removed field can be used again.
+    expect(
+      save('hash', [add, { kind: 'hash.delete', field: b64('f'), expected: b64('v') }])
+    ).not.toThrow();
   });
 });
 
@@ -149,10 +165,10 @@ describe('isRedisScore and isRedisTtlMs', () => {
 
 describe('redisEditFailureCode', () => {
   it('tells a conflict and a taken name apart by the message that crosses IPC', async () => {
-    const { redisEditFailureCode, REDIS_CONFLICT_MESSAGE, REDIS_RENAME_EXISTS_MESSAGE } =
+    const { redisEditFailureCode, REDIS_CONFLICT_MESSAGE, REDIS_KEY_EXISTS_MESSAGE } =
       await import('./redisEdits');
     expect(redisEditFailureCode(`Error: ${REDIS_CONFLICT_MESSAGE}`)).toBe('REDIS_CONFLICT');
-    expect(redisEditFailureCode(REDIS_RENAME_EXISTS_MESSAGE)).toBe('REDIS_EXISTS');
+    expect(redisEditFailureCode(REDIS_KEY_EXISTS_MESSAGE)).toBe('REDIS_EXISTS');
     expect(redisEditFailureCode('NOPERM this user has no permissions')).toBeUndefined();
   });
 });

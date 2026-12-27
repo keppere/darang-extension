@@ -1,36 +1,28 @@
 // ──────────────────────────────────────────────
-// RedisJSON and Search: each feature is detected by its own
-// command in `COMMAND INFO`, never by `MODULE LIST` or the server's name, so Valkey's bundle (JSON, a reduced Search)
-// and Redis 8 each show exactly what they can run. Request shapes and the checks main runs on them.
+// RedisJSON and Search. Search is detected by its own commands in `COMMAND INFO`, never by `MODULE LIST` or the
+// server's name, so Valkey's bundle (a reduced Search) and Redis 8 each show exactly what they can run; a JSON document
+// shows by its key's type. Request shapes and the checks main runs on them.
 // Process-neutral: no Node, Electron or React imports.
 // ──────────────────────────────────────────────
 
 import { isRecord } from '@shared/utils/guards';
 import { invalidRedisRequest, parseKeyRequest } from './ops';
-import type { RedisKeyRequest } from './redisKeys';
+import type { RedisBytes, RedisKeyRequest } from './redisKeys';
 
 /** The commands each feature needs, as `COMMAND INFO` names them. */
 export const REDIS_MODULE_COMMANDS = {
-  jsonGet: 'JSON.GET',
-  jsonSet: 'JSON.SET',
-  jsonDel: 'JSON.DEL',
   searchList: 'FT._LIST',
   searchInfo: 'FT.INFO',
-  search: 'FT.SEARCH',
-  aggregate: 'FT.AGGREGATE'
+  search: 'FT.SEARCH'
 } as const;
 
 export type RedisModuleFeature = keyof typeof REDIS_MODULE_COMMANDS;
 export type RedisModuleFeatures = Readonly<Record<RedisModuleFeature, boolean>>;
 
 export const NO_REDIS_MODULE_FEATURES: RedisModuleFeatures = {
-  jsonGet: false,
-  jsonSet: false,
-  jsonDel: false,
   searchList: false,
   searchInfo: false,
-  search: false,
-  aggregate: false
+  search: false
 };
 
 /** A JSON document read for the editor: the whole value at `path`, as the server serializes it. */
@@ -50,17 +42,6 @@ const MAX_PATH_LENGTH = 1024;
 export interface RedisJsonPathRequest extends RedisKeyRequest {
   /** A JSONPath (`$`, `$.a.b`, `$..c`) or a legacy path (`.a`). */
   path: string;
-}
-
-export interface RedisJsonSetRequest extends RedisJsonPathRequest {
-  /** The new value at `path`, JSON text. */
-  value: string;
-  /** What `JSON.GET key path` gave when the editor loaded it; the save fails (`REDIS_CONFLICT`) if it changed. */
-  expected: string;
-}
-
-export interface RedisJsonDelRequest extends RedisJsonPathRequest {
-  expected: string;
 }
 
 export interface RedisSearchField {
@@ -88,27 +69,40 @@ export interface RedisSearchIndexRequest {
 }
 
 export interface RedisSearchQueryRequest extends RedisSearchIndexRequest {
-  mode: 'search' | 'aggregate';
   /** The query string (`*`, `@name:Ann`, `hello world`). */
   query: string;
-  /** Options after the query, already split (`LIMIT 0 10`, `RETURN 1 name`, `GROUPBY …`). */
-  args: string[];
+  /** Documents to skip, and how many to give (at most `REDIS_SEARCH_PAGE_MAX`). */
+  offset: number;
+  count: number;
+  sortBy?: { field: string; direction: 'ASC' | 'DESC' };
+  /** The fields to give; absent gives the whole document. */
+  fields?: string[];
 }
 
 export interface RedisSearchQueryResult {
+  /** The returned fields' names (without the key), in the order they first appear. */
   columns: string[];
-  /** Cells as display text. */
-  rows: Record<string, string>[];
+  rows: RedisSearchRow[];
+  /** Every match, not only this page. */
   total: string | null;
 }
 
-const MAX_SEARCH_ARGS = 64;
-const MAX_ARG_LENGTH = 4096;
+export interface RedisSearchRow {
+  key: RedisBytes;
+  /** Cells as display text; a document may lack a field. */
+  fields: Record<string, string>;
+}
+
+const MAX_QUERY_LENGTH = 4096;
+/** Most fields a search returns (`FT.CREATE` takes at most 1024). */
+const MAX_SEARCH_FIELDS = 1024;
+/** Most documents one search page gives. */
+export const REDIS_SEARCH_PAGE_MAX = 1000;
 const INDEX_NAME = /^[^\s]{1,256}$/;
 
 const invalid = invalidRedisRequest;
 
-function path(value: unknown): string {
+export function jsonPath(value: unknown): string {
   if (
     typeof value !== 'string' ||
     value.length === 0 ||
@@ -121,7 +115,7 @@ function path(value: unknown): string {
   return value;
 }
 
-function jsonText(value: unknown, what: string): string {
+export function jsonText(value: unknown, what: string): string {
   if (typeof value !== 'string' || new TextEncoder().encode(value).length > REDIS_JSON_MAX_BYTES) {
     throw invalid(`${what} must be JSON text of at most ${REDIS_JSON_MAX_BYTES} bytes`);
   }
@@ -135,18 +129,7 @@ function jsonText(value: unknown, what: string): string {
 
 export function parseJsonPathRequest(req: unknown): RedisJsonPathRequest {
   const base = parseKeyRequest(req);
-  return { ...base, path: path((req as Record<string, unknown>).path) };
-}
-
-export function parseJsonSetRequest(req: unknown): RedisJsonSetRequest {
-  const base = parseJsonPathRequest(req);
-  const r = req as Record<string, unknown>;
-  return { ...base, value: jsonText(r.value, 'value'), expected: jsonText(r.expected, 'expected') };
-}
-
-export function parseJsonDelRequest(req: unknown): RedisJsonDelRequest {
-  const base = parseJsonPathRequest(req);
-  return { ...base, expected: jsonText((req as Record<string, unknown>).expected, 'expected') };
+  return { ...base, path: jsonPath((req as Record<string, unknown>).path) };
 }
 
 /** `FT._LIST`'s request: any database, though only database 0 has indexes. */
@@ -169,17 +152,41 @@ export function parseSearchIndexRequest(req: unknown): RedisSearchIndexRequest {
 export function parseSearchQueryRequest(req: unknown): RedisSearchQueryRequest {
   const base = parseSearchIndexRequest(req);
   const r = req as Record<string, unknown>;
-  if (r.mode !== 'search' && r.mode !== 'aggregate')
-    throw invalid('mode must be search or aggregate');
-  if (typeof r.query !== 'string' || r.query.length === 0 || r.query.length > MAX_ARG_LENGTH) {
+  if (typeof r.query !== 'string' || r.query.length === 0 || r.query.length > MAX_QUERY_LENGTH) {
     throw invalid('query must be a non-empty string');
   }
-  if (
-    !Array.isArray(r.args) ||
-    r.args.length > MAX_SEARCH_ARGS ||
-    !r.args.every(arg => typeof arg === 'string' && arg.length <= MAX_ARG_LENGTH)
-  ) {
-    throw invalid(`args must be at most ${MAX_SEARCH_ARGS} strings`);
+  const isCount = (value: unknown, max: number): value is number =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
+  if (!isCount(r.offset, Number.MAX_SAFE_INTEGER)) throw invalid('offset must be a whole number');
+  if (!isCount(r.count, REDIS_SEARCH_PAGE_MAX) || r.count === 0) {
+    throw invalid(`count must be from 1 to ${REDIS_SEARCH_PAGE_MAX}`);
   }
-  return { ...base, mode: r.mode, query: r.query, args: r.args as string[] };
+  const isField = (value: unknown): value is string =>
+    typeof value === 'string' && value !== '' && value.length <= MAX_QUERY_LENGTH;
+  const { fields } = r;
+  if (
+    fields !== undefined &&
+    !(
+      Array.isArray(fields) &&
+      fields.length > 0 &&
+      fields.length <= MAX_SEARCH_FIELDS &&
+      fields.every(isField)
+    )
+  ) {
+    throw invalid('fields must be a list of field names');
+  }
+  const search = {
+    ...base,
+    query: r.query,
+    offset: r.offset,
+    count: r.count,
+    ...(fields !== undefined && { fields })
+  };
+  if (r.sortBy === undefined) return search;
+  const { field, direction } = isRecord(r.sortBy) ? r.sortBy : {};
+  if (!isField(field)) throw invalid('sortBy.field must be a field name');
+  if (direction !== 'ASC' && direction !== 'DESC') {
+    throw invalid('sortBy.direction must be ASC or DESC');
+  }
+  return { ...search, sortBy: { field, direction } };
 }

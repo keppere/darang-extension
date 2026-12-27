@@ -313,13 +313,18 @@ export function parseRedisClientList(raw: string): RedisClientListEntry[] {
   return entries;
 }
 
+/** The client that is running `CLIENT LIST` right now is the page's own: not a query to look at or to end. */
+function isNotThisPoll(entry: RedisClientListEntry): boolean {
+  return entry.idle > 0 || !/^client(\|list)?$/i.test(entry.cmd);
+}
+
 /** Parses `CLIENT LIST` rows into `RunningQuery[]`, split by `onlyIdle`. */
 export function parseRedisRunningQueries(
   rows: readonly RedisTelemetryRow[],
   onlyIdle: boolean
 ): RedisRunningQuery[] {
   const entries = parseRedisClientList(extractScalarInfo(rows));
-  const queries: RedisRunningQuery[] = entries.map(entry => {
+  const queries: RedisRunningQuery[] = entries.filter(isNotThisPoll).map(entry => {
     const isBlocked = entry.flags.includes('b');
     const state = isBlocked ? 'blocked' : entry.idle > 0 ? 'idle' : 'active';
     return {
