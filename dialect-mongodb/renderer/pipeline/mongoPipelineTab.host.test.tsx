@@ -151,7 +151,9 @@ describe('cards and text', () => {
   it('lock the cards while a change of one would lose text', async () => {
     const editor = await openTab(TWO_STAGES);
     change(editor, 'db.orders.find()');
-    expect(screen.getByTestId('mongo-pipeline-lock').textContent).toContain('those from before');
+    expect((await screen.findByTestId('mongo-pipeline-lock')).textContent).toContain(
+      'those from before'
+    );
     expect(screen.getAllByTestId('mongo-stage')).toHaveLength(2);
     expect(stage(0).getByTestId<HTMLButtonElement>('mongo-stage-remove').disabled).toBe(true);
     expect(stage(0).getByTestId<HTMLTextAreaElement>('mongo-stage-body').readOnly).toBe(true);
@@ -160,10 +162,13 @@ describe('cards and text', () => {
     expect(screen.queryByTestId('mongo-pipeline-lock')).toBeNull();
   });
 
-  it('say where a mistake is, in the card and in the text', async () => {
+  it('say where a mistake is, in the card and in the text, once one stops typing', async () => {
     await openTab(TWO_STAGES);
     change(stage(0).getByTestId('mongo-stage-body'), '{ status: }');
-    expect(stage(0).getByTestId('mongo-stage-problem').textContent).toContain('Line 1');
+    expect(screen.queryByTestId('mongo-stage-problem')).toBeNull();
+    expect(screen.queryByTestId('mongo-pipeline-problem')).toBeNull();
+    const inStage = await stage(0).findByTestId('mongo-stage-problem');
+    expect(inStage.textContent).toContain('Line 1');
     expect(screen.getByTestId('mongo-pipeline-problem').textContent).toContain('Line 3');
     expect(button('mongo-pipeline-save-view').disabled).toBe(true);
   });

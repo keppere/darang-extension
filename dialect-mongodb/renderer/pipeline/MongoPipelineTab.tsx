@@ -25,6 +25,7 @@ import { PipelineTextPane } from './PipelineTextPane';
 import { PreviewDocuments } from './PreviewDocuments';
 import { StageList } from './StageList';
 import type { PreviewedDocument } from './StagePreviewPanel';
+import { useIsSettled } from './useIsSettled';
 
 type PipelineView = 'stages' | 'both' | 'text';
 
@@ -179,7 +180,7 @@ function AddStage({
 }
 
 function PipelineNotices({
-  builder: { lock, problems },
+  builder: { text, lock, problems },
   isConnected,
   connectionId
 }: {
@@ -187,6 +188,7 @@ function PipelineNotices({
   readonly isConnected: boolean;
   readonly connectionId: string;
 }) {
+  const isSettled = useIsSettled(text);
   return (
     <>
       {!isConnected && (
@@ -195,14 +197,14 @@ function PipelineNotices({
           <ConnectButton connectionId={connectionId} />
         </Notice>
       )}
-      {lock && (
+      {lock && (isSettled || lock.kind !== 'unreadable') && (
         <Notice testId="mongo-pipeline-lock" tone="warning">
           {lock.kind === 'unreadable'
             ? `The text is no pipeline, so the stages are those from before. ${lock.message}`
             : lock.message}
         </Notice>
       )}
-      {!lock && problems.length > 0 && (
+      {isSettled && !lock && problems.length > 0 && (
         <Notice testId="mongo-pipeline-problem" tone="error">
           Line {problems[0].line}, column {problems[0].column}: {problems[0].message}
         </Notice>

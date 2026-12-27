@@ -14,6 +14,7 @@ import { QueryInput } from '../completion/QueryInput';
 import type { CompletionSource } from '../completion/useQueryCompletion';
 import { TextProblem } from '../documents/TextProblem';
 import { StagePreviewPanel, type PreviewedDocument } from './StagePreviewPanel';
+import { useIsSettled } from './useIsSettled';
 
 const MAX_ROWS = 16;
 
@@ -54,7 +55,8 @@ export function StageRow({
 }: StageRowProps) {
   const stage = stages[at];
   const { id, operator, body, enabled, comment } = stage;
-  const problem = useMemo(() => stageProblem(stage), [stage]);
+  const mistake = useMemo(() => stageProblem(stage), [stage]);
+  const problem = useIsSettled(body) ? mistake : undefined;
   const misplaced = placeProblem(stages, at);
   const problemId = useId();
   const completed = COMPLETED[operator];
