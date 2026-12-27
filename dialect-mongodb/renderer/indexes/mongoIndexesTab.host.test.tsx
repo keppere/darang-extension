@@ -440,7 +440,7 @@ describe('search indexes', () => {
 
   it('are dropped only once that was confirmed', async () => {
     answers['mongo.listSearchIndexes'] = () => listed([searchIndex()]);
-    answers['mongo.dropSearchIndex'] = () => ({ kind: 'done' });
+    answers['mongo.dropSearchIndex'] = () => ({ kind: 'gone' });
     await openSearch();
     await pickFromMenu('ready', 'Drop Search Index');
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false);
@@ -449,6 +449,9 @@ describe('search indexes', () => {
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
     await save();
     expect(requestsOf('mongo.dropSearchIndex')).toEqual([{ ...target, index: 'default' }]);
+    expect(screen.getByTestId('mongo-indexes-note').textContent).toBe(
+      'The index "default" was already gone.'
+    );
   });
 
   it('cannot be changed on a read-only connection', async () => {

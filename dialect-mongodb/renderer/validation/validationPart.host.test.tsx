@@ -148,6 +148,14 @@ describe('the Validation part', () => {
     expect(hasUnsavedRules('t')).toBe(false);
   });
 
+  it('does not speak of checks where there are no rules', async () => {
+    await openPart();
+    const settings = () => screen.getByTestId('mongo-validation-settings').textContent;
+    expect(settings()).toBe('Nothing is checked');
+    type('{ status: "open" }');
+    expect(settings()).toContain('Every new and changed document is checked');
+  });
+
   it('says why a view has no rules, and why rules cannot be saved', async () => {
     server.validation = { rules: NO_RULES, unsupported: 'A view has no validation rules.' };
     render(tab());

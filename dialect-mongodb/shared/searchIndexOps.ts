@@ -54,6 +54,9 @@ export interface MongoUpdateSearchIndexRequest extends MongoSearchIndexTarget {
 export type MongoSearchIndexOutcome =
   { readonly kind: 'done' } | { readonly kind: 'failed' | 'unknown'; readonly message: string };
 
+/** `gone`: someone else dropped it before. */
+export type MongoDropSearchIndexOutcome = MongoSearchIndexOutcome | { readonly kind: 'gone' };
+
 /** What a query uses when it names no index. */
 export const DEFAULT_SEARCH_INDEX = 'default';
 

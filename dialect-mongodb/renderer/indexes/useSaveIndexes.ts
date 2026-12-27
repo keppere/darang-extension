@@ -148,7 +148,7 @@ async function send(
     case 'drop': {
       const { index } = change;
       const { wasGone } = await callMongo(connectionId, 'mongo.dropIndex', { ...target, index });
-      return wasGone ? `The index "${index}" was already gone.` : undefined;
+      return wasGone ? goneNote(index) : undefined;
     }
     case 'createSearch':
     case 'editSearch': {
@@ -169,13 +169,16 @@ async function send(
       );
     }
     case 'dropSearch': {
-      const request = { ...target, index: change.index };
-      return outcomeNote(await callMongo(connectionId, 'mongo.dropSearchIndex', request));
+      const { index } = change;
+      const dropped = await callMongo(connectionId, 'mongo.dropSearchIndex', { ...target, index });
+      return dropped.kind === 'gone' ? goneNote(index) : outcomeNote(dropped);
     }
     default:
       return change satisfies never;
   }
 }
+
+const goneNote = (index: string) => `The index "${index}" was already gone.`;
 
 function outcomeNote(outcome: MongoSearchIndexOutcome): string | undefined {
   if (outcome.kind === 'failed') throw new Error(outcome.message);

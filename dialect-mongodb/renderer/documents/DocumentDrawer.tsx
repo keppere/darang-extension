@@ -1,6 +1,4 @@
-import { useRef } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { hostDialogs } from '@host/renderer/dialogs';
 import { Button, SegmentedControl } from '@host/renderer/ui';
 import { knownFields } from '@ext/dialect-mongodb/shared/documentPage';
 import { objectEntry } from '@ext/dialect-mongodb/shared/mongoValue';
@@ -19,34 +17,19 @@ const VIEWS: { value: DrawerView; label: string }[] = [
   { value: 'text', label: 'Text' }
 ];
 
-/** The open document, and leaving it: text that was typed and not applied is asked about. */
+/** The open document, and the way to another. */
 export function useDocumentDrawer(
   editing: DocumentEditing,
   isVisible: boolean,
   stubLoading: StubLoading
 ) {
   const { open, rows, setOpen } = editing;
-  const isDirty = useRef(false);
   const at = open ? rows.findIndex(row => rowKey(row) === open.key) : -1;
   const row = rows.at(at);
 
-  const go = async (next: typeof open) => {
-    if (isDirty.current && at !== -1) {
-      const isSure = await hostDialogs.confirm({
-        title: 'Discard Your Text?',
-        message: 'What you typed in this document has not been applied.',
-        confirmText: 'Discard',
-        cancelText: 'Keep Editing',
-        isDangerous: true
-      });
-      if (!isSure) return;
-    }
-    isDirty.current = false;
-    setOpen(next);
-  };
-  const close = () => void go(undefined);
+  const close = () => void setOpen(undefined);
   const show = (target: DocumentRow | undefined, view: DrawerView = open?.view ?? 'fields') => {
-    if (target) void go({ key: rowKey(target), view });
+    if (target) void setOpen({ key: rowKey(target), view });
   };
 
   const drawer: DrawerContent | undefined =
@@ -79,9 +62,6 @@ export function useDocumentDrawer(
               editing={editing}
               isVisible={isVisible}
               stubLoading={stubLoading}
-              onDirtyChange={next => {
-                isDirty.current = next;
-              }}
             />
           )
         }
@@ -125,15 +105,13 @@ function DrawerBody({
   view,
   editing,
   isVisible,
-  stubLoading,
-  onDirtyChange
+  stubLoading
 }: {
   readonly row: DocumentRow;
   readonly view: DrawerView;
   readonly editing: DocumentEditing;
   readonly isVisible: boolean;
   readonly stubLoading: StubLoading;
-  readonly onDirtyChange: (isDirty: boolean) => void;
 }) {
   const { document } = row;
   if (document.kind !== 'document') {
@@ -143,11 +121,12 @@ function DrawerBody({
     const isUnwritten = row.mark === 'new' && document.value.entries.length === 1;
     return (
       <DocumentText
+        tabId={editing.tabId}
+        rowKey={rowKey(row)}
         document={document.value}
         isNew={isUnwritten}
         refusal={rowRefusal(editing.scope, row)}
         onApply={next => editing.commitDocument(row, next)}
-        onDirtyChange={onDirtyChange}
       />
     );
   }

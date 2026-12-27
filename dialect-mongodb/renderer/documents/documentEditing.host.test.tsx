@@ -35,7 +35,12 @@ import { mongoRenderer } from '../index';
 import { callMongo } from '../mongo.api';
 import { forgetSettings } from './documentsMemory';
 import { MongoDocumentsTab } from './MongoDocumentsTab';
-import { forgetStagedEdits, stagedEdits } from './stagedEdits.store';
+import {
+  countUnsavedDocuments,
+  dispatchStaged,
+  forgetStagedEdits,
+  stagedEdits
+} from './stagedEdits.store';
 
 const payload = { connectionId: 'c1', database: 'shop', collection: 'orders' };
 const INFO: MongoCollectionInfo = {
@@ -363,6 +368,68 @@ describe('the drawer', () => {
     await editCell('open', 'closed');
     expect(text.value).toBe('{ typed');
   });
+
+  const typeInText = async (value: string) => {
+    fireEvent.change(await screen.findByTestId('mongo-document-text'), { target: { value } });
+  };
+  const shownDocumentText = () =>
+    screen.getByTestId<HTMLTextAreaElement>('mongo-document-text').value;
+
+  it.each([
+    ['another document is added', () => click('mongo-document-add')],
+    ['the changes are saved', () => click('mongo-edit-save')],
+    ['it closes', () => fireEvent.click(screen.getByRole('button', { name: /^Close drawer/ }))]
+  ])('asks about typed text before %s', async (_when, act) => {
+    await openTab();
+    await editCell('5', '6');
+    await openRow('1');
+    fireEvent.click(screen.getByRole('radio', { name: 'Text' }));
+    await typeInText('{ typed');
+    vi.mocked(hostDialogs.confirm).mockResolvedValue(false);
+    act();
+    await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalledTimes(1));
+    expect(hostDialogs.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Discard Your Text?' })
+    );
+    expect(shownDocumentText()).toBe('{ typed');
+    expect(stagedEdits('t').documents).toHaveLength(1);
+    expect(requestsOf('mongo.applyEdits')).toEqual([]);
+  });
+
+  it('asks once: the document that takes its place has no text of its own yet', async () => {
+    await openTab();
+    click('mongo-document-add');
+    await typeInText('{ a: 1');
+    click('mongo-document-add');
+    await waitFor(() => expect(stagedEdits('t').documents).toHaveLength(2));
+    expect(hostDialogs.confirm).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(shownDocumentText()).toContain('_id: ObjectId('));
+    fireEvent.click(screen.getByRole('button', { name: /^Close drawer/ }));
+    await waitFor(() => expect(screen.queryByTestId('mongo-document-text')).toBeNull());
+    expect(hostDialogs.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps typed text while the app has the tab put away', async () => {
+    const { unmount } = await openTab();
+    await openRow('1');
+    fireEvent.click(screen.getByRole('radio', { name: 'Text' }));
+    await typeInText('{ typed');
+    unmount();
+    expect(countUnsavedDocuments('t')).toBe(1);
+    await openTab();
+    await openRow('1');
+    await screen.findByTestId('mongo-document-text');
+    expect(shownDocumentText()).toBe('{ typed');
+    expect(hostDialogs.confirm).not.toHaveBeenCalled();
+  });
+
+  it('forgets the text of a new document that is discarded', async () => {
+    await openTab();
+    click('mongo-document-add');
+    await typeInText('{ a: 1');
+    act(() => dispatchStaged('t', { type: 'discardAll' }));
+    expect(countUnsavedDocuments('t')).toBe(0);
+  });
 });
 
 describe('the review', () => {
@@ -615,8 +682,9 @@ describe('what cannot be edited', () => {
     );
     fireEvent.doubleClick(table().getByText('open'));
     expect(cellBox().readOnly).toBe(true);
-    click('mongo-document-add');
-    expect(screen.queryByTestId('mongo-document-text') === null).toBe(refusesNew);
+    const add = screen.getByTestId<HTMLButtonElement>('mongo-document-add');
+    expect(add.disabled).toBe(refusesNew);
+    if (refusesNew) expect(add.title).toBe(reason);
   });
 
   it('says that documents loaded with a projection are not whole', async () => {

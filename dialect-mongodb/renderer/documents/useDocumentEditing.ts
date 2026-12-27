@@ -4,6 +4,7 @@
 // ──────────────────────────────────────────────
 
 import { useMemo, useState } from 'react';
+import { hostDialogs } from '@host/renderer/dialogs';
 import type { MenuItem } from '@host/renderer/ui';
 import type { ShownDocument } from '@ext/dialect-mongodb/shared/documentPage';
 import { valueAt, type MongoPath } from '@ext/dialect-mongodb/shared/editPlan';
@@ -22,6 +23,7 @@ import {
   stepRefusal,
   type DocumentStep,
   type StagedAction,
+  type StagedDocument,
   type StagedState,
   type StageSubject
 } from '@ext/dialect-mongodb/shared/stagedEdits';
@@ -31,7 +33,13 @@ import { errorMessage } from '@shared/utils/errors';
 import { deleteRefusal, editScope, fieldRefusal, rowRefusal, type EditScope } from './editScope';
 import type { MongoDocumentsTabPayload } from './mongoDocumentsTabKind';
 import { checkUnknownWrite, saveStaged, type SavedDocuments, type SavePlace } from './saveStaged';
-import { dispatchStaged, stagedEdits, useStagedEdits } from './stagedEdits.store';
+import {
+  dispatchStaged,
+  setTypedText,
+  stagedEdits,
+  typedText,
+  useStagedEdits
+} from './stagedEdits.store';
 import type { MongoDocuments } from './useMongoDocuments';
 
 /** The document a dialog works on, as it was when the dialog opened. */
@@ -99,7 +107,8 @@ export interface DocumentEditing {
   /** Gives the reason when the change was refused. */
   readonly stage: (action: StagedAction) => string | undefined;
   readonly open?: OpenDocument;
-  readonly setOpen: (open: OpenDocument | undefined) => void;
+  /** Asks first where text that was typed and not applied would be lost. */
+  readonly setOpen: (open: OpenDocument | undefined) => Promise<void>;
   /** The text a value is edited as. Undefined where nothing can be edited: the tab then says why. */
   readonly openValue: (
     row: DocumentRow,
@@ -140,7 +149,7 @@ export function useDocumentEditing(
   const staged = useStagedEdits(tabId);
   const [dialog, showDialog] = useState<EditDialogState>();
   const [menu, showMenu] = useState<EditMenuState>();
-  const [open, setOpen] = useState<OpenDocument>();
+  const [open, setOpenDocument] = useState<OpenDocument>();
   const [wantsTransaction, setWantsTransaction] = useState(false);
   const { info, page } = state;
   const isPartial = page?.query.projectionEjson !== undefined;
@@ -182,8 +191,15 @@ export function useDocumentEditing(
       if (subject && document.kind === 'document') act({ subject, document: document.value });
     });
 
+  const setOpen = async (next: OpenDocument | undefined) => {
+    const isItsOwn = next !== undefined && next.key === typedText(tabId)?.key;
+    // The tab was put away in between: the text is what the document was left with.
+    if (isItsOwn && !open) setOpenDocument({ ...next, view: 'text' });
+    else if ((isItsOwn && next.view === 'text') || (await mayLeaveText(tabId)))
+      setOpenDocument(next);
+  };
   const editDocument = (row: DocumentRow) =>
-    attemptOn(row, [], () => setOpen({ key: rowKey(row), view: 'text' }));
+    attemptOn(row, [], () => void setOpen({ key: rowKey(row), view: 'text' }));
   /** Stages the step unless it is refused, and then says why without a line above the documents. */
   const tryStep = (row: DocumentRow, step: DocumentStep): string | undefined => {
     const { subject } = row;
@@ -196,11 +212,13 @@ export function useDocumentEditing(
       stage({ type: 'change', target, subject, step })
     );
   };
-  /** A new row, and the document it is, open to be written. */
-  const add = (document: MongoObject, view?: DrawerView) => {
-    if (stage({ type: 'add', document })) return;
-    const added = stagedEdits(tabId).documents.at(-1);
-    if (added && view) setOpen({ key: added.id, view });
+  /** The new row, unless it was refused. */
+  const add = (document: MongoObject): StagedDocument | undefined =>
+    stage({ type: 'add', document }) ? undefined : stagedEdits(tabId).documents.at(-1);
+  const addDocument = async () => {
+    if (!(await mayLeaveText(tabId))) return;
+    const added = add(mongoObject([['_id', newObjectId()]]));
+    if (added) setOpenDocument({ key: added.id, view: 'text' });
   };
 
   /** Shows what a save or a look at the server brought. */
@@ -285,8 +303,7 @@ export function useDocumentEditing(
         const step = { kind: 'set', path, value: MONGO_NULL } as const;
         if (target) stage({ type: 'change', target, subject, step });
       }),
-    addDocument: () =>
-      attempt(scope.insertRefusal, () => add(mongoObject([['_id', newObjectId()]]), 'text')),
+    addDocument: () => attempt(scope.insertRefusal, () => void addDocument()),
     duplicateDocument: row => {
       const { document } = row;
       const partRefusal = document.kind === 'document' ? undefined : rowRefusal(scope, row);
@@ -307,6 +324,7 @@ export function useDocumentEditing(
     },
     save: async () => {
       showDialog(undefined);
+      if (!(await mayLeaveText(tabId))) return;
       if (wantsTransaction && transactionRefusal) {
         stage({ type: 'refuse', reason: transactionRefusal });
         return;
@@ -329,6 +347,20 @@ export function useDocumentEditing(
       });
     }
   };
+}
+
+/** True once there is no text left that was typed in the drawer and not applied. */
+async function mayLeaveText(tabId: string): Promise<boolean> {
+  if (!typedText(tabId)) return true;
+  const isSure = await hostDialogs.confirm({
+    title: 'Discard Your Text?',
+    message: 'What you typed in this document has not been applied.',
+    confirmText: 'Discard',
+    cancelText: 'Keep Editing',
+    isDangerous: true
+  });
+  if (isSure) setTypedText(tabId, undefined);
+  return isSure;
 }
 
 function partialCopyRefusal(isPartial: boolean, { mark }: DocumentRow): string | undefined {

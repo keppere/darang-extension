@@ -25,9 +25,9 @@ import { mongoConnectionUi } from './connection';
 import { forgetSettings } from './documents/documentsMemory';
 import { LazyMongoDocumentsTab, MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
 import {
+  countUnsavedDocuments,
   forgetStagedEdits,
-  stagedEdits,
-  subscribeStagedEdits
+  subscribeUnsavedDocuments
 } from './documents/stagedEdits.store';
 import { mongoEditorUi } from './editor';
 import { forgetExplain } from './explain/explainMemory';
@@ -83,10 +83,10 @@ export const mongoRenderer = defineRendererExtension({
       persisted: true,
       ownsSave: true,
       unsavedEdits: {
-        count: tabId => stagedEdits(tabId).documents.length,
+        count: countUnsavedDocuments,
         describe: count =>
           `${count} document${count === 1 ? '' : 's'} with changes that were never saved`,
-        subscribe: subscribeStagedEdits
+        subscribe: subscribeUnsavedDocuments
       },
       onClosed: (_payload, tabId) => {
         forgetSettings(tabId);

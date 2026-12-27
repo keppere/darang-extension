@@ -35,6 +35,7 @@ import {
   SEARCH_INDEX_KINDS,
   type MongoCreateSearchIndexRequest,
   type MongoListSearchIndexesResult,
+  type MongoDropSearchIndexOutcome,
   type MongoSearchIndexOutcome,
   type MongoSearchIndexTarget,
   type MongoUpdateSearchIndexRequest
@@ -251,7 +252,7 @@ declare module '@host/shared/dialects/ops' {
     'mongo.listSearchIndexes': { req: MongoCollectionTarget; res: MongoListSearchIndexesResult };
     'mongo.createSearchIndex': { req: MongoCreateSearchIndexRequest; res: MongoSearchIndexOutcome };
     'mongo.updateSearchIndex': { req: MongoUpdateSearchIndexRequest; res: MongoSearchIndexOutcome };
-    'mongo.dropSearchIndex': { req: MongoSearchIndexTarget; res: MongoSearchIndexOutcome };
+    'mongo.dropSearchIndex': { req: MongoSearchIndexTarget; res: MongoDropSearchIndexOutcome };
     'mongo.previewPipeline': { req: MongoPreviewPipelineRequest; res: MongoPreviewOutcome };
     'mongo.runPipeline': { req: MongoRunPipelineRequest; res: MongoRunPipelineOutcome };
     'mongo.readValidator': { req: MongoCollectionTarget; res: MongoValidation };

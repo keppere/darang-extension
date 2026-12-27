@@ -102,7 +102,8 @@ export function MongoFilterBar({
   moreItems,
   onAdd
 }: MongoFilterBarProps) {
-  const { draft, problems, showsOptions } = state;
+  const { draft, problems, showsOptions, info } = state;
+  const addRefusal = info.kind === 'known' ? info.info.insertRefusal : undefined;
   // The names of the fields are read when someone starts to write a query, not for every collection that opens.
   const [hasBeenUsed, setHasBeenUsed] = useState(false);
   const { analysis } = useCollectionSchema(target, 'small', hasBeenUsed);
@@ -181,7 +182,14 @@ export function MongoFilterBar({
             Find
           </Button>
         )}
-        <Button variant="secondary" size="sm" data-testid="mongo-document-add" onClick={onAdd}>
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="mongo-document-add"
+          disabled={addRefusal !== undefined}
+          title={addRefusal}
+          onClick={onAdd}
+        >
           <Plus size={13} aria-hidden="true" />
           {/* In a narrow tab the filter needs the room. */}
           <span className="hidden @2xl:inline">Add Document</span>

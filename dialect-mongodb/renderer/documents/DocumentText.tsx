@@ -4,9 +4,12 @@ import { readObjectText } from '@ext/dialect-mongodb/shared/mongoFilterText';
 import { prettyShellText, shellKey, shellText } from '@ext/dialect-mongodb/shared/mongoShellText';
 import { mongoObject, objectEntry, type MongoObject } from '@ext/dialect-mongodb/shared/mongoValue';
 import { newObjectId } from '@ext/dialect-mongodb/shared/newObjectId';
+import { setTypedText, useTypedText } from './stagedEdits.store';
 import { TextProblem } from './TextProblem';
 
 interface DocumentTextProps {
+  readonly tabId: string;
+  readonly rowKey: string;
   readonly document: MongoObject;
   /** Nobody has written its fields yet. */
   readonly isNew: boolean;
@@ -14,51 +17,38 @@ interface DocumentTextProps {
   readonly refusal?: string;
   /** Gives the reason when the document is refused. */
   readonly onApply: (document: MongoObject) => string | undefined;
-  /** Whether there is text that was not applied. */
-  readonly onDirtyChange: (isDirty: boolean) => void;
 }
 
 /** A whole document as shell text. */
 export function DocumentText({
+  tabId,
+  rowKey,
   document,
   isNew,
   refusal,
-  onApply,
-  onDirtyChange
+  onApply
 }: DocumentTextProps) {
   const problemId = useId();
-  const [start, setStart] = useState(() => startingText(document, isNew));
-  const [text, setText] = useState(start);
+  // A change made in the table shows here too, unless there is typed text it would throw away.
+  const start = useMemo(() => startingText(document, isNew), [document, isNew]);
+  const typed = useTypedText(tabId, rowKey);
+  const text = typed ?? start;
   const [problem, setProblem] = useState<string>();
   // Reading a document of several megabytes must not hold up typing.
   const shownText = useDeferredValue(text);
   const read = useMemo(() => readObjectText(shownText), [shownText]);
-  const isDirty = text !== start;
-
-  // A change made in the table shows here too, unless there is typed text it would throw away.
-  const [source, setSource] = useState(document);
-  if (source !== document) {
-    setSource(document);
-    if (!isDirty) {
-      const next = startingText(document, false);
-      setStart(next);
-      setText(next);
-    }
-  }
+  const isDirty = typed !== undefined;
 
   const change = (next: string) => {
-    setText(next);
+    setTypedText(tabId, next === start ? undefined : { key: rowKey, text: next });
     setProblem(undefined);
-    onDirtyChange(next !== start);
   };
   const apply = () => {
-    const typed = readObjectText(text);
-    if (!typed.ok) return;
-    const refused = onApply(withId(typed.object ?? mongoObject()));
+    const written = readObjectText(text);
+    if (!written.ok) return;
+    const refused = onApply(withId(written.object ?? mongoObject()));
     setProblem(refused);
-    if (refused !== undefined) return;
-    setStart(text);
-    onDirtyChange(false);
+    if (refused === undefined) setTypedText(tabId, undefined);
   };
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;

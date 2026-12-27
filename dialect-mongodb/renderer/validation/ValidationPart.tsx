@@ -190,7 +190,7 @@ function RulesForm({
         <ScreenFooter
           text={
             <span data-testid="mongo-validation-settings">
-              {settingsText(draft.level, draft.action)}
+              {draft.text.trim() ? settingsText(draft.level, draft.action) : 'Nothing is checked'}
             </span>
           }
           refreshTestId="mongo-validation-reload"

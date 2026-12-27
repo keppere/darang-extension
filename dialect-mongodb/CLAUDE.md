@@ -60,6 +60,8 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
 - Its columns are plain data in a `*Rows.ts` file with no React: `text` is what the filter and the sort see. `rowId` keeps the open row
   through a new read, so it is a name, never a place in the list.
 - Nothing is saved by leaving a cell: edits are staged, shown with `ReviewChanges` and written by Save.
+- Text typed in the document drawer and not applied is in `stagedEdits.store.ts` (`typedText`), one per tab. Whatever leaves that
+  document goes through `mayLeaveText`, and closing the tab counts it as unsaved.
 
 ## Results
 
