@@ -353,6 +353,26 @@ async function loadMore(): Promise<void> {
   fireEvent.click(screen.getByTestId('mongo-documents-load-more'));
 }
 
+describe('where the table is scrolled to', () => {
+  it('starts another query at its first document, and stays where it was after Refresh', async () => {
+    await openTabWithDocuments();
+    const viewport = screen
+      .getByTestId('mongo-documents-table')
+      .querySelector<HTMLElement>('.abc-grid-viewport');
+    if (!viewport) throw new Error('The table has no viewport.');
+    const readings = callsOf('mongo.findPage').length;
+
+    viewport.scrollTop = 600;
+    fireEvent.click(screen.getByTitle('Refresh'));
+    await waitFor(() => expect(callsOf('mongo.findPage')).toHaveLength(readings + 1));
+    await act(async () => undefined);
+    expect(viewport.scrollTop).toBe(600);
+
+    find('{ status: "open" }');
+    await waitFor(() => expect(viewport.scrollTop).toBe(0));
+  });
+});
+
 describe('loading more and counting', () => {
   it('adds the next documents to the list, with the estimate', async () => {
     const next = { kind: 'after', idEjson: '{"$numberInt":"1"}' } as const;

@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -8,7 +9,7 @@ import {
   type ReactNode
 } from 'react';
 import { Download } from 'lucide-react';
-import { AbcGrid, type GridTextEditor } from '@host/renderer/grid';
+import { AbcGrid, type AbcGridRef, type GridTextEditor } from '@host/renderer/grid';
 import { ContextMenu, type MenuItem } from '@host/renderer/ui';
 import { formatCellText } from '@ext/dialect-mongodb/shared/cellEdit';
 import type { DocumentRow } from '@ext/dialect-mongodb/shared/stagedRows';
@@ -50,6 +51,10 @@ export function DocumentsTable({
   const { isConnected } = stubLoading;
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
   const selected = useRef<readonly number[]>([]);
+  const gridRef = useRef<AbcGridRef>(null);
+  const shownQuery = page?.query;
+  // Another query has other documents: they are read from the first one, not from where the last ones were left.
+  useEffect(() => gridRef.current?.scrollToCell(0, 0), [shownQuery]);
   const grid = useMemo(() => documentsGrid(rows, expanded), [rows, expanded]);
   const order = useMemo(() => sortedPlaces(rows, localSort), [rows, localSort]);
   const { hiddenColumns, activeSort, columnItems, sortItems, gridColumns } = useDocumentColumns({
@@ -126,6 +131,7 @@ export function DocumentsTable({
       onKeyDown={handleKeyDown}
     >
       <AbcGrid
+        ref={gridRef}
         tableKey={tableKey}
         fields={grid.fieldsWith(shownFields)}
         allFields={grid.fields}
