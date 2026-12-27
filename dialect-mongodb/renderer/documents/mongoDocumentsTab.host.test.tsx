@@ -444,8 +444,10 @@ describe('a document too large for the page', () => {
     });
     answers['mongo.readDocument'] = () => ({ documentEjson: '{"_id":"big","body":"whole"}' });
     await openTabWithDocuments();
+    expect(screen.getByTestId('mongo-documents-all-large').textContent).toContain('Too large');
     fireEvent.click(await screen.findByTitle(/Load This Document \(3 MB/));
     await screen.findByText('whole');
+    expect(screen.queryByTestId('mongo-documents-all-large')).toBeNull();
     expect(callsOf('mongo.readDocument')[0].req.keyEjson).toBe('{"_id":"big"}');
     expect(screen.queryByTitle(/Load This Document/)).toBeNull();
   });

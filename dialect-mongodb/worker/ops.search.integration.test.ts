@@ -159,8 +159,8 @@ describe.skipIf(!hasSearch)('search indexes', () => {
     );
     expect(await create(adapter, 'fruit', 'bad', '{ nothing: 1 }')).toEqual(failed(/required/));
     expect(await create(adapter, 'missing', 'x', EVERY_FIELD)).toEqual(failed(/does not exist/));
-    expect(await drop(adapter, 'fruit', 'nope')).toEqual(failed(/No index/));
-    expect(await drop(adapter, 'fruit', '*')).toEqual(failed(/No index/));
+    expect(await drop(adapter, 'fruit', 'nope')).toEqual(failed(/no index/i));
+    expect(await drop(adapter, 'fruit', '*')).toEqual(failed(/no index/i));
   });
 
   it('are changed, but not over the change of someone else', async () => {

@@ -65,7 +65,11 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
   };
 
   return (
-    <div data-testid="mongo-documents-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
+    <div
+      data-testid="mongo-documents-tab"
+      data-collection={payload.collection}
+      className="bg-bg-app flex h-full min-h-0 flex-col"
+    >
       <MongoFilterBar
         target={payload}
         state={state}
@@ -167,7 +171,7 @@ interface ConnectedPartProps extends PartProps {
 }
 
 function Notices({ connectionId, state, isConnected, dispatch }: ConnectedPartProps) {
-  const { info, load, page } = state;
+  const { info, load, page, view } = state;
   return (
     <>
       {info.kind === 'known' && info.info.editRefusal && (
@@ -199,6 +203,12 @@ function Notices({ connectionId, state, isConnected, dispatch }: ConnectedPartPr
           on from there.
         </Notice>
       )}
+      {view === 'table' && page && areAllUnloaded(page) && (
+        <Notice testId="mongo-documents-all-large" tone="info">
+          Too large to load with the list, so only their _id is shown. Double-click the number of a
+          row to load its document.
+        </Notice>
+      )}
       {page && !isConnected && (
         <Notice testId="mongo-documents-disconnected" tone="warning">
           Disconnected. These documents were loaded before.
@@ -214,6 +224,10 @@ function Notices({ connectionId, state, isConnected, dispatch }: ConnectedPartPr
     </>
   );
 }
+
+/** No row then has a cell of its own to say so in. */
+const areAllUnloaded = ({ documents }: DocumentsPage) =>
+  documents.length > 0 && documents.every(({ kind }) => kind !== 'document');
 
 function RetryButton({
   label,
