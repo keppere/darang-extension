@@ -1,13 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DEFAULT_REDIS_KEY_DELIMITER,
-  MAX_REDIS_KEY_DELIMITER_LENGTH,
   isRedisReadOnly,
   redisConfirmDangerous,
   redisConnectionMode,
-  redisKeyDelimiter,
   redisModePatch,
-  sanitizeRedisKeyDelimiter,
   sanitizeRedisNetworkOptions
 } from './redisConfig';
 
@@ -120,34 +116,6 @@ describe('redisModePatch', () => {
       redisOptions: { mode: 'standalone' }
     });
     expect(redisModePatch({ port: 0 }, 'sentinel').port).toBe(26379);
-  });
-});
-
-describe('keyDelimiter helpers', () => {
-  it('defaults to colon, drops empty/default, keeps whitespace, and bounds to 8 chars', () => {
-    expect(redisKeyDelimiter(undefined)).toBe(DEFAULT_REDIS_KEY_DELIMITER);
-    expect(redisKeyDelimiter({})).toBe(':');
-    expect(redisKeyDelimiter({ redisOptions: { keyDelimiter: '' } })).toBe(':');
-    expect(redisKeyDelimiter({ redisOptions: { keyDelimiter: '/' } })).toBe('/');
-    expect(redisKeyDelimiter({ redisOptions: { keyDelimiter: ' ' } })).toBe(' ');
-    expect(sanitizeRedisKeyDelimiter(':')).toBeUndefined();
-    expect(sanitizeRedisKeyDelimiter('')).toBeUndefined();
-    expect(sanitizeRedisKeyDelimiter('1234567890')).toHaveLength(MAX_REDIS_KEY_DELIMITER_LENGTH);
-    expect(sanitizeRedisKeyDelimiter('1234567890')).toBe('12345678');
-  });
-
-  it('persists non-default keyDelimiter in both standalone and sentinel modes', () => {
-    expect(
-      sanitizeRedisNetworkOptions({ redisOptions: { mode: 'standalone', keyDelimiter: '/' } })
-    ).toEqual({ redisOptions: { keyDelimiter: '/' } });
-    expect(
-      sanitizeRedisNetworkOptions({ redisOptions: { mode: 'standalone', keyDelimiter: ':' } })
-    ).toEqual({ redisOptions: undefined });
-    expect(
-      sanitizeRedisNetworkOptions({
-        redisOptions: { mode: 'sentinel', sentinelMasterName: 'm', keyDelimiter: '::' }
-      })
-    ).toEqual({ redisOptions: { mode: 'sentinel', sentinelMasterName: 'm', keyDelimiter: '::' } });
   });
 });
 

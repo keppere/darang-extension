@@ -1,7 +1,6 @@
 // ──────────────────────────────────────────────
 // RedisAdapter — RedisJSON and Search. Features come from `COMMAND INFO`
-// (decision Q6). JSON writes go through the R4 edit plan: `WATCH`, the value at the path compared with what the
-// editor loaded, then `MULTI … EXEC`, on a leased client; they are declared writes and pass the D5 guard.
+// (decision Q6). JSON writes are edits of `saveKey` (`RedisAdapter.edits.ts`).
 // Search indexes live in database 0.
 // ──────────────────────────────────────────────
 
@@ -9,11 +8,8 @@ import { redisError } from '@ext/dialect-redis/shared';
 import {
   NO_REDIS_MODULE_FEATURES,
   REDIS_JSON_MAX_BYTES,
-  REDIS_JSON_TYPE,
   REDIS_MODULE_COMMANDS,
-  type RedisJsonDelRequest,
   type RedisJsonPathRequest,
-  type RedisJsonSetRequest,
   type RedisJsonValue,
   type RedisModuleFeature,
   type RedisModuleFeatures,
@@ -22,24 +18,16 @@ import {
   type RedisSearchQueryRequest,
   type RedisSearchQueryResult
 } from '@ext/dialect-redis/shared/redisModules';
-import { ftAggregateRows, ftSearchRows } from '@ext/dialect-redis/shared/redisFtMapper';
+import { FT_KEY_FIELD, ftSearchRows } from '@ext/dialect-redis/shared/redisFtMapper';
 import { formatRedisCell } from '@ext/dialect-redis/shared/redisReplyMapper';
-import type { RedisEditResult } from '@ext/dialect-redis/shared/redisEdits';
 import type { RedisAdapterCore } from './RedisAdapter.core';
-import { runEditPlan, type EditHelpers } from './RedisAdapter.edits';
-import { fromBase64Key, replyText } from './redisBytes';
+import { fromBase64Key, replyBytes, replyText, toRedisBytes } from './redisBytes';
 import { sendBinarySafe, sendOptional } from './redisCommand';
-import type { RedisEditPlan } from './redisEditPlan';
 import { CONSOLE_TYPE_MAPPING } from './RedisAdapter.query';
-
-/** The search reply's rows are capped like a console reply. */
-const SEARCH_MAX_ROWS = 1_000;
 
 export interface RedisAdapterModulesMixin {
   moduleFeatures(signal: AbortSignal): Promise<RedisModuleFeatures>;
   jsonGet(req: RedisJsonPathRequest, signal: AbortSignal): Promise<RedisJsonValue | null>;
-  jsonSet(req: RedisJsonSetRequest, signal: AbortSignal): Promise<RedisEditResult>;
-  jsonDel(req: RedisJsonDelRequest, signal: AbortSignal): Promise<RedisEditResult>;
   searchIndexes(req: { database: number }, signal: AbortSignal): Promise<string[]>;
   searchIndexInfo(req: RedisSearchIndexRequest, signal: AbortSignal): Promise<RedisSearchIndexInfo>;
   searchQuery(req: RedisSearchQueryRequest, signal: AbortSignal): Promise<RedisSearchQueryResult>;
@@ -95,23 +83,6 @@ export function readSearchIndexInfo(name: string, reply: unknown): RedisSearchIn
   };
 }
 
-function jsonPlan(
-  req: RedisJsonPathRequest & { expected: string },
-  write: string[]
-): RedisEditPlan {
-  const key = fromBase64Key(req.key);
-  return {
-    checks: [
-      { read: ['TYPE', key], holds: reply => replyText(reply) === REDIS_JSON_TYPE },
-      {
-        read: ['JSON.GET', key, req.path],
-        holds: reply => reply !== null && replyText(reply) === req.expected
-      }
-    ],
-    writes: () => [[write[0]!, key, ...write.slice(1)]]
-  };
-}
-
 /** A document's memory can be several times its JSON text; past this many times the limit, it is refused unread. */
 const JSON_MEMORY_FACTOR = 4;
 
@@ -122,9 +93,7 @@ function tooLarge(): Error {
   );
 }
 
-type ModulesThis = RedisAdapterCore & EditHelpers;
-
-export const redisAdapterModulesMixin: RedisAdapterModulesMixin & ThisType<ModulesThis> = {
+export const redisAdapterModulesMixin: RedisAdapterModulesMixin & ThisType<RedisAdapterCore> = {
   async moduleFeatures(signal) {
     const client = await this.getMetadataClient(this.getPrimaryDb());
     signal.throwIfAborted();
@@ -155,24 +124,6 @@ export const redisAdapterModulesMixin: RedisAdapterModulesMixin & ThisType<Modul
     return { path: req.path, json };
   },
 
-  async jsonSet(req, signal) {
-    const plan = jsonPlan(req, ['JSON.SET', req.path, req.value]);
-    this.guardWrites(plan.writes([]));
-    await this.withEditClient(req.database, client =>
-      runEditPlan(client, fromBase64Key(req.key), plan, 'edit', signal)
-    );
-    return { applied: true };
-  },
-
-  async jsonDel(req, signal) {
-    const plan = jsonPlan(req, ['JSON.DEL', req.path]);
-    this.guardWrites(plan.writes([]));
-    await this.withEditClient(req.database, client =>
-      runEditPlan(client, fromBase64Key(req.key), plan, 'edit', signal)
-    );
-    return { applied: true };
-  },
-
   async searchIndexes(req, signal) {
     if (req.database !== 0) return [];
     const client = await this.getMetadataClient(0);
@@ -190,18 +141,32 @@ export const redisAdapterModulesMixin: RedisAdapterModulesMixin & ThisType<Modul
   async searchQuery(req, signal) {
     const client = await this.getMetadataClient(0);
     signal.throwIfAborted();
-    const command = req.mode === 'search' ? 'FT.SEARCH' : 'FT.AGGREGATE';
-    const args = [command, req.index, req.query, ...req.args];
+    const { sortBy, fields } = req;
+    const args = [
+      'FT.SEARCH',
+      req.index,
+      req.query,
+      ...(fields ? ['RETURN', String(fields.length), ...fields] : []),
+      ...(sortBy ? ['SORTBY', sortBy.field, sortBy.direction] : []),
+      'LIMIT',
+      String(req.offset),
+      String(req.count)
+    ];
     const reply = await client.sendCommand(args, { typeMapping: CONSOLE_TYPE_MAPPING });
-    const mapped = req.mode === 'search' ? ftSearchRows(reply, args) : ftAggregateRows(reply, args);
+    const { columns, rows, total } = ftSearchRows(reply, args);
+    const fieldColumns = columns.filter(column => column !== 'key');
+    const fieldName = (column: string) => (column === FT_KEY_FIELD ? 'key' : column);
     return {
-      columns: mapped.columns,
-      rows: mapped.rows
-        .slice(0, SEARCH_MAX_ROWS)
-        .map(row =>
-          Object.fromEntries(mapped.columns.map(column => [column, formatRedisCell(row[column])]))
-        ),
-      total: mapped.total
+      columns: fieldColumns.map(fieldName),
+      rows: rows.map(row => ({
+        key: toRedisBytes(replyBytes(row.key)),
+        fields: Object.fromEntries(
+          fieldColumns.flatMap(column =>
+            row[column] === undefined ? [] : [[fieldName(column), formatRedisCell(row[column])]]
+          )
+        )
+      })),
+      total
     };
   }
 };

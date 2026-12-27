@@ -8,10 +8,8 @@ import { Button, Input, SegmentedControl, Toggle } from '@host/renderer/ui';
 import { Note, Row, type DbDraft, type SectionProps } from '@host/renderer/connectionDialog';
 import { errorMessage } from '@shared/utils/errors';
 import {
-  DEFAULT_REDIS_KEY_DELIMITER,
   DEFAULT_REDIS_PORT,
   DEFAULT_SENTINEL_PORT,
-  MAX_REDIS_KEY_DELIMITER_LENGTH,
   isRedisReadOnly,
   parseRedisAddressMap,
   parseRedisNodeList,
@@ -181,20 +179,6 @@ export function RedisAdvancedFields({ draft, patch }: Props) {
           Asks before running destructive or blocking commands such as FLUSHDB, KEYS, CONFIG SET, or
           EVAL.
         </span>
-      </div>
-      <div className="flex flex-col gap-1">
-        <Input
-          data-testid="redis-key-delimiter-input"
-          label="Key tree delimiter"
-          value={options.keyDelimiter ?? ''}
-          onChange={e =>
-            set({ keyDelimiter: e.target.value.slice(0, MAX_REDIS_KEY_DELIMITER_LENGTH) })
-          }
-          placeholder={DEFAULT_REDIS_KEY_DELIMITER}
-          maxLength={MAX_REDIS_KEY_DELIMITER_LENGTH}
-          className="font-mono"
-          hint="Groups keys into folders in the key browser (1–8 characters; defaults to :)."
-        />
       </div>
       <RedisAddressMapField draft={draft} patch={patch} />
     </div>

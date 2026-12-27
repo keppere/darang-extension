@@ -410,6 +410,11 @@ describe('redisCommandClassifier', () => {
       risk: 'destructive',
       command: 'FLUSHDB'
     });
+    expect(assessRedisRisk('KEYS *' + NL + 'FLUSHDB')).toEqual({
+      risk: 'destructive',
+      command: 'FLUSHDB'
+    });
+    expect(assessRedisRisk('KEYS *' + NL + 'SET a 1').risk).toBe('destructive');
     expect(checkRedisReadOnlyQuery('MULTI' + NL + 'GET a' + NL + 'DBSIZE' + NL + 'EXEC')).toEqual({
       allowed: true
     });

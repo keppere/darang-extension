@@ -86,6 +86,13 @@ describe('redis renderer queryModes', () => {
     const keys = confirmRedisCommand('KEYS *');
     expect(keys?.title).toContain('KEYS');
     expect(keys?.body).toMatch(/SCAN/i);
+    expect(keys?.changesNothing).toBe(true);
+    expect(flush?.changesNothing).toBe(false);
+    // The command that deletes is named, wherever it stands.
+    expect(confirmRedisCommand(['KEYS *', 'SET a 1', 'FLUSHALL'].join(NL))?.title).toContain(
+      'FLUSHALL'
+    );
+    expect(confirmRedisCommand(['KEYS *', 'SET a 1'].join(NL))?.title).toContain('KEYS');
 
     // When the connection turns off confirmDangerous, neither destructiveConfirm nor assessRisk asks.
     const noConfirmConfig = {

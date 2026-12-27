@@ -22,6 +22,21 @@ describe('ftSearchRows', () => {
     });
   });
 
+  it('keeps a field named key apart from the name of the key', () => {
+    const args = ['FT.SEARCH', 'idx', '*'];
+    const expected = {
+      columns: ['key', '@key'],
+      rows: [{ key: 'doc:1', '@key': 'red' }],
+      total: '1'
+    };
+    expect(ftSearchRows([1, 'doc:1', ['key', 'red']], args)).toEqual(expected);
+    const resp3 = {
+      total_results: 1,
+      results: [{ id: 'doc:1', extra_attributes: { key: 'red' } }]
+    };
+    expect(ftSearchRows(resp3, args)).toEqual(expected);
+  });
+
   it('follows NOCONTENT, WITHSCORES, WITHPAYLOADS and WITHSORTKEYS in the RESP2 layout', () => {
     expect(ftSearchRows([2, 'a', 'b'], ['FT.SEARCH', 'i', '*', 'nocontent'])).toEqual({
       columns: ['key'],

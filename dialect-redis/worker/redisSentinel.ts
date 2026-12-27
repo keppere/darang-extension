@@ -15,8 +15,8 @@ import { bestEffort } from '@shared/utils/async';
 import { errorMessage } from '@shared/utils/errors';
 import {
   DEFAULT_SENTINEL_PORT,
+  explainSentinelLoginError,
   mapRedisNode,
-  normalizeRedisError,
   parseRedisAddressMap,
   parseRedisNode,
   parseRedisNodeList,
@@ -163,7 +163,7 @@ function sentinelConnectError(thrown: unknown, seen: unknown, masterName: string
       `Sentinel reports no reachable master for "${masterName}" (it may be failing over). Try again shortly.`
     );
   }
-  return normalizeRedisError(cause);
+  return explainSentinelLoginError(cause);
 }
 
 /** A connected Sentinel watcher and the master it currently reports (already mapped to a reachable address). */

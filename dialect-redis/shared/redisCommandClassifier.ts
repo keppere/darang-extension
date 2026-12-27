@@ -305,7 +305,8 @@ export function classifyRedisCommand(
 
 /**
  * Classifies a raw Redis console document/block for the editor's risk/confirmation hooks.
- * Returns the highest risk across all commands in the text.
+ * Returns the highest risk across all commands in the text. KEYS asks because it can block the server, but it only
+ * reads: a command that changes something is the one to name.
  */
 export function assessRedisRisk(
   query: string,
@@ -322,9 +323,11 @@ export function assessRedisRisk(
     if (TRANSACTION_FRAME_COMMANDS.has(head)) continue;
     const cmdRisk = classifyRedisCommand(cmd.args, commandInfo);
     if (cmdRisk === 'destructive') {
-      return { risk: 'destructive', command: canonicalRedisCommandKey(cmd.args).replace('|', ' ') };
+      command = canonicalRedisCommandKey(cmd.args).replace('|', ' ');
+      if (command !== 'KEYS') return { risk: 'destructive', command };
+      risk = 'destructive';
     }
-    if (cmdRisk === 'write') {
+    if (cmdRisk === 'write' && risk !== 'destructive') {
       risk = 'write';
       command ??= canonicalRedisCommandKey(cmd.args).replace('|', ' ');
     }

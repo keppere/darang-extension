@@ -29,8 +29,6 @@ export const REDIS_SCAN_PAGE_KEYS = 1000;
 export const REDIS_SCAN_BUDGET_MS = 200;
 /** Decision Q2: the browser stops at this many loaded keys until the user asks for more; dedupe holds at most this many. */
 export const REDIS_KEY_LOAD_LIMIT = 10_000;
-/** Most keys `redis.keyTypes` takes in one call. */
-export const REDIS_KEY_TYPES_MAX = 1000;
 /** A string value is read up to this many bytes (D6). */
 export const REDIS_STRING_READ_BYTES = 1024 * 1024;
 /** Default and largest page of a hash, list, set, sorted set or stream. */
@@ -61,6 +59,8 @@ export interface RedisScanPage {
   /** Where the next page starts; empty when `done`. */
   cursor: RedisScanCursor;
   done: boolean;
+  /** `DBSIZE`, on the first page only: every key of the database, whatever the filter. */
+  totalKeys?: string;
   /** SCAN calls this page made (at least one unless `done` on arrival). */
   scanCalls: number;
   /** Cluster mode: shards scanned again from the start because their master changed (a failover). */
@@ -84,12 +84,6 @@ export interface RedisKeyInfo {
   encoding: string | null;
   /** Bytes of a string, entries of a hash, list, set, sorted set or stream; null for other types. */
   length: string | null;
-}
-
-export interface RedisKeyTypesRequest {
-  database: number;
-  /** Base64 keys, at most `REDIS_KEY_TYPES_MAX`. */
-  keys: string[];
 }
 
 export interface RedisReadValueRequest extends RedisKeyRequest {

@@ -53,6 +53,20 @@ for (const server of SERVERS) {
     const readOnly = new RedisAdapter();
     let features: RedisModuleFeatures;
     let vectorOnly = false;
+    const saveJson = (
+      by: RedisAdapter,
+      key: string,
+      edit: { path: string; value: string; expected: string }
+    ) =>
+      by.saveKey(
+        {
+          database: DB,
+          key: b64(key),
+          type: 'ReJSON-RL',
+          edits: [{ kind: 'json.set', ...edit }]
+        },
+        signal()
+      );
     const raw = (args: string[]) =>
       adapter.getMetadataClient(DB).then(c => sendBinarySafe(c, args));
     const console = (command: string) =>
@@ -125,12 +139,10 @@ for (const server of SERVERS) {
     });
 
     it('reads which module commands the server has', () => {
-      expect(features.jsonGet && features.jsonSet && features.jsonDel).toBe(true);
       expect(features.searchList && features.searchInfo && features.search).toBe(true);
-      expect(features.aggregate).toBe(server.name === 'Redis 8');
     });
 
-    it('reads, edits and deletes a JSON path, refusing a stale save', async () => {
+    it('reads and edits a JSON path, refusing a stale save and keeping the expiry', async () => {
       const key = name('json');
       await raw(['JSON.SET', key, '$', '{"name":"Ann","tags":["a","b"],"n":1}']);
       const read = (path: string) =>
@@ -141,35 +153,27 @@ for (const server of SERVERS) {
       const name1 = await read('$.name');
       expect(name1!.json).toBe('["Ann"]');
 
-      await adapter.jsonSet(
-        { database: DB, key: b64(key), path: '$.name', value: '"Bea"', expected: name1!.json },
-        signal()
-      );
+      await saveJson(adapter, key, { path: '$.name', value: '"Bea"', expected: name1!.json });
       expect((await read('$.name'))!.json).toBe('["Bea"]');
 
       // Saved against what it loaded before: the value changed since, so the save is refused.
       await expect(
-        adapter.jsonSet(
-          { database: DB, key: b64(key), path: '$.name', value: '"Cy"', expected: name1!.json },
-          signal()
-        )
+        saveJson(adapter, key, { path: '$.name', value: '"Cy"', expected: name1!.json })
       ).rejects.toSatisfy(err => errorCode(err) === 'REDIS_CONFLICT');
       expect((await read('$.name'))!.json).toBe('["Bea"]');
 
-      await adapter.jsonDel(
-        { database: DB, key: b64(key), path: '$.tags', expected: (await read('$.tags'))!.json },
-        signal()
-      );
-      expect((await read('$.tags'))!.json).toBe('[]');
+      await raw(['PEXPIRE', key, '600000']);
+      await saveJson(adapter, key, {
+        path: '$',
+        value: '{"n":2}',
+        expected: (await read('$'))!.json
+      });
+      expect((await read('$'))!.json).toBe('[{"n":2}]');
+      expect(Number(replyText(await raw(['PTTL', key])))).toBeGreaterThan(500_000);
+
       expect(
         await adapter.jsonGet({ database: DB, key: b64(name('none')), path: '$' }, signal())
       ).toBeNull();
-
-      await adapter.jsonDel(
-        { database: DB, key: b64(key), path: '$', expected: (await read('$'))!.json },
-        signal()
-      );
-      expect(replyText(await raw(['EXISTS', key]))).toBe('0');
     });
 
     it('refuses a document over the editor limit but reads a narrow path of it', async () => {
@@ -186,21 +190,13 @@ for (const server of SERVERS) {
     it('refuses a JSON save on a read-only connection and on a key that is no longer JSON', async () => {
       const key = name('json-ro');
       await raw(['JSON.SET', key, '$', '{"a":1}']);
-      const expected = '[1]';
-      await expect(
-        readOnly.jsonSet(
-          { database: DB, key: b64(key), path: '$.a', value: '2', expected },
-          signal()
-        )
-      ).rejects.toThrow();
+      const edit = { path: '$.a', value: '2', expected: '[1]' };
+      await expect(saveJson(readOnly, key, edit)).rejects.toThrow();
       await raw(['DEL', key]);
       await raw(['SET', key, 'plain']);
-      await expect(
-        adapter.jsonSet(
-          { database: DB, key: b64(key), path: '$.a', value: '2', expected },
-          signal()
-        )
-      ).rejects.toSatisfy(err => errorCode(err) === 'REDIS_CONFLICT');
+      await expect(saveJson(adapter, key, edit)).rejects.toSatisfy(
+        err => errorCode(err) === 'REDIS_CONFLICT'
+      );
       expect(replyText(await raw(['GET', key]))).toBe('plain');
     });
 
@@ -218,25 +214,26 @@ for (const server of SERVERS) {
       expect(info.fields.find(field => field.name === 'age')?.type).toBe('NUMERIC');
     });
 
-    it('runs a search as rows, in the tab and in the console grid', async () => {
-      const query = vectorOnly ? `*=>[KNN 2 @vec $v]` : '@age:[35 50]';
-      const args = vectorOnly
-        ? ['PARAMS', '2', 'v', VECTOR_B, 'RETURN', '1', 'age']
-        : ['RETURN', '1', 'name'];
-      const result = await adapter.searchQuery(
-        { database: 0, index, mode: 'search', query, args },
-        signal()
-      );
-      expect(result.columns[0]).toBe('key');
-      expect(result.rows[0]).toMatchObject({ key: name('doc:2') });
-      if (vectorOnly) {
-        expect(result.total).toBe('2');
-        expect(result.rows[0]!.age).toBe('40');
-      } else {
-        expect(result.total).toBe('1');
-        expect(result.rows).toEqual([{ key: name('doc:2'), name: 'Bob' }]);
-      }
+    it('searches as rows with their keys, a page at a time, in an order', async ({ skip }) => {
+      if (vectorOnly) skip();
+      const search = { database: 0, index, query: '@age:[20 50]', offset: 0, count: 1 };
+      const sortBy = { field: 'age', direction: 'DESC' as const };
+      const first = await adapter.searchQuery({ ...search, sortBy }, signal());
+      expect(first.total).toBe('2');
+      expect(first.columns).toEqual(expect.arrayContaining(['name', 'age']));
+      expect(first.columns).not.toContain('key');
+      expect(first.rows).toHaveLength(1);
+      expect(first.rows[0]).toMatchObject({
+        key: { display: name('doc:2') },
+        fields: { name: 'Bob', age: '40' }
+      });
+      const second = await adapter.searchQuery({ ...search, sortBy, offset: 1 }, signal());
+      expect(second.rows.map(row => row.fields.name)).toEqual(['Ann']);
+      const named = await adapter.searchQuery({ ...search, sortBy, fields: ['name'] }, signal());
+      expect(named.rows[0].fields).toEqual({ name: 'Bob' });
+    });
 
+    it('shows a search and an aggregation in the console as a grid', async () => {
       const grid = await console(
         vectorOnly
           ? `FT.SEARCH ${index} "*=>[KNN 1 @vec $v]" PARAMS 2 v ${VECTOR_A} RETURN 1 age`
@@ -245,23 +242,9 @@ for (const server of SERVERS) {
       expect(grid.fields.map(field => field.name)[0]).toBe('key');
       expect(grid.rows[0]).toMatchObject({ key: name('doc:1'), age: '30' });
       expect(grid.messages).toContain('1 matching in all.');
-    });
-
-    it('aggregates where the server has FT.AGGREGATE', async ({ skip }) => {
-      if (!features.aggregate) skip();
-      const result = await adapter.searchQuery(
-        {
-          database: 0,
-          index,
-          mode: 'aggregate',
-          query: '*',
-          args: ['GROUPBY', '0', 'REDUCE', 'SUM', '1', '@age', 'AS', 'total']
-        },
-        signal()
-      );
-      expect(result.rows).toEqual([{ total: '70' }]);
-      const grid = await console(`FT.AGGREGATE ${index} * LOAD 1 @name SORTBY 2 @name ASC`);
-      expect(grid.rows).toEqual([{ name: 'Ann' }, { name: 'Bob' }]);
+      if (vectorOnly) return;
+      const sorted = await console(`FT.AGGREGATE ${index} * LOAD 1 @name SORTBY 2 @name ASC`);
+      expect(sorted.rows).toEqual([{ name: 'Ann' }, { name: 'Bob' }]);
     });
 
     it('refuses an unknown index with the server message', async () => {

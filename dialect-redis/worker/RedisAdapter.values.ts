@@ -20,7 +20,7 @@ function arrayReply(reply: unknown, command: string): unknown[] {
 }
 
 /** `[a, b, a, b, …]` (RESP2, and RESP3 maps decoded as arrays) or `[[a, b], …]` (RESP3 pairs) as pairs. */
-function pairs(reply: unknown[]): [unknown, unknown][] {
+export function replyPairs(reply: unknown[]): [unknown, unknown][] {
   if (reply.every(Array.isArray)) {
     return reply.map(pair => {
       const [first, second] = arrayReply(pair, 'pair');
@@ -33,14 +33,17 @@ function pairs(reply: unknown[]): [unknown, unknown][] {
 }
 
 function fieldValues(reply: unknown[]): RedisFieldValue[] {
-  return pairs(reply).map(([field, value]) => ({
+  return replyPairs(reply).map(([field, value]) => ({
     field: toRedisBytes(replyBytes(field)),
     value: toRedisBytes(replyBytes(value))
   }));
 }
 
 /** A `*SCAN` reply: the next cursor (null when it is back at 0) and the elements. */
-function scanReply(reply: unknown, command: string): { next: string | null; items: unknown[] } {
+export function scanReply(
+  reply: unknown,
+  command: string
+): { next: string | null; items: unknown[] } {
   const [cursor, items] = arrayReply(reply, command);
   const next = replyText(cursor);
   return { next: next === '0' ? null : next, items: arrayReply(items, command) };
@@ -139,7 +142,7 @@ async function readZset({ client, key, cursor, count }: ReadContext): Promise<Re
     ]),
     sendBinarySafe(client, ['ZCARD', key])
   ]);
-  const members = pairs(arrayReply(page, 'ZRANGE')).map(([member, score]) => ({
+  const members = replyPairs(arrayReply(page, 'ZRANGE')).map(([member, score]) => ({
     member: toRedisBytes(replyBytes(member)),
     score: replyText(score)
   }));

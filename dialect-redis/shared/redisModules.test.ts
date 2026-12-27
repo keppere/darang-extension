@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { parseValueEdit } from './redisEdits';
 import {
-  parseJsonDelRequest,
   parseJsonPathRequest,
-  parseJsonSetRequest,
   parseSearchIndexRequest,
   parseSearchListRequest,
   parseSearchQueryRequest,
@@ -27,29 +26,18 @@ describe('JSON requests', () => {
     }
   });
 
-  it('requires valid JSON for the value and what the editor loaded', () => {
-    expect(
-      parseJsonSetRequest({ database: 0, key, path: '$', value: '{"a":1}', expected: '[{}]' })
-    ).toMatchObject({
-      value: '{"a":1}',
-      expected: '[{}]'
-    });
-    expect(() =>
-      parseJsonSetRequest({ database: 0, key, path: '$', value: '{a:1}', expected: '[]' })
-    ).toThrow(/valid JSON/);
-    expect(() => parseJsonSetRequest({ database: 0, key, path: '$', value: '1' })).toThrow(
-      /expected/
-    );
-    expect(() => parseJsonDelRequest({ database: 0, key, path: '$', expected: 'nope' })).toThrow(
-      /expected/
-    );
+  it('requires valid JSON for the value of an edit and what the editor loaded', () => {
+    const edit = { kind: 'json.set', path: '$', value: '{"a":1}', expected: '[{}]' };
+    expect(parseValueEdit(edit)).toEqual(edit);
+    expect(() => parseValueEdit({ ...edit, value: '{a:1}' })).toThrow(/valid JSON/);
+    expect(() => parseValueEdit({ ...edit, expected: undefined })).toThrow(/expected/);
   });
 
   it('refuses a value over the editor limit', () => {
-    const big = JSON.stringify('x'.repeat(REDIS_JSON_MAX_BYTES));
-    expect(() =>
-      parseJsonSetRequest({ database: 0, key, path: '$', value: big, expected: '[]' })
-    ).toThrow(/at most/);
+    const value = JSON.stringify('x'.repeat(REDIS_JSON_MAX_BYTES));
+    expect(() => parseValueEdit({ kind: 'json.set', path: '$', value, expected: '[]' })).toThrow(
+      /at most/
+    );
   });
 });
 
@@ -65,33 +53,21 @@ describe('Search requests', () => {
     expect(() => parseSearchListRequest({ database: -1 })).toThrow(/database/);
   });
 
-  it('takes a mode, a query and split options', () => {
-    expect(
-      parseSearchQueryRequest({
-        database: 0,
-        index: 'i',
-        mode: 'aggregate',
-        query: '*',
-        args: ['GROUPBY', '0']
-      })
-    ).toEqual({ database: 0, index: 'i', mode: 'aggregate', query: '*', args: ['GROUPBY', '0'] });
-    expect(() =>
-      parseSearchQueryRequest({ database: 0, index: 'i', mode: 'drop', query: '*', args: [] })
-    ).toThrow(/mode/);
-    expect(() =>
-      parseSearchQueryRequest({ database: 0, index: 'i', mode: 'search', query: '', args: [] })
-    ).toThrow(/query/);
-    expect(() =>
-      parseSearchQueryRequest({ database: 0, index: 'i', mode: 'search', query: '*', args: [1] })
-    ).toThrow(/args/);
-    expect(() =>
-      parseSearchQueryRequest({
-        database: 0,
-        index: 'i',
-        mode: 'search',
-        query: '*',
-        args: Array(65).fill('x')
-      })
-    ).toThrow(/args/);
+  it('takes a query, a page and an order', () => {
+    const search = { database: 0, index: 'i', query: '*', offset: 200, count: 200 };
+    const sortBy = { field: 'price', direction: 'DESC' };
+    expect(parseSearchQueryRequest(search)).toEqual(search);
+    expect(parseSearchQueryRequest({ ...search, sortBy })).toEqual({ ...search, sortBy });
+    const fields = ['name', 'price'];
+    expect(parseSearchQueryRequest({ ...search, fields })).toEqual({ ...search, fields });
+    for (const wrong of ['name', [''], [1]]) {
+      expect(() => parseSearchQueryRequest({ ...search, fields: wrong })).toThrow(/fields/);
+    }
+    expect(() => parseSearchQueryRequest({ ...search, query: '' })).toThrow(/query/);
+    expect(() => parseSearchQueryRequest({ ...search, offset: -1 })).toThrow(/offset/);
+    expect(() => parseSearchQueryRequest({ ...search, count: 0 })).toThrow(/count/);
+    expect(() => parseSearchQueryRequest({ ...search, count: 1001 })).toThrow(/count/);
+    expect(() => parseSearchQueryRequest({ ...search, sortBy: { field: 'a' } })).toThrow(/sortBy/);
+    expect(() => parseSearchQueryRequest({ ...search, sortBy: 'price' })).toThrow(/sortBy/);
   });
 });

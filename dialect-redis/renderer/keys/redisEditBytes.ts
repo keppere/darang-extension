@@ -1,10 +1,9 @@
 // ──────────────────────────────────────────────
 // What the editors type, turned into the base64 bytes the write ops take (R4). Text is UTF-8; hex is pairs of hex
-// digits with any spacing; a TTL is typed in seconds.
+// digits with any spacing.
 // ──────────────────────────────────────────────
 
 import type { RedisBytes } from '@ext/dialect-redis/shared/redisKeys';
-import { isRedisTtlMs } from '@ext/dialect-redis/shared/redisEdits';
 import { decodeBase64Bytes } from './redisKeysFormat';
 
 export type RedisBytesInputMode = 'text' | 'hex';
@@ -28,38 +27,13 @@ export function hexToBase64(hex: string): string | null {
   return toBase64(bytes);
 }
 
-export function base64ToHex(base64: string): string {
+function base64ToHex(base64: string): string {
   return Array.from(decodeBase64Bytes(base64), b => b.toString(16).padStart(2, '0')).join(' ');
-}
-
-/** The input mode a value opens in: text when it is UTF-8, hex otherwise, so no byte is lost by editing it. */
-export function inputModeFor(value: RedisBytes | undefined): RedisBytesInputMode {
-  return value && !value.isUtf8 ? 'hex' : 'text';
-}
-
-/** A value as the editor shows it in `mode`. */
-export function bytesToInput(value: RedisBytes | undefined, mode: RedisBytesInputMode): string {
-  if (!value) return '';
-  return mode === 'hex' ? base64ToHex(value.bytes) : value.display;
 }
 
 /** What was typed, as base64 bytes; null when hex input is not hex. */
 export function inputToBase64(input: string, mode: RedisBytesInputMode): string | null {
   return mode === 'hex' ? hexToBase64(input) : textToBase64(input);
-}
-
-/** A TTL typed in whole seconds, as the ms the op takes; null when it is not 1 s to 100 years. */
-export function ttlSecondsToMs(input: string): string | null {
-  const trimmed = input.trim();
-  if (!/^\d{1,13}$/.test(trimmed)) return null;
-  const ms = String(Number(trimmed) * 1000);
-  return isRedisTtlMs(ms) ? ms : null;
-}
-
-/** A PTTL in ms as whole seconds for the TTL field (rounded up, so a key about to expire still shows 1). */
-export function ttlMsToSecondsInput(ttlMs: string): string {
-  const ms = Number(ttlMs);
-  return ms > 0 ? String(Math.ceil(ms / 1000)) : '';
 }
 
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
@@ -79,4 +53,37 @@ export function redisBytesFromBase64(base64: string): RedisBytes {
     }
     return { bytes: base64, display, isUtf8: false };
   }
+}
+
+/** What was typed, written in the other mode; empty when that cannot say the same bytes. */
+export function inputInOtherMode(input: string, mode: RedisBytesInputMode): string {
+  const bytes = inputToBase64(input, mode);
+  if (bytes === null) return '';
+  if (mode === 'text') return base64ToHex(bytes);
+  const { display, isUtf8 } = redisBytesFromBase64(bytes);
+  return isUtf8 ? display : '';
+}
+
+const ESCAPED = /\\(?:x([0-9a-fA-F]{2})|(["\\]))|([^\\])/gu;
+
+/** The bytes behind the escaped text a binary value is shown as (`\xff`, `\\`, `\"`), or null when an escape is not one. */
+function escapedToBase64(text: string): string | null {
+  const bytes: number[] = [];
+  let end = 0;
+  for (const match of text.matchAll(ESCAPED)) {
+    if (match.index !== end) return null;
+    end += match[0].length;
+    const [, hex, quoted, plain] = match;
+    if (hex !== undefined) bytes.push(parseInt(hex, 16));
+    else bytes.push(...new TextEncoder().encode(quoted ?? plain));
+  }
+  return end === text.length ? toBase64(Uint8Array.from(bytes)) : null;
+}
+
+/**
+ * What was typed over `loaded`, as bytes: text for a text, escaped text for a binary value (which is shown so).
+ * Null when an escape is wrong.
+ */
+export function typedToBase64(text: string, loaded?: RedisBytes): string | null {
+  return loaded && !loaded.isUtf8 ? escapedToBase64(text) : textToBase64(text);
 }

@@ -1,4 +1,5 @@
 import * as React$1 from 'react';
+import { ReactNode } from 'react';
 import { FieldInfo, CellEdit, RowDelete, PendingInsert, EditabilityContext } from '@shared/types/query.types';
 import { DialectId } from '@shared/types/connection.types';
 import { S as SelectionStats } from '../../chunks/tabs.types-B7_XyxD7.js';
@@ -16,7 +17,29 @@ import '@host/renderer/tabKinds';
 declare function heightFor(rowCount: number, maxRows?: number): number;
 
 /** How a status reads: the colour its text takes. */
-type GridTone = 'success' | 'warning' | 'error' | 'neutral';
+type GridTone = 'success' | 'warning' | 'error' | 'muted' | 'neutral';
+/** A row's own button. */
+interface GridRowAction {
+    label: string;
+    icon: ReactNode;
+    onClick: () => void;
+}
+interface GridCellKinds {
+    /** An icon in front of a plain text cell. */
+    cellIcon?: (rowIndex: number, colName: string) => ReactNode;
+    /** The number a display row shows in the gutter. */
+    rowNumber?: (rowIndex: number) => number;
+    /** The button of a data row, or of the pending insert `insertId` (its `rowIndex` is -1). */
+    rowAction?: (rowIndex: number, insertId?: string) => GridRowAction | null;
+    /** A `link` cell was clicked: the display row and the column. */
+    onLinkClick?: (rowIndex: number, colName: string) => void;
+    /** Whether a `link` cell has something to open; without it every link cell is a link. */
+    linkable?: (rowIndex: number, colName: string) => boolean;
+    /** The tone of a `status` cell's text. Without it a status is plain text. */
+    statusTone?: (value: string, colName: string) => GridTone;
+    /** Whether the grid is in embedded mode (every text cell carries its full text as tooltip). */
+    embedded?: boolean;
+}
 
 /** Display-to-raw row index map (e.g. from local sort). Undefined means identity order `0..N-1`. */
 type RowOrder = ArrayLike<number>;
@@ -101,8 +124,8 @@ interface AbcGridProps {
     embedded?: boolean;
     /** In embedded mode, rows shown before the grid scrolls (default 12). */
     maxRows?: number;
-    /** The display rows (indices into `rows`) that the selection covers changed. */
-    onSelectedRowsChange?: (rowIndices: number[]) => void;
+    /** The display rows (indices into `rows`) that the selection covers changed. A selected column covers every row. */
+    onSelectedRowsChange?: (rowIndices: number[], isColumnSelection: boolean) => void;
     /**
      * The caller has its own editor: a double click or Enter on a cell calls this and the grid opens none. Enter needs the
      * field's `isEditable`, as with the grid's own editors.
@@ -112,15 +135,38 @@ interface AbcGridProps {
     onHeaderClick?: (colName: string) => void;
     /** Stretch the columns to fill the grid's width when they are narrower than it (they scroll when wider). */
     fillWidth?: boolean;
+    /** Leaves out the type under each column's name, where the types only say how a cell is drawn. */
+    hideColumnTypes?: boolean;
+    /** Leaves out the footer, where the caller has a bar of its own under the grid. */
+    hideFooter?: boolean;
+    /** The footer's count, when "N rows" does not say it (a list that is only partly loaded). */
+    footerText?: string;
+    /** Buttons at the right end of the footer. */
+    footerActions?: ReactNode;
+    /** The tooltip of the footer's refresh button (default "Rerun Query"). */
+    refreshTitle?: string;
+    /** A row's number in the gutter (default: counted from 1), for rows that have one of their own. Keep it stable: the rows are memoised. */
+    rowNumber?: GridCellKinds['rowNumber'];
+    /** An icon in front of a plain text cell. Keep it stable: the cells are memoised. */
+    cellIcon?: GridCellKinds['cellIcon'];
+    /** A button at the right end of a row, shown while the pointer is over it. Keep it stable: the rows are memoised. */
+    rowAction?: GridCellKinds['rowAction'];
+    /** A last row that adds one. */
+    addRow?: {
+        label: string;
+        onClick: () => void;
+    };
     /** Initial column widths before any user resize. */
     initialColumnWidths?: Record<string, number>;
 }
 interface AbcGridRef {
     scrollToCell: (rowIndex: number, colIndex: number) => void;
+    /** Puts the keyboard in the grid: on the cell it was on, or on the first one. */
+    focus: () => void;
     cancelEditing: () => void;
 }
 
 declare const AbcGrid: React$1.ForwardRefExoticComponent<AbcGridProps & React$1.RefAttributes<AbcGridRef>>;
 
 export { AbcGrid, heightFor };
-export type { GridTone };
+export type { AbcGridRef, GridTone };

@@ -129,19 +129,10 @@ describe('redisTelemetry', () => {
       'id=12 addr=127.0.0.1:50003 name=pool-1 db=1 flags=N idle=15 cmd=get'
     ].join('\n');
 
-    it('parses CLIENT LIST lines and splits idle vs non-idle', () => {
+    it('splits idle from non-idle clients, without the poll that reads the list', () => {
       expect(parseRedisClientList(sample)).toHaveLength(3);
 
       expect(parseRedisRunningQueries([{ value: sample }], false)).toEqual([
-        {
-          pid: '10',
-          database: 'db0',
-          application: 'worker-a',
-          clientIp: '127.0.0.1:50001',
-          query: 'client|list',
-          state: 'active',
-          durationMs: 0
-        },
         {
           pid: '11',
           database: 'db2',

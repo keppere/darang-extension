@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
-// RedisAdapter — the key browser's writes. Each edit runs on its own leased
-// client (D3a): `WATCH key`, the plan's checks against what the editor loaded, then `MULTI … EXEC`. A check that fails
+// RedisAdapter — the key browser's writes. Each save runs on its own leased
+// client (D3a): `WATCH`, the plan's checks against what the editor loaded, then `MULTI … EXEC`. A check that fails
 // or an `EXEC` the server aborts (the key changed in between) is `REDIS_CONFLICT`. Every write passes the D5 guard.
 // ──────────────────────────────────────────────
 
@@ -12,12 +12,10 @@ import {
   REDIS_CONFLICT_MESSAGE,
   REDIS_FIELD_EXISTS_MESSAGE,
   REDIS_KEY_EXISTS_MESSAGE,
-  REDIS_RENAME_EXISTS_MESSAGE,
+  REDIS_KEY_MISSING_MESSAGE,
   type RedisCreateKeyRequest,
   type RedisEditResult,
-  type RedisEditValueRequest,
-  type RedisRenameKeyRequest,
-  type RedisSetTtlRequest
+  type RedisSaveKeyRequest
 } from '@ext/dialect-redis/shared/redisEdits';
 import type { RedisKeyRequest } from '@ext/dialect-redis/shared/redisKeys';
 import type { ManagedRedisClient, RedisAdapterCore } from './RedisAdapter.core';
@@ -26,7 +24,7 @@ import { isRefusal, sendBinarySafe, sendOptional } from './redisCommand';
 import {
   guardArgs,
   planCreateKey,
-  planValueEdit,
+  planKeySave,
   type RedisArg,
   type RedisCheckFailure,
   type RedisEditPlan
@@ -39,54 +37,53 @@ function conflict(): Error {
   return redisError('REDIS_CONFLICT', REDIS_CONFLICT_MESSAGE);
 }
 
-const EXISTS_MESSAGE: Readonly<Record<'create' | 'edit', string>> = {
-  create: REDIS_KEY_EXISTS_MESSAGE,
-  edit: REDIS_FIELD_EXISTS_MESSAGE
-};
-
-function checkFailed(failure: RedisCheckFailure, what: 'create' | 'edit'): Error {
-  return failure === 'exists' ? redisError('REDIS_EXISTS', EXISTS_MESSAGE[what]) : conflict();
-}
-
-function missing(): Error {
-  return redisError('REDIS_MISSING', 'This key no longer exists. Reload the key list.');
+function checkFailed(failure: RedisCheckFailure): Error {
+  switch (failure) {
+    case 'conflict':
+      return conflict();
+    case 'exists':
+      return redisError('REDIS_EXISTS', REDIS_FIELD_EXISTS_MESSAGE);
+    case 'nameTaken':
+      return redisError('REDIS_EXISTS', REDIS_KEY_EXISTS_MESSAGE);
+    case 'missing':
+      return redisError('REDIS_MISSING', REDIS_KEY_MISSING_MESSAGE);
+  }
 }
 
 /**
  * Runs `plan` on `client` as one optimistic transaction. A `WRONGTYPE` while checking means the key was replaced by
  * another type since it was loaded, so it is a conflict too.
  */
-export async function runEditPlan(
+async function runEditPlan(
   client: ManagedRedisClient,
-  key: Buffer,
   plan: RedisEditPlan,
-  what: 'create' | 'edit',
   signal: AbortSignal
 ): Promise<unknown[]> {
-  await sendBinarySafe(client, ['WATCH', key]);
+  await sendBinarySafe(client, ['WATCH', ...plan.watch]);
   let inMulti = false;
   try {
-    for (const check of plan.checks) {
-      signal.throwIfAborted();
-      let reply: unknown;
-      try {
-        reply = await sendBinarySafe(client, check.read);
-      } catch (err) {
-        if (errorCode(err) === 'WRONGTYPE') throw conflict();
-        throw err;
+    // Sent together, so a save with hundreds of edits is one round trip; judged in order.
+    const replies = await Promise.allSettled(
+      plan.checks.map(check => sendBinarySafe(client, check.read))
+    );
+    plan.checks.forEach((check, i) => {
+      const reply = replies[i];
+      if (reply.status === 'rejected') {
+        throw errorCode(reply.reason) === 'WRONGTYPE' ? conflict() : reply.reason;
       }
-      if (!check.holds(reply)) throw checkFailed(check.failure ?? 'conflict', what);
-    }
-    const readReplies: unknown[] = [];
-    for (const read of plan.reads ?? []) {
-      signal.throwIfAborted();
-      readReplies.push(await sendOptional(client, read));
-    }
+      if (!check.holds(reply.value)) throw checkFailed(check.failure ?? 'conflict');
+    });
+    signal.throwIfAborted();
+    const readReplies = await Promise.all(
+      (plan.reads ?? []).map(read => sendOptional(client, read))
+    );
     const writes = plan.writes(readReplies);
     signal.throwIfAborted();
     await sendBinarySafe(client, ['MULTI']);
     inMulti = true;
-    for (const write of writes) await sendBinarySafe(client, write);
+    const queued = await Promise.allSettled(writes.map(write => sendBinarySafe(client, write)));
+    const refused = queued.find(reply => reply.status === 'rejected');
+    if (refused) throw refused.reason;
     const result = await sendBinarySafe(client, ['EXEC']);
     inMulti = false;
     if (result === null) throw conflict();
@@ -105,10 +102,8 @@ export async function runEditPlan(
 }
 
 export interface RedisAdapterEditsMixin {
-  editValue(req: RedisEditValueRequest, signal: AbortSignal): Promise<RedisEditResult>;
+  saveKey(req: RedisSaveKeyRequest, signal: AbortSignal): Promise<RedisEditResult>;
   createKey(req: RedisCreateKeyRequest, signal: AbortSignal): Promise<RedisEditResult>;
-  setKeyTtl(req: RedisSetTtlRequest, signal: AbortSignal): Promise<RedisEditResult>;
-  renameKey(req: RedisRenameKeyRequest, signal: AbortSignal): Promise<RedisEditResult>;
   deleteKey(req: RedisKeyRequest, signal: AbortSignal): Promise<RedisEditResult>;
 }
 
@@ -148,7 +143,7 @@ const helpers: EditHelpers & ThisType<RedisAdapterCore> = {
 };
 
 /** D6: in a cluster both names must hash to one slot, or `RENAME` fails; refuse it clearly instead. */
-export async function assertSameSlot(
+async function assertSameSlot(
   client: ManagedRedisClient,
   key: Buffer,
   newKey: Buffer
@@ -168,67 +163,29 @@ export async function assertSameSlot(
 export const redisAdapterEditsMixin: RedisAdapterEditsMixin & EditHelpers & ThisType<EditThis> = {
   ...helpers,
 
-  async editValue(req, signal) {
-    const plan = planValueEdit(req.key, req.edit);
-    const key = fromBase64Key(req.key);
+  async saveKey(req, signal) {
+    const plan = planKeySave(req);
     this.guardWrites(plan.writes(plan.reads?.map(() => null) ?? []));
-    await this.withEditClient(req.database, client =>
-      runEditPlan(client, key, plan, 'edit', signal)
-    );
-    log.debug('value edited', { connectionId: this.connectionId(), edit: req.edit.kind });
+    await this.withEditClient(req.database, async client => {
+      if (req.newKey !== undefined && this.isClusterMode()) {
+        await assertSameSlot(client, fromBase64Key(req.key), fromBase64Key(req.newKey));
+      }
+      await runEditPlan(client, plan, signal);
+    });
+    log.debug('key saved', {
+      connectionId: this.connectionId(),
+      type: req.type,
+      edits: req.edits.length,
+      isRenamed: req.newKey !== undefined
+    });
     return { applied: true };
   },
 
   async createKey(req, signal) {
     const plan = planCreateKey(req.key, req.value, req.ttlMs);
     this.guardWrites(plan.writes([]));
-    await this.withEditClient(req.database, client =>
-      runEditPlan(client, fromBase64Key(req.key), plan, 'create', signal)
-    );
+    await this.withEditClient(req.database, client => runEditPlan(client, plan, signal));
     log.debug('key created', { connectionId: this.connectionId(), type: req.value.type });
-    return { applied: true };
-  },
-
-  async setKeyTtl(req, signal) {
-    const key = fromBase64Key(req.key);
-    const command: RedisArg[] = req.ttlMs === null ? ['PERSIST', key] : ['PEXPIRE', key, req.ttlMs];
-    this.guardWrites([command]);
-    const client = await this.getMetadataClient(req.database);
-    signal.throwIfAborted();
-    const reply = replyText(await sendBinarySafe(client, command));
-    if (reply === '1') return { applied: true };
-    // PEXPIRE answers 0 only for a missing key; PERSIST also for a key that had no expiry.
-    if (req.ttlMs !== null) throw missing();
-    const exists = replyText(await sendBinarySafe(client, ['EXISTS', key]));
-    if (exists === '0') throw missing();
-    return { applied: false };
-  },
-
-  async renameKey(req, signal) {
-    const key = fromBase64Key(req.key);
-    const newKey = fromBase64Key(req.newKey);
-    const command: RedisArg[] = [req.overwrite ? 'RENAME' : 'RENAMENX', key, newKey];
-    this.guardWrites([command]);
-    const client = await this.getMetadataClient(req.database);
-    if (this.isClusterMode()) await assertSameSlot(client, key, newKey);
-    signal.throwIfAborted();
-    let reply: unknown;
-    try {
-      reply = await sendBinarySafe(client, command);
-    } catch (err) {
-      if (/no such key/i.test(String((err as Error).message))) throw missing();
-      if (errorCode(err) === 'CROSSSLOT') {
-        throw redisError('REDIS_CROSSSLOT', 'Both names must be in the same cluster hash slot.');
-      }
-      throw err;
-    }
-    if (!req.overwrite && replyText(reply) === '0') {
-      throw redisError('REDIS_EXISTS', REDIS_RENAME_EXISTS_MESSAGE);
-    }
-    log.debug('key renamed', {
-      connectionId: this.connectionId(),
-      overwrite: req.overwrite === true
-    });
     return { applied: true };
   },
 

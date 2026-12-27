@@ -1,6 +1,6 @@
 {
   "tagline": "Browse, edit and query Redis and Valkey",
-  "about": "Connect Darang to Redis and Valkey servers over TCP, TLS, an SSH tunnel or Sentinel. Browse keys by prefix with a viewer for every type, edit values safely (a key changed by someone else since you opened it is never overwritten), run commands in a console with completion, watch Pub/Sub live, and see the server's clients, memory and slow commands in Insights.",
+  "about": "Connect Darang to Redis and Valkey servers over TCP, TLS, an SSH tunnel or Sentinel. See your keys in a table with their value, size and expiry, search and sort them, edit every type of value in place and safely (a key changed by someone else since you opened it is never overwritten), run commands in a console with completion, watch Pub/Sub live, and see the server's clients, memory and slow commands in Insights.",
   "features": [
     "Key browser grouped by prefix, with viewers for strings, hashes, lists, sets, sorted sets and streams",
     "Edit any type, set TTLs, rename and delete keys; a changed key is never overwritten",
@@ -13,13 +13,13 @@
   "screenshots": [
     {
       "file": "keys.webp",
-      "caption": "Browse keys by prefix",
+      "caption": "Every key in a table, with its value",
       "width": 1600,
       "height": 1000
     },
     {
       "file": "edit.webp",
-      "caption": "Edit any type, safely",
+      "caption": "Edit a key beside the table, save once",
       "width": 1600,
       "height": 1000
     },
