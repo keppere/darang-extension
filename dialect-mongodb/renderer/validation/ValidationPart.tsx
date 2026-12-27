@@ -3,8 +3,8 @@
 // checked against the documents before it is saved.
 // ──────────────────────────────────────────────
 
-import { useMemo, useState } from 'react';
-import { ListChecks, RefreshCw, Save, Sparkles, Square, Undo2 } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { ListChecks, Sparkles, Square } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
 import { Button, LogoLoader, Select } from '@host/renderer/ui';
 import { queryPaths } from '@ext/dialect-mongodb/shared/schemaFields';
@@ -12,6 +12,7 @@ import {
   sameRules,
   VALIDATION_ACTIONS,
   VALIDATION_LEVELS,
+  type MongoFailingDocument,
   type MongoSetValidatorResult,
   type MongoValidation
 } from '@ext/dialect-mongodb/shared/validationOps';
@@ -19,7 +20,12 @@ import type { MongoCollectionRef } from '../collectionTabs';
 import { CentredMessage, ConnectButton, Notice } from '../documents/DocumentsNotices';
 import { forgetSchemas } from '../schema/schemaCache';
 import type { CollectionSchema } from '../schema/useCollectionSchema';
-import { CheckSummary, FailingDocuments } from './CheckResult';
+import { ScreenBar } from '../table/ScreenBar';
+import { ScreenFooter } from '../table/ScreenFooter';
+import { SaveBar } from '../table/SaveBar';
+import { useOpenRow } from '../table/useOpenRow';
+import { WithDrawer } from '../table/WithDrawer';
+import { CheckSummary, FailingDocument, FailingDocuments, failingId } from './CheckResult';
 import { RulesEditor } from './RulesEditor';
 import { useRulesCheck, type RulesCheck } from './useRulesCheck';
 import { useValidation, type ValidationEditing } from './useValidation';
@@ -30,30 +36,43 @@ import { ACTION_LABELS, LEVEL_LABELS, settingsText } from './validationText';
 export interface ValidationPartProps {
   readonly tabId: string;
   readonly target: MongoCollectionRef;
+  readonly isActive: boolean;
   readonly schema: Pick<CollectionSchema, 'analysis' | 'isLoading'>;
+  /** Between the fields and the validation. */
+  readonly partSwitch: ReactNode;
 }
 
-export function ValidationPart({ tabId, target, schema }: ValidationPartProps) {
+export function ValidationPart(props: ValidationPartProps) {
+  const { tabId, target, partSwitch } = props;
   const editing = useValidation(tabId, target);
-  const { validation, draft, isConnected, error, reload } = editing;
+  const { validation, draft } = editing;
+  if (validation && draft && !validation.unsupported) {
+    return <RulesForm {...props} editing={editing} validation={validation} draft={draft} />;
+  }
+  return (
+    <>
+      <ScreenBar>{partSwitch}</ScreenBar>
+      <div className="min-h-0 flex-1">
+        <NoRules editing={editing} connectionId={target.connectionId} />
+      </div>
+    </>
+  );
+}
+
+function NoRules({
+  editing: { validation, isConnected, error, reload },
+  connectionId
+}: {
+  readonly editing: ValidationEditing;
+  readonly connectionId: string;
+}) {
   if (validation?.unsupported) {
     return <CentredMessage testId="mongo-validation-unsupported" title={validation.unsupported} />;
-  }
-  if (validation && draft) {
-    return (
-      <RulesForm
-        target={target}
-        schema={schema}
-        editing={editing}
-        validation={validation}
-        draft={draft}
-      />
-    );
   }
   if (!isConnected) {
     return (
       <CentredMessage testId="mongo-validation-disconnected" title="Not connected">
-        <ConnectButton connectionId={target.connectionId} />
+        <ConnectButton connectionId={connectionId} />
       </CentredMessage>
     );
   }
@@ -78,9 +97,13 @@ export function ValidationPart({ tabId, target, schema }: ValidationPartProps) {
 
 type OpenDialog = 'save' | 'draft' | 'compare';
 
+const NO_FAILING: readonly MongoFailingDocument[] = [];
+
 function RulesForm({
+  isActive,
   target,
   schema,
+  partSwitch,
   editing,
   validation,
   draft
@@ -98,6 +121,8 @@ function RulesForm({
   const isChanged = !reading.ok || !sameRules(reading.rules, draft.loaded);
   const hasMoved = !sameRules(validation.rules, draft.loaded);
   const close = () => setDialog(undefined);
+  const failing = check.outcome?.kind === 'done' ? check.outcome.test.first : NO_FAILING;
+  const failingRow = useOpenRow(failing, failingId);
 
   const discard = async () => {
     const isConfirmed = await hostDialogs.confirm({
@@ -122,7 +147,18 @@ function RulesForm({
   };
 
   return (
-    <div data-testid="mongo-validation" className="flex h-full min-h-0 flex-col">
+    <div data-testid="mongo-validation" className="flex min-h-0 flex-1 flex-col">
+      <RulesToolbar
+        partSwitch={partSwitch}
+        schema={schema}
+        validation={validation}
+        draft={draft}
+        reading={reading}
+        check={check}
+        isConnected={isConnected}
+        onChange={change}
+        onStart={() => setDialog('draft')}
+      />
       <RulesNotices
         validation={validation}
         isConnected={isConnected}
@@ -130,26 +166,50 @@ function RulesForm({
         hasMoved={hasMoved}
         onCompare={() => setDialog('compare')}
       />
-      <RulesToolbar
-        schema={schema}
-        validation={validation}
-        draft={draft}
-        reading={reading}
-        check={check}
-        isConnected={isConnected}
-        isChanged={isChanged}
-        onChange={change}
-        onReload={reload}
-        onDiscard={() => void discard()}
-        onOpen={setDialog}
-      />
-      <RulesEditor
-        text={draft.text}
-        reading={reading}
-        paths={paths}
-        onChange={text => change({ text })}
-      />
-      <CheckPanel check={check} reading={reading} />
+      <WithDrawer
+        drawer={
+          failingRow.row && {
+            title: 'Document that breaks the rules',
+            body: <FailingDocument document={failingRow.row} />
+          }
+        }
+        onClose={failingRow.close}
+      >
+        <RulesEditor
+          text={draft.text}
+          reading={reading}
+          paths={paths}
+          onChange={text => change({ text })}
+        />
+        <CheckPanel
+          check={check}
+          reading={reading}
+          onOpen={failingRow.open}
+          onSelect={failingRow.select}
+        />
+        <ScreenFooter
+          text={
+            <span data-testid="mongo-validation-settings">
+              {settingsText(draft.level, draft.action)}
+            </span>
+          }
+          refreshTestId="mongo-validation-reload"
+          canRefresh={isConnected && !isChanged}
+          onRefresh={reload}
+        />
+      </WithDrawer>
+      {isChanged && (
+        <SaveBar
+          testId="mongo-validation"
+          isActive={isActive && dialog === undefined}
+          summary="Validation rules not saved"
+          isSaving={false}
+          problem={isConnected ? validation.saveRefusal : 'Not connected'}
+          canSave={reading.ok}
+          onDiscard={() => void discard()}
+          onSave={() => setDialog('save')}
+        />
+      )}
       {dialog === 'save' && reading.ok && (
         <SaveRulesDialog
           target={target}
@@ -240,29 +300,25 @@ function RulesNotices({
 const LEVELS = VALIDATION_LEVELS.map(value => ({ value, label: LEVEL_LABELS[value] }));
 
 function RulesToolbar({
+  partSwitch,
   schema: { analysis, isLoading },
-  validation: { rules, saveRefusal, hasErrorAndLog },
+  validation: { rules, hasErrorAndLog },
   draft: { level, action },
   reading,
   check,
   isConnected,
-  isChanged,
   onChange,
-  onReload,
-  onDiscard,
-  onOpen
+  onStart
 }: {
+  readonly partSwitch: ReactNode;
   readonly schema: ValidationPartProps['schema'];
   readonly validation: MongoValidation;
   readonly draft: ValidationDraft;
   readonly reading: DraftReading;
   readonly check: RulesCheck;
   readonly isConnected: boolean;
-  readonly isChanged: boolean;
   readonly onChange: ValidationEditing['change'];
-  readonly onReload: () => void;
-  readonly onDiscard: () => void;
-  readonly onOpen: (dialog: OpenDialog) => void;
+  readonly onStart: () => void;
 }) {
   const validatorEjson = reading.ok ? reading.rules.validatorEjson : undefined;
   const actions = VALIDATION_ACTIONS.filter(
@@ -270,120 +326,87 @@ function RulesToolbar({
   ).map(value => ({ value, label: ACTION_LABELS[value] }));
   const hasSchema = analysis !== undefined && analysis.schema.documentCount > 0;
   return (
-    <div className="border-border-subtle flex flex-col gap-1 border-b px-3 py-1.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="w-28">
-          <Select
-            size="sm"
-            aria-label="Level"
-            data-testid="mongo-validation-level"
-            options={LEVELS}
-            value={level}
-            onChange={({ target }) => {
-              const chosen = VALIDATION_LEVELS.find(known => known === target.value);
-              if (chosen) onChange({ level: chosen });
-            }}
-          />
-        </div>
-        <div className="w-36">
-          <Select
-            size="sm"
-            aria-label="Action"
-            data-testid="mongo-validation-action"
-            options={actions}
-            value={action}
-            disabled={level === 'off'}
-            onChange={({ target }) => {
-              const chosen = VALIDATION_ACTIONS.find(known => known === target.value);
-              if (chosen) onChange({ action: chosen });
-            }}
-          />
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+    <ScreenBar>
+      {partSwitch}
+      <div className="w-28">
+        <Select
+          size="sm"
+          aria-label="Level"
+          data-testid="mongo-validation-level"
+          options={LEVELS}
+          value={level}
+          onChange={({ target }) => {
+            const chosen = VALIDATION_LEVELS.find(known => known === target.value);
+            if (chosen) onChange({ level: chosen });
+          }}
+        />
+      </div>
+      <div className="w-36">
+        <Select
+          size="sm"
+          aria-label="Action"
+          data-testid="mongo-validation-action"
+          options={actions}
+          value={action}
+          disabled={level === 'off'}
+          onChange={({ target }) => {
+            const chosen = VALIDATION_ACTIONS.find(known => known === target.value);
+            if (chosen) onChange({ action: chosen });
+          }}
+        />
+      </div>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="mongo-validation-draft"
+          loading={isLoading}
+          disabled={!hasSchema}
+          title={hasSchema ? undefined : 'No documents were read to start from'}
+          onClick={onStart}
+        >
+          <Sparkles size={13} aria-hidden="true" />
+          Start from the Schema…
+        </Button>
+        {check.isRunning ? (
           <Button
             variant="secondary"
             size="sm"
-            data-testid="mongo-validation-draft"
-            loading={isLoading}
-            disabled={!hasSchema}
-            title={hasSchema ? undefined : 'No documents were read to start from'}
-            onClick={() => onOpen('draft')}
+            data-testid="mongo-validation-check-stop"
+            onClick={check.stop}
           >
-            <Sparkles size={13} aria-hidden="true" />
-            Start from the schema
+            <Square size={13} aria-hidden="true" />
+            Stop
           </Button>
-          {check.isRunning ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="mongo-validation-check-stop"
-              onClick={check.stop}
-            >
-              <Square size={13} aria-hidden="true" />
-              Stop
-            </Button>
-          ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="mongo-validation-check"
-              disabled={!isConnected || validatorEjson === undefined}
-              onClick={() => {
-                if (validatorEjson !== undefined) check.start(validatorEjson);
-              }}
-            >
-              <ListChecks size={13} aria-hidden="true" />
-              Check documents
-            </Button>
-          )}
-          {isChanged ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="mongo-validation-discard"
-              onClick={onDiscard}
-            >
-              <Undo2 size={13} aria-hidden="true" />
-              Discard
-            </Button>
-          ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="mongo-validation-reload"
-              disabled={!isConnected}
-              onClick={onReload}
-            >
-              <RefreshCw size={13} aria-hidden="true" />
-              Reload
-            </Button>
-          )}
+        ) : (
           <Button
-            variant="primary"
+            variant="secondary"
             size="sm"
-            data-testid="mongo-validation-save"
-            disabled={!isConnected || !isChanged || !reading.ok || saveRefusal !== undefined}
-            title={saveRefusal}
-            onClick={() => onOpen('save')}
+            data-testid="mongo-validation-check"
+            disabled={!isConnected || validatorEjson === undefined}
+            onClick={() => {
+              if (validatorEjson !== undefined) check.start(validatorEjson);
+            }}
           >
-            <Save size={13} aria-hidden="true" />
-            Save…
+            <ListChecks size={13} aria-hidden="true" />
+            Check Documents
           </Button>
-        </div>
+        )}
       </div>
-      <p data-testid="mongo-validation-settings" className="text-text-secondary m-0 text-xs">
-        {settingsText(level, action)}
-      </p>
-    </div>
+    </ScreenBar>
   );
 }
 
 function CheckPanel({
   check: { isRunning, outcome, checkedEjson },
-  reading
+  reading,
+  onOpen,
+  onSelect
 }: {
   readonly check: RulesCheck;
   readonly reading: DraftReading;
+  readonly onOpen: (document: MongoFailingDocument) => void;
+  readonly onSelect: (document: MongoFailingDocument) => void;
 }) {
   if (!isRunning && !outcome) return null;
   // Without rules there is nothing that documents could meet or break.
@@ -393,7 +416,7 @@ function CheckPanel({
     <section
       aria-label="Result of the check"
       data-testid="mongo-validation-result"
-      className="border-border-subtle flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto border-t px-3 py-2"
+      className="border-border-subtle flex max-h-[55%] shrink-0 flex-col gap-2 overflow-y-auto border-t px-3 py-2"
     >
       {isRunning && (
         <p role="status" className="text-text-secondary m-0 flex items-center gap-2 text-xs">
@@ -407,7 +430,9 @@ function CheckPanel({
           The rules were edited since this check.
         </p>
       )}
-      {outcome?.kind === 'done' && <FailingDocuments test={outcome.test} />}
+      {outcome?.kind === 'done' && (
+        <FailingDocuments test={outcome.test} onOpen={onOpen} onSelect={onSelect} />
+      )}
     </section>
   );
 }

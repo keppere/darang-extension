@@ -12,6 +12,7 @@ import { errorMessage } from '@shared/utils/errors';
 import { callMongo } from '../mongo.api';
 import type { MongoDocumentsTabPayload } from './mongoDocumentsTabKind';
 import { rememberSettings, rememberedSettings } from './documentsMemory';
+import { forgetAskedFilter, useAskedFilter } from './askedFilters.store';
 import {
   createDocumentsState,
   documentsReducer,
@@ -78,6 +79,14 @@ export function useMongoDocuments(
       format
     });
   }, [tabId, draft, query, localSort, expanded, frozenColumn, showsOptions, view, format]);
+
+  const askedFilter = useAskedFilter(tabId);
+  useEffect(() => {
+    if (askedFilter === undefined) return;
+    dispatch({ type: 'edit', field: 'filter', text: askedFilter });
+    dispatch({ type: 'run' });
+    forgetAskedFilter(tabId);
+  }, [tabId, askedFilter]);
 
   const target = { database, collection };
   /** A request made while disconnected waits for the connection. */

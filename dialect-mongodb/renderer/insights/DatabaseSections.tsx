@@ -8,17 +8,15 @@ import {
   type MongoDatabaseInsights
 } from '@ext/dialect-mongodb/shared/insightsOps';
 import type { CutList, TopologyPart } from '@ext/dialect-mongodb/shared/topologyOps';
+import { MongoTable } from '../table/MongoTable';
+import { countText, Section } from '../topology/topologyParts';
 import {
-  CELL_CLASS,
-  countText,
-  DataTable,
-  LongName,
-  ROW_CLASS,
-  Section,
-  StateLabel,
-  timeText,
-  UNKNOWN
-} from '../topology/topologyParts';
+  COLLECTION_COLUMNS,
+  databaseRowId,
+  databaseRows,
+  INDEX_COLUMNS,
+  type DatabaseRow
+} from './databaseRows';
 import { Figure, Figures } from './insightsParts';
 import type { PolledRead } from './usePolledRead';
 
@@ -27,10 +25,16 @@ const problemOf = (part: TopologyPart<unknown>) =>
 
 export function DatabaseSections({
   database,
-  reading: { value, readAtMs, error, isLoading }
+  reading: { value, readAtMs, error, isLoading },
+  filter,
+  onOpen,
+  onSelect
 }: {
   readonly database: string;
   readonly reading: PolledRead<MongoDatabaseInsights>;
+  readonly filter: string;
+  readonly onOpen: (row: DatabaseRow) => void;
+  readonly onSelect: (row: DatabaseRow) => void;
 }) {
   if (!value) {
     return (
@@ -49,6 +53,7 @@ export function DatabaseSections({
     );
   }
   const { totals, collections, indexes, kind } = value;
+  const rows = databaseRows(value);
   const readAt = readAtMs === undefined ? '' : `Read at ${new Date(readAtMs).toLocaleTimeString()}`;
   return (
     <>
@@ -71,7 +76,20 @@ export function DatabaseSections({
         note={collections.kind === 'read' && collectionsNote(collections.value)}
         problem={problemOf(collections)}
       >
-        {collections.kind === 'read' && <Collections sizes={collections.value.items} />}
+        {collections.kind === 'read' && (
+          <MongoTable
+            tableKey="mongo-insights-collections"
+            testId="mongo-insights-collection-list"
+            rows={rows.collections}
+            rowId={databaseRowId}
+            columns={COLLECTION_COLUMNS}
+            filter={filter}
+            isEmbedded
+            onOpen={onOpen}
+            onSelect={onSelect}
+            emptyText="This database has no collections."
+          />
+        )}
       </Section>
       <Section
         testId="mongo-insights-indexes"
@@ -80,11 +98,24 @@ export function DatabaseSections({
         problem={problemOf(indexes)}
       >
         {indexes.kind === 'read' && (
-          <Indexes
-            uses={indexes.value}
-            sizes={collections.kind === 'read' ? collections.value.items : []}
-            kind={kind}
-          />
+          <>
+            <p data-testid="mongo-insights-counted-by" className="text-text-secondary m-0 text-xs">
+              {COUNTED_BY[kind]} A unique index still refuses duplicates and a TTL index still
+              removes documents when no query uses them.
+            </p>
+            <MongoTable
+              tableKey="mongo-insights-indexes"
+              testId="mongo-insights-index-list"
+              rows={rows.indexes}
+              rowId={databaseRowId}
+              columns={INDEX_COLUMNS}
+              filter={filter}
+              isEmbedded
+              onOpen={onOpen}
+              onSelect={onSelect}
+              emptyText="There are no indexes."
+            />
+          </>
         )}
       </Section>
     </>
@@ -131,34 +162,6 @@ const collectionsNote = ({ items, total }: CutList<CollectionSize>) =>
     ? `The first ${countText(items.length)} of ${countText(total)} by name, the largest first`
     : 'The largest first';
 
-const NUMBER_CELL = `${CELL_CLASS} whitespace-nowrap tabular-nums`;
-
-function Collections({ sizes }: { readonly sizes: readonly CollectionSize[] }) {
-  if (sizes.length === 0) {
-    return <p className="text-text-secondary m-0 text-xs">This database has no collections.</p>;
-  }
-  const largestFirst = [...sizes].sort(
-    (a, b) => b.storageBytes + b.indexBytes - a.storageBytes - a.indexBytes
-  );
-  return (
-    <DataTable headings={['Collection', 'Documents', 'Data', 'On disk', 'Indexes on disk']}>
-      {largestFirst.map(({ collection, documents, dataBytes, storageBytes, indexBytes }) => (
-        <tr key={collection} className={ROW_CLASS} data-testid="mongo-insights-collection">
-          <td className={CELL_CLASS}>
-            <LongName>{collection}</LongName>
-          </td>
-          <td className={NUMBER_CELL}>
-            {documents === undefined ? UNKNOWN : countText(documents)}
-          </td>
-          <td className={NUMBER_CELL}>{formatBytesKB(dataBytes)}</td>
-          <td className={NUMBER_CELL}>{formatBytesKB(storageBytes)}</td>
-          <td className={NUMBER_CELL}>{formatBytesKB(indexBytes)}</td>
-        </tr>
-      ))}
-    </DataTable>
-  );
-}
-
 function indexesNote(uses: readonly IndexUse[]): string {
   const unused = uses.filter(isUnusedIndex).length;
   if (unused === 0) return 'Every index was used, besides those on _id';
@@ -174,84 +177,3 @@ const COUNTED_BY = {
     'One member of each shard answered, and each counts from its own start. An index without use here can be busy on ' +
     'the other members: look there before you drop it.'
 } as const;
-
-function Indexes({
-  uses,
-  sizes,
-  kind
-}: {
-  readonly uses: readonly IndexUse[];
-  readonly sizes: readonly CollectionSize[];
-  readonly kind: MongoDatabaseInsights['kind'];
-}) {
-  if (uses.length === 0) {
-    return <p className="text-text-secondary m-0 text-xs">There are no indexes.</p>;
-  }
-  const bytesOf = new Map(sizes.map(({ collection, indexSizes }) => [collection, indexSizes]));
-  const leastUsedFirst = [...uses].sort(
-    (a, b) =>
-      Number(isUnusedIndex(b)) - Number(isUnusedIndex(a)) ||
-      a.operations - b.operations ||
-      a.collection.localeCompare(b.collection)
-  );
-  return (
-    <>
-      <p data-testid="mongo-insights-counted-by" className="text-text-secondary m-0 text-xs">
-        {COUNTED_BY[kind]} A unique index still refuses duplicates and a TTL index still removes
-        documents when no query uses them.
-      </p>
-      <DataTable
-        headings={['Index', 'Collection', 'Used', 'Counted since', 'On disk', 'Counted by']}
-      >
-        {leastUsedFirst.map(use => (
-          <IndexRow
-            key={`${use.collection}\n${use.name}`}
-            use={use}
-            bytes={bytesOf.get(use.collection)?.[use.name]}
-          />
-        ))}
-      </DataTable>
-    </>
-  );
-}
-
-function IndexRow({ use, bytes }: { readonly use: IndexUse; readonly bytes: number | undefined }) {
-  const { collection, name, key, operations, sinceMs, hosts, isUnique, isTtl, isBuilding } = use;
-  const traits = [isUnique && 'unique', isTtl && 'TTL'].filter(Boolean).join(', ');
-  return (
-    <tr className={ROW_CLASS} data-testid="mongo-insights-index">
-      <td className={`${CELL_CLASS} min-w-48`}>
-        <div className="flex flex-col gap-0.5">
-          <LongName>{name}</LongName>
-          <span className="text-text-secondary font-mono">{key}</span>
-          {traits && <span className="text-text-secondary">{traits}</span>}
-        </div>
-      </td>
-      <td className={CELL_CLASS}>
-        <LongName>{collection}</LongName>
-      </td>
-      <td className={NUMBER_CELL}>
-        {isBuilding ? (
-          <StateLabel tone="unknown">Being built</StateLabel>
-        ) : isUnusedIndex(use) ? (
-          <StateLabel tone="attention">Never</StateLabel>
-        ) : (
-          `${countText(operations)} times`
-        )}
-      </td>
-      <td className={NUMBER_CELL}>{sinceMs === undefined ? UNKNOWN : timeText(sinceMs)}</td>
-      <td className={NUMBER_CELL}>{bytes === undefined ? UNKNOWN : formatBytesKB(bytes)}</td>
-      <td className={CELL_CLASS}>
-        {hosts.length === 0 ? (
-          UNKNOWN
-        ) : (
-          <ul className="m-0 flex list-none flex-col p-0 font-mono">
-            {hosts.map(host => (
-              <li key={host}>{host}</li>
-            ))}
-          </ul>
-        )}
-      </td>
-    </tr>
-  );
-}

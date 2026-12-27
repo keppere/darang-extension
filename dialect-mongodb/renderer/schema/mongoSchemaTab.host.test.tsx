@@ -1,12 +1,35 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react';
+
+vi.hoisted(() => {
+  // The grid's stores read the bridge when they load; nothing here calls it.
+  const handler: ProxyHandler<() => void> = {
+    get: (_target, name) => (name === 'then' ? undefined : new Proxy(() => undefined, handler)),
+    apply: () => Promise.resolve(null)
+  };
+  Object.assign(window, { electron: new Proxy(() => undefined, handler) });
+});
 
 const connection = vi.hoisted(() => ({ status: 'connected' }));
 vi.mock('@host/renderer/query', () => ({
   useHostConnectionStatuses: () => ({ c1: connection.status }),
   connectHostConnection: vi.fn(() => Promise.resolve({ status: 'connected' }))
+}));
+vi.mock('@host/renderer/tabs', () => ({
+  focusTab: vi.fn(),
+  listTabs: vi.fn(() => []),
+  openTab: vi.fn((kind: string) => `new ${kind}`)
 }));
 vi.mock('../mongo.api', () => ({ callMongo: vi.fn() }));
 
@@ -14,6 +37,8 @@ import { readObjectText } from '@ext/dialect-mongodb/shared/mongoFilterText';
 import { createSchemaAnalyser } from '@ext/dialect-mongodb/shared/schemaAnalyser';
 import type { MongoSchemaAnalysis } from '@ext/dialect-mongodb/shared/schemaOps';
 import { callMongo } from '../mongo.api';
+import { useAskedFilter } from '../documents/askedFilters.store';
+import { indexChanges } from '../indexes/indexChanges.store';
 import { ForgetSchemasOnRefresh } from './ForgetSchemasOnRefresh';
 import { MongoSchemaTab } from './MongoSchemaTab';
 import { cachedSchema, forgetSchemas, rememberSchema } from './schemaCache';
@@ -42,7 +67,8 @@ function analysisOf(
 const ORDERS = analysisOf(['{ _id: 1, status: "open", address: { city: "Oslo" } }', '{ _id: 2 }']);
 
 const signals = () => vi.mocked(callMongo).mock.calls.map(([, , , options]) => options?.signal);
-const fieldNames = () => screen.getAllByTestId('mongo-schema-field').map(row => row.dataset.path);
+const table = () => within(screen.getByTestId('mongo-schema-fields'));
+const hasField = (name: string) => table().queryByText(name) !== null;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -68,14 +94,16 @@ const tab = () => (
 
 async function openTab() {
   render(tab());
-  await screen.findByTestId('mongo-schema-tree');
+  await screen.findByTestId('mongo-schema-fields');
 }
 
 describe('the Schema tab', () => {
   it('shows the fields with what they were read from, and aborts the first of two mounts', async () => {
     await openTab();
-    expect(fieldNames()).toEqual(['_id', 'status', 'address', 'address.city']);
-    expect(screen.getByTestId('mongo-schema-source').textContent).toBe('From all 2 documents');
+    for (const name of ['_id', 'status', 'address', 'city']) expect(hasField(name)).toBe(true);
+    expect(screen.getByTestId('mongo-schema-source').textContent).toBe(
+      '4 fields · From all 2 documents'
+    );
     expect(screen.getByText('"open"')).toBeTruthy();
     expect(screen.getAllByText('50%')).toHaveLength(2);
     expect(signals()).toHaveLength(2);
@@ -87,13 +115,40 @@ describe('the Schema tab', () => {
     ]);
   });
 
-  it('closes and opens a field with the mouse and the keys', async () => {
+  it('closes and opens a field', async () => {
     await openTab();
-    fireEvent.click(screen.getAllByTestId('mongo-schema-toggle')[2]);
-    expect(fieldNames()).not.toContain('address.city');
-    fireEvent.click(screen.getByText('address'));
-    fireEvent.keyDown(screen.getByRole('tree'), { key: 'ArrowRight' });
-    expect(fieldNames()).toContain('address.city');
+    fireEvent.click(screen.getByRole('button', { name: 'Close address' }));
+    expect(hasField('city')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Open address' }));
+    expect(hasField('city')).toBe(true);
+  });
+
+  it('finds a field by its whole path, also in a closed one', async () => {
+    await openTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Close address' }));
+    fireEvent.change(screen.getByTestId('mongo-schema-filter'), { target: { value: 'city' } });
+    expect(hasField('address.city')).toBe(true);
+    expect(hasField('status')).toBe(false);
+  });
+
+  it('shows the details of a field, and opens the documents and a new index from there', async () => {
+    vi.mocked(callMongo).mockImplementation((async (_id: string, op: string) =>
+      op === 'mongo.listIndexes'
+        ? { indexes: [{ name: 'by_city', keys: [{ field: 'address.city', direction: '1' }] }] }
+        : ORDERS) as never);
+    await openTab();
+    fireEvent.doubleClick(table().getByText('city'));
+    const details = within(screen.getByTestId('mongo-schema-details'));
+    expect(details.getByText('100%. In 1 of 1.')).toBeTruthy();
+    expect(await details.findByText('by_city: { "address.city": 1 }')).toBeTruthy();
+
+    fireEvent.click(details.getByTestId('mongo-schema-filter-by'));
+    const { result } = renderHook(() => useAskedFilter('new mongo-documents'));
+    expect(result.current).toBe('{ "address.city": { $exists: true } }');
+    fireEvent.click(details.getByTestId('mongo-schema-index-on'));
+    expect(indexChanges('new mongo-indexes').list).toMatchObject([
+      { kind: 'create', form: { keys: [{ field: 'address.city', kind: 'asc' }] } }
+    ]);
   });
 
   it('uses the cached schema, but not one of the small budget', async () => {
@@ -110,7 +165,8 @@ describe('the Schema tab', () => {
     await openTab();
     vi.mocked(callMongo).mockResolvedValue(analysisOf(['{ total: 5 }']));
     fireEvent.click(screen.getByTestId('mongo-schema-refresh'));
-    await waitFor(() => expect(fieldNames()).toEqual(['total']));
+    await waitFor(() => expect(hasField('total')).toBe(true));
+    expect(hasField('status')).toBe(false);
 
     vi.mocked(callMongo).mockResolvedValue(ORDERS);
     const refresh = (database: string) =>
@@ -119,9 +175,9 @@ describe('the Schema tab', () => {
         window.dispatchEvent(new CustomEvent('schema-changed', { detail }));
       });
     await refresh('archive');
-    expect(fieldNames()).toEqual(['total']);
+    expect(hasField('total')).toBe(true);
     await refresh('shop');
-    await waitFor(() => expect(fieldNames()).toContain('status'));
+    await waitFor(() => expect(hasField('status')).toBe(true));
   });
 
   it('stops, and runs again', async () => {
@@ -132,7 +188,7 @@ describe('the Schema tab', () => {
     expect(signals().every(signal => signal?.aborted)).toBe(true);
     vi.mocked(callMongo).mockResolvedValue(ORDERS);
     fireEvent.click(screen.getByTestId('mongo-schema-retry'));
-    await screen.findByTestId('mongo-schema-tree');
+    await screen.findByTestId('mongo-schema-fields');
   });
 
   it('shows why it failed', async () => {
@@ -169,11 +225,11 @@ describe('the Schema tab', () => {
     expect(callMongo).not.toHaveBeenCalled();
     connection.status = 'connected';
     view.rerender(tab());
-    await screen.findByTestId('mongo-schema-tree');
+    await screen.findByTestId('mongo-schema-fields');
     connection.status = 'disconnected';
     view.rerender(tab());
     expect(screen.getByTestId('mongo-schema-disconnected')).toBeTruthy();
-    expect(fieldNames()).toContain('status');
+    expect(hasField('status')).toBe(true);
   });
 });
 

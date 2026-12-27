@@ -3,20 +3,35 @@
 // rules of the collection.
 // ──────────────────────────────────────────────
 
-import { useMemo, useState } from 'react';
-import { ListTree, RefreshCw, Square } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Square } from 'lucide-react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { Button, LogoLoader, SegmentedControl } from '@host/renderer/ui';
-import { cutText, sourceText } from '@ext/dialect-mongodb/shared/schemaRows';
+import {
+  cutText,
+  schemaRows,
+  sourceText,
+  type SchemaRow
+} from '@ext/dialect-mongodb/shared/schemaRows';
 import type { MongoSchemaAnalysis } from '@ext/dialect-mongodb/shared/schemaOps';
+import { countText } from '@ext/dialect-mongodb/shared/stagedEdits';
 import { CentredMessage, ConnectButton, Notice } from '../documents/DocumentsNotices';
+import { useOpenNodes } from '../documents/openNodes';
+import { FilterBox, ScreenBar } from '../table/ScreenBar';
+import { ScreenFooter } from '../table/ScreenFooter';
+import { useOpenRow } from '../table/useOpenRow';
+import { WithDrawer } from '../table/WithDrawer';
 import { useValidationDraft } from '../validation/validationDrafts.store';
 import { ValidationPart } from '../validation/ValidationPart';
 import { isDraftChanged } from '../validation/validationState';
-import { SchemaTree } from './SchemaTree';
+import { SchemaFieldDetails } from './SchemaFieldDetails';
+import { SchemaTable } from './SchemaTable';
 import { useCollectionSchema, type CollectionSchema } from './useCollectionSchema';
 
 type SchemaTabPart = 'fields' | 'validation';
+
+const NO_ROWS: readonly SchemaRow[] = [];
+const rowId = ({ id }: SchemaRow) => id;
 
 export function MongoSchemaTab({ tabId, isActive, payload }: TabViewProps<'mongo-schema'>) {
   const schema = useCollectionSchema(payload, 'full');
@@ -24,75 +39,116 @@ export function MongoSchemaTab({ tabId, isActive, payload }: TabViewProps<'mongo
   const hasUnsaved = useMemo(() => draft !== undefined && isDraftChanged(draft), [draft]);
   // The app takes down tabs that were not used for a while; one with unsaved rules comes back to them.
   const [part, setPart] = useState<SchemaTabPart>(hasUnsaved ? 'validation' : 'fields');
-  const { analysis, isLoading, isConnected, stop, refresh } = schema;
-  const { connectionId, database, collection } = payload;
+  const partSwitch = (
+    <SegmentedControl
+      size="sm"
+      className="shrink-0"
+      ariaLabel="Part of the schema"
+      value={part}
+      options={[
+        { value: 'fields', label: 'Fields' },
+        { value: 'validation', label: hasUnsaved ? 'Validation (unsaved)' : 'Validation' }
+      ]}
+      onChange={setPart}
+    />
+  );
   return (
     <div data-testid="mongo-schema-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
-      <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-1.5">
-        <ListTree size={14} className="text-accent shrink-0" aria-hidden="true" />
-        <h2 className="text-text-primary m-0 min-w-0 truncate font-mono text-sm font-semibold">
-          {database}.{collection}
-        </h2>
-        <SegmentedControl
-          size="sm"
-          className="shrink-0"
-          ariaLabel="Part of the schema"
-          value={part}
-          options={[
-            { value: 'fields', label: 'Fields' },
-            { value: 'validation', label: hasUnsaved ? 'Validation (unsaved)' : 'Validation' }
-          ]}
-          onChange={setPart}
-        />
-        {analysis && part === 'fields' && (
-          <span
-            data-testid="mongo-schema-source"
-            className="text-text-secondary min-w-0 truncate text-xs"
-          >
-            {sourceText(analysis)}
-          </span>
-        )}
-        <div
-          className={`ml-auto shrink-0 items-center gap-2 ${part === 'fields' ? 'flex' : 'hidden'}`}
-        >
-          {isLoading ? (
-            <Button variant="secondary" size="sm" data-testid="mongo-schema-stop" onClick={stop}>
-              <Square size={13} aria-hidden="true" />
-              Stop
-            </Button>
-          ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="mongo-schema-refresh"
-              disabled={!isConnected}
-              onClick={refresh}
-            >
-              <RefreshCw size={13} aria-hidden="true" />
-              Refresh
-            </Button>
-          )}
-        </div>
-      </div>
       {part === 'validation' ? (
-        <div className="min-h-0 flex-1">
-          <ValidationPart tabId={tabId} target={payload} schema={schema} />
-        </div>
+        <ValidationPart
+          tabId={tabId}
+          isActive={isActive}
+          target={payload}
+          schema={schema}
+          partSwitch={partSwitch}
+        />
       ) : (
-        <>
-          {analysis && <AnalysisNotices analysis={analysis} />}
-          {analysis && !isConnected && (
-            <Notice testId="mongo-schema-disconnected" tone="warning">
-              Disconnected. This schema was read before.
-              <ConnectButton connectionId={connectionId} />
-            </Notice>
-          )}
-          <div className="min-h-0 flex-1" aria-busy={isLoading}>
-            <SchemaBody schema={schema} connectionId={connectionId} isVisible={isActive} />
-          </div>
-        </>
+        <FieldsPart target={payload} schema={schema} partSwitch={partSwitch} />
       )}
     </div>
+  );
+}
+
+function FieldsPart({
+  target,
+  schema,
+  partSwitch
+}: {
+  readonly target: TabViewProps<'mongo-schema'>['payload'];
+  readonly schema: CollectionSchema;
+  readonly partSwitch: ReactNode;
+}) {
+  const { analysis, isLoading, isConnected, stop, refresh } = schema;
+  const [filter, setFilter] = useState('');
+  const { isOpenTo, toggle } = useOpenNodes();
+  const all = useMemo(
+    () => (analysis ? schemaRows(analysis.schema, analysis.examples, () => true) : NO_ROWS),
+    [analysis]
+  );
+  const unfolded = useMemo(
+    () => (analysis ? schemaRows(analysis.schema, analysis.examples, isOpenTo(0)) : NO_ROWS),
+    [analysis, isOpenTo]
+  );
+  const { row, open, select, close } = useOpenRow(all, rowId);
+  const fieldCount = all.filter(({ kind }) => kind === 'field').length;
+  return (
+    <>
+      <ScreenBar>
+        {partSwitch}
+        <FilterBox
+          label="Filter fields"
+          value={filter}
+          testId="mongo-schema-filter"
+          onChange={setFilter}
+        />
+      </ScreenBar>
+      {analysis && <AnalysisNotices analysis={analysis} />}
+      {analysis && !isConnected && (
+        <Notice testId="mongo-schema-disconnected" tone="warning">
+          Disconnected. This schema was read before.
+          <ConnectButton connectionId={target.connectionId} />
+        </Notice>
+      )}
+      <WithDrawer
+        drawer={row && { title: row.id, body: <SchemaFieldDetails target={target} row={row} /> }}
+        onClose={close}
+      >
+        <div className="flex min-h-0 flex-1 flex-col" aria-busy={isLoading}>
+          {all.length > 0 ? (
+            <SchemaTable
+              target={target}
+              rows={filter.trim() === '' ? unfolded : all}
+              filter={filter}
+              onToggle={toggle}
+              onOpen={open}
+              onSelect={select}
+            />
+          ) : (
+            <NoFields schema={schema} connectionId={target.connectionId} />
+          )}
+        </div>
+        <ScreenFooter
+          text={
+            analysis && (
+              <span data-testid="mongo-schema-source">
+                {countText(fieldCount, 'field')} · {sourceText(analysis)}
+              </span>
+            )
+          }
+          isRunning={isLoading}
+          refreshTestId="mongo-schema-refresh"
+          canRefresh={isConnected}
+          onRefresh={refresh}
+        >
+          {isLoading && (
+            <Button variant="ghost" size="sm" data-testid="mongo-schema-stop" onClick={stop}>
+              <Square size={12} aria-hidden="true" />
+              Stop
+            </Button>
+          )}
+        </ScreenFooter>
+      </WithDrawer>
+    </>
   );
 }
 
@@ -119,18 +175,13 @@ function AnalysisNotices({ analysis }: { readonly analysis: MongoSchemaAnalysis 
   );
 }
 
-function SchemaBody({
+function NoFields({
   schema: { analysis, isConnected, ending, refresh },
-  connectionId,
-  isVisible
+  connectionId
 }: {
   readonly schema: CollectionSchema;
   readonly connectionId: string;
-  readonly isVisible: boolean;
 }) {
-  if (analysis && analysis.schema.fields.length > 0) {
-    return <SchemaTree analysis={analysis} isVisible={isVisible} />;
-  }
   if (analysis) {
     return (
       <CentredMessage

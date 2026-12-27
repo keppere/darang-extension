@@ -3,6 +3,15 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+vi.hoisted(() => {
+  // The grid's stores read the bridge when they load; nothing here calls it.
+  const handler: ProxyHandler<() => void> = {
+    get: (_target, name) => (name === 'then' ? undefined : new Proxy(() => undefined, handler)),
+    apply: () => Promise.resolve(null)
+  };
+  Object.assign(window, { electron: new Proxy(() => undefined, handler) });
+});
+
 const connection = vi.hoisted(() => ({ status: 'connected' }));
 vi.mock('@host/renderer/query', () => ({
   useHostConnectionStatuses: () => ({ c1: connection.status }),
@@ -173,6 +182,14 @@ const logs = (view: LogsView, { isActive = true }: { isActive?: boolean } = {}) 
     <MongoLogsTab tabId="t" isActive={isActive} payload={{ ...target, view }} />
   </StrictMode>
 );
+const openDetails = async (cell: string | RegExp) =>
+  fireEvent.doubleClick(await screen.findByText(cell));
+const openMenuOf = async (cell: string) => fireEvent.contextMenu(await screen.findByText(cell));
+const openProfiler = async () => fireEvent.click(await screen.findByTestId('mongo-profiler-open'));
+async function choose(testId: string, item: string) {
+  fireEvent.click(await screen.findByTestId(testId));
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
 const textOf = async (testId: string) => (await screen.findByTestId(testId)).textContent;
 
 describe('Insights', () => {
@@ -206,17 +223,31 @@ describe('Insights', () => {
 
   it('puts unused indexes first, and says who counted and since when', async () => {
     render(insights());
-    const rows = await screen.findAllByTestId('mongo-insights-index');
-    expect(rows.map(row => row.textContent?.match(/^\w+_(?=\{)/)?.[0] ?? row.textContent)).toEqual([
-      expect.stringContaining('unused_1'),
-      expect.stringContaining('_id_'),
-      expect.stringContaining('used_1')
-    ]);
-    expect(within(rows[0]).getByText('Never')).toBeTruthy();
-    expect(rows[0].textContent).toContain(new Date(0).toLocaleString());
-    expect(rows[0].textContent).toContain('a:1');
+    const list = await screen.findByTestId('mongo-insights-index-list');
+    expect(list.textContent).toMatch(/unused_1.*Never.*_id_.*0 times.*used_1.*7 times/);
     expect(await textOf('mongo-insights-counted-by')).toMatch(/Each member.*unique.*TTL/);
     expect(await textOf('mongo-insights-indexes')).toContain('1 of 3 never used');
+    await openDetails('unused_1');
+    const details = await textOf('mongo-insights-details');
+    expect(details).toContain(new Date(0).toLocaleString());
+    expect(details).toMatch(/Counted bya:1.*128 B/);
+  });
+
+  it('shows the size of each index in the details of a collection', async () => {
+    answers['mongo.databaseInsights'] = () => ({ ...DATABASE, indexes: refused('No.') });
+    render(insights());
+    await openDetails('orders');
+    expect(await textOf('mongo-insights-details')).toMatch(/Documents1,234.*used_1256 B/);
+  });
+
+  it('filters both lists', async () => {
+    render(insights());
+    await screen.findByTestId('mongo-insights-index-list');
+    fireEvent.change(screen.getByTestId('mongo-insights-filter'), { target: { value: 'unused' } });
+    expect(screen.getByTestId('mongo-insights-collection-list-empty')).toBeTruthy();
+    const list = within(screen.getByTestId('mongo-insights-index-list'));
+    expect(list.getByText('unused_1')).toBeTruthy();
+    expect(list.queryByText('_id_')).toBeNull();
   });
 
   it('says what a router cannot tell', async () => {
@@ -241,14 +272,20 @@ describe('Insights', () => {
     expect(await textOf('mongo-insights-documents')).toContain('1,234');
   });
 
+  it('is read as often as the footer says', async () => {
+    render(insights());
+    await choose('mongo-insights-interval', 'Every 30 Seconds');
+    const [, , update] = vi.mocked(updateTabPayload).mock.calls[0];
+    expect((update as (previous: object) => object)(target)).toEqual({
+      ...target,
+      refreshSecs: 30
+    });
+  });
+
   it('leads to the Topology tab', async () => {
     render(insights());
     fireEvent.click(screen.getByTestId('mongo-insights-topology'));
-    expect(openTab).toHaveBeenCalledWith(
-      'mongo-topology',
-      { connectionId: 'c1' },
-      expect.anything()
-    );
+    expect(openTab).toHaveBeenCalledWith('mongo-topology', target, expect.anything());
     await screen.findByTestId('mongo-insights-connections');
   });
 });
@@ -346,7 +383,7 @@ describe('polling', () => {
 
   it('reads only the view that is open', async () => {
     render(logs('running'));
-    await screen.findByTestId('mongo-running-operation');
+    await screen.findByText('find on shop.orders');
     expect(callsOf('mongo.slowOperations')).toHaveLength(0);
     expect(callsOf('mongo.serverLog')).toHaveLength(0);
   });
@@ -357,8 +394,12 @@ describe('Running now', () => {
     answers['mongo.currentOp'] = () =>
       running([operation({ isWaitingForLock: true, planSummary: 'IXSCAN { a: 1 }' })]);
     render(logs('running'));
-    expect(await textOf('mongo-running-operation')).toMatch(
-      /find on shop\.orders.*4711.*Lovelace.*13 s.*Waiting for a lock.*IXSCAN.*ada/
+    await openDetails('find on shop.orders');
+    expect(await textOf('mongo-running-operations')).toMatch(
+      /find on shop\.orders.*Lovelace.*13 s.*Waiting for a lock.*IXSCAN/
+    );
+    expect(await textOf('mongo-running-details')).toMatch(
+      /Waiting for a lock.*13 s.*IXSCAN.*ada.*4711.*Lovelace/
     );
   });
 
@@ -369,18 +410,21 @@ describe('Running now', () => {
         operation({ opId: '2', owner: 'server', stopRefusal: 'The server started it.' })
       ]);
     render(logs('running'));
-    expect(await screen.findAllByTestId('mongo-running-operation')).toHaveLength(1);
-    expect(await textOf('mongo-running-summary')).toContain("1 of the server's own are hidden");
+    expect(await screen.findAllByText('find on shop.orders')).toHaveLength(1);
+    expect(await textOf('mongo-screen-footer-text')).toContain("1 of the server's own are hidden");
     fireEvent.click(screen.getByTestId('mongo-running-background'));
-    expect(screen.getAllByTestId('mongo-running-operation')).toHaveLength(2);
+    const cells = screen.getAllByText('find on shop.orders');
+    expect(cells).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /^Stop Operation/ })).toBeNull();
+    fireEvent.doubleClick(cells[1]);
+    expect(await textOf('mongo-running-details')).toContain('The server started it.');
     expect(screen.queryByTestId('mongo-running-stop')).toBeNull();
-    screen.getByText('The server started it.');
   });
 
   it('stops an operation after a question that names it but shows none of its values', async () => {
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     render(logs('running'));
-    fireEvent.click(await screen.findByTestId('mongo-running-stop'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop Operation 4711…' }));
     await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalledTimes(1));
     const { message, isDangerous } = questionAsked();
     expect(message).toMatch(/4711 \(find on shop\.orders, started by ada, running for 13 s\)/);
@@ -389,7 +433,8 @@ describe('Running now', () => {
     expect(callsOf('mongo.killOp')).toHaveLength(0);
 
     const reads = callsOf('mongo.currentOp').length;
-    fireEvent.click(screen.getByTestId('mongo-running-stop'));
+    await openMenuOf('find on shop.orders');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Stop Operation…' }));
     expect(await textOf('mongo-running-outcome')).toContain('told to stop operation 4711');
     expect(callsOf('mongo.killOp')[0][2]).toEqual({ opId: '4711' });
     await waitFor(() => expect(callsOf('mongo.currentOp').length).toBeGreaterThan(reads));
@@ -404,7 +449,8 @@ describe('Running now', () => {
     answers['mongo.currentOp'] = () =>
       running([operation({ opId, isWrite: true, name: 'update' })], { isRouter });
     render(logs('running'));
-    fireEvent.click(await screen.findByTestId('mongo-running-stop'));
+    await openDetails(/ on shop\.orders/);
+    fireEvent.click(screen.getByTestId('mongo-running-stop'));
     await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalled());
     expect(questionAsked().message).toMatch(warning);
   });
@@ -413,7 +459,8 @@ describe('Running now', () => {
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(true);
     answers['mongo.killOp'] = () => Promise.reject(new Error('It needs the privilege "killop".'));
     render(logs('running'));
-    fireEvent.click(await screen.findByTestId('mongo-running-stop'));
+    await openDetails(/ on shop\.orders/);
+    fireEvent.click(screen.getByTestId('mongo-running-stop'));
     expect(await textOf('mongo-running-outcome')).toContain('killop');
   });
 
@@ -421,9 +468,12 @@ describe('Running now', () => {
     answers['mongo.currentOp'] = () =>
       running([operation()], { stopRefusal: 'This connection is read-only.' });
     render(logs('running'));
-    await screen.findByTestId('mongo-running-operation');
-    expect(screen.queryByTestId('mongo-running-stop')).toBeNull();
+    await screen.findByText('find on shop.orders');
+    expect(screen.queryByRole('button', { name: /^Stop Operation/ })).toBeNull();
     screen.getByText(/read-only/);
+    await openMenuOf('find on shop.orders');
+    const item = await screen.findByRole<HTMLButtonElement>('menuitem', { name: /Stop/ });
+    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(true);
   });
 
   it('says when only the own operations are listed, and what the others need', async () => {
@@ -438,6 +488,7 @@ describe('Slow operations', () => {
   it('explains that the profiler is off, and turns it on after saying what it costs', async () => {
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     render(logs('slow'));
+    await openProfiler();
     expect(await textOf('mongo-profiler')).toContain('The profiler is off for this database');
     fireEvent.change(screen.getByTestId('mongo-profiler-threshold'), { target: { value: '20' } });
     fireEvent.click(screen.getByTestId('mongo-profiler-on'));
@@ -453,6 +504,7 @@ describe('Slow operations', () => {
 
   it('asks nothing for a threshold that is none', async () => {
     render(logs('slow'));
+    await openProfiler();
     const input = await screen.findByTestId('mongo-profiler-threshold');
     fireEvent.change(input, { target: { value: '1.5' } });
     fireEvent.click(screen.getByTestId('mongo-profiler-on'));
@@ -479,8 +531,9 @@ describe('Slow operations', () => {
         }
       );
     render(logs('slow'));
-    expect(await textOf('mongo-slow-operation')).toMatch(
-      /find on shop\.orders.*1\.5 s.*Reads the whole collection.*5,000 documents → 3/
+    await openProfiler();
+    expect(await textOf('mongo-slow-operations')).toMatch(
+      /find on shop\.orders.*1\.5 s.*Reads the whole collection.*COLLSCAN.*5,000.*3/
     );
     fireEvent.click(screen.getByTestId('mongo-profiler-off'));
     await waitFor(() => expect(callsOf('mongo.setProfiling')).toHaveLength(1));
@@ -496,6 +549,7 @@ describe('Slow operations', () => {
         return set;
       };
       const { unmount } = render(logs('slow'));
+      await openProfiler();
       fireEvent.click(await screen.findByTestId('mongo-profiler-off'));
       const note = await textOf('mongo-profiler-note');
       unmount();
@@ -509,6 +563,7 @@ describe('Slow operations', () => {
     answers['mongo.slowOperations'] = () =>
       slowResult(OFF, { changeRefusal: 'This connection is read-only.' });
     const { unmount } = render(logs('slow'));
+    await openProfiler();
     expect(await textOf('mongo-profiler')).toContain('read-only');
     expect(screen.queryByTestId('mongo-profiler-on')).toBeNull();
     unmount();
@@ -525,8 +580,8 @@ describe('Slow operations', () => {
       operations: refused(problem)
     });
     render(logs('slow'));
-    await screen.findByTestId('mongo-profiler');
-    expect(screen.getAllByText(problem)).toHaveLength(1);
+    await waitFor(() => expect(screen.getAllByText(problem)).toHaveLength(1));
+    expect(screen.queryByTestId('mongo-profiler-open')).toBeNull();
   });
 });
 
@@ -543,9 +598,12 @@ describe('Server log', () => {
       })
     });
     render(logs('log'));
-    expect(await textOf('mongo-log-line')).toMatch(/Warning.*NETWORK.*Slow.*\{x:1\}/);
+    expect(await textOf('mongo-log-lines')).toMatch(/Warning.*NETWORK.*Slow.*\{x:1\}/);
+    expect(await textOf('mongo-screen-footer-text')).toContain('1 line in the log of a:1');
+    await openDetails('Slow');
+    expect(await textOf('mongo-log-details')).toMatch(/Warning.*NETWORK.*Slow.*\{x:1\}/);
     fireEvent.click(screen.getByTestId('mongo-log-problems'));
-    fireEvent.click(screen.getByRole('radio', { name: 'Startup warnings' }));
+    await choose('mongo-log-name', 'Startup Warnings');
     await waitFor(() =>
       expect(callsOf('mongo.serverLog').at(-1)?.[2]).toEqual({
         log: 'startupWarnings',
@@ -572,8 +630,8 @@ describe('what others may read of the tabs', () => {
       ...target
     });
     render(logs('running'));
-    await screen.findByTestId('mongo-running-operation');
-    fireEvent.click(screen.getByRole('radio', { name: 'Server log' }));
+    await screen.findByText('find on shop.orders');
+    fireEvent.click(screen.getByRole('radio', { name: 'Server Log' }));
     const payloads = vi
       .mocked(updateTabPayload)
       .mock.calls.map(([, , update]) => (update as (previous: object) => object)(target));

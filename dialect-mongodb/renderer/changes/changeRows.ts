@@ -1,6 +1,5 @@
 // ──────────────────────────────────────────────
-// changeRows.ts: the list of changes as rows: one for each change, and under an open one what changed, the document and
-// how it was before.
+// changeRows.ts: what the list says about a change, and its details: what changed, the document and how it was before.
 // ──────────────────────────────────────────────
 
 import type { MongoChange, MongoChangePart } from '@ext/dialect-mongodb/shared/changes';
@@ -14,15 +13,26 @@ import {
   mongoObject,
   objectEntry,
   type MongoEntry,
-  type MongoObject
+  type MongoObject,
+  type MongoValue
 } from '@ext/dialect-mongodb/shared/mongoValue';
+import { sameMongoValue } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { clipText, previewText } from '@ext/dialect-mongodb/shared/valueText';
 import type { ChangeEntry } from './changesState';
 
-export type ChangeRow =
-  | { readonly kind: 'change'; readonly id: string; readonly entry: ChangeEntry; isOpen: boolean }
-  | { readonly kind: 'title'; readonly id: string; readonly text: string }
-  | { readonly kind: 'line'; readonly id: string; readonly line: DocumentLine };
+export type DetailRow = { readonly id: string } & (
+  | { readonly kind: 'title'; readonly text: string }
+  | { readonly kind: 'line'; readonly line: DocumentLine }
+  | ({ readonly kind: 'field' } & ChangedField)
+);
+
+/** A field before a change and after it; absent where the document did not have it. */
+interface ChangedField {
+  readonly name: string;
+  readonly before?: MongoValue;
+  readonly after?: MongoValue;
+  readonly isChanged: boolean;
+}
 
 interface Update {
   readonly set: MongoObject;
@@ -53,26 +63,43 @@ function shortenedArray(item: MongoObject['entries'][number][1]): MongoEntry[] {
   return field?.kind === 'string' && newSize ? [[`${field.value}.length`, newSize]] : [];
 }
 
-const SUMMARY_LENGTH = 200;
+const CELL_LENGTH = 200;
 
-/** What a change did, on one line. */
-export function changeSummary(change: MongoChange): string {
-  const { documentEjson, renamedTo } = change;
-  if (renamedTo !== undefined) return `now named ${renamedTo}`;
-  const update = updateOf(change);
-  if (update) {
-    const names = [
-      ...update.set.entries.map(([name]) => name),
-      ...update.removed.map(name => `${name} removed`)
-    ];
-    return clipText(names.join(', '), SUMMARY_LENGTH);
-  }
-  return documentEjson === undefined
-    ? ''
-    : previewText(readEjsonObject(documentEjson), SUMMARY_LENGTH);
+export interface ChangeCells {
+  readonly key: string;
+  /** What an update set and removed, or the new name. */
+  readonly changed: string;
+  readonly document: string;
 }
 
-export function changeKey({ keyEjson }: MongoChange): string {
+/** Each batch of changes draws all of them again, and their documents do not change. */
+const cellsOf = new WeakMap<MongoChange, ChangeCells>();
+
+export function changeCells(change: MongoChange): ChangeCells {
+  const known = cellsOf.get(change);
+  if (known) return known;
+  const { documentEjson } = change;
+  const cells = {
+    key: changeKey(change),
+    changed: changedText(change),
+    document: documentEjson ? previewText(readEjsonObject(documentEjson), CELL_LENGTH) : ''
+  };
+  cellsOf.set(change, cells);
+  return cells;
+}
+
+function changedText(change: MongoChange): string {
+  if (change.renamedTo !== undefined) return `now named ${change.renamedTo}`;
+  const update = updateOf(change);
+  if (!update) return '';
+  const parts = [
+    ...(update.set.entries.length > 0 ? [previewText(update.set, CELL_LENGTH)] : []),
+    ...update.removed.map(name => `${name} removed`)
+  ];
+  return clipText(parts.join(', '), CELL_LENGTH);
+}
+
+function changeKey({ keyEjson }: MongoChange): string {
   if (keyEjson === undefined) return '';
   const key = readEjsonObject(keyEjson);
   const id = objectEntry(key, '_id');
@@ -85,50 +112,60 @@ const TOO_LARGE: Readonly<Record<MongoChangePart, string>> = {
   before: 'The document before the change is too large to show'
 };
 
-function detailRows({ id, change }: ChangeEntry, isOpen: IsOpen): ChangeRow[] {
+function changedFields(before: MongoObject, after: MongoObject): ChangedField[] {
+  const names = new Set([...after.entries, ...before.entries].map(([name]) => name));
+  return [...names].map(name => {
+    const [was, is] = [objectEntry(before, name), objectEntry(after, name)];
+    return { name, before: was, after: is, isChanged: !sameMongoValue(was, is) };
+  });
+}
+
+/** All that the server sent about a change. */
+export function detailRows({ id, change }: ChangeEntry, isOpen: IsOpen): DetailRow[] {
   const at = `change-${id}`;
   const update = updateOf(change);
-  const sections: [name: string, title: string, object: MongoObject | undefined][] = [
-    ['set', 'Changed fields', update?.set.entries.length ? update.set : undefined],
-    ['before', 'Before', change.beforeEjson ? readEjsonObject(change.beforeEjson) : undefined],
-    [
-      'document',
-      update ? 'Document, as it was read after the change' : 'Document',
-      change.documentEjson ? readEjsonObject(change.documentEjson) : undefined
-    ]
-  ];
-  const title = (name: string, text: string): ChangeRow => ({
+  const before = change.beforeEjson ? readEjsonObject(change.beforeEjson) : undefined;
+  const after = change.documentEjson ? readEjsonObject(change.documentEjson) : undefined;
+  const title = (name: string, text: string): DetailRow => ({
     kind: 'title',
     id: `${at}-${name}`,
     text
   });
-  // Next to the changed fields: under two long documents nobody would find it.
-  const removed = update?.removed.length
-    ? [title('removed', `Removed fields: ${update.removed.join(', ')}`)]
-    : [];
-  const rows = sections.flatMap(([name, text, object]): ChangeRow[] => [
-    ...(object
+  const section = (name: string, text: string, object: MongoObject | undefined): DetailRow[] =>
+    object
       ? [
           title(name, text),
           ...documentLines(object, 'shell', `${at}-${name}-line`, isOpen).map(
-            (line): ChangeRow => ({ kind: 'line', id: line.id, line })
+            (line): DetailRow => ({ kind: 'line', id: line.id, line })
           )
         ]
+      : [];
+  const documents =
+    before && after
+      ? [
+          title('both', 'Before, and after as it was read after the change'),
+          ...changedFields(before, after).map((field): DetailRow => ({
+            kind: 'field',
+            id: `${at}-field-${field.name}`,
+            ...field
+          }))
+        ]
+      : [
+          ...section('before', 'Before', before),
+          ...section(
+            'document',
+            update ? 'Document, as it was read after the change' : 'Document',
+            after
+          )
+        ];
+  const rows = [
+    ...section('set', 'Changed fields', update?.set.entries.length ? update.set : undefined),
+    // Next to the changed fields: under two long documents nobody would find it.
+    ...(update?.removed.length
+      ? [title('removed', `Removed fields: ${update.removed.join(', ')}`)]
       : []),
-    ...(name === 'set' ? removed : [])
-  ]);
-  for (const part of change.tooLarge ?? []) rows.push(title(`large-${part}`, TOO_LARGE[part]));
+    ...documents,
+    ...(change.tooLarge ?? []).map(part => title(`large-${part}`, TOO_LARGE[part]))
+  ];
   return rows.length > 0 ? rows : [title('none', 'The server sent nothing more about it')];
-}
-
-export function changeRows(
-  entries: readonly ChangeEntry[],
-  openEntries: ReadonlySet<number>,
-  isOpen: IsOpen
-): ChangeRow[] {
-  return entries.flatMap(entry => {
-    const isEntryOpen = openEntries.has(entry.id);
-    const row = { kind: 'change', id: `change-${entry.id}`, entry, isOpen: isEntryOpen } as const;
-    return isEntryOpen ? [row, ...detailRows(entry, isOpen)] : [row];
-  });
 }

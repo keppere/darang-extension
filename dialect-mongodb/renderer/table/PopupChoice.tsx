@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Button, ContextMenu, type MenuItem } from '@host/renderer/ui';
 
@@ -49,7 +49,7 @@ interface PopupMenuButtonProps {
   readonly variant?: 'ghost' | 'secondary' | 'icon';
   /** Called when the menu opens. */
   readonly items: () => MenuItem[];
-  readonly children: React.ReactNode;
+  readonly children: ReactNode;
 }
 
 /** A button that opens a menu at its own edge. */

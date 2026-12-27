@@ -1,13 +1,10 @@
 import { Button, Dialog } from '@host/renderer/ui';
-import { prettyShellText } from '@ext/dialect-mongodb/shared/mongoShellText';
-import type { MongoValue } from '@ext/dialect-mongodb/shared/mongoValue';
 import { stagedDocument } from '@ext/dialect-mongodb/shared/stagedEdits';
 import { comparedFields } from '@ext/dialect-mongodb/shared/stagedSave';
-import { clipText } from '@ext/dialect-mongodb/shared/valueText';
 import { stagedName } from './StagedMark';
 import type { DocumentEditing } from './useDocumentEditing';
+import { VersionCell } from './VersionCell';
 
-const MAX_VALUE_TEXT = 2_000;
 const HEAD_CLASS = 'text-text-secondary border-border-subtle border-b px-2 py-1 text-left';
 
 /** A conflict's three versions side by side. It only shows: saving over someone else's change is not offered. */
@@ -82,27 +79,5 @@ export function CompareDialog({
         </Dialog.Footer>
       </div>
     </Dialog>
-  );
-}
-
-function VersionCell({
-  value,
-  isChanged = false
-}: {
-  readonly value?: MongoValue;
-  readonly isChanged?: boolean;
-}) {
-  return (
-    <td
-      className={`border-border-subtle border-b px-2 py-1 align-top ${isChanged ? 'bg-warning-subtle' : ''}`}
-    >
-      {value ? (
-        <pre className="text-text-primary m-0 max-h-60 overflow-auto font-mono break-words whitespace-pre-wrap select-text">
-          {clipText(prettyShellText(value), MAX_VALUE_TEXT)}
-        </pre>
-      ) : (
-        <span className="text-text-muted italic">not there</span>
-      )}
-    </td>
   );
 }

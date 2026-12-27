@@ -30,7 +30,7 @@ interface OperationCommand {
   readonly text: string;
 }
 
-interface OperationSource {
+export interface OperationSource {
   readonly user?: string;
   readonly application?: string;
   readonly client?: string;

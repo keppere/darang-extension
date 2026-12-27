@@ -42,7 +42,11 @@ export function ScreenFooter({
           <RefreshCw size={12} className={isRunning ? 'animate-spin' : ''} aria-hidden="true" />
         </Button>
       )}
-      <span data-testid="mongo-screen-footer-text" className="min-w-0 truncate tabular-nums">
+      <span
+        data-testid="mongo-screen-footer-text"
+        className="min-w-0 truncate tabular-nums"
+        title={typeof text === 'string' ? text : undefined}
+      >
         {text}
       </span>
       {elapsedMs !== undefined && !isRunning && (

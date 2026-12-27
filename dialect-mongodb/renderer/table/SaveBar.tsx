@@ -15,6 +15,8 @@ interface SaveBarProps {
   readonly onDiscard: () => void;
   readonly onSave: () => void;
   readonly onReview?: () => void;
+  /** Where a save can take long enough to be stopped. */
+  readonly onStop?: () => void;
   /** Above the line: what the last save left open. */
   readonly children?: ReactNode;
   /** Before the buttons. */
@@ -32,6 +34,7 @@ export function SaveBar({
   onDiscard,
   onSave,
   onReview,
+  onStop,
   children,
   options
 }: SaveBarProps) {
@@ -60,15 +63,21 @@ export function SaveBar({
           {problem && <span className="text-error"> · {problem}</span>}
         </span>
         {options}
-        <Button
-          variant="secondary"
-          size="sm"
-          data-testid={`${testId}-discard`}
-          disabled={isSaving}
-          onClick={onDiscard}
-        >
-          Discard
-        </Button>
+        {isSaving && onStop ? (
+          <Button variant="secondary" size="sm" data-testid={`${testId}-stop`} onClick={onStop}>
+            Stop
+          </Button>
+        ) : (
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid={`${testId}-discard`}
+            disabled={isSaving}
+            onClick={onDiscard}
+          >
+            Discard
+          </Button>
+        )}
         {onReview && (
           <Button
             variant="secondary"

@@ -47,6 +47,11 @@ import {
 } from './pipeline/pipelineTab';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
+import {
+  forgetIndexChanges,
+  indexChanges,
+  subscribeIndexChanges
+} from './indexes/indexChanges.store';
 import { MongoTelemetryProvider } from './telemetry';
 import { LazyMongoTopologyTab, MONGO_TOPOLOGY_TAB_KIND } from './topology/topologyTabKind';
 import { mongoUi } from './ui';
@@ -95,6 +100,7 @@ export const mongoRenderer = defineRendererExtension({
       icon: () => createElement(ListTree, TAB_ICON),
       scope: 'session',
       persisted: true,
+      ownsSave: true,
       unsavedEdits: {
         count: tabId => (hasUnsavedRules(tabId) ? 1 : 0),
         describe: () => 'validation rules that were never saved',
@@ -108,7 +114,14 @@ export const mongoRenderer = defineRendererExtension({
       component: LazyMongoIndexesTab,
       icon: () => createElement(ListOrdered, TAB_ICON),
       scope: 'session',
-      persisted: true
+      persisted: true,
+      ownsSave: true,
+      unsavedEdits: {
+        count: tabId => indexChanges(tabId).list.length,
+        describe: count => `${count} change${count === 1 ? '' : 's'} to indexes never saved`,
+        subscribe: subscribeIndexChanges
+      },
+      onClosed: (_payload, tabId) => forgetIndexChanges(tabId)
     });
     ctx.tabKinds.register({
       id: MONGO_PIPELINE_TAB_KIND,

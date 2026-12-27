@@ -4,50 +4,16 @@
 
 import type { ReactNode } from 'react';
 import { formatBytesKB } from '@host/renderer/platform';
-import { Badge } from '@host/renderer/ui';
 import {
   durationText,
   type OplogWindow,
   type ReplicaElection,
-  type ReplicaMember,
   type ReplicaSetTopology
 } from '@ext/dialect-mongodb/shared/topologyOps';
 import { Notice } from '../documents/DocumentsNotices';
-import {
-  CELL_CLASS,
-  DataTable,
-  LongName,
-  Problem,
-  ROW_CLASS,
-  Section,
-  StateLabel,
-  timeText,
-  UNKNOWN,
-  type StateTone
-} from './topologyParts';
-
-const HEADINGS = [
-  'Member',
-  'State',
-  'Health',
-  'Uptime',
-  'Behind the primary',
-  'Priority',
-  'Votes',
-  'Copies from'
-];
-
-const STATES: ReadonlyMap<string, { readonly text: string; readonly tone: StateTone }> = new Map([
-  ['PRIMARY', { text: 'Primary', tone: 'good' }],
-  ['SECONDARY', { text: 'Secondary', tone: 'good' }],
-  ['ARBITER', { text: 'Arbiter', tone: 'good' }],
-  ['STARTUP', { text: 'Starting', tone: 'attention' }],
-  ['STARTUP2', { text: 'Copying the data', tone: 'attention' }],
-  ['RECOVERING', { text: 'Recovering', tone: 'attention' }],
-  ['ROLLBACK', { text: 'Rolling back', tone: 'attention' }],
-  ['REMOVED', { text: 'Removed', tone: 'attention' }],
-  ['DOWN', { text: 'Down', tone: 'bad' }]
-]);
+import { MongoTable } from '../table/MongoTable';
+import { Problem, Section, timeText } from './topologyParts';
+import { MEMBER_COLUMNS, topologyRowId, type MemberRow, type TopologyRow } from './topologyRows';
 
 const ELECTION_REASONS: ReadonlyMap<string, string> = new Map([
   ['electionTimeout', 'the members had not heard from a primary'],
@@ -58,7 +24,19 @@ const ELECTION_REASONS: ReadonlyMap<string, string> = new Map([
   ['singleNodePromptElection', 'it is the only member that can be the primary']
 ]);
 
-export function ReplicaSetView({ topology }: { readonly topology: ReplicaSetTopology }) {
+export function ReplicaSetView({
+  topology,
+  rows,
+  filter,
+  onOpen,
+  onSelect
+}: {
+  readonly topology: ReplicaSetTopology;
+  readonly rows: readonly MemberRow[];
+  readonly filter: string;
+  readonly onOpen: (row: TopologyRow) => void;
+  readonly onSelect: (row: TopologyRow) => void;
+}) {
   const { members, hasPrimary, election, statusProblem, configProblem, oplog } = topology;
   const down = members.filter(({ isReachable }) => !isReachable).length;
   return (
@@ -73,11 +51,18 @@ export function ReplicaSetView({ topology }: { readonly topology: ReplicaSetTopo
         title="Members"
         note={`${members.length}${down > 0 ? `, ${down} not reachable` : ''}`}
       >
-        <DataTable headings={HEADINGS}>
-          {members.map(member => (
-            <MemberRow key={member.host} member={member} hasStatus={!statusProblem} />
-          ))}
-        </DataTable>
+        <MongoTable
+          tableKey="mongo-topology-members"
+          testId="mongo-topology-member-list"
+          rows={rows}
+          rowId={topologyRowId}
+          columns={MEMBER_COLUMNS}
+          filter={filter}
+          isEmbedded
+          onOpen={onOpen}
+          onSelect={onSelect}
+          emptyText="No member is known."
+        />
         {statusProblem && (
           <Problem>
             {statusProblem} Without it, health, uptime and lag are not known
@@ -143,66 +128,5 @@ function Oplog({ window: { firstMs, lastMs, usedBytes, maxBytes } }: { window: O
         maxBytes !== undefined &&
         ` ${formatBytesKB(usedBytes)} of ${formatBytesKB(maxBytes)} used.`}
     </>
-  );
-}
-
-function MemberRow({
-  member,
-  hasStatus
-}: {
-  readonly member: ReplicaMember;
-  readonly hasStatus: boolean;
-}) {
-  const { host, state, isReachable, problem, isSelf, isHidden, delaySecs } = member;
-  const known = state === undefined ? undefined : STATES.get(state);
-  const { text, tone } = known ?? { text: state ?? 'Not known', tone: 'unknown' };
-  return (
-    <tr data-testid="mongo-topology-member" data-host={host} className={ROW_CLASS}>
-      <th scope="row" className={`${CELL_CLASS} text-text-primary font-normal`}>
-        <span className="flex flex-wrap items-center gap-1.5">
-          <LongName>{host}</LongName>
-          {isSelf && <Badge title="The member that gave these answers">answered</Badge>}
-          {isHidden && <Badge title="Programs do not see this member">hidden</Badge>}
-          {delaySecs !== undefined && (
-            <Badge title="It is kept behind the primary on purpose">
-              delayed by {durationText(delaySecs)}
-            </Badge>
-          )}
-        </span>
-        {problem && <span className="text-text-secondary mt-1 block wrap-anywhere">{problem}</span>}
-      </th>
-      <td className={CELL_CLASS}>
-        <StateLabel tone={tone}>{text}</StateLabel>
-      </td>
-      <td className={`${CELL_CLASS} text-text-secondary whitespace-nowrap`}>
-        <Health hasStatus={hasStatus} isReachable={isReachable} />
-      </td>
-      <NumberCell>{member.uptimeSecs !== undefined && durationText(member.uptimeSecs)}</NumberCell>
-      <NumberCell>{member.lagSecs !== undefined && durationText(member.lagSecs)}</NumberCell>
-      <NumberCell>{member.priority !== undefined && String(member.priority)}</NumberCell>
-      <NumberCell>{member.votes !== undefined && String(member.votes)}</NumberCell>
-      <td className={`${CELL_CLASS} text-text-secondary`}>
-        {member.syncSource ? <LongName>{member.syncSource}</LongName> : UNKNOWN}
-      </td>
-    </tr>
-  );
-}
-
-function Health({
-  hasStatus,
-  isReachable
-}: {
-  readonly hasStatus: boolean;
-  readonly isReachable: boolean;
-}) {
-  if (!hasStatus) return UNKNOWN;
-  return isReachable ? 'Reachable' : <span className="text-error">Not reachable</span>;
-}
-
-function NumberCell({ children }: { readonly children: string | false }) {
-  return (
-    <td className={`${CELL_CLASS} text-text-secondary whitespace-nowrap tabular-nums`}>
-      {children || UNKNOWN}
-    </td>
   );
 }

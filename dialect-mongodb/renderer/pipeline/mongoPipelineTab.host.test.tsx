@@ -170,6 +170,21 @@ describe('cards and text', () => {
 });
 
 describe('a preview', () => {
+  it('is a table, or JSON, and a document opens beside it until the pipeline changes', async () => {
+    await openTab(TWO_STAGES);
+    showPreview(1);
+    const table = within(await screen.findByTestId('mongo-stage-preview-table'));
+    fireEvent.doubleClick(table.getByText('open'));
+    expect(screen.getByText('Document 1 after stage 2')).toBeTruthy();
+    expect(screen.getByTestId('mongo-pipeline-document')).toBeTruthy();
+    change(stage(1).getByTestId('mongo-stage-body'), '7');
+    expect(screen.queryByTestId('mongo-pipeline-document')).toBeNull();
+
+    fireEvent.click(stage(1).getByTestId('mongo-stage-preview-view'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'JSON' }));
+    expect(screen.queryByTestId('mongo-stage-preview-table')).toBeNull();
+  });
+
   it('runs the stages up to its own, and again after a change', async () => {
     await openTab(TWO_STAGES);
     await pause();

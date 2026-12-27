@@ -13,7 +13,7 @@ import type { MongoCollectionRef } from '../collectionTabs';
 import { QueryInput } from '../completion/QueryInput';
 import type { CompletionSource } from '../completion/useQueryCompletion';
 import { TextProblem } from '../documents/TextProblem';
-import { StagePreviewPanel } from './StagePreviewPanel';
+import { StagePreviewPanel, type PreviewedDocument } from './StagePreviewPanel';
 
 const MAX_ROWS = 16;
 
@@ -23,7 +23,7 @@ const COMPLETED: Readonly<Record<string, CompletionSource['completed']>> = {
   $sort: 'fields'
 };
 
-export interface StageCardProps {
+export interface StageRowProps {
   readonly target: MongoCollectionRef;
   readonly stages: readonly PipelineStage[];
   readonly at: number;
@@ -36,9 +36,10 @@ export interface StageCardProps {
   readonly hasSearch: boolean;
   readonly dispatch: Dispatch<PipelineAction>;
   readonly onTogglePreview: (id: string) => void;
+  readonly onOpenDocument: (document: PreviewedDocument) => void;
 }
 
-export function StageCard({
+export function StageRow({
   target,
   stages,
   at,
@@ -48,8 +49,9 @@ export function StageCard({
   isVisible,
   hasSearch,
   dispatch,
-  onTogglePreview
-}: StageCardProps) {
+  onTogglePreview,
+  onOpenDocument
+}: StageRowProps) {
   const stage = stages[at];
   const { id, operator, body, enabled, comment } = stage;
   const problem = useMemo(() => stageProblem(stage), [stage]);
@@ -62,19 +64,21 @@ export function StageCard({
     <li
       data-testid="mongo-stage"
       data-operator={operator}
-      className="border-border bg-bg-surface list-none rounded-md border"
+      className="border-border-subtle @container list-none border-b"
     >
-      <div className="flex items-center gap-2 px-2 py-1.5">
-        <Toggle
-          bare
-          aria-label={`Use stage ${at + 1}`}
-          data-testid="mongo-stage-enabled"
-          checked={enabled}
-          disabled={isLocked}
-          onChange={event => dispatch({ type: 'setEnabled', id, enabled: event.target.checked })}
-        />
-        <span className="text-text-muted text-xs">{at + 1}</span>
-        <div className="w-44">
+      <div className="flex flex-wrap items-start gap-1.5 py-1 pr-1.5 pl-2">
+        <span className="text-text-muted w-6 pt-1 text-right text-xs tabular-nums">{at + 1}</span>
+        <span className="pt-1">
+          <Toggle
+            bare
+            aria-label={`Use stage ${at + 1}`}
+            data-testid="mongo-stage-enabled"
+            checked={enabled}
+            disabled={isLocked}
+            onChange={event => dispatch({ type: 'setEnabled', id, enabled: event.target.checked })}
+          />
+        </span>
+        <div className="w-36">
           <Select
             size="sm"
             aria-label={`Operator of stage ${at + 1}`}
@@ -86,58 +90,69 @@ export function StageCard({
             onChange={event => dispatch({ type: 'setOperator', id, operator: event.target.value })}
           />
         </div>
-        <StageButtons
-          id={id}
-          label={label}
-          at={at}
-          count={stages.length}
-          isLocked={isLocked}
-          onAction={dispatch}
-        />
-      </div>
-      {comment && (
-        <p className="text-text-muted m-0 px-3 pb-1 text-xs whitespace-pre-wrap italic">
-          {comment}
-        </p>
-      )}
-      <div className={`px-2 pb-2 ${enabled ? '' : 'opacity-60'}`}>
-        <QueryInput
-          text={body}
-          maxRows={MAX_ROWS}
-          label={`Body of ${label}, stage ${at + 1}`}
-          testId="mongo-stage-body"
-          problemId={problem && problemId}
-          readOnly={isLocked}
-          completion={completed && paths && !isLocked ? { completed, paths } : undefined}
-          onChange={text => dispatch({ type: 'setBody', id, body: text })}
-        />
-        {problem && (
-          <TextProblem id={problemId} testId="mongo-stage-problem" text={body} problem={problem} />
-        )}
-        {misplaced && (
-          <p
-            role="alert"
-            data-testid="mongo-stage-misplaced"
-            className="text-error m-0 mt-1 text-xs"
-          >
-            {misplaced}
-          </p>
-        )}
-      </div>
-      <div className="border-border-subtle border-t px-1 py-0.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          data-testid="mongo-stage-preview-toggle"
-          aria-expanded={showsPreview}
-          onClick={() => onTogglePreview(id)}
+        <div
+          className={`order-last min-w-0 basis-full @2xl:order-none @2xl:flex-1 @2xl:basis-0 ${enabled ? '' : 'opacity-60'}`}
         >
-          {showsPreview ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          Preview
-        </Button>
+          {comment && (
+            <p className="text-text-muted m-0 pb-1 text-xs whitespace-pre-wrap italic">{comment}</p>
+          )}
+          <QueryInput
+            text={body}
+            maxRows={MAX_ROWS}
+            label={`Body of ${label}, stage ${at + 1}`}
+            testId="mongo-stage-body"
+            problemId={problem && problemId}
+            readOnly={isLocked}
+            completion={completed && paths && !isLocked ? { completed, paths } : undefined}
+            onChange={text => dispatch({ type: 'setBody', id, body: text })}
+          />
+          {problem && (
+            <TextProblem
+              id={problemId}
+              testId="mongo-stage-problem"
+              text={body}
+              problem={problem}
+            />
+          )}
+          {misplaced && (
+            <p
+              role="alert"
+              data-testid="mongo-stage-misplaced"
+              className="text-error m-0 mt-1 text-xs"
+            >
+              {misplaced}
+            </p>
+          )}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center">
+          <StageButtons
+            id={id}
+            label={label}
+            at={at}
+            count={stages.length}
+            isLocked={isLocked}
+            onAction={dispatch}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="mongo-stage-preview-toggle"
+            aria-expanded={showsPreview}
+            onClick={() => onTogglePreview(id)}
+          >
+            {showsPreview ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            Preview
+          </Button>
+        </div>
       </div>
       {showsPreview && (
-        <StagePreviewPanel target={target} stages={stages} stageId={id} isVisible={isVisible} />
+        <StagePreviewPanel
+          target={target}
+          stages={stages}
+          stageId={id}
+          isVisible={isVisible}
+          onOpenDocument={onOpenDocument}
+        />
       )}
     </li>
   );
@@ -200,7 +215,7 @@ function StageButtons({
     }
   ];
   return (
-    <div className="ml-auto flex items-center gap-0.5">
+    <>
       {buttons.map(({ testId, name, icon, isOff, action }) => (
         <Button
           key={testId}
@@ -215,6 +230,6 @@ function StageButtons({
           {icon}
         </Button>
       ))}
-    </div>
+    </>
   );
 }

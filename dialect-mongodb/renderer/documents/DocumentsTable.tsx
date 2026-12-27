@@ -60,7 +60,6 @@ export function DocumentsTable({
     isConnected
   });
   const shownFields = grid.fields.filter(({ name }) => !hiddenColumns.has(name));
-  const fields = [...shownFields, grid.keyField];
   const frozenAt = shownFields.findIndex(({ name }) => name === frozenColumn);
 
   const rowAt = useCallback(
@@ -128,7 +127,7 @@ export function DocumentsTable({
     >
       <AbcGrid
         tableKey={tableKey}
-        fields={fields}
+        fields={grid.fieldsWith(shownFields)}
         allFields={grid.fields}
         rows={grid.rows}
         rowOrder={order}

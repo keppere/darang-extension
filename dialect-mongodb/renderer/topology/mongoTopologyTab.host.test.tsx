@@ -3,6 +3,15 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
+vi.hoisted(() => {
+  // The grid's stores read the bridge when they load; nothing here calls it.
+  const handler: ProxyHandler<() => void> = {
+    get: (_target, name) => (name === 'then' ? undefined : new Proxy(() => undefined, handler)),
+    apply: () => Promise.resolve(null)
+  };
+  Object.assign(window, { electron: new Proxy(() => undefined, handler) });
+});
+
 const connection = vi.hoisted(() => ({ status: 'connected' }));
 vi.mock('@host/renderer/query', () => ({
   useHostConnectionStatuses: () => ({ c1: connection.status }),
@@ -146,13 +155,11 @@ async function show(topology: MongoTopology, testId: string) {
   return within(await screen.findByTestId(testId));
 }
 
-const row = (testId: string, attribute: string, value: string) => {
-  const found = screen
-    .getAllByTestId(testId)
-    .find(element => element.getAttribute(attribute) === value);
-  if (!found) throw new Error(`No ${testId} ${value}`);
-  return found;
-};
+const text = (testId: string) => screen.getByTestId(testId).textContent;
+async function detailsOf(cell: string) {
+  fireEvent.doubleClick(screen.getAllByText(cell)[0]);
+  return (await screen.findByTestId('mongo-topology-details')).textContent;
+}
 
 describe('a standalone server', () => {
   it('says that it is one, with its version and host', async () => {
@@ -168,11 +175,11 @@ describe('a replica set', () => {
     expect(screen.getByTestId('mongo-topology-headline').textContent).toBe(
       'Replica set rs0, MongoDB 8.0.4'
     );
-    const text = (host: string) => row('mongo-topology-member', 'data-host', host).textContent;
-    expect(text('a:1')).toMatch(/answered.*Primary.*Reachable.*1 d 1 h/);
-    expect(text('b:1')).toMatch(/Secondary.*12 s.*a:1/);
-    expect(text('c:1')).toMatch(/hidden.*delayed by 1 h/);
-    expect(text('d:1')).toMatch(/Connection refused.*Down.*Not reachable/);
+    expect(text('mongo-topology-member-list')).toMatch(
+      /a:1.*Primary.*Reachable.*1 d 1 h.*answered.*b:1.*Secondary.*12 s.*a:1.*c:1.*hidden, delayed by 1 h.*d:1.*Down.*Not reachable.*Connection refused/
+    );
+    expect(await detailsOf('c:1')).toMatch(/Hidden: programs.*Kept 1 h behind/);
+    expect(await detailsOf('d:1')).toMatch(/Down.*Not reachable.*Connection refused/);
     expect(screen.getByTestId('mongo-topology-members').textContent).toContain(
       '4, 1 not reachable'
     );
@@ -202,7 +209,7 @@ describe('a replica set', () => {
     );
     expect(section).toContain('No config.');
     expect(section).not.toContain('Reachable');
-    expect(row('mongo-topology-member', 'data-host', 'b:1').textContent).toContain('Not known');
+    expect(text('mongo-topology-member-list')).toMatch(/b:1.*Not known/);
     expect(screen.queryByTestId('mongo-topology-election')).toBeNull();
     expect(screen.getByTestId('mongo-topology-oplog').textContent).toContain('clusterMonitor');
   });
@@ -218,29 +225,47 @@ describe('a replica set', () => {
 describe('a sharded cluster', () => {
   it('shows balancer, shards, zones, databases and routers', async () => {
     await show(SHARDED, 'mongo-topology-sharded');
-    const text = (testId: string) => screen.getByTestId(testId).textContent;
     expect(text('mongo-topology-balancer')).toMatch(/On.*Not running now.*between 23:00 and 6:00/);
-    expect(row('mongo-topology-shard', 'data-shard', 's1').textContent).toContain('In use');
-    expect(row('mongo-topology-shard', 'data-shard', 's2').textContent).toContain('Being removed');
+    expect(text('mongo-topology-shards-list')).toMatch(/s1.*In use.*s1-a:1.*s2.*Being removed/);
     expect(text('mongo-topology-zones')).toMatch(/EU.*s1.*shop\.orders: 2/);
     expect(text('mongo-topology-databases')).toContain('The first 3 of 2,431');
-    const databases = screen.getAllByTestId('mongo-topology-databases-of');
-    expect(databases.map(({ textContent }) => textContent)).toEqual(['s1a, c', 's2b']);
+    expect(text('mongo-topology-databases-list')).toMatch(/s1.*2.*a, c.*s2.*1.*b/);
     expect(text('mongo-topology-routers')).toMatch(/r1:1.*Running.*r2:1.*No longer reports/);
+    expect(await detailsOf('a, c')).toBe('Databasesac');
   });
 
   it('draws the spread of chunks and data as bars beside the numbers', async () => {
     await show(SHARDED, 'mongo-topology-sharded');
-    await screen.findByText('3 KB, 75%');
-    const collection = within(row('mongo-topology-collection', 'data-collection', 'shop.orders'));
-    expect(collection.getByText('region: hashed')).toBeTruthy();
-    expect(collection.getByText('not balanced')).toBeTruthy();
-    expect(collection.getByText('3 chunks, 75%')).toBeTruthy();
-    expect(collection.getByText('1 chunk, 25%')).toBeTruthy();
+    await screen.findByText('s1 3 KB (75%), s2 1 KB (25%)');
+    const list = within(screen.getByTestId('mongo-topology-collections-list'));
+    for (const cell of [
+      'shop.orders',
+      '{ region: hashed }',
+      'not balanced',
+      's1 3 (75%), s2 1 (25%)'
+    ])
+      expect(list.getByText(cell)).toBeTruthy();
+    const parts = (of: string) =>
+      [...list.getByTestId(`mongo-spread-${of}`).children].map(
+        part => (part as HTMLElement).style.flexGrow
+      );
+    expect(parts('chunks')).toEqual(['0.75', '0.25']);
+    expect(parts('data')).toEqual(['0.75', '0.25']);
+
+    expect(await detailsOf('shop.orders')).toMatch(/3 chunks, 75%3 KB, 75%.*1 chunk, 25%1 KB, 25%/);
     const widths = (of: string) =>
-      collection.getAllByTestId(`mongo-share-${of}`).map(({ style }) => style.width);
+      screen.getAllByTestId(`mongo-share-${of}`).map(({ style }) => style.width);
     expect(widths('chunks')).toEqual(['75.0%', '25.0%']);
     expect(widths('data')).toEqual(['75.0%', '25.0%']);
+  });
+
+  it('filters every list', async () => {
+    await show(SHARDED, 'mongo-topology-sharded');
+    fireEvent.change(screen.getByTestId('mongo-topology-filter'), { target: { value: 'r2' } });
+    expect(text('mongo-topology-routers')).not.toContain('r1:1');
+    expect(text('mongo-topology-routers')).toContain('r2:1');
+    expect(text('mongo-topology-shards')).toContain('Nothing matches the filter.');
+    await act(async () => {});
   });
 
   it('gives each part its own reason', async () => {
@@ -271,6 +296,7 @@ describe('a sharded cluster', () => {
   });
 
   it('shows the fullest of many shards first, and the others on request', async () => {
+    answers['mongo.shardData'] = () => ({ collections: [refused] });
     const names = Array.from({ length: 20 }, (_, n) => `shard${String(n).padStart(2, '0')}`);
     const chunks = names.map((name, n) => ({ shard: name, count: n }));
     const many = { items: [collectionOf('orders', { chunks })], total: 1 };
@@ -278,6 +304,8 @@ describe('a sharded cluster', () => {
       { ...SHARDED, shards: read(names.map(shard)), collections: read(many) },
       'mongo-topology-sharded'
     );
+    await screen.findByText(/^shard19 19 \(10%\), .*, 16 more$/);
+    await detailsOf('shop.orders');
     const shown = () =>
       screen.getAllByTestId('mongo-topology-spread').map(({ dataset }) => dataset.shard);
     expect(shown()).toHaveLength(8);
@@ -376,11 +404,26 @@ describe('reading again', () => {
 });
 
 describe('opening', () => {
+  it('leads to the Insights of the database it was opened from', async () => {
+    render(
+      <StrictMode>
+        <MongoTopologyTab tabId="t" isActive payload={{ connectionId: 'c1', database: 'shop' }} />
+      </StrictMode>
+    );
+    fireEvent.click(await screen.findByTestId('mongo-topology-insights'));
+    expect(openTab).toHaveBeenCalledWith(
+      'mongo-insights',
+      { connectionId: 'c1', database: 'shop' },
+      expect.anything()
+    );
+    await screen.findByTestId('mongo-topology-standalone');
+  });
+
   it('opens one tab for a connection, whichever database it is opened from', () => {
     expect(openTopologyTab('c1', 'shop')).toBe('new-tab');
     expect(openTab).toHaveBeenCalledWith(
       'mongo-topology',
-      { connectionId: 'c1' },
+      { connectionId: 'c1', database: 'shop' },
       { title: 'Topology', connectionId: 'c1', database: 'shop' }
     );
     const open = { tabId: 'open', title: 'Topology', kind: 'mongo-topology' as const };

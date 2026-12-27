@@ -149,6 +149,8 @@ interface AbcGridProps {
     statusTone?: (value: string, colName: string) => GridTone;
     /** Embedded mode: no footer, no row-number gutter, no load more row, no insert row; caller gives height. */
     embedded?: boolean;
+    /** The row numbers, also in embedded mode. */
+    showsRowNumbers?: boolean;
     /** In embedded mode, rows shown before the grid scrolls (default 12). */
     maxRows?: number;
     /** The display rows (indices into `rows`) that the selection covers changed. A selected column covers every row. */
