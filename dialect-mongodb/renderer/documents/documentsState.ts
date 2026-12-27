@@ -9,7 +9,7 @@ import type { ShownDocument } from '@ext/dialect-mongodb/shared/documentPage';
 import type { DocumentTextFormat } from '@ext/dialect-mongodb/shared/documentRows';
 import type { MongoEditTarget } from '@ext/dialect-mongodb/shared/editPlan';
 import { findQuery, type MongoExplainedQuery } from '@ext/dialect-mongodb/shared/explainOps';
-import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
+import { readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { readObjectText } from '@ext/dialect-mongodb/shared/mongoFilterText';
 import { guardMongoCommand } from '@ext/dialect-mongodb/shared/mongoGuard';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
@@ -35,40 +35,52 @@ export type DocumentsQuery = Pick<
 
 export type DocumentsView = 'table' | 'json' | 'tree';
 
-/** The server sends at most 50 documents with a page. */
-export const PAGE_SIZES = [10, 20, 50] as const;
+/** How many documents are read at once: the server sends at most this many with an answer. */
+const BATCH_SIZE = 50;
+/** How many more each "load more" brings, in several answers. */
+const ROWS_AT_A_TIME = 200;
 
-/** Where a page starts, and how many documents come before it. */
-interface PagePlace {
-  readonly start?: MongoPageStart;
-  readonly offset: number;
+/** A column by its path, so that it is still the same one when others come and go. */
+export interface LocalSort {
+  readonly path: readonly string[];
+  readonly direction: 'ASC' | 'DESC';
 }
 
-/** The pages from the first one to this one: how "previous" finds its way back. */
-type PageTrail = readonly PagePlace[];
-
-const FIRST_PAGE: PageTrail = [{ offset: 0 }];
-
 export interface DocumentsPage {
+  /** Of the request that began it: what more is loaded belongs to the same list. */
   readonly id: number;
   /** What it was loaded with: `state.query` itself while that is still the one in force. */
   readonly query: DocumentsQuery;
   readonly documents: readonly ShownDocument[];
-  readonly trail: PageTrail;
   readonly next?: MongoPageStart;
   readonly sortsInMemory: boolean;
-  /** Another page was asked for, but the order had changed. */
+  readonly elapsedMs: number;
+  /** More was asked for, but the order had changed. */
   readonly isFirstPageAgain?: boolean;
   readonly missing?: MongoMissingCollection;
-  /** It holds fewer documents than asked for, because they are large. */
+  /** Reading ended before the number asked for, because the documents are large. */
   readonly isCut: boolean;
+}
+
+/** What is being read: all of it again, or what comes after the documents that are there. */
+interface LoadGoal {
+  /** How many documents there are to be in the end. */
+  readonly wanted: number;
+  readonly isMore: boolean;
 }
 
 export type PageLoad =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'loading'; readonly id: number; readonly trail: PageTrail }
-  | { readonly kind: 'stopped'; readonly trail: PageTrail }
-  | { readonly kind: 'failed'; readonly trail: PageTrail; readonly message: string };
+  | (LoadGoal & {
+      readonly kind: 'loading';
+      readonly id: number;
+      readonly limit: number;
+      readonly start?: MongoPageStart;
+      /** What came of a refresh so far: the old documents stay until it is over. */
+      readonly soFar?: DocumentsPage;
+    })
+  | (LoadGoal & { readonly kind: 'stopped' })
+  | (LoadGoal & { readonly kind: 'failed'; readonly message: string });
 
 export type DocumentCount =
   | { readonly kind: 'none' }
@@ -93,7 +105,11 @@ export interface DocumentsState {
   readonly problems: Readonly<Partial<Record<QueryField, MongoScriptProblem>>>;
   readonly showsOptions: boolean;
   readonly query: DocumentsQuery;
-  readonly pageSize: number;
+  readonly localSort?: LocalSort;
+  /** Columns shown by the fields in them, by `columnKey`. */
+  readonly expanded: readonly string[];
+  /** The last column that stays in place while the others scroll, by name. */
+  readonly frozenColumn?: string;
   readonly view: DocumentsView;
   readonly format: DocumentTextFormat;
   readonly load: PageLoad;
@@ -108,15 +124,18 @@ export interface DocumentsState {
 /** What a tab gets back when it is mounted again. */
 export type DocumentsSettings = Pick<
   DocumentsState,
-  'draft' | 'query' | 'showsOptions' | 'pageSize' | 'view' | 'format'
+  'draft' | 'query' | 'localSort' | 'expanded' | 'frozenColumn' | 'showsOptions' | 'view' | 'format'
 >;
 
 export type DocumentsAction =
   | { readonly type: 'edit'; readonly field: QueryField; readonly text: string }
   | { readonly type: 'toggleOptions' }
   | { readonly type: 'showProblems' }
-  | { readonly type: 'run' | 'reset' | 'stop' | 'refresh' | 'retry' | 'next' | 'previous' }
-  | { readonly type: 'setPageSize'; readonly pageSize: number }
+  | { readonly type: 'run' | 'reset' | 'stop' | 'refresh' | 'retry' | 'loadMore' }
+  | { readonly type: 'sortLocally'; readonly sort?: LocalSort }
+  | { readonly type: 'toggleExpanded'; readonly column: string }
+  /** Absent for no column. */
+  | { readonly type: 'freeze'; readonly column?: string }
   | { readonly type: 'setView'; readonly view: DocumentsView }
   | { readonly type: 'setFormat'; readonly format: DocumentTextFormat }
   | {
@@ -125,6 +144,7 @@ export type DocumentsAction =
       readonly documents: readonly ShownDocument[];
       readonly next?: MongoPageStart;
       readonly sortsInMemory: boolean;
+      readonly elapsedMs: number;
       readonly isFirstPageAgain?: boolean;
       readonly missing?: MongoMissingCollection;
     }
@@ -151,8 +171,9 @@ const EMPTY_DRAFT: QueryDraft = { filter: '', projection: '', sort: '', collatio
 const DEFAULT_SETTINGS: DocumentsSettings = {
   draft: EMPTY_DRAFT,
   query: {},
+  expanded: [],
+  frozenColumn: '_id',
   showsOptions: false,
-  pageSize: 20,
   view: 'table',
   format: 'shell'
 };
@@ -161,7 +182,7 @@ export function createDocumentsState(settings = DEFAULT_SETTINGS): DocumentsStat
   return {
     ...settings,
     problems: {},
-    load: { kind: 'loading', id: 1, trail: FIRST_PAGE },
+    load: { kind: 'loading', id: 1, limit: BATCH_SIZE, wanted: ROWS_AT_A_TIME, isMore: false },
     count: { kind: 'none' },
     info: { kind: 'loading', id: 2 },
     lastId: 2
@@ -184,26 +205,35 @@ export function documentsReducer(state: DocumentsState, action: DocumentsAction)
       return withProblems(state, readDraft(state.draft).problems);
     case 'reset':
       return run({ ...state, draft: EMPTY_DRAFT });
-    case 'stop':
-      if (state.load.kind !== 'loading') return state;
-      return withoutStalePage({ ...state, load: { kind: 'stopped', trail: state.load.trail } });
-    case 'refresh':
-      return refresh(
-        state,
-        state.load.kind === 'idle' ? (state.page?.trail ?? FIRST_PAGE) : state.load.trail
-      );
-    case 'retry':
-      if (state.load.kind !== 'failed' && state.load.kind !== 'stopped') return state;
-      return refresh(state, state.load.trail);
-    case 'next':
-      return nextPage(state);
-    case 'previous': {
-      const { page } = state;
-      if (!page || page.query !== state.query || page.trail.length === 1) return state;
-      return loadPage(state, page.trail.slice(0, -1));
+    case 'stop': {
+      const { load } = state;
+      if (load.kind !== 'loading') return state;
+      const { wanted, isMore } = load;
+      return withoutStalePage({ ...state, load: { kind: 'stopped', wanted, isMore } });
     }
-    case 'setPageSize':
-      return loadPage({ ...state, pageSize: action.pageSize }, FIRST_PAGE);
+    case 'refresh':
+      return refresh(state, state.page?.documents.length);
+    case 'retry': {
+      const { load } = state;
+      if (load.kind !== 'failed' && load.kind !== 'stopped') return state;
+      return load.isMore ? loadMore(state) : refresh(state, load.wanted);
+    }
+    case 'loadMore':
+      return state.load.kind === 'loading' ? state : loadMore(state);
+    case 'sortLocally':
+      return { ...state, localSort: action.sort };
+    case 'toggleExpanded': {
+      const { column } = action;
+      const { expanded } = state;
+      return {
+        ...state,
+        expanded: expanded.includes(column)
+          ? expanded.filter(other => other !== column)
+          : [...expanded, column]
+      };
+    }
+    case 'freeze':
+      return { ...state, frozenColumn: action.column };
     case 'setView':
       return { ...state, view: action.view };
     case 'setFormat':
@@ -235,9 +265,15 @@ export function documentsReducer(state: DocumentsState, action: DocumentsAction)
 
 // ── Pages ──
 
-function loadPage(state: DocumentsState, trail: PageTrail): DocumentsState {
+function startLoad(
+  state: DocumentsState,
+  goal: LoadGoal,
+  loaded: number,
+  from: { readonly start?: MongoPageStart; readonly soFar?: DocumentsPage } = {}
+): DocumentsState {
   const id = state.lastId + 1;
-  return { ...state, load: { kind: 'loading', id, trail }, stubRead: undefined, lastId: id };
+  const limit = Math.min(BATCH_SIZE, goal.wanted - loaded);
+  return { ...state, load: { kind: 'loading', id, limit, ...goal, ...from }, lastId: id };
 }
 
 interface DraftParts {
@@ -298,22 +334,25 @@ function run(state: DocumentsState): DocumentsState {
     sortEjson: textOf('sort'),
     collationEjson: textOf('collation')
   };
-  return refresh({ ...state, problems, query }, FIRST_PAGE);
+  // Another order from the server is what the user asked for last.
+  return refresh({ ...state, problems, query, localSort: undefined });
 }
 
-/** Loads a page whose collection may have changed: what was counted no longer holds. */
-function refresh(state: DocumentsState, trail: PageTrail): DocumentsState {
-  const loading = loadPage({ ...state, count: { kind: 'none' } }, trail);
+/** Reads from the start, and as many as there were: the collection may have changed, so what was counted no longer holds. */
+function refresh(state: DocumentsState, shown = 0): DocumentsState {
+  const goal = { wanted: Math.max(ROWS_AT_A_TIME, shown), isMore: false };
+  const loading = startLoad({ ...state, count: { kind: 'none' }, stubRead: undefined }, goal, 0);
   if (loading.info.kind !== 'failed') return withEstimate(loading);
   const id = loading.lastId + 1;
   return { ...loading, info: { kind: 'loading', id }, lastId: id };
 }
 
-function nextPage(state: DocumentsState): DocumentsState {
+function loadMore(state: DocumentsState): DocumentsState {
   const { page } = state;
   if (!page?.next || page.query !== state.query) return state;
-  const offset = pageOffset(page) + page.documents.length;
-  return loadPage(state, [...page.trail, { start: page.next, offset }]);
+  const loaded = page.documents.length;
+  const goal = { wanted: loaded + ROWS_AT_A_TIME, isMore: true };
+  return startLoad(state, goal, loaded, { start: page.next });
 }
 
 function pageAnswered(
@@ -322,36 +361,43 @@ function pageAnswered(
 ): DocumentsState {
   const { load } = state;
   if (load.kind !== 'loading' || load.id !== action.id) return state;
+  const { isMore, wanted, limit, soFar } = load;
   if (action.type === 'pageFailed') {
     const { message } = action;
-    return withoutStalePage({ ...state, load: { kind: 'failed', trail: load.trail, message } });
+    return withoutStalePage({ ...state, load: { kind: 'failed', isMore, wanted, message } });
   }
-  const { id, documents, next, sortsInMemory, isFirstPageAgain, missing } = action;
-  return {
-    ...state,
-    load: { kind: 'idle' },
-    page: {
-      id,
-      query: state.query,
-      documents,
-      next,
-      sortsInMemory,
-      isFirstPageAgain,
-      missing,
-      isCut: next !== undefined && documents.length < state.pageSize,
-      trail: isFirstPageAgain ? FIRST_PAGE : load.trail
-    },
-    stubRead: undefined
+  const { id, documents, next, sortsInMemory, isFirstPageAgain, missing, elapsedMs } = action;
+  // What came before: nothing where the answer starts from the first document again.
+  const before = isFirstPageAgain ? undefined : isMore ? state.page : soFar;
+  const isCut = next !== undefined && documents.length < limit;
+  const page: DocumentsPage = {
+    id: before?.id ?? id,
+    query: state.query,
+    documents: before ? [...before.documents, ...documents] : documents,
+    next,
+    sortsInMemory,
+    elapsedMs: (before?.elapsedMs ?? 0) + elapsedMs,
+    isFirstPageAgain,
+    missing,
+    isCut
   };
+  const loaded = page.documents.length;
+  const goesOn = next !== undefined && !isCut && loaded < wanted;
+  // The documents of another query give way to the first that come; those of the same one stay until the rest is here.
+  const isShown = !goesOn || isMore || state.page?.query !== state.query;
+  const stubRead = isMore ? state.stubRead : undefined;
+  const shown = { ...state, page: isShown ? page : state.page, stubRead };
+  if (!goesOn) return { ...shown, load: { kind: 'idle' } };
+  // Once the first of a new query are shown, the rest is more of the same.
+  return startLoad(shown, { wanted, isMore: isShown }, loaded, {
+    start: next,
+    soFar: isShown ? undefined : page
+  });
 }
 
 /** The documents of an earlier query must not stay on screen as if they matched the new one. */
 function withoutStalePage(state: DocumentsState): DocumentsState {
   return state.page?.query === state.query ? state : { ...state, page: undefined };
-}
-
-export function pageOffset(page: DocumentsPage): number {
-  return page.trail.at(-1)?.offset ?? 0;
 }
 
 // ── Count ──
@@ -446,19 +492,29 @@ function withWritten(
   return { ...state, page: { ...page, documents } };
 }
 
-// ── What the pager says ──
+// ── What the footer says ──
 
-/** "1 to 20 of about 2,400,000"; the last page knows the total without a count. */
+/** "200 of about 2,400,000 documents"; once all are loaded, the total is known without a count. */
 export function rangeText(page: DocumentsPage, count: DocumentCount): string {
-  const before = pageOffset(page);
-  const last = before + page.documents.length;
-  if (page.documents.length === 0) return 'No documents';
-  const range = `${number(before + 1)} to ${number(last)}`;
-  if (!page.next) return `${range} of ${number(last)}`;
-  if (count.kind !== 'known') return range;
-  return `${range} of ${count.isEstimate ? 'about ' : ''}${number(count.count)}`;
+  const loaded = page.documents.length;
+  const text = number(loaded);
+  if (!page.next)
+    return loaded === 0 ? 'No documents' : `${text} document${loaded === 1 ? '' : 's'}`;
+  if (count.kind !== 'known') return `${text} documents loaded`;
+  return `${text} of ${count.isEstimate ? 'about ' : ''}${number(count.count)} documents`;
 }
 
 function number(value: number): string {
   return value.toLocaleString('en-US');
+}
+
+/** The one field the query sorts by, as a header shows it. */
+export function databaseSort({ sortEjson }: DocumentsQuery): LocalSort | undefined {
+  if (sortEjson === undefined) return undefined;
+  const { entries } = readEjsonObject(sortEjson);
+  const [first] = entries;
+  if (entries.length !== 1 || !first || !('text' in first[1])) return undefined;
+  const direction = Number(first[1].text);
+  if (direction !== 1 && direction !== -1) return undefined;
+  return { path: first[0].split('.'), direction: direction === 1 ? 'ASC' : 'DESC' };
 }

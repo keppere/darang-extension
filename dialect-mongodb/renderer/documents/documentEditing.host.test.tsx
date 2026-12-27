@@ -110,16 +110,28 @@ async function openTab() {
 const table = () => within(screen.getByTestId('mongo-documents-table'));
 const valueField = () => screen.getByTestId<HTMLTextAreaElement>('mongo-field-value');
 const click = (testId: string) => fireEvent.click(screen.getByTestId(testId));
-const showView = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+const showPart = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+const cellBox = () =>
+  table().getByRole<HTMLTextAreaElement>('textbox', { name: /^(_id|status|total)$/ });
 const statusBadges = () => screen.queryAllByTestId('mongo-staged-mark').map(el => el.textContent);
 
-/** Changes a cell of the table through the dialog a double click opens. */
+async function showView(name: string): Promise<void> {
+  fireEvent.click(screen.getByTestId('mongo-documents-view'));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+}
+
+/** Opens the drawer of a row, as a double click on its number does. */
+async function openRow(number: string): Promise<void> {
+  fireEvent.doubleClick(table().getAllByText(number)[0]);
+  await screen.findByTestId('mongo-drawer');
+}
+
+/** Changes a cell of the table where it stands. */
 async function editCell(from: string, to: string): Promise<void> {
   fireEvent.doubleClick(table().getByText(from));
-  await screen.findByTestId('mongo-field-dialog');
-  fireEvent.change(valueField(), { target: { value: to } });
-  click('mongo-field-apply');
-  await waitFor(() => expect(screen.queryByTestId('mongo-field-dialog')).toBeNull());
+  fireEvent.change(cellBox(), { target: { value: to } });
+  fireEvent.keyDown(cellBox(), { key: 'Enter' });
+  await waitFor(() => expect(table().getByText(to)).toBeTruthy());
 }
 
 async function save(): Promise<void> {
@@ -128,7 +140,7 @@ async function save(): Promise<void> {
 }
 
 async function deleteFirst(): Promise<void> {
-  showView('Tree');
+  await showView('Tree');
   const tree = await screen.findByTestId('mongo-documents-tree');
   fireEvent.keyDown(tree, { key: 'Home' });
   fireEvent.keyDown(tree, { key: 'Delete' });
@@ -171,20 +183,42 @@ describe('editing a value', () => {
   it('opens with the old value selected, so that typing replaces it', async () => {
     await openTab();
     fireEvent.doubleClick(table().getByText('5'));
-    await screen.findByTestId('mongo-field-dialog');
-    await waitFor(() => expect(document.activeElement).toBe(valueField()));
-    expect([valueField().selectionStart, valueField().selectionEnd]).toEqual([0, 1]);
+    await waitFor(() => expect(document.activeElement).toBe(cellBox()));
+    expect([cellBox().selectionStart, cellBox().selectionEnd]).toEqual([0, 1]);
   });
 
-  it('says while typing what is wrong, and does not take it', async () => {
+  it('says what is wrong with a text, and does not take it', async () => {
     await openTab();
     fireEvent.doubleClick(table().getByText('5'));
+    fireEvent.change(cellBox(), { target: { value: '5.5' } });
+    fireEvent.keyDown(cellBox(), { key: 'Enter' });
+    expect(table().getByRole('alert').textContent).toContain('whole number');
+    expect(cellBox().value).toBe('5.5');
+    expect(stagedEdits('t').documents).toHaveLength(0);
+  });
+
+  it('changes a value and its type in the dialog of the menu', async () => {
+    await openTab();
+    fireEvent.contextMenu(table().getByText('5'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit Value and Type…' }));
     await screen.findByTestId('mongo-field-dialog');
     fireEvent.change(valueField(), { target: { value: '5.5' } });
     expect(screen.getByTestId('mongo-field-problem').textContent).toContain('whole number');
-    fireEvent.keyDown(valueField(), { key: 'Enter' });
     expect(screen.getByTestId<HTMLButtonElement>('mongo-field-apply').disabled).toBe(true);
-    expect(stagedEdits('t').documents).toHaveLength(0);
+    fireEvent.change(valueField(), { target: { value: '9' } });
+    click('mongo-field-apply');
+    await waitFor(() => expect(table().getByText('9')).toBeTruthy());
+  });
+
+  it('sets a value to null from the menu', async () => {
+    await openTab();
+    fireEvent.contextMenu(table().getByText('open'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Set to null' }));
+    expect(stagedEdits('t').documents[0].steps[0].step).toMatchObject({
+      kind: 'set',
+      path: ['status'],
+      value: { kind: 'null' }
+    });
   });
 
   it('says why an _id cannot be edited, where it is tried', async () => {
@@ -197,14 +231,14 @@ describe('editing a value', () => {
 
   it('works in the tree with the keyboard, and Ctrl+Z takes the last change back', async () => {
     await openTab();
-    showView('Tree');
+    await showView('Tree');
     const tree = await screen.findByTestId('mongo-documents-tree');
     const press = (key: string, init = {}) => fireEvent.keyDown(tree, { key, ...init });
     for (const key of ['Home', 'ArrowDown', 'ArrowDown', 'Enter']) press(key);
-    await screen.findByTestId('mongo-field-dialog');
-    expect(valueField().value).toBe('open');
-    fireEvent.change(valueField(), { target: { value: 'closed' } });
-    fireEvent.keyDown(valueField(), { key: 'Enter' });
+    const box = await screen.findByTestId<HTMLTextAreaElement>('mongo-value-input');
+    expect(box.value).toBe('open');
+    fireEvent.change(box, { target: { value: 'closed' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(tree.textContent).toContain('closed'));
     press('Delete');
     await waitFor(() => expect(tree.textContent).not.toContain('closed'));
@@ -215,16 +249,16 @@ describe('editing a value', () => {
     expect(stagedEdits('t').documents).toHaveLength(0);
   });
 
-  it('outlives another view, another page and an unmounted tab', async () => {
+  it('outlives another view, more documents and an unmounted tab', async () => {
     const next = { kind: 'after', idEjson: '{"$numberInt":"2"}' } as const;
     answers['mongo.findPage'] = req =>
       req.start ? pageOf('{"_id":"last"}') : { ...pageOf(FIRST, SECOND), next };
     const { unmount } = await openTab();
     await editCell('open', 'closed');
-    showView('JSON');
+    await showView('JSON (Shell)');
     expect(screen.getByTestId('mongo-documents-json').textContent).toContain('"closed"');
-    click('mongo-documents-next');
-    await screen.findByText('"last"', { exact: false });
+    click('mongo-documents-load-more');
+    await screen.findByText('3 documents');
     expect(screen.getByTestId('mongo-edit-bar')).toBeTruthy();
     unmount();
     showNothing();
@@ -241,14 +275,15 @@ function showNothing(): void {
 describe('whole documents', () => {
   it('edits one as text, pointing at a mistake', async () => {
     await openTab();
-    showView('JSON');
+    await showView('JSON (Shell)');
     fireEvent.click(screen.getAllByTestId('mongo-document-edit')[0]);
     const text = await screen.findByTestId('mongo-document-text');
     fireEvent.change(text, { target: { value: '{ _id: 1, status: }' } });
     expect((await screen.findByTestId('mongo-document-problem')).textContent).toContain('Line 1');
     fireEvent.change(text, { target: { value: '{ _id: 1, status: "new", total: Long("5") }' } });
     fireEvent.keyDown(text, { key: 'Enter', ctrlKey: true });
-    await waitFor(() => expect(statusBadges()).toEqual(['edited']));
+    await waitFor(() => expect(stagedEdits('t').documents).toHaveLength(1));
+    expect(new Set(statusBadges())).toEqual(new Set(['edited']));
     answers['mongo.applyEdits'] = outcomes({ kind: 'done', documentEjson: FIRST });
     await save();
     const [{ edits }] = requestsOf('mongo.applyEdits') as [{ edits: { change: unknown }[] }];
@@ -262,20 +297,19 @@ describe('whole documents', () => {
     fireEvent.change(text, { target: { value: '{ status: "typed" }' } });
 
     vi.mocked(hostDialogs.confirm).mockResolvedValueOnce(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Fields' }));
     await waitFor(() => expect(hostDialogs.confirm).toHaveBeenCalledTimes(1));
     await act(async () => undefined);
     expect(screen.getByTestId<HTMLTextAreaElement>('mongo-document-text').value).toBe(
       '{ status: "typed" }'
     );
     fireEvent.keyDown(text, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByTestId('mongo-document-dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('mongo-document-text')).toBeNull());
     expect(hostDialogs.confirm).toHaveBeenCalledTimes(2);
 
     click('mongo-document-add');
-    await screen.findByTestId('mongo-document-text');
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByTestId('mongo-document-dialog')).toBeNull());
+    fireEvent.keyDown(await screen.findByTestId('mongo-document-text'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('mongo-document-text')).toBeNull());
     expect(hostDialogs.confirm).toHaveBeenCalledTimes(2);
   });
 
@@ -287,11 +321,10 @@ describe('whole documents', () => {
     fireEvent.change(text, { target: { value: '{ status: "added" }' } });
     click('mongo-document-apply');
     await waitFor(() => expect(table().getByText('added')).toBeTruthy());
-    showView('JSON');
+    await showView('JSON (Shell)');
     fireEvent.click(screen.getAllByTestId('mongo-document-duplicate')[1]);
-    await screen.findByTestId('mongo-document-dialog');
-    click('mongo-document-apply');
-    await waitFor(() => expect(statusBadges()).toEqual(['new', 'new']));
+    await waitFor(() => expect(stagedEdits('t').documents).toHaveLength(2));
+    expect(new Set(statusBadges())).toEqual(new Set(['new']));
     answers['mongo.insertDocuments'] = outcomes({ kind: 'done' });
     await save();
     const sent = requestsOf('mongo.insertDocuments').map(
@@ -302,6 +335,33 @@ describe('whole documents', () => {
     expect(sent[1]).toMatchObject({ status: 'open', _id: { $oid: expect.any(String) } });
     // The page is read again to show them where they belong.
     await waitFor(() => expect(screen.queryByTestId('mongo-edit-bar')).toBeNull());
+  });
+});
+
+describe('the drawer', () => {
+  it('opens from the row number, edits a field where it stands and goes to the next document', async () => {
+    await openTab();
+    await openRow('1');
+    const drawer = within(screen.getByTestId('mongo-drawer'));
+    fireEvent.doubleClick(drawer.getByText('"open"'));
+    const box = drawer.getByTestId('mongo-value-input');
+    fireEvent.change(box, { target: { value: 'closed' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(table().getByText('closed')).toBeTruthy());
+    fireEvent.click(drawer.getByRole('button', { name: 'Next document' }));
+    await waitFor(() => expect(drawer.getByText('"paid"')).toBeTruthy());
+  });
+
+  it('shows a change made in the table in its text, but never over typed text', async () => {
+    await openTab();
+    await openRow('1');
+    fireEvent.click(screen.getByRole('radio', { name: 'Text' }));
+    const text = await screen.findByTestId<HTMLTextAreaElement>('mongo-document-text');
+    await editCell('5', '6');
+    expect(text.value).toContain('Long("6")');
+    fireEvent.change(text, { target: { value: '{ typed' } });
+    await editCell('open', 'closed');
+    expect(text.value).toBe('{ typed');
   });
 });
 
@@ -317,11 +377,11 @@ describe('the review', () => {
       expect.stringContaining('total'),
       expect.stringContaining('"open" string → "closed" string')
     ]);
-    showView('Commands');
+    showPart('Commands');
     const command = screen.getByTestId('mongo-review-commands').textContent;
     expect(command).toContain('updateOne(');
     expect(command).toContain('Long("6")');
-    showView('Changes');
+    showPart('Changes');
     fireEvent.click(within(screen.getAllByTestId('mongo-review-change')[0]).getByText('Undo'));
     expect(screen.getAllByTestId('mongo-review-change')).toHaveLength(1);
   });
@@ -550,12 +610,13 @@ describe('what cannot be edited', () => {
   ] as const)('says why %s refuses', async (_what, info, reason, refusesNew) => {
     answers['mongo.collectionInfo'] = () => info;
     await openTab();
-    await waitFor(() => {
-      fireEvent.doubleClick(table().getByText('open'));
-      expect(screen.getByTestId('mongo-edit-refused').textContent).toContain(reason);
-    });
+    expect((await screen.findByTestId('mongo-documents-edit-refusal')).textContent).toContain(
+      reason
+    );
+    fireEvent.doubleClick(table().getByText('open'));
+    expect(cellBox().readOnly).toBe(true);
     click('mongo-document-add');
-    expect(screen.queryByTestId('mongo-document-dialog') === null).toBe(refusesNew);
+    expect(screen.queryByTestId('mongo-document-text') === null).toBe(refusesNew);
   });
 
   it('says that documents loaded with a projection are not whole', async () => {
@@ -566,10 +627,10 @@ describe('what cannot be edited', () => {
     await waitFor(() =>
       expect(requestsOf('mongo.findPage').at(-1)).toHaveProperty('projectionEjson')
     );
-    await waitFor(() => {
-      fireEvent.doubleClick(table().getByText('open'));
-      expect(screen.getByTestId('mongo-edit-refused').textContent).toContain('projection');
-    });
+    await waitFor(() => expect(screen.getByTestId('mongo-query-run')).toBeTruthy());
+    fireEvent.doubleClick(table().getByText('open'));
+    expect(screen.getByTestId('mongo-edit-refused').textContent).toContain('projection');
+    expect(cellBox().readOnly).toBe(true);
   });
 
   it('disables the menu and says why in it', async () => {
@@ -579,7 +640,7 @@ describe('what cannot be edited', () => {
     fireEvent.contextMenu(table().getByText('open'));
     const menu = within(await screen.findByRole('menu'));
     expect(menu.getByText('A view is read-only.')).toBeTruthy();
-    const item = screen.getByText('Edit Value…').closest('[role="menuitem"]');
+    const item = screen.getByText('Edit Value and Type…').closest('[role="menuitem"]');
     expect(item?.getAttribute('aria-disabled')).toBe('true');
   });
 });

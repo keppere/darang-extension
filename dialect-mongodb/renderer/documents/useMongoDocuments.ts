@@ -63,11 +63,21 @@ export function useMongoDocuments(
   const [state, dispatch] = useReducer(documentsReducer, tabId, id =>
     createDocumentsState(rememberedSettings(id))
   );
-  const { draft, query, showsOptions, pageSize, view, format, load, count, info, stubRead } = state;
+  const { draft, query, localSort, expanded, frozenColumn, showsOptions, view, format } = state;
+  const { load, count, info, stubRead } = state;
 
   useEffect(() => {
-    rememberSettings(tabId, { draft, query, showsOptions, pageSize, view, format });
-  }, [tabId, draft, query, showsOptions, pageSize, view, format]);
+    rememberSettings(tabId, {
+      draft,
+      query,
+      localSort,
+      expanded,
+      frozenColumn,
+      showsOptions,
+      view,
+      format
+    });
+  }, [tabId, draft, query, localSort, expanded, frozenColumn, showsOptions, view, format]);
 
   const target = { database, collection };
   /** A request made while disconnected waits for the connection. */
@@ -75,11 +85,13 @@ export function useMongoDocuments(
 
   useRequest(
     whenConnected(load.kind === 'loading' ? load : undefined),
-    async ({ id, trail }, signal) => {
-      const request = { ...target, ...query, limit: pageSize, start: trail.at(-1)?.start };
+    async ({ id, limit, start }, signal) => {
+      const startedAt = performance.now();
+      const request = { ...target, ...query, limit, start };
       const page = await callMongo(connectionId, 'mongo.findPage', request, { signal });
       const documents = page.documents.map(shownDocument);
-      return { ...page, type: 'pageLoaded', id, documents };
+      const elapsedMs = performance.now() - startedAt;
+      return { ...page, type: 'pageLoaded', id, documents, elapsedMs };
     },
     (id, message) => ({ type: 'pageFailed', id, message }),
     dispatch

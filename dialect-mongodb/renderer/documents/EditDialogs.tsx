@@ -1,5 +1,4 @@
 import { CompareDialog } from './CompareDialog';
-import { DocumentDialog } from './DocumentDialog';
 import { FieldDialog } from './FieldDialog';
 import { ReviewDialog } from './ReviewDialog';
 import type { DocumentEditing } from './useDocumentEditing';
@@ -12,9 +11,6 @@ export function EditDialogs({ editing }: { readonly editing: DocumentEditing }) 
     case 'renameField':
     case 'addField':
       return <FieldDialog editing={editing} dialog={dialog} />;
-    case 'editDocument':
-    case 'addDocument':
-      return <DocumentDialog editing={editing} dialog={dialog} />;
     case 'review':
       return <ReviewDialog editing={editing} />;
     case 'compare':

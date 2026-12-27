@@ -86,6 +86,7 @@ beforeEach(() => {
   answers = {
     'mongo.findPage': () => pageOf(ORDER),
     'mongo.collectionInfo': () => INFO,
+    'mongo.analyseSchema': pending,
     'mongo.count': () => ({ count: 2_400_000, isEstimate: true })
   };
   vi.mocked(callMongo).mockImplementation(async (_connectionId, op, req, { signal } = {}) => {
@@ -114,6 +115,12 @@ async function openTabWithDocuments() {
   return view;
 }
 
+async function showView(name: string): Promise<void> {
+  fireEvent.click(screen.getByTestId('mongo-documents-view'));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+}
+
+const footer = () => screen.getByTestId('mongo-documents-tab').textContent;
 const filterField = () => screen.getByTestId<HTMLTextAreaElement>('mongo-query-filter');
 
 function find(text: string): void {
@@ -155,10 +162,10 @@ describe('a query that needs a word first', () => {
     expect(hostDialogs.confirm).not.toHaveBeenCalled();
   });
 
-  it('says when a page is shorter because its documents are large', async () => {
+  it('says when fewer were read because the documents are large', async () => {
     answers['mongo.findPage'] = () => ({ ...pageOf(ORDER), next: { kind: 'skip', skip: 1 } });
     await openTabWithDocuments();
-    expect(screen.getByTestId('mongo-documents-cut').textContent).toContain('ends after 1');
+    expect(screen.getByTestId('mongo-documents-cut').textContent).toContain('1 were read at first');
   });
 });
 
@@ -184,16 +191,15 @@ describe('opening a collection', () => {
 });
 
 describe('loading', () => {
-  it('shows the first page as a table, and aborts what the first of two mounts asked', async () => {
+  it('shows the first documents as a table, and aborts what the first of two mounts asked', async () => {
     await openTabWithDocuments();
-    expect(screen.getByTitle('shop.orders')).toBeTruthy();
     expect(screen.getByText('open')).toBeTruthy();
     expect(screen.getByText('{ sku: "a" }', { exact: false })).toBeTruthy();
-    expect(screen.getByTestId('mongo-documents-range').textContent).toBe('1 to 1 of 1');
+    expect(footer()).toContain('1 document');
     const finds = callsOf('mongo.findPage');
     expect(finds.map(call => call.signal?.aborted)).toEqual([true, true].slice(0, finds.length));
     expect(finds).toHaveLength(2);
-    expect(finds[1].req).toMatchObject({ database: 'shop', collection: 'orders', limit: 20 });
+    expect(finds[1].req).toMatchObject({ database: 'shop', collection: 'orders', limit: 50 });
   });
 
   it('aborts a running request when a new one starts and ignores its late answer', async () => {
@@ -235,7 +241,7 @@ describe('loading', () => {
   it('comes back with its query and view after the app unmounted it', async () => {
     const { unmount } = await openTabWithDocuments();
     find('{ status: "open" }');
-    fireEvent.click(screen.getByRole('radio', { name: 'Tree' }));
+    await showView('Tree');
     await screen.findByTestId('mongo-documents-tree');
     unmount();
     calls = [];
@@ -245,6 +251,11 @@ describe('loading', () => {
     expect(callsOf('mongo.findPage')[0].req.filterEjson).toBe('{"status":"open"}');
   });
 });
+
+async function explain(): Promise<void> {
+  fireEvent.click(screen.getByTestId('mongo-documents-more'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Explain This Query' }));
+}
 
 describe('the filter bar', () => {
   it('sends filter and options as EJSON on Enter, and Shift+Enter breaks the line', async () => {
@@ -277,7 +288,7 @@ describe('the filter bar', () => {
     fireEvent.click(screen.getByTestId('mongo-query-options'));
     fireEvent.change(screen.getByLabelText('Sort'), { target: { value: '{ total: -1 }' } });
     fireEvent.change(filterField(), { target: { value: '{ total: 5 }' } });
-    fireEvent.click(screen.getByTestId('mongo-query-explain'));
+    await explain();
     expect(vi.mocked(openTab).mock.calls.at(-1)).toMatchObject([
       'mongo-explain',
       {
@@ -297,7 +308,7 @@ describe('the filter bar', () => {
     await openTabWithDocuments();
     vi.mocked(openTab).mockClear();
     fireEvent.change(filterField(), { target: { value: '{ total: abc }' } });
-    fireEvent.click(screen.getByTestId('mongo-query-explain'));
+    await explain();
     expect(screen.getByTestId('mongo-query-problem').textContent).toContain('column 10');
     expect(openTab).not.toHaveBeenCalled();
   });
@@ -313,39 +324,71 @@ describe('the filter bar', () => {
   });
 });
 
-describe('paging and counting', () => {
-  it('goes to the next page and back, with the estimate', async () => {
+describe('sorting', () => {
+  it('sorts the loaded documents by themselves, and all of them on the server', async () => {
+    answers['mongo.findPage'] = () =>
+      pageOf('{"_id":"a","n":{"$numberInt":"2"}}', '{"_id":"b","n":{"$numberInt":"10"}}');
+    await openTabWithDocuments();
+    const ids = () => screen.getAllByText(/^[ab]$/).map(cell => cell.textContent);
+    expect(ids()).toEqual(['a', 'b']);
+    await sortBy('n', 'Sort Descending', 'Loaded Documents');
+    expect(ids()).toEqual(['b', 'a']);
+    expect(callsOf('mongo.findPage')).toHaveLength(2);
+    await sortBy('n', 'Sort Ascending', 'All Documents, on the Server');
+    await waitFor(() =>
+      expect(callsOf('mongo.findPage').at(-1)?.req.sortEjson).toBe('{"n":{"$numberInt":"1"}}')
+    );
+  });
+});
+
+async function sortBy(column: string, direction: string, scope: string): Promise<void> {
+  fireEvent.contextMenu(screen.getByText(column));
+  fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(`${direction}`) }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: scope }));
+}
+
+/** The table loads more as it is scrolled, which nothing here can do; the other views have a button. */
+async function loadMore(): Promise<void> {
+  await showView('Tree');
+  fireEvent.click(screen.getByTestId('mongo-documents-load-more'));
+}
+
+describe('loading more and counting', () => {
+  it('adds the next documents to the list, with the estimate', async () => {
     const next = { kind: 'after', idEjson: '{"$numberInt":"1"}' } as const;
     answers['mongo.findPage'] = req =>
       req.start ? pageOf('{"_id":"last"}') : { ...pageOf(ORDER), next, sortsInMemory: true };
     await openTabWithDocuments();
-    const range = screen.getByTestId('mongo-documents-range');
-    await waitFor(() => expect(range.textContent).toBe('1 to 1 of about 2,400,000'));
+    await waitFor(() => expect(footer()).toContain('1 of about 2,400,000 documents'));
     expect(screen.getByTestId('mongo-documents-memory-sort')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('mongo-documents-next'));
-    await screen.findByText('last');
+    await loadMore();
+    await waitFor(() =>
+      expect(screen.getByTestId('mongo-documents-tree').textContent).toContain('"last"')
+    );
     expect(callsOf('mongo.findPage').at(-1)?.req.start).toEqual(next);
-    expect(range.textContent).toBe('2 to 2 of 2');
-    fireEvent.click(screen.getByTestId('mongo-documents-previous'));
-    await screen.findByText('open');
+    expect(footer()).toContain('2 documents');
+    expect(screen.getByTestId('mongo-documents-tree').textContent).toContain('open');
     expect(callsOf('mongo.count')).toHaveLength(1);
   });
 
-  it('is on the first page again when the order changed, and says so', async () => {
+  it('starts from the first document again when the order changed, and says so', async () => {
     const next = { kind: 'skip', skip: 1, index: 'a_1' } as const;
     answers['mongo.findPage'] = req =>
       req.start
         ? { ...pageOf('{"_id":"new order"}'), isFirstPageAgain: true }
         : { ...pageOf(ORDER), next };
     await openTabWithDocuments();
-    fireEvent.click(screen.getByTestId('mongo-documents-next'));
-    await screen.findByText('new order');
+    await loadMore();
+    await waitFor(() =>
+      expect(screen.getByTestId('mongo-documents-tree').textContent).toContain('"new order"')
+    );
     expect(screen.getByTestId('mongo-documents-first-page-again')).toBeTruthy();
-    expect(screen.getByTestId('mongo-documents-range').textContent).toBe('1 to 1 of 1');
-    expect(screen.getByTestId<HTMLButtonElement>('mongo-documents-previous').disabled).toBe(true);
+    expect(footer()).toContain('1 document');
+    expect(screen.queryByTestId('mongo-documents-load-more')).toBeNull();
   });
 
   it('counts exactly on request, and can stop that', async () => {
+    answers['mongo.findPage'] = () => ({ ...pageOf(ORDER), next: { kind: 'skip', skip: 1 } });
     await openTabWithDocuments();
     answers['mongo.count'] = pending;
     fireEvent.click(await screen.findByTestId('mongo-documents-count-exactly'));
@@ -358,13 +401,13 @@ describe('paging and counting', () => {
 describe('the JSON view', () => {
   it('folds, switches to EJSON and copies the whole document', async () => {
     await openTabWithDocuments();
-    fireEvent.click(screen.getByRole('radio', { name: 'JSON' }));
+    await showView('JSON (Shell)');
     const text = () => screen.getByTestId('mongo-documents-json').textContent;
     expect(text()).toContain('sku: "a"');
     fireEvent.click(screen.getByRole('button', { name: 'Collapse lines' }));
     expect(text()).not.toContain('sku');
     expect(text()).toContain('1 item');
-    fireEvent.click(screen.getByRole('radio', { name: 'EJSON' }));
+    await showView('JSON (EJSON)');
     expect(text()).toContain('"_id": {"$numberInt":"1"}');
     fireEvent.click(screen.getByTestId('mongo-document-copy'));
     await screen.findByText('Copied');
@@ -376,7 +419,7 @@ describe('the JSON view', () => {
 describe('the Tree view', () => {
   it('shows types and opens a node with the keyboard', async () => {
     await openTabWithDocuments();
-    fireEvent.click(screen.getByRole('radio', { name: 'Tree' }));
+    await showView('Tree');
     const tree = screen.getByTestId('mongo-documents-tree');
     expect(tree.textContent).toContain('int32');
     expect(tree.textContent).not.toContain('sku');
@@ -401,11 +444,10 @@ describe('a document too large for the page', () => {
     });
     answers['mongo.readDocument'] = () => ({ documentEjson: '{"_id":"big","body":"whole"}' });
     await openTabWithDocuments();
-    expect(screen.getByTestId('mongo-document-stub').textContent).toContain('3 MB');
-    fireEvent.click(screen.getByTestId('mongo-document-load'));
+    fireEvent.click(await screen.findByTitle(/Load This Document \(3 MB/));
     await screen.findByText('whole');
     expect(callsOf('mongo.readDocument')[0].req.keyEjson).toBe('{"_id":"big"}');
-    expect(screen.queryByTestId('mongo-document-stub')).toBeNull();
+    expect(screen.queryByTitle(/Load This Document/)).toBeNull();
   });
 });
 

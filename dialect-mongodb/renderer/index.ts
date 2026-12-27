@@ -76,6 +76,7 @@ export const mongoRenderer = defineRendererExtension({
       icon: () => createElement(FileJson, TAB_ICON),
       scope: 'session',
       persisted: true,
+      ownsSave: true,
       unsavedEdits: {
         count: tabId => stagedEdits(tabId).documents.length,
         describe: count =>

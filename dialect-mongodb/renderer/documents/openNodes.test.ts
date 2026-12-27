@@ -14,9 +14,11 @@ describe('openDepths', () => {
     expect(openDepths([sized(500), sized(2_000_000)])).toEqual([Infinity, 0]);
   });
 
-  it('opens only the first level when the small ones add up to a large page', () => {
-    expect(new Set(openDepths(Array.from({ length: 30 }, () => sized(90_000))))).toEqual(
-      new Set([0])
-    );
+  it('opens only the first level of what comes after the first megabyte, however much is added', () => {
+    const list = Array.from({ length: 30 }, () => sized(90_000));
+    const depths = openDepths(list);
+    expect(depths.slice(0, 11)).toEqual(Array.from({ length: 11 }, () => Infinity));
+    expect(new Set(depths.slice(11))).toEqual(new Set([0]));
+    expect(openDepths([...list, ...list]).slice(0, 30)).toEqual(depths);
   });
 });

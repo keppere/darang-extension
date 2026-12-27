@@ -3,7 +3,7 @@
 // ──────────────────────────────────────────────
 
 import { readEjsonObject } from './mongoEjson';
-import type { MongoObject, MongoValue } from './mongoValue';
+import type { MongoObject, MongoValue, MongoValueKind } from './mongoValue';
 import type { MongoPageDocument } from './ops';
 import { cellText, previewText, typeLabel } from './valueText';
 
@@ -35,47 +35,107 @@ export function knownFields(document: ShownDocument): MongoObject {
 }
 
 export interface DocumentColumn {
+  /** Unique in the table: the names down to the field, joined with dots. */
   readonly name: string;
+  readonly path: readonly string[];
   /** `mixed` when the documents hold different types, `null` left aside. */
   readonly type: string;
+  /** The type most of its values have, for a value that is not there yet. Absent when all of them are missing or null. */
+  readonly kind?: MongoValueKind;
 }
 
 export interface DocumentTable {
   readonly columns: readonly DocumentColumn[];
-  /** One per document, by field name; a missing field is an empty text. */
+  /** One per document, by column name; a missing field is an empty text. */
   readonly rows: Record<string, unknown>[];
 }
 
 const MIXED = 'mixed';
 
-/** A column per top-level field, in the order they first appear, `_id` first. */
-export function documentTable(documents: readonly ShownDocument[]): DocumentTable {
-  const types = new Map<string, string>();
+/** Names a column in the list of those shown by their fields. */
+export function columnKey(path: readonly string[]): string {
+  return JSON.stringify(path);
+}
+
+interface ColumnDraft {
+  readonly path: readonly string[];
+  type?: string;
+  readonly kinds: Map<MongoValueKind, number>;
+}
+
+/**
+ * A column per top-level field, in the order they first appear, `_id` first. An object whose `columnKey` is in `expanded` gets
+ * a column per field of its own instead; where it is something else in a document, its own column stays beside them.
+ */
+export function documentTable(
+  documents: readonly ShownDocument[],
+  expanded: ReadonlySet<string> = NOTHING_EXPANDED
+): DocumentTable {
+  const drafts = new Map<string, ColumnDraft>();
   const cells = documents.map(document => {
     const row = new Map<string, MongoValue>();
-    for (const [name, value] of knownFields(document).entries) {
-      if (row.has(name)) continue;
-      row.set(name, value);
-      types.set(name, commonType(types.get(name), typeLabel(value)));
-    }
+    const addFields = (object: MongoObject, parent: readonly string[]) => {
+      for (const [name, value] of object.entries) {
+        const path = [...parent, name];
+        const key = columnKey(path);
+        if (row.has(key)) continue;
+        const isExpanded = expanded.has(key);
+        if (isExpanded && value.kind === 'object' && value.entries.length > 0) {
+          addFields(value, path);
+          continue;
+        }
+        if (isExpanded && value.kind === 'null') continue;
+        row.set(key, value);
+        noteValue(drafts, key, path, value);
+      }
+    };
+    addFields(knownFields(document), []);
     return row;
   });
-  const names = [...types.keys()].sort((a, b) => Number(b === '_id') - Number(a === '_id'));
+  const keys = [...drafts.keys()].sort((a, b) => Number(b === ID_KEY) - Number(a === ID_KEY));
+  const names = new Set<string>();
+  const columns = keys.map((key): DocumentColumn => {
+    const { path, type = '', kinds } = drafts.get(key) ?? { path: [], kinds: new Map() };
+    let name = path.join('.');
+    // A field may have a dot in its own name.
+    while (names.has(name)) name += ' ';
+    names.add(name);
+    return { name, path, type, kind: mostFrequent(kinds) };
+  });
   // Where the column does not say the type, the cell does: `10`, `"10"`, `NumberLong("10")`.
-  const textOf = (name: string, value: MongoValue) =>
-    types.get(name) === MIXED && value.kind !== 'null' ? previewText(value) : cellText(value);
+  const textOf = (type: string, value: MongoValue) =>
+    type === MIXED && value.kind !== 'null' ? previewText(value) : cellText(value);
   return {
-    columns: names.map(name => ({ name, type: types.get(name) ?? '' })),
+    columns,
     rows: cells.map(row => {
       // No prototype: a field may be named `__proto__` or `constructor`.
       const byName = Object.create(null) as Record<string, unknown>;
-      for (const name of names) {
-        const value = row.get(name);
-        byName[name] = value ? textOf(name, value) : '';
-      }
+      columns.forEach(({ name, type }, at) => {
+        const value = row.get(keys[at]);
+        byName[name] = value ? textOf(type, value) : '';
+      });
       return byName;
     })
   };
+}
+
+const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
+const ID_KEY = columnKey(['_id']);
+
+function noteValue(
+  drafts: Map<string, ColumnDraft>,
+  key: string,
+  path: readonly string[],
+  value: MongoValue
+): void {
+  const draft = drafts.get(key) ?? { path, kinds: new Map<MongoValueKind, number>() };
+  drafts.set(key, draft);
+  draft.type = commonType(draft.type, typeLabel(value));
+  if (value.kind !== 'null') draft.kinds.set(value.kind, (draft.kinds.get(value.kind) ?? 0) + 1);
+}
+
+function mostFrequent(kinds: ReadonlyMap<MongoValueKind, number>): MongoValueKind | undefined {
+  return [...kinds].sort(([, a], [, b]) => b - a)[0]?.[0];
 }
 
 function commonType(seen: string | undefined, type: string): string {

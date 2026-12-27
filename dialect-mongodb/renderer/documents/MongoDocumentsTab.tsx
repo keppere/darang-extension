@@ -1,18 +1,29 @@
 // ──────────────────────────────────────────────
-// The tab a collection opens: a filter bar, one page of documents as a table, JSON or a tree, what was changed in them
-// and is not saved yet, and a pager.
+// The tab a collection opens: a bar with the query, the documents in the app's table (or as a tree or JSON), one of them in
+// a drawer beside the others, and what was changed and is not saved yet.
 // ──────────────────────────────────────────────
 
 import type { Dispatch, KeyboardEvent } from 'react';
-import { FileDown, FileJson, FileUp, Lock, Plus } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
-import { Badge, Button, LogoLoader, SegmentedControl } from '@host/renderer/ui';
-import type { DocumentTextFormat } from '@ext/dialect-mongodb/shared/documentRows';
+import { Badge, Button, LogoLoader, type MenuItem } from '@host/renderer/ui';
 import type { MongoCollectionInfo } from '@ext/dialect-mongodb/shared/ops';
+import type { DocumentRow } from '@ext/dialect-mongodb/shared/stagedRows';
+import {
+  MONGO_INDEXES_TAB_KIND,
+  MONGO_SCHEMA_TAB_KIND,
+  openChangesTab,
+  openCollectionTab,
+  type MongoCollectionRef
+} from '../collectionTabs';
+import { MONGO_PIPELINE_TAB_KIND } from '../pipeline/pipelineTab';
+import { ScreenFooter } from '../table/ScreenFooter';
+import { WithDrawer } from '../table/WithDrawer';
 import { openExportDialog, openImportDialog } from '../transfer/transferDialog.store';
-import { CentredMessage, ConnectButton, Notice } from './DocumentsNotices';
+import { useDocumentDrawer } from './DocumentDrawer';
+import { DocumentsFooterActions } from './DocumentsFooterActions';
 import { DocumentsJson } from './DocumentsJson';
-import { DocumentsPager } from './DocumentsPager';
+import { CentredMessage, ConnectButton, Notice } from './DocumentsNotices';
 import { DocumentsTable } from './DocumentsTable';
 import { DocumentsTree } from './DocumentsTree';
 import { EditBar } from './EditBar';
@@ -20,25 +31,14 @@ import { EditDialogs } from './EditDialogs';
 import { EditMenu } from './EditMenu';
 import { MongoFilterBar } from './MongoFilterBar';
 import {
-  pageOffset,
+  rangeText,
   type DocumentsAction,
   type DocumentsPage,
-  type DocumentsState,
-  type DocumentsView
+  type DocumentsState
 } from './documentsState';
+import type { StubLoading } from './StubRow';
 import { useDocumentEditing, type DocumentEditing } from './useDocumentEditing';
 import { useMongoDocuments } from './useMongoDocuments';
-
-const VIEWS: { value: DocumentsView; label: string }[] = [
-  { value: 'table', label: 'Table' },
-  { value: 'json', label: 'JSON' },
-  { value: 'tree', label: 'Tree' }
-];
-
-const FORMATS: { value: DocumentTextFormat; label: string }[] = [
-  { value: 'shell', label: 'Shell' },
-  { value: 'ejson', label: 'EJSON' }
-];
 
 const KIND_NAMES: Readonly<Record<MongoCollectionInfo['kind'], string>> = {
   collection: 'collection',
@@ -50,36 +50,31 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
   const documents = useMongoDocuments(tabId, payload);
   const editing = useDocumentEditing(tabId, payload, documents);
   const { state, dispatch, isConnected } = documents;
-  const { load, page, count, pageSize } = state;
+  const { load, page, info, stubRead } = state;
   const isLoading = isConnected && load.kind === 'loading';
   const { connectionId, database, collection } = payload;
+  const stubLoading = { at: stubRead?.at, isConnected, dispatch };
+  const { drawer, show, close } = useDocumentDrawer(editing, isActive, stubLoading);
 
   const handleKeyDown = (event: KeyboardEvent) => {
     const isUndo = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key === 'z';
-    if (!isUndo) return;
+    // In a text box it undoes what was typed there.
+    if (!isUndo || event.target instanceof HTMLTextAreaElement) return;
     event.preventDefault();
     editing.stage({ type: 'undoLast' });
   };
 
   return (
     <div data-testid="mongo-documents-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
-      <Header
-        database={database}
-        collection={collection}
-        state={state}
-        dispatch={dispatch}
-        onAdd={editing.addDocument}
-        onImport={() =>
-          openImportDialog({ ...payload, onWritten: () => dispatch({ type: 'refresh' }) })
-        }
-        onExport={() => openExportDialog({ ...payload, query: state.query })}
-      />
       <MongoFilterBar
         target={payload}
         state={state}
         isLoading={isLoading}
         isConnected={isConnected}
         dispatch={dispatch}
+        badges={info.kind === 'known' && <InfoBadges info={info.info} />}
+        moreItems={collectionItems(payload, state, dispatch)}
+        onAdd={editing.addDocument}
       />
       <Notices
         connectionId={connectionId}
@@ -87,39 +82,67 @@ export function MongoDocumentsTab({ tabId, isActive, payload }: TabViewProps<'mo
         isConnected={isConnected}
         dispatch={dispatch}
       />
-      <div className="min-h-0 flex-1" aria-busy={isLoading} onKeyDown={handleKeyDown}>
-        {page ? (
-          <PageView
-            tableKey={`mongo:${connectionId}:${database}.${collection}`}
-            page={page}
-            state={state}
-            editing={editing}
-            isVisible={isActive}
-            isConnected={isConnected}
-            dispatch={dispatch}
-          />
-        ) : (
-          <NoPage
-            connectionId={connectionId}
-            state={state}
-            isConnected={isConnected}
-            dispatch={dispatch}
-          />
-        )}
-      </div>
-      <EditBar editing={editing} />
-      <DocumentsPager
-        page={page}
-        count={count}
-        pageSize={pageSize}
-        isLoading={isLoading}
-        isConnected={isConnected}
-        dispatch={dispatch}
-      />
+      <WithDrawer drawer={drawer} onClose={close}>
+        <div
+          className="flex min-h-0 flex-1 flex-col"
+          aria-busy={isLoading}
+          onKeyDown={handleKeyDown}
+        >
+          {page ? (
+            <PageView
+              tableKey={`mongo:${connectionId}:${database}.${collection}`}
+              page={page}
+              state={state}
+              editing={editing}
+              isVisible={isActive}
+              stubLoading={stubLoading}
+              dispatch={dispatch}
+              onOpen={show}
+              onSelect={row => editing.open && show(row)}
+            />
+          ) : (
+            <NoPage
+              connectionId={connectionId}
+              state={state}
+              isConnected={isConnected}
+              dispatch={dispatch}
+            />
+          )}
+        </div>
+      </WithDrawer>
+      <EditBar editing={editing} isActive={isActive} />
       <EditMenu editing={editing} />
       <EditDialogs editing={editing} />
     </div>
   );
+}
+
+/** What else can be done with the collection: in the menu at the end of the bar. */
+function collectionItems(
+  target: MongoCollectionRef,
+  state: DocumentsState,
+  dispatch: Dispatch<DocumentsAction>
+): MenuItem[] {
+  const info = state.info.kind === 'known' ? state.info.info : undefined;
+  const isView = info?.kind === 'view';
+  return [
+    {
+      label: 'Import Documents…',
+      disabled: info?.insertRefusal !== undefined,
+      onClick: () => openImportDialog({ ...target, onWritten: () => dispatch({ type: 'refresh' }) })
+    },
+    {
+      label: 'Export These Documents…',
+      onClick: () => openExportDialog({ ...target, query: state.query })
+    },
+    { divider: true },
+    { label: 'Schema', onClick: () => openCollectionTab(MONGO_SCHEMA_TAB_KIND, target) },
+    ...(isView
+      ? []
+      : [{ label: 'Indexes', onClick: () => openCollectionTab(MONGO_INDEXES_TAB_KIND, target) }]),
+    { label: 'Pipeline', onClick: () => openCollectionTab(MONGO_PIPELINE_TAB_KIND, target) },
+    ...(isView ? [] : [{ label: 'Watch Changes', onClick: () => openChangesTab(target) }])
+  ];
 }
 
 interface PartProps {
@@ -127,92 +150,14 @@ interface PartProps {
   readonly dispatch: Dispatch<DocumentsAction>;
 }
 
-function Header({
-  database,
-  collection,
-  state,
-  dispatch,
-  onAdd,
-  onImport,
-  onExport
-}: PartProps & {
-  readonly database: string;
-  readonly collection: string;
-  readonly onAdd: () => void;
-  readonly onImport: () => void;
-  readonly onExport: () => void;
-}) {
-  const { view, format, info } = state;
-  const importRefusal = info.kind === 'known' ? info.info.insertRefusal : undefined;
-  return (
-    <div className="border-border-subtle flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
-      {/* A long name is cut down to this width before the buttons move to a line of their own. */}
-      <div className="flex min-w-0 flex-1 basis-24 items-center gap-2">
-        <FileJson size={14} className="text-accent shrink-0" aria-hidden="true" />
-        <h2
-          className="text-text-primary m-0 flex min-w-0 font-mono text-sm font-semibold"
-          title={`${database}.${collection}`}
-        >
-          {/* Where there is no room for both, the database is cut before the collection. */}
-          <span className="min-w-0 truncate">{database}</span>
-          <span className="max-w-full shrink-0 truncate">.{collection}</span>
-        </h2>
-        {info.kind === 'known' && <InfoBadges info={info.info} />}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="sm" data-testid="mongo-document-add" onClick={onAdd}>
-          <Plus size={13} aria-hidden="true" />
-          Add Document
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          data-testid="mongo-documents-import"
-          disabled={importRefusal !== undefined}
-          title={importRefusal ?? 'Import documents from a file'}
-          onClick={onImport}
-        >
-          <FileUp size={13} aria-hidden="true" />
-          Import
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          data-testid="mongo-documents-export"
-          title="Export these documents to a file"
-          onClick={onExport}
-        >
-          <FileDown size={13} aria-hidden="true" />
-          Export
-        </Button>
-        {view === 'json' && (
-          <SegmentedControl
-            size="sm"
-            ariaLabel="Text format"
-            value={format}
-            options={FORMATS}
-            onChange={value => dispatch({ type: 'setFormat', format: value })}
-          />
-        )}
-        <SegmentedControl
-          size="sm"
-          ariaLabel="View"
-          value={view}
-          options={VIEWS}
-          onChange={value => dispatch({ type: 'setView', view: value })}
-        />
-      </div>
-    </div>
-  );
-}
-
 function InfoBadges({ info }: { readonly info: MongoCollectionInfo }) {
+  if (info.kind === 'collection' && !info.isCapped && !info.shardKey) return null;
   return (
-    <>
+    <div className="flex h-7 shrink-0 items-center gap-1">
       {info.kind !== 'collection' && <Badge>{KIND_NAMES[info.kind]}</Badge>}
       {info.isCapped && <Badge>capped</Badge>}
       {info.shardKey && <Badge title={`Shard key: ${info.shardKey.join(', ')}`}>sharded</Badge>}
-    </>
+    </div>
   );
 }
 
@@ -238,8 +183,8 @@ function Notices({ connectionId, state, isConnected, dispatch }: ConnectedPartPr
       )}
       {page?.isFirstPageAgain && (
         <Notice testId="mongo-documents-first-page-again" tone="warning">
-          The order of the documents changed, because the index it came from is gone. This is the
-          first page again.
+          The order of the documents changed, because the index it came from is gone. The list
+          starts from the first document again.
         </Notice>
       )}
       {page?.sortsInMemory && (
@@ -250,8 +195,8 @@ function Notices({ connectionId, state, isConnected, dispatch }: ConnectedPartPr
       )}
       {page?.isCut && (
         <Notice testId="mongo-documents-cut" tone="info">
-          These documents are large, so this page ends after {page.documents.length}. The next page
-          goes on from there.
+          These documents are large, so {page.documents.length} were read at first. Load more to go
+          on from there.
         </Notice>
       )}
       {page && !isConnected && (
@@ -326,45 +271,90 @@ function PageView({
   state,
   editing,
   isVisible,
-  isConnected,
-  dispatch
+  stubLoading,
+  dispatch,
+  onOpen,
+  onSelect
 }: PartProps & {
   readonly tableKey: string;
   readonly page: DocumentsPage;
   readonly editing: DocumentEditing;
   readonly isVisible: boolean;
-  readonly isConnected: boolean;
+  readonly stubLoading: StubLoading;
+  readonly onOpen: (row: DocumentRow) => void;
+  readonly onSelect: (row: DocumentRow) => void;
 }) {
-  const { view, format, stubRead } = state;
-  if (editing.rows.length === 0) return <EmptyPage page={page} state={state} dispatch={dispatch} />;
-  const stubLoading = { at: stubRead?.at, isConnected, dispatch };
-  switch (view) {
-    case 'table':
-      return <DocumentsTable tableKey={tableKey} editing={editing} stubLoading={stubLoading} />;
-    // A new page starts with nothing opened or closed by hand.
-    case 'json':
-      return (
-        <DocumentsJson
-          key={page.id}
-          editing={editing}
-          format={format}
-          isVisible={isVisible}
-          stubLoading={stubLoading}
-        />
-      );
-    case 'tree':
-      return (
-        <DocumentsTree
-          key={page.id}
-          editing={editing}
-          offset={pageOffset(page)}
-          isVisible={isVisible}
-          stubLoading={stubLoading}
-        />
-      );
-    default:
-      return view satisfies never;
+  const { view, format, load, count } = state;
+  const { isConnected } = stubLoading;
+  const isEmpty = editing.rows.length === 0;
+  const text = rangeText(page, count);
+  const actions = (
+    <DocumentsFooterActions state={state} isConnected={isConnected} dispatch={dispatch} />
+  );
+  if (view === 'table' && !isEmpty) {
+    return (
+      <DocumentsTable
+        tableKey={tableKey}
+        state={state}
+        dispatch={dispatch}
+        editing={editing}
+        stubLoading={stubLoading}
+        footerText={text}
+        footerActions={actions}
+        onOpen={onOpen}
+        onSelect={onSelect}
+      />
+    );
   }
+  const isRunning = isConnected && load.kind === 'loading';
+  return (
+    <>
+      <div className="min-h-0 flex-1">
+        {isEmpty ? (
+          <EmptyPage page={page} state={state} dispatch={dispatch} />
+        ) : view === 'tree' ? (
+          // Another list starts with nothing opened or closed by hand.
+          <DocumentsTree
+            key={page.id}
+            editing={editing}
+            rows={editing.rows}
+            label="Documents"
+            isVisible={isVisible}
+            stubLoading={stubLoading}
+          />
+        ) : (
+          <DocumentsJson
+            key={page.id}
+            editing={editing}
+            format={format}
+            isVisible={isVisible}
+            stubLoading={stubLoading}
+          />
+        )}
+      </div>
+      <ScreenFooter
+        text={text}
+        isRunning={isRunning}
+        elapsedMs={page.elapsedMs}
+        refreshTestId="mongo-documents-refresh"
+        canRefresh={isConnected}
+        onRefresh={() => dispatch({ type: 'refresh' })}
+      >
+        {page.next && isConnected && (
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="mongo-documents-load-more"
+            disabled={isRunning}
+            onClick={() => dispatch({ type: 'loadMore' })}
+          >
+            Load More
+          </Button>
+        )}
+        {actions}
+      </ScreenFooter>
+    </>
+  );
 }
 
 function EmptyPage({ page, state, dispatch }: PartProps & { readonly page: DocumentsPage }) {
@@ -377,15 +367,6 @@ function EmptyPage({ page, state, dispatch }: PartProps & { readonly page: Docum
         ? `This ${kind} is no longer there`
         : `This view reads "${source}", which is no longer there`;
     return <CentredMessage testId="mongo-documents-missing" title={title} />;
-  }
-  if (pageOffset(page) > 0) {
-    return (
-      <CentredMessage testId="mongo-documents-empty" title="There are no more documents">
-        <Button variant="secondary" size="sm" onClick={() => dispatch({ type: 'previous' })}>
-          Previous page
-        </Button>
-      </CentredMessage>
-    );
   }
   if (page.query.filterEjson !== undefined) {
     return (
