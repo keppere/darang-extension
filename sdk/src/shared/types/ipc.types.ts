@@ -768,6 +768,8 @@ export interface IpcChannels {
         table: string;
         pkValues: Record<string, unknown>;
         columnValues: Record<string, unknown>;
+        /** What the changed columns held when they were read: the save is refused if the database holds something else now. */
+        originalValues?: Record<string, unknown>;
         options?: { seqNo?: number; primaryTerm?: number };
       }>;
     };

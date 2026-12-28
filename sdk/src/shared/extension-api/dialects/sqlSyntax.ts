@@ -59,6 +59,9 @@ export interface SqlSyntaxCapabilities {
    *  `$1` numbered, mixed `:name`/`$name`/`?1`/`@name` forms alongside
    *  plain `?`, or T-SQL's `@__p1` numbered binds. */
   parameterStyle: 'positional' | 'numbered' | 'named-or-numbered' | 'at-numbered';
+  /** Before a save writes, the edited rows are read again and the save is refused when someone else changed them. `tableHint`
+   *  follows the table and `lockClause` the statement, to lock the rows until the save ends. Null: rows are not checked. */
+  editConflictCheck: { tableHint?: string; lockClause?: string } | null;
   /** Whether a multi-statement `.sql` script can be streamed through "Run SQL File" (`query:execute-file`).
    *  False for an engine that speaks REST/DSL. */
   supportsSqlFileExecution: boolean;

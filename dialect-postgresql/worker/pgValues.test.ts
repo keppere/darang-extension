@@ -22,6 +22,15 @@ describe('pgUserQueryTypes', () => {
     expect(arr('{"1 day","02:00:00"}')).toEqual(['1 day', '02:00:00']);
   });
 
+  it.each([
+    ['numeric[]', 1231, '{1.10,12345678901234567890.5}', ['1.10', '12345678901234567890.5']],
+    ['timestamp[]', 1115, '{"2026-03-08 02:30:00.123456"}', ['2026-03-08 02:30:00.123456']],
+    ['timestamptz[]', 1185, '{"2026-02-03 04:05:06.123456+07"}', ['2026-02-03 04:05:06.123456+07']],
+    ['date[]', 1182, '{2026-10-17,NULL}', ['2026-10-17', null]]
+  ])('delivers the elements of %s exactly', (_type, oid, text, elements) => {
+    expect(pgUserQueryTypes.getTypeParser(oid, 'text')(text)).toEqual(elements);
+  });
+
   it('keeps the driver default for timestamptz and every other type', () => {
     const tstz = pgUserQueryTypes.getTypeParser(1184, 'text');
     expect(tstz).toBe(types.getTypeParser(1184, 'text'));

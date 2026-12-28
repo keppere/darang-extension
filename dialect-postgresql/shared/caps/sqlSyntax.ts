@@ -30,6 +30,7 @@ export const postgresSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
   supportsDollarQuoting: true,
   supportsEscapeStrings: true,
   parameterStyle: 'numbered',
+  editConflictCheck: { lockClause: ' FOR UPDATE' },
   parameterForms: ['dollar-numbered', 'colon-named'],
   arraySubscripts: true,
   supportsSqlFileExecution: true,

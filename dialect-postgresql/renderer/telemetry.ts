@@ -99,8 +99,10 @@ export class PostgreSQLProvider implements DialectProvider {
   }
 
   getThroughputQuery(_dbName: string): string {
+    // pg_stat_database.tup_returned also counts rows read from the catalogs, most of them by the app's own panels.
     return `SELECT 
-              tup_returned as fetched, 
+              ((SELECT COALESCE(sum(seq_tup_read), 0) FROM pg_stat_user_tables)
+                + (SELECT COALESCE(sum(idx_tup_read), 0) FROM pg_stat_user_indexes))::bigint as fetched, 
               tup_inserted as inserted, 
               tup_updated as updated, 
               tup_deleted as deleted 

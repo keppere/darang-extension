@@ -289,10 +289,10 @@ export const postgresqlAdapterTableMixin: PostgreSQLAdapterTableMixin = {
     definition: TableDefinition,
     schema: string = 'public'
   ): Promise<void> {
+    await this.beginTransaction(database);
     if (database && this.physicalDatabases.has(database)) {
       this.currentDatabase = database;
     }
-    await this.beginTransaction();
     try {
       const q = (n: string) => this.quoteIdentifier(n);
       const dropConstraints: string[] = [];

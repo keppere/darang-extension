@@ -27,6 +27,7 @@ function preprocessLine(line: string): string {
 export const mysqlSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
   extraLineCommentPrefixes: ['#'],
   extraIdentifierQuotePairs: [{ open: '`', close: '`' }],
+  editConflictCheck: { lockClause: ' FOR UPDATE' },
   supportsSqlFileExecution: true,
   supportsDelimiterDirective: true,
   compoundBlockKeywords: ['if', 'while', 'loop', 'repeat', 'case'],

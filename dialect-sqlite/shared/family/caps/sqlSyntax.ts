@@ -8,6 +8,7 @@ function timeGroupExpr(column: string, seconds: number): string {
 export const sqliteFamilySqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
   extraIdentifierQuotePairs: [{ open: '[', close: ']' }],
   parameterStyle: 'named-or-numbered',
+  editConflictCheck: {},
   parameterForms: ['question', 'question-numbered', 'colon-named', 'dollar-named', 'at-named'],
   supportsSqlFileExecution: true,
   // SQLite triggers have no IF/WHILE/LOOP control-flow keywords, but a `CASE ... END`

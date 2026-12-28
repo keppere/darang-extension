@@ -29,6 +29,7 @@ export const mssqlSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
   blockCommentsNest: true,
   extraIdentifierQuotePairs: [{ open: '[', close: ']' }],
   parameterStyle: 'at-numbered',
+  editConflictCheck: { tableHint: ' WITH (UPDLOCK)' },
   supportsSqlFileExecution: true,
   batchSeparator: 'go',
   cursorStatementScanner: 'tsql',

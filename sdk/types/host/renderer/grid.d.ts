@@ -2,8 +2,8 @@ import * as React$1 from 'react';
 import { ReactNode } from 'react';
 import { FieldInfo, CellEdit, RowDelete, PendingInsert, EditabilityContext } from '@shared/types/query.types';
 import { DialectId } from '@shared/types/connection.types';
-import { S as SelectionStats } from '../../chunks/tabs.types-B7_XyxD7.js';
-import '../../chunks/core-CeT0ajQV.js';
+import { S as SelectionStats } from '../../chunks/tabs.types-B6XmA-65.js';
+import '../../chunks/core-DGNSnfhN.js';
 import '@host/shared/dialects/queryExecution';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';
@@ -25,6 +25,8 @@ interface GridRowAction {
     onClick: () => void;
 }
 interface GridCellKinds {
+    /** The dialect the rows come from: how a structured value is written as text. */
+    dialect?: DialectId;
     /** An icon in front of a plain text cell. */
     cellIcon?: (rowIndex: number, colName: string) => ReactNode;
     /** The number a display row shows in the gutter. */

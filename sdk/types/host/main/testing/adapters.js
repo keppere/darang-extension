@@ -111,6 +111,7 @@ var defaultSqlSyntaxCapabilities = {
   supportsEscapeStrings: false,
   extraIdentifierQuotePairs: [],
   parameterStyle: "positional",
+  editConflictCheck: null,
   supportsSqlFileExecution: false,
   batchSeparator: null,
   cursorStatementScanner: "generic",

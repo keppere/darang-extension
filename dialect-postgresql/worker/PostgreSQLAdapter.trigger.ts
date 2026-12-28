@@ -210,10 +210,10 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
     definition: PgTriggerDefinition,
     schema: string = 'public'
   ): Promise<void> {
+    await this.beginTransaction(database);
     if (database && this.physicalDatabases.has(database)) {
       this.currentDatabase = database;
     }
-    await this.beginTransaction();
     try {
       await this.dropTrigger(database, oldName, schema);
       const q = (n: string) => this.quoteIdentifier(n);

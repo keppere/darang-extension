@@ -1,9 +1,14 @@
 import * as React$1 from 'react';
 import * as monaco from 'monaco-editor';
+import { F as FailedStatement } from '../../chunks/tabs.types-B6XmA-65.js';
+import '../../chunks/core-DGNSnfhN.js';
 import { d as QueryModeProblem } from '../../chunks/queryModes-D8ggxW-W.js';
 import { DialectId } from '@shared/types/connection.types';
 import { ParameterInput } from '@shared/types/query.types';
 import { QueryMode } from '@host/shared/dialects/queryExecution';
+import '@shared/types/document.types';
+import '@shared/types/planDiff.types';
+import '@host/renderer/tabKinds';
 import '../../chunks/schema.queries-CG57mtBQ.js';
 
 /** The editor's query mode. */
@@ -61,9 +66,11 @@ interface SqlEditorProps {
     parameterChips?: ParameterChipsConfig;
     /** Finds the first mistake in the text, which is underlined. Must keep its identity between renders. */
     findProblem?: (text: string) => QueryModeProblem | undefined;
+    /** The statement the last run failed at, which is underlined until the text changes. */
+    failedStatement?: FailedStatement;
     /** Placeholder text shown when the editor is empty */
     placeholder?: string;
 }
-declare function SqlEditor({ value, onChange, connectionId, database, theme, language, placeholder, autoClosingBrackets, autoClosingQuotes, quickSuggestions, closeSuggestOnSpace, e2eHandle, onRun, onRunAll, onRunBatch, onExplain, readOnly, editorRef: parentEditorRef, initialViewState, onSaveViewState, parameterChips, findProblem }: SqlEditorProps): React$1.JSX.Element;
+declare function SqlEditor({ value, onChange, connectionId, database, theme, language, placeholder, autoClosingBrackets, autoClosingQuotes, quickSuggestions, closeSuggestOnSpace, e2eHandle, onRun, onRunAll, onRunBatch, onExplain, readOnly, editorRef: parentEditorRef, initialViewState, onSaveViewState, parameterChips, findProblem, failedStatement }: SqlEditorProps): React$1.JSX.Element;
 
 export { SqlEditor };

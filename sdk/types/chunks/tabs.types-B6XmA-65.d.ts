@@ -75,6 +75,13 @@ interface TableEditorDraft {
     strict: boolean;
     activeTab: 'columns' | 'indexes' | 'foreignKeys' | 'checks' | 'exclusions' | 'partitions' | 'rls' | 'preview';
 }
+/** Where a run of a tab's text failed, for the mark in the editor. */
+interface FailedStatement {
+    /** The statement as it was run, and where it starts in the text of the tab. */
+    text: string;
+    offset: number;
+    reason: string;
+}
 interface EditorTab {
     id: string;
     title: string;
@@ -88,6 +95,8 @@ interface EditorTab {
     result?: QueryResult;
     isRunning: boolean;
     error?: string;
+    /** The statement `error` is about, when it came from running the text of the tab. */
+    failedStatement?: FailedStatement;
     isDirty: boolean;
     /**
      * Serialized content as of the last successful save, used to tell whether the
@@ -260,7 +269,7 @@ interface TabsStore {
     setActiveResultIndex: (id: string, index: number) => void;
     initTabResult: (id: string, fields: FieldInfo[], sql: string) => void;
     appendTabResultRows: (id: string, newRows: Record<string, unknown>[], shouldSaveCache?: boolean) => void;
-    setTabError: (id: string, error: string) => void;
+    setTabError: (id: string, error: string, failedStatement?: FailedStatement) => void;
     /** Takes the error off a tab and leaves its results. */
     clearTabError: (id: string) => void;
     setTabSortConfig: (id: string, config: EditorTab['sortConfig']) => void;
@@ -327,4 +336,4 @@ interface TabsStore {
     closeTabsToRight: (id: string, withinSection?: boolean) => Promise<void> | void;
 }
 
-export type { EditorTab as E, SelectionStats as S, TableEditorDraft as T, EventEditorDraft as a, TabsStore as b, TriggerEditorDraft as c };
+export type { EditorTab as E, FailedStatement as F, SelectionStats as S, TableEditorDraft as T, EventEditorDraft as a, TabsStore as b, TriggerEditorDraft as c };

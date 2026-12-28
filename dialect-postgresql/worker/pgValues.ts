@@ -24,17 +24,21 @@ const OID_TIMESTAMP = 1114;
 const OID_TIMESTAMPTZ = 1184;
 const OID_TIMETZ = 1266;
 const OID_INTERVAL = 1186;
-const OID_INTERVAL_ARRAY = 1187;
 const OID_TEXT_ARRAY: number = 1009;
+
+/**
+ * timestamp[], date[], timestamptz[], interval[] and numeric[]: the elements come out as strings, like text[]. The driver
+ * builds dates, interval objects and rounded floats, so an array edited in the grid would save other elements changed.
+ */
+const EXACT_ARRAY_OIDS: ReadonlySet<number> = new Set([1115, 1182, 1185, 1187, 1231]);
 
 const asText = (value: string): string => value;
 
-/** Type-parser set for a user query: `timestamp`, `date` and `interval` as exact text, everything else as the driver has it. */
+/** Type-parser set for a user query: `timestamp`, `date` and `interval` and the arrays of such values as exact text, everything else as the driver has it. */
 export const pgUserQueryTypes = {
   getTypeParser(oid: number, format?: 'text' | 'binary') {
     if (oid === OID_TIMESTAMP || oid === OID_DATE || oid === OID_INTERVAL) return asText;
-    // interval[]: the elements come out as strings, like text[].
-    if (oid === OID_INTERVAL_ARRAY) return pgTypes.getTypeParser(OID_TEXT_ARRAY, format);
+    if (EXACT_ARRAY_OIDS.has(oid)) return pgTypes.getTypeParser(OID_TEXT_ARRAY, format);
     return pgTypes.getTypeParser(oid, format);
   }
 };

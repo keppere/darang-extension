@@ -77,10 +77,7 @@ async function reserveClient(adapter: PostgreSQLAdapter, database: string): Prom
   adapter.ensurePool();
   // A database created a moment ago (by the mirror itself) is not in the pool router yet.
   if (!adapter.physicalDatabases.has(database)) {
-    for (const name of await adapter.getDatabases()) adapter.physicalDatabases.add(name);
-  }
-  if (!adapter.physicalDatabases.has(database)) {
-    throw new Error(`The database "${database}" does not exist on this server.`);
+    await adapter.learnDatabase(database, { mayBeSchema: false });
   }
   return adapter.getPoolForDatabase(database).connect();
 }

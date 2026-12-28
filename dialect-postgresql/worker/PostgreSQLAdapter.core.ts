@@ -661,6 +661,11 @@ export class PostgreSQLAdapterCore {
     const cleanedSql = commentOutPostgreSqlCliCommands(sql);
     while (this.changeHolding(database)) database = await this.databaseAfterChange(database);
     this.ensurePool();
+    if (database && !this.isKnownDatabase(database)) {
+      await this.learnDatabase(database, { mayBeSchema: true });
+      // Again, and nothing to wait for after it: a drop may have begun during the lookup.
+      while (this.changeHolding(database)) database = await this.databaseAfterChange(database);
+    }
     const start = Date.now();
 
     const maxRows = opts?.maxRows;
@@ -1045,6 +1050,11 @@ export class PostgreSQLAdapterCore {
   async beginTransaction(database?: string): Promise<void> {
     while (this.changeHolding(database)) database = await this.databaseAfterChange(database);
     this.ensurePool();
+    if (database && !this.isKnownDatabase(database)) {
+      await this.learnDatabase(database, { mayBeSchema: false });
+      // Again, and nothing to wait for after it: a drop may have begun during the lookup.
+      while (this.changeHolding(database)) database = await this.databaseAfterChange(database);
+    }
     let schemaName = '';
     if (database && database.includes('::')) {
       schemaName = database.split('::')[1];
@@ -1135,6 +1145,26 @@ export class PostgreSQLAdapterCore {
   changeHolding(database?: string): PostgreSQLAdapterCore['exclusiveChange'] {
     const name = database?.split('::')[0];
     return !name || name === this.exclusiveChange?.database ? this.exclusiveChange : undefined;
+  }
+
+  private isKnownDatabase(database: string): boolean {
+    return this.physicalDatabases.has(database.split('::')[0]);
+  }
+
+  /**
+   * Looks up a database made outside this connection: the pool router sends a call for a name it does not know to the current
+   * database. It asks on a client of its own, so it neither runs inside an open transaction nor waits for a drop to end.
+   */
+  async learnDatabase(database: string, { mayBeSchema }: { mayBeSchema: boolean }): Promise<void> {
+    const [name, schema] = database.split('::');
+    const { rows } = await this.getPoolForDatabase().query(
+      'SELECT 1 FROM pg_database WHERE datname = $1',
+      [name]
+    );
+    if (rows.length > 0) this.physicalDatabases.add(name);
+    else if (schema !== undefined || !mayBeSchema) {
+      throw new Error(`The database "${name}" does not exist on this server.`);
+    }
   }
 
   /** Where a call for `database` goes once that change is over. Another one may have begun by then: check again. */
