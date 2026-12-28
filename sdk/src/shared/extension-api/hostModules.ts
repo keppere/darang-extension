@@ -218,6 +218,7 @@ export const WORKER_HOST_MODULES = [
   { id: '@shared/utils/errors', kind: 'sync' },
   { id: '@shared/utils/guards', kind: 'sync' },
   { id: '@shared/utils/localConnection', kind: 'sync' },
+  { id: '@shared/utils/resultColumns', kind: 'sync' },
   { id: '@shared/utils/utf8Size', kind: 'sync' }
 ] as const satisfies readonly HostModuleEntry[];
 

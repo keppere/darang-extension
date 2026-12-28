@@ -87,8 +87,8 @@ describe('MySQLAdapter multi-statement script execution', () => {
       },
       (e, s) => {
         e.emit('fields', [{ name: 'a', type: 3, flags: 1 }]);
-        s.push({ a: 1 });
-        s.push({ a: 2 });
+        s.push([1]);
+        s.push([2]);
         s.push(null);
       }
     ]);
@@ -119,14 +119,14 @@ describe('MySQLAdapter multi-statement script execution', () => {
     const mock = createScriptConnection(502, [
       (e, s) => {
         e.emit('fields', [{ name: 'ignored', type: 3, flags: 1 }]);
-        s.push({ ignored: 99 });
-        s.push({ ignored: 100 });
+        s.push([99]);
+        s.push([100]);
         s.push(null);
       },
       (e, s) => {
         e.emit('fields', [{ name: 'final_col', type: 3, flags: 1 }]);
-        s.push({ final_col: 1 });
-        s.push({ final_col: 2 });
+        s.push([1]);
+        s.push([2]);
         s.push(null);
       }
     ]);
@@ -159,7 +159,7 @@ describe('MySQLAdapter multi-statement script execution', () => {
     const mock = createScriptConnection(503, [
       (e, s) => {
         e.emit('fields', [{ name: 'x', type: 3, flags: 1 }]);
-        s.push({ x: 7 });
+        s.push([7]);
         s.push(null);
       }
     ]);

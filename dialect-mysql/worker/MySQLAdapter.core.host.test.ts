@@ -223,6 +223,22 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     return { conn, queryEmitter, stream, release, destroy };
   }
 
+  /** Sends a row as mysql2 does with `rowsAsArray`: the columns first, then the values. */
+  function pushRow(
+    { queryEmitter, stream }: ReturnType<typeof createMockConnection>,
+    row: Record<string, unknown>
+  ) {
+    if (!announced.has(queryEmitter)) {
+      announced.add(queryEmitter);
+      queryEmitter.emit(
+        'fields',
+        Object.keys(row).map(name => ({ name, type: 3, flags: 0 }))
+      );
+    }
+    stream.push(Object.values(row));
+  }
+  const announced = new WeakSet<object>();
+
   function setupAdapterWithPool(
     adapter: MySQLAdapter,
     connections: ReturnType<typeof createMockConnection>[]
@@ -293,7 +309,7 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     await expect(p1).rejects.toMatchObject({ code: 'ECANCEL' });
 
     // Query 2 emits a normal row and completes successfully
-    c2.stream.push({ val: 42 });
+    pushRow(c2, { val: 42 });
     c2.stream.push(null);
 
     const res2 = await p2;
@@ -312,8 +328,8 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     const p = a.query('SELECT 1', [], undefined, undefined, undefined, undefined, undefined, {
       queryId: 'q-finished'
     });
-    await Promise.resolve();
-    c.stream.push({ num: 1 });
+    await new Promise(resolve => setImmediate(resolve));
+    pushRow(c, { num: 1 });
     c.stream.push(null);
     await p;
 
@@ -335,7 +351,7 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
 
     expect(await a.cancelQuery('q-kill-fail')).toBe(false);
 
-    c.stream.push({ n: 1 });
+    pushRow(c, { n: 1 });
     c.stream.push(null);
     await p;
   });
@@ -353,9 +369,9 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     const p = a.query('SELECT 1', [], undefined, undefined, undefined, undefined, undefined, {
       queryId: 'q-order-check'
     });
-    await Promise.resolve();
+    await new Promise(resolve => setImmediate(resolve));
 
-    c.stream.push({ ok: 1 });
+    pushRow(c, { ok: 1 });
     c.stream.push(null);
     await p;
 
@@ -408,9 +424,9 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     await Promise.resolve();
 
     // Push 3 rows (maxRows + 1)
-    c.stream.push({ id: 1 });
-    c.stream.push({ id: 2 });
-    c.stream.push({ id: 3 });
+    pushRow(c, { id: 1 });
+    pushRow(c, { id: 2 });
+    pushRow(c, { id: 3 });
 
     const result = await p;
 
@@ -447,8 +463,8 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     await Promise.resolve();
 
     // Exactly 2 rows then EOF
-    c.stream.push({ id: 1 });
-    c.stream.push({ id: 2 });
+    pushRow(c, { id: 1 });
+    pushRow(c, { id: 2 });
     c.stream.push(null);
 
     const result = await p;
@@ -470,7 +486,7 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     setupAdapterWithPool(a, [c]);
     const tick = () => new Promise(resolve => setImmediate(resolve));
     // As mysql2 does: 'result' as each row is parsed, then the row into the stream.
-    const parse = (row: Record<string, unknown>) => {
+    const parse = (row: unknown[]) => {
       c.queryEmitter.emit('result', row);
       c.stream.push(row);
     };
@@ -482,9 +498,9 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     await tick();
     c.queryEmitter.emit('fields', [{ name: 'r1', type: 3, flags: 0 }]);
     // The reader pauses after 100 rows, so the last 50 are still buffered when the next set's columns arrive.
-    for (let i = 1; i <= 150; i++) parse({ r1: i });
+    for (let i = 1; i <= 150; i++) parse([i]);
     c.queryEmitter.emit('fields', [{ name: 'r2', type: 253, flags: 0 }]);
-    parse({ r2: 'tail' });
+    parse(['tail']);
     c.queryEmitter.emit('fields', []);
     c.stream.push(null);
     const result = await p;
@@ -526,7 +542,7 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
         { name: 'ts', type: 7, flags: 1 },
         { name: 'dt', type: 12, flags: 1 }
       ]);
-      c.stream.push({ ts: '2026-10-17 09:00:00', dt: '2026-10-17 09:00:00' });
+      c.stream.push(['2026-10-17 09:00:00', '2026-10-17 09:00:00']);
       c.stream.push(null);
       return p;
     };
@@ -552,7 +568,7 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     const p = a.query('SELECT dt FROM t');
     await Promise.resolve();
     c.queryEmitter.emit('fields', [{ name: 'dt', type: 12, flags: 1 }]);
-    c.stream.push({ dt: '2026-10-17 09:00:00' });
+    c.stream.push(['2026-10-17 09:00:00']);
     c.stream.push(null);
     const res = await p;
 
@@ -594,9 +610,9 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     const p = a.query('SELECT 1', [], undefined, undefined, undefined, undefined, undefined, {
       background: true
     });
-    await Promise.resolve();
+    await new Promise(resolve => setImmediate(resolve));
 
-    poolConn.stream.push({ val: 42 });
+    pushRow(poolConn, { val: 42 });
     poolConn.stream.push(null);
 
     const res = await p;
@@ -621,9 +637,9 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
     a.config = baseConfig();
 
     const p = a.query('SELECT 1');
-    await Promise.resolve();
+    await new Promise(resolve => setImmediate(resolve));
 
-    tx.stream.push({ val: 99 });
+    pushRow(tx, { val: 99 });
     tx.stream.push(null);
 
     const res = await p;
@@ -666,9 +682,9 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
         undefined,
         { readOnly: true }
       );
-      await Promise.resolve();
+      await new Promise(resolve => setImmediate(resolve));
 
-      poolConn.stream.push({ val: 'safe-mysql' });
+      pushRow(poolConn, { val: 'safe-mysql' });
       poolConn.stream.push(null);
 
       const res = await p;
@@ -764,9 +780,9 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
       const p = a.query('SELECT 1', [], undefined, undefined, undefined, undefined, undefined, {
         readOnly: true
       });
-      await Promise.resolve();
+      await new Promise(resolve => setImmediate(resolve));
 
-      poolConn.stream.push({ val: 1 });
+      pushRow(poolConn, { val: 1 });
       poolConn.stream.push(null);
 
       const res = await p;
@@ -853,8 +869,8 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
       const p = a.query('SELECT 1', [], undefined, undefined, undefined, undefined, undefined, {
         readOnly: true
       });
-      await Promise.resolve();
-      poolConn.stream.push({ val: 1 });
+      await new Promise(resolve => setImmediate(resolve));
+      pushRow(poolConn, { val: 1 });
       poolConn.stream.push(null);
       await p;
 
@@ -874,8 +890,8 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
       const p = a.query('SELECT 1', [], undefined, undefined, undefined, undefined, undefined, {
         readOnly: true
       });
-      await Promise.resolve();
-      poolConn.stream.push({ val: 1 });
+      await new Promise(resolve => setImmediate(resolve));
+      pushRow(poolConn, { val: 1 });
       poolConn.stream.push(null);
       await p;
 
@@ -920,8 +936,8 @@ describe('MySQLAdapter cancelQuery and maxRows', () => {
       const p = a.query('SELECT 1', [], undefined, undefined, undefined, undefined, undefined, {
         readOnly: true
       });
-      await Promise.resolve();
-      poolConn.stream.push({ val: 1 });
+      await new Promise(resolve => setImmediate(resolve));
+      pushRow(poolConn, { val: 1 });
       poolConn.stream.push(null);
       await p;
 

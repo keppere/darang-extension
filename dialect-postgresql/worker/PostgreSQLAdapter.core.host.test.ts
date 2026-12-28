@@ -240,7 +240,7 @@ describe('PostgreSQLAdapterCore per-query cancel and row cap', () => {
     clientB.query.mockImplementation((q: QueryCall) => {
       if (typeof q === 'string') return Promise.resolve({ rows: [] });
       return runningB.then(() => {
-        q.emit('row', { val: 'b' }, { fields: [] });
+        q.emit('row', ['b'], { fields: [{ name: 'val' }] });
         q.emit('end', { rowCount: 1, fields: [] });
       });
     });
@@ -437,7 +437,7 @@ describe('PostgreSQLAdapterCore per-query cancel and row cap', () => {
         executedQueries.push(sql);
         if (sql.startsWith('FETCH FORWARD 4')) {
           return Promise.resolve({
-            rows: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+            rows: [[1], [2], [3], [4]],
             fields: [{ name: 'id', dataTypeID: 23 }]
           });
         }
@@ -550,7 +550,7 @@ describe('PostgreSQLAdapterCore per-query cancel and row cap', () => {
     client.query.mockImplementation((raw: unknown) => {
       const sql = sqlText(raw);
       if (typeof sql === 'string' && sql.startsWith('FETCH FORWARD 1 ')) {
-        return Promise.resolve({ rows: [{ id: 1 }], fields: [{ name: 'id', dataTypeID: 23 }] });
+        return Promise.resolve({ rows: [[1]], fields: [{ name: 'id', dataTypeID: 23 }] });
       }
       return Promise.resolve({ rows: [], fields: [] });
     });
@@ -584,7 +584,7 @@ describe('PostgreSQLAdapterCore per-query cancel and row cap', () => {
         executedQueries.push(sql);
         if (sql.startsWith('FETCH FORWARD 4')) {
           return Promise.resolve({
-            rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
+            rows: [[1], [2], [3]],
             fields: [{ name: 'id', dataTypeID: 23 }]
           });
         }
@@ -621,7 +621,7 @@ describe('PostgreSQLAdapterCore per-query cancel and row cap', () => {
     poolClient.query.mockImplementation((q: QueryCall) => {
       if (typeof q === 'string') return Promise.resolve({ rows: [] });
       process.nextTick(() => {
-        q.emit('row', { val: 'from-pool' }, { fields: [] });
+        q.emit('row', ['from-pool'], { fields: [{ name: 'val' }] });
         q.emit('end', { rowCount: 1, fields: [] });
       });
       return Promise.resolve();
@@ -656,7 +656,7 @@ describe('PostgreSQLAdapterCore per-query cancel and row cap', () => {
     txClient.query.mockImplementation((q: QueryCall) => {
       if (typeof q === 'string') return Promise.resolve({ rows: [] });
       process.nextTick(() => {
-        q.emit('row', { val: 'from-tx' }, { fields: [] });
+        q.emit('row', ['from-tx'], { fields: [{ name: 'val' }] });
         q.emit('end', { rowCount: 1, fields: [] });
       });
       return Promise.resolve();
@@ -833,7 +833,7 @@ describe('PostgreSQLAdapterCore readOnly execution', () => {
       }
       executedSql.push(q.text);
       process.nextTick(() => {
-        q.emit('row', { val: 'safe-read' }, { fields: [] });
+        q.emit('row', ['safe-read'], { fields: [{ name: 'val' }] });
         q.emit('end', { rowCount: 1, fields: [] });
       });
       return Promise.resolve();
@@ -928,7 +928,7 @@ describe('PostgreSQLAdapterCore readOnly execution', () => {
         return Promise.resolve({ rows: [] });
       }
       process.nextTick(() => {
-        q.emit('row', { val: 1 }, { fields: [] });
+        q.emit('row', [1], { fields: [{ name: 'val' }] });
         q.emit('end', { rowCount: 1, fields: [] });
       });
       return Promise.resolve();
@@ -955,7 +955,7 @@ describe('PostgreSQLAdapterCore readOnly execution', () => {
         return Promise.resolve({ rows: [] });
       }
       process.nextTick(() => {
-        q.emit('row', { val: 1 }, { fields: [] });
+        q.emit('row', [1], { fields: [{ name: 'val' }] });
         q.emit('end', { rowCount: 1, fields: [] });
       });
       return Promise.resolve();
@@ -1035,7 +1035,7 @@ describe('PostgreSQLAdapterCore readOnly execution', () => {
         executedSql.push(q);
         if (q.startsWith('FETCH FORWARD 4')) {
           return Promise.resolve({
-            rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
+            rows: [[1], [2], [3]],
             fields: [{ name: 'id', dataTypeID: 23 }]
           });
         }

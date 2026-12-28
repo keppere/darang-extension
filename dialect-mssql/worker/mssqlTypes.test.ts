@@ -5,7 +5,6 @@ import {
   inferTediousType,
   mapDeclaredTypeToTedious,
   parseDeclaredTypeOptions,
-  dedupeColumnNames,
   formatMssqlType,
   tediousRuntimeTypeToDisplayName,
   checkMssqlLossyType,
@@ -89,28 +88,6 @@ describe('mssqlTypes', () => {
     it('falls back to NVarChar for unknown types', () => {
       expect(mapDeclaredTypeToTedious('geometry')).toBe(TYPES.NVarChar);
       expect(mapDeclaredTypeToTedious('custom_user_type')).toBe(TYPES.NVarChar);
-    });
-  });
-
-  describe('dedupeColumnNames', () => {
-    it('replaces empty strings with (No column name)', () => {
-      const names = ['', 'id', ''];
-      expect(dedupeColumnNames(names)).toEqual(['(No column name)', 'id', '(No column name) (2)']);
-    });
-
-    it('appends incrementing suffixes to duplicate names', () => {
-      const names = ['id', 'name', 'id', 'id'];
-      expect(dedupeColumnNames(names)).toEqual(['id', 'name', 'id (2)', 'id (3)']);
-    });
-
-    it('avoids colliding with existing names that already contain suffixes', () => {
-      const names = ['val', 'val (2)', 'val'];
-      expect(dedupeColumnNames(names)).toEqual(['val', 'val (2)', 'val (3)']);
-    });
-
-    it('handles already unique names untouched', () => {
-      const names = ['col1', 'col2', 'col3'];
-      expect(dedupeColumnNames(names)).toEqual(['col1', 'col2', 'col3']);
     });
   });
 

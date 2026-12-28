@@ -91,7 +91,7 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
         tbl.relname AS table,
         pg_get_triggerdef(trg.oid) AS definition,
         (
-          SELECT array_agg(att.attname ORDER BY u.ord)
+          SELECT array_agg(att.attname::text ORDER BY u.ord)
           FROM unnest(string_to_array(trg.tgattr::text, ' ')) WITH ORDINALITY AS u(attnum, ord)
           JOIN pg_attribute att
             ON att.attrelid = trg.tgrelid AND att.attnum = NULLIF(u.attnum, '')::int2

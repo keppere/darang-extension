@@ -11,7 +11,6 @@ import type { QueryExecOptions } from '@host/worker/dialect';
 import { buildTediousConfig } from './mssqlConfig';
 import { MssqlEntraAuthProvider } from './mssqlEntraAuth';
 import {
-  dedupeColumnNames,
   inferTediousType,
   mapDeclaredTypeToTedious,
   parseDeclaredTypeOptions,
@@ -28,6 +27,7 @@ import { resolvePhysicalDatabase } from './MSSQLAdapter.schema';
 import { bestEffort, bestEffortSync, sleep } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import { errorMessage } from '@shared/utils/errors';
+import { dedupeColumnNames } from '@shared/utils/resultColumns';
 
 const log = rootLog.child('mssql');
 

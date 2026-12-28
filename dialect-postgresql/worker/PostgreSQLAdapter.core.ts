@@ -12,7 +12,7 @@ import {
   type PoolClient,
   type ClientConfig,
   type FieldDef,
-  type QueryResultRow
+  type QueryArrayConfig
 } from 'pg';
 import { Socket } from 'net';
 import { connectTimeoutMs } from '@host/worker/dialect';
@@ -24,6 +24,7 @@ import { splitStatements } from '@host/shared/sql';
 import { pgTemporalKind, pgUserQueryTypes } from './pgValues';
 import { errorMessage } from '@shared/utils/errors';
 import { bestEffort } from '@shared/utils/async';
+import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import { log as rootLog } from '@host/worker/log';
 
 const log = rootLog.child('postgresql');
@@ -709,11 +710,15 @@ export class PostgreSQLAdapterCore {
     const runStreamed = (client: PoolClient | Client): Promise<void> =>
       new Promise<void>((resolve, reject) => {
         let currentBatch: T[] = [];
-        const query = new Query<T & QueryResultRow>({
+        let rowFields: FieldDef[] | undefined;
+        let rowNames: string[] = [];
+        const config: QueryArrayConfig = {
           text: cleanedSql,
           values: params,
-          types: pgUserQueryTypes
-        });
+          types: pgUserQueryTypes,
+          rowMode: 'array'
+        };
+        const query = new Query<unknown[]>(config);
 
         // Collect NOTICEs for the duration of this one query, then detach — a pooled client is
         // reused, so a leaked listener would accumulate and bleed messages across queries.
@@ -733,15 +738,18 @@ export class PostgreSQLAdapterCore {
           fn();
         };
 
-        query.on('row', (row, result) => {
-          if (result?.fields?.length) {
-            fields = result.fields;
+        query.on('row', (values, result) => {
+          if (result?.fields && result.fields !== rowFields) {
+            rowFields = result.fields;
+            rowNames = dedupeColumnNames(rowFields.map(f => f.name));
+            if (rowFields.length > 0) fields = rowFields;
           }
           rowCount++;
           if (isCapped && rowCount > maxRows!) {
             truncated = true;
             return;
           }
+          const row = rowFromValues(rowNames, values) as T;
           if (onRowBatch) {
             currentBatch.push(row);
             if (currentBatch.length >= 100) {
@@ -846,9 +854,10 @@ export class PostgreSQLAdapterCore {
         }
 
         const fetchCount = maxRows! + 1;
-        const fetchRes = await client.query({
+        const fetchRes = await client.query<unknown[]>({
           text: `FETCH FORWARD ${fetchCount} FROM ${quotedCursor}`,
-          types: pgUserQueryTypes
+          types: pgUserQueryTypes,
+          rowMode: 'array'
         });
 
         if (fetchRes?.fields?.length) {
@@ -856,7 +865,8 @@ export class PostgreSQLAdapterCore {
           if (onFields) onFields(await this.mapFields(fields, database));
         }
 
-        const rawRows = fetchRes?.rows || [];
+        const names = dedupeColumnNames(fields.map(f => f.name));
+        const rawRows = (fetchRes?.rows || []).map(values => rowFromValues(names, values) as T);
         if (rawRows.length > maxRows!) {
           truncated = true;
           const deliveredRows = rawRows.slice(0, maxRows!);
@@ -1243,7 +1253,8 @@ export class PostgreSQLAdapterCore {
       }
     }
 
-    return fields.map(f => {
+    const names = dedupeColumnNames(fields.map(f => f.name));
+    return fields.map((f, index) => {
       const meta = metadataMap.get(`${f.tableID}\x00${f.columnID}`);
       const orgName = meta?.columnName ?? f.name;
       const orgTable = meta?.tableName ?? '';
@@ -1255,7 +1266,7 @@ export class PostgreSQLAdapterCore {
       const temporal = pgTemporalKind(f.dataTypeID);
 
       return {
-        name: f.name,
+        name: names[index],
         type,
         nullable: true,
         orgName,

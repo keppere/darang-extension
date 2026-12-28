@@ -32,6 +32,7 @@ import {
 } from './mysqlValues';
 import { errorMessage } from '@shared/utils/errors';
 import { bestEffort } from '@shared/utils/async';
+import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import { log as rootLog } from '@host/worker/log';
 import { splitMysqlScript } from './mysqlScript';
 
@@ -75,10 +76,6 @@ interface StatusRow extends RowDataPacket {
 interface ServerTimeRow extends RowDataPacket {
   server_time?: string | number | Date;
 }
-
-/** A row off the raw stream: a result row, or the OK packet that ends a statement without one. */
-type StreamedRow = Record<string, unknown> &
-  Partial<Pick<ResultSetHeader, 'affectedRows' | 'insertId'>>;
 
 /** Append MySQL's error code + SQLSTATE to a driver error's message so the
  *  results panel shows e.g. `Table 'x' doesn't exist (ER_NO_SUCH_TABLE 1146, SQLSTATE 42S02)`. */
@@ -806,7 +803,8 @@ export class MySQLAdapterCore {
         const query = rawConn.query({
           sql: cleanedSql,
           values: params,
-          ...MYSQL_USER_QUERY_OPTIONS
+          ...MYSQL_USER_QUERY_OPTIONS,
+          rowsAsArray: true
         });
 
         let isMaxRowsTruncated = false;
@@ -871,12 +869,15 @@ export class MySQLAdapterCore {
         // with its set when parsed and read by that tag (1.6.0 UAT R2-1: 16 rows of the first set showed in the second).
         let parsedSets = 0;
         const setOfRow = new WeakMap<object, number>();
-        /** The BIT columns of each result set, by set index. */
-        const bitColsBySet: string[][] = [];
+        /** The column names of each result set, and which of its columns are BIT, by set index. */
+        const columnsBySet: { names: string[]; bits: number[] }[] = [];
 
         query.on('fields', (f: FieldPacket[]) => {
           if (!f || f.length === 0) return;
-          bitColsBySet.push(f.filter(col => col.type === 16).map(col => col.name));
+          columnsBySet.push({
+            names: dedupeColumnNames(f.map(col => col.name)),
+            bits: f.flatMap((col, index) => (col.type === 16 ? [index] : []))
+          });
           if (parsedSets === 0) {
             fields = f;
             if (onFields) onFields(this.mapFields(f, database));
@@ -902,7 +903,7 @@ export class MySQLAdapterCore {
         let firstSetRowCount = 0;
         let streamedRows = 0;
 
-        stream.on('data', (row: StreamedRow | null | undefined) => {
+        stream.on('data', (streamed: ResultSetHeader | unknown[]) => {
           if (isMaxRowsTruncated) {
             return;
           }
@@ -916,20 +917,14 @@ export class MySQLAdapterCore {
             return;
           }
 
-          const cName = row?.constructor?.name;
-          if (row && (cName === 'OkPacket' || cName === 'ResultSetHeader')) {
-            affectedRows = row.affectedRows;
-            insertId = row.insertId;
+          if (!Array.isArray(streamed)) {
+            affectedRows = streamed.affectedRows;
+            insertId = streamed.insertId;
           } else {
-            const set = (row && typeof row === 'object' && setOfRow.get(row)) || 0;
-            const bitCols = bitColsBySet[set] ?? [];
-            if (bitCols.length > 0 && row && typeof row === 'object') {
-              for (const col of bitCols) {
-                if (col in row) {
-                  row[col] = convertBitBuffer(row[col]);
-                }
-              }
-            }
+            const set = setOfRow.get(streamed) ?? 0;
+            const { names, bits } = columnsBySet[set];
+            for (const index of bits) streamed[index] = convertBitBuffer(streamed[index]);
+            const row = rowFromValues(names, streamed);
 
             const isFirstResultSet = set === 0;
             if (typeof maxRows === 'number' && maxRows >= 0 && isFirstResultSet) {
@@ -1371,7 +1366,8 @@ export class MySQLAdapterCore {
   }
 
   mapFields(fields: FieldPacket[], databaseContext?: string, sessionZone?: string): FieldInfo[] {
-    return (fields || []).map(f => {
+    const names = dedupeColumnNames((fields || []).map(f => f.name));
+    return (fields || []).map((f, index) => {
       const fp = f as FieldPacket & {
         orgName?: string;
         orgTable?: string;
@@ -1392,7 +1388,7 @@ export class MySQLAdapterCore {
       const temporal = mysqlTemporalKind(type);
 
       return {
-        name: f.name,
+        name: names[index],
         type,
         nullable: (flags & FLAG_NOT_NULL) === 0,
         length: f.length,

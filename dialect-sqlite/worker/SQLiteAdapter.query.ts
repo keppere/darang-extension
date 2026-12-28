@@ -8,6 +8,7 @@ import { splitStatements, tokenize } from '@host/shared/sql';
 import { toSqliteBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
 import type { QueryResult, FieldInfo } from '@shared/types/query.types';
 import { bestEffortSync } from '@shared/utils/async';
+import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import { log as rootLog } from '@host/worker/log';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import type { SQLiteAdapter } from './SQLiteAdapter';
@@ -153,8 +154,9 @@ async function runSingleQuery<T>(
   const columns = stmt.columns();
   const parsedTable = extractTableFromSql(sql) || '';
   const dbName = database || (filePath ? basename(filePath) : 'main');
-  const fields: FieldInfo[] = columns.map(c => ({
-    name: c.name,
+  const names = dedupeColumnNames(columns.map(c => c.name));
+  const fields: FieldInfo[] = columns.map((c, index) => ({
+    name: names[index],
     type: c.type || 'TEXT',
     nullable: true,
     orgName: c.column || c.name,
@@ -168,16 +170,16 @@ async function runSingleQuery<T>(
   let truncated = false;
   let batch: T[] = [];
   let sinceYield = 0;
-  const iter = stmt.iterate(...bindParams) as IterableIterator<T>;
+  const iter = stmt.raw().iterate(...bindParams) as IterableIterator<unknown[]>;
 
   try {
-    for (const row of iter) {
+    for (const values of iter) {
       if (isCapped && rowCount >= maxRows!) {
         truncated = true;
         break;
       }
       rowCount++;
-      const normalizedRow = normalizeSqliteRow(row);
+      const normalizedRow = normalizeSqliteRow(rowFromValues(names, values) as T);
       if (onRowBatch) {
         batch.push(normalizedRow);
         if (batch.length >= STREAM_BATCH_ROWS) {

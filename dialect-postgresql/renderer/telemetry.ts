@@ -64,7 +64,7 @@ export class PostgreSQLProvider implements DialectProvider {
   readonly logsPreflight = null;
   readonly hasTopQueriesPanel = true;
   readonly aiContextQueries: AiContextQueries = {
-    runningQueries: `SELECT pid, datname as database, application_name as application, query, state, round(extract(epoch from (clock_timestamp() - query_start)) * 1000) as duration_ms FROM pg_stat_activity WHERE query IS NOT NULL AND state != 'idle' LIMIT 30`,
+    runningQueries: `SELECT pid, datname as database, application_name as application, query, state, round(extract(epoch from (clock_timestamp() - query_start)) * 1000) as duration_ms FROM pg_stat_activity WHERE backend_type = 'client backend' AND query IS NOT NULL AND state != 'idle' LIMIT 30`,
     queryStats: `SELECT query, rows, calls, round(min_exec_time::numeric, 3)::double precision as min, round(mean_exec_time::numeric, 3)::double precision as mean, round(max_exec_time::numeric, 3)::double precision as max FROM pg_stat_statements ORDER BY calls DESC LIMIT 20`,
     runningDurationToMs: 1
   };
@@ -73,7 +73,8 @@ export class PostgreSQLProvider implements DialectProvider {
     return `SELECT 
               count(*)::integer as connected, 
               count(*) FILTER (WHERE state = 'active')::integer as active 
-            FROM pg_stat_activity;`;
+            FROM pg_stat_activity
+            WHERE backend_type = 'client backend';`;
   }
   parseConnectionStats(rows: ConnectionStatsRow[]): ConnectionStats {
     const row = rows?.[0];
@@ -126,7 +127,7 @@ export class PostgreSQLProvider implements DialectProvider {
               state,
               round(extract(epoch from (clock_timestamp() - query_start)) * 1000) as duration_ms
             FROM pg_stat_activity
-            WHERE query IS NOT NULL;`;
+            WHERE backend_type = 'client backend' AND query IS NOT NULL;`;
   }
   parseRunningQueries(rows: RunningQueryRow[], onlyIdle: boolean): RunningQuery[] {
     const result = rows.map(r => ({

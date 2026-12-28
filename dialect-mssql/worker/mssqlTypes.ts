@@ -140,36 +140,6 @@ export function parseDeclaredTypeOptions(declaredType: string): MssqlParameterOp
 }
 
 /**
- * Deduplicate column names and replace empty names with SSMS-style `(No column name)`.
- * Duplicates are suffixed with ` (2)`, ` (3)`, etc., resolving any potential collisions.
- */
-export function dedupeColumnNames(names: string[]): string[] {
-  const counts = new Map<string, number>();
-  const result: string[] = [];
-  const assigned = new Set<string>();
-
-  for (const rawName of names) {
-    const baseName = rawName === '' ? '(No column name)' : rawName;
-    let candidate = baseName;
-    let index = (counts.get(baseName) ?? 0) + 1;
-    counts.set(baseName, index);
-
-    if (index > 1) {
-      candidate = `${baseName} (${index})`;
-    }
-    while (assigned.has(candidate)) {
-      index++;
-      candidate = `${baseName} (${index})`;
-    }
-    counts.set(baseName, index);
-    assigned.add(candidate);
-    result.push(candidate);
-  }
-
-  return result;
-}
-
-/**
  * Turn sys.types metadata (type name, max_length, precision, scale) into a display type string.
  *
  * Rules:
