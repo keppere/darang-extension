@@ -35,7 +35,7 @@ export interface QueryPath {
 }
 
 /** A path cannot name a field with a dot in its name or a dollar in front, nor a key that stands for many. */
-function isAddressable({ name, isDataKey }: InferredField): boolean {
+export function isAddressable({ name, isDataKey }: InferredField): boolean {
   return !isDataKey && name !== '' && !name.includes('.') && !name.startsWith('$');
 }
 

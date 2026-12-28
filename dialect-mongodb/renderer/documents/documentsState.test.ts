@@ -4,6 +4,7 @@ import { mongoObject, mongoString } from '@ext/dialect-mongodb/shared/mongoValue
 import type { MongoCollectionInfo, MongoPageStart } from '@ext/dialect-mongodb/shared/ops';
 import {
   createDocumentsState,
+  databaseSort,
   documentsReducer,
   rangeText,
   type DocumentsAction,
@@ -34,7 +35,7 @@ function loadId(state: DocumentsState): number {
 
 function answered(state: DocumentsState, count: number, next?: MongoPageStart): DocumentsState {
   const id = loadId(state);
-  const page = { documents: documents(count), next, sortsInMemory: false };
+  const page = { documents: documents(count), next, sortsInMemory: false, elapsedMs: 10 };
   return after(state, { type: 'pageLoaded', id, ...page });
 }
 
@@ -46,8 +47,8 @@ function withInfo(state: DocumentsState, info = COLLECTION): DocumentsState {
 const edit = (text: string): DocumentsAction => ({ type: 'edit', field: 'filter', text });
 
 describe('running a query', () => {
-  it('sends each part as EJSON and starts at the first page', () => {
-    const second = after(answered(createDocumentsState(), 2, NEXT), { type: 'next' });
+  it('sends each part as EJSON and starts at the first document', () => {
+    const second = after(answered(createDocumentsState(), 2, NEXT), { type: 'loadMore' });
     const state = after(
       second,
       edit('{ n: 1 }'),
@@ -59,7 +60,7 @@ describe('running a query', () => {
       filterEjson: '{"n":{"$numberInt":"1"}}',
       sortEjson: '{"n":{"$numberInt":"-1"}}'
     });
-    expect(state.load).toMatchObject({ kind: 'loading', trail: [{ offset: 0 }] });
+    expect(state.load).toMatchObject({ kind: 'loading', isMore: false });
   });
 
   it('keeps the page and shows the field when a part cannot be read', () => {
@@ -90,7 +91,7 @@ describe('answers', () => {
   it('ignores the answer to a request that was replaced', () => {
     const first = createDocumentsState();
     const second = after(first, edit('{ a: 1 }'), { type: 'run' });
-    const late = { documents: documents(3), sortsInMemory: false };
+    const late = { documents: documents(3), sortsInMemory: false, elapsedMs: 10 };
     expect(after(second, { type: 'pageLoaded', id: loadId(first), ...late })).toBe(second);
     expect(after(second, { type: 'pageFailed', id: loadId(first), message: 'late' })).toBe(second);
   });
@@ -99,19 +100,20 @@ describe('answers', () => {
     const first = createDocumentsState();
     const stopped = after(first, { type: 'stop' });
     expect(stopped.load.kind).toBe('stopped');
-    const late = { documents: documents(3), sortsInMemory: false };
+    const late = { documents: documents(3), sortsInMemory: false, elapsedMs: 10 };
     expect(after(stopped, { type: 'pageLoaded', id: loadId(first), ...late })).toBe(stopped);
-    expect(after(stopped, { type: 'retry' }).load).toMatchObject({ trail: [{ offset: 0 }] });
+    expect(after(stopped, { type: 'retry' }).load).toMatchObject({
+      kind: 'loading',
+      isMore: false
+    });
   });
 
-  it('keeps the page when the next one fails, and retries that next one', () => {
+  it('keeps the documents when more cannot be loaded, and tries that again', () => {
     const loaded = answered(createDocumentsState(), 2, NEXT);
-    const loading = after(loaded, { type: 'next' });
+    const loading = after(loaded, { type: 'loadMore' });
     const failed = after(loading, { type: 'pageFailed', id: loadId(loading), message: 'lost' });
     expect(failed.page).toBe(loaded.page);
-    expect(after(failed, { type: 'retry' }).load).toMatchObject({
-      trail: [{ offset: 0 }, { offset: 2, start: NEXT }]
-    });
+    expect(after(failed, { type: 'retry' }).load).toMatchObject({ isMore: true, start: NEXT });
   });
 
   it('takes the documents of the earlier query away when the new one fails or is stopped', () => {
@@ -123,25 +125,92 @@ describe('answers', () => {
     expect(after(loading, { type: 'stop' }).page).toBeUndefined();
   });
 
-  it('does not page through the earlier query while a new one loads', () => {
+  it('does not load more of the earlier query while a new one loads', () => {
     const loading = after(answered(createDocumentsState(), 2, NEXT), { type: 'run' });
-    expect(after(loading, { type: 'next' })).toBe(loading);
+    expect(after(loading, { type: 'loadMore' })).toBe(loading);
   });
 });
 
-describe('paging', () => {
-  it('goes forward and back along the way it came', () => {
-    const second = answered(after(answered(createDocumentsState(), 2, NEXT), { type: 'next' }), 1);
-    expect(rangeText(second.page!, second.count)).toBe('3 to 3 of 3');
-    expect(after(second, { type: 'next' })).toBe(second);
-    expect(after(second, { type: 'previous' }).load).toMatchObject({ trail: [{ offset: 0 }] });
+describe('a list that grows', () => {
+  const ALL = 200;
+  /** Answers with full batches until nothing more is asked for. */
+  const filled = (state: DocumentsState): DocumentsState => {
+    let next = state;
+    while (next.load.kind === 'loading') next = answered(next, next.load.limit, NEXT);
+    return next;
+  };
+
+  it('shows the first documents at once and goes on to 200', () => {
+    const first = answered(createDocumentsState(), 50, NEXT);
+    expect(first.page?.documents).toHaveLength(50);
+    expect(first.load).toMatchObject({ kind: 'loading', start: NEXT, limit: 50 });
+    const all = filled(first);
+    expect(all.page?.documents).toHaveLength(ALL);
+    expect(all.page).toMatchObject({ id: first.page?.id, isCut: false, elapsedMs: 40 });
   });
 
-  it('refreshes the page it is on and starts over for another page size', () => {
-    const second = answered(after(answered(createDocumentsState(), 2, NEXT), { type: 'next' }), 1);
-    expect(after(second, { type: 'refresh' }).load).toMatchObject({ trail: second.page?.trail });
-    const resized = after(second, { type: 'setPageSize', pageSize: 50 });
-    expect(resized).toMatchObject({ pageSize: 50, load: { trail: [{ offset: 0 }] } });
+  it('adds 200 more when asked to, and none after the last document', () => {
+    const more = after(filled(createDocumentsState()), { type: 'loadMore' });
+    const last = answered(more, 7);
+    expect(last.page?.documents).toHaveLength(ALL + 7);
+    expect(rangeText(last.page!, last.count)).toBe('207 documents');
+    expect(after(last, { type: 'loadMore' })).toBe(last);
+  });
+
+  it('ends early where the documents are large, and says so', () => {
+    const cut = answered(createDocumentsState(), 3, NEXT);
+    expect(cut.load.kind).toBe('idle');
+    expect(cut.page?.isCut).toBe(true);
+    expect(after(cut, { type: 'loadMore' }).load).toMatchObject({ isMore: true, start: NEXT });
+  });
+
+  it('refreshes as many as there are, and keeps the old ones until all are here', () => {
+    const shown = filled(after(filled(createDocumentsState()), { type: 'loadMore' }));
+    expect(shown.page?.documents).toHaveLength(2 * ALL);
+    const refreshing = answered(after(shown, { type: 'refresh' }), 50, NEXT);
+    expect(refreshing.page).toBe(shown.page);
+    const refreshed = filled(refreshing);
+    expect(refreshed.page?.documents).toHaveLength(2 * ALL);
+    expect(refreshed.page).not.toBe(shown.page);
+  });
+
+  it('starts over when the order it came in is gone', () => {
+    const more = after(filled(createDocumentsState()), { type: 'loadMore' });
+    const again = after(more, {
+      type: 'pageLoaded',
+      id: loadId(more),
+      documents: documents(4),
+      sortsInMemory: false,
+      elapsedMs: 1,
+      isFirstPageAgain: true
+    });
+    expect(again.page).toMatchObject({ isFirstPageAgain: true });
+    expect(again.page?.documents).toHaveLength(4);
+  });
+});
+
+describe('columns and order', () => {
+  it('forgets the order of the rows here when the server is asked again', () => {
+    const sort = { path: ['n'], direction: 'ASC' } as const;
+    const sorted = after(createDocumentsState(), { type: 'sortLocally', sort });
+    expect(after(sorted, { type: 'refresh' }).localSort).toBe(sort);
+    expect(after(sorted, { type: 'run' }).localSort).toBeUndefined();
+  });
+
+  it('tells the one field the server sorts by', () => {
+    const sortOf = (text: string) =>
+      databaseSort(
+        after(createDocumentsState(), { type: 'edit', field: 'sort', text }, { type: 'run' }).query
+      );
+    expect(sortOf('{ "a.b": -1 }')).toEqual({ path: ['a', 'b'], direction: 'DESC' });
+    expect(sortOf('{ a: 1, b: 1 }')).toBeUndefined();
+    expect(sortOf('')).toBeUndefined();
+  });
+
+  it('shows an object by its fields, and as one column again', () => {
+    const open = after(createDocumentsState(), { type: 'toggleExpanded', column: '["a"]' });
+    expect(open.expanded).toEqual(['["a"]']);
+    expect(after(open, { type: 'toggleExpanded', column: '["a"]' }).expanded).toEqual([]);
   });
 });
 
@@ -155,8 +224,8 @@ describe('counting', () => {
     const state = answered(withInfo(createDocumentsState()), 20, NEXT);
     expect(state.count).toMatchObject({ kind: 'counting', isExact: false });
     const known = counted(state, 2_400_000, true);
-    expect(rangeText(known.page!, known.count)).toBe('1 to 20 of about 2,400,000');
-    expect(after(known, { type: 'next' }).count).toBe(known.count);
+    expect(rangeText(known.page!, known.count)).toBe('20 of about 2,400,000 documents');
+    expect(after(known, { type: 'loadMore' }).count).toBe(known.count);
   });
 
   it('does not count a view or a filtered collection until it is asked to', () => {
@@ -205,7 +274,8 @@ describe('stubs', () => {
     type: 'pageLoaded',
     id: loadId(start),
     documents: [...documents(1), stub],
-    sortsInMemory: false
+    sortsInMemory: false,
+    elapsedMs: 10
   });
   const reading = after(page, { type: 'readStub', at: 1 });
   const id = reading.stubRead?.id ?? -1;
@@ -223,7 +293,7 @@ describe('stubs', () => {
     expect(failed.page?.documents[1]).toMatchObject({ kind: 'stub', error: 'lost' });
   });
 
-  it('drops its answer once another page was asked for', () => {
+  it('drops its answer once the documents were asked for again', () => {
     const refreshed = after(reading, { type: 'refresh' });
     expect(after(refreshed, { type: 'stubLoaded', id })).toBe(refreshed);
   });

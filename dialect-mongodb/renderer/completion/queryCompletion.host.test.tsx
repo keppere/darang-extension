@@ -26,6 +26,9 @@ function FilterBar() {
       state={state}
       isLoading={false}
       isConnected
+      badges={null}
+      moreItems={[]}
+      onAdd={() => undefined}
       dispatch={action => {
         if (action.type === 'run') onRun(state.draft.filter);
         dispatch(action);

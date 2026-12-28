@@ -52,6 +52,17 @@ Tables without SQL: `rowModel: 'none'`, one query mode (`mongo`), collections li
 - An Explain tab holds a query, so it is not saved with the session. Running a query is always a click: never a mount or a reconnect.
 - `queryModes.ts` loads in plain Node: import what touches tabs or stores when it is needed.
 
+## Screens
+
+- Every list is a `MongoTable` (`renderer/table/`) in the frame `ScreenBar`, `WithDrawer`, `ScreenFooter` (`ReadingFooter` where it is
+  read again and again): filter on top; count, refresh and view below; a row's details in the drawer, opened by a double click on its
+  number. What a drawer offers is in the row's menu too.
+- Its columns are plain data in a `*Rows.ts` file with no React: `text` is what the filter and the sort see. `rowId` keeps the open row
+  through a new read, so it is a name, never a place in the list.
+- Nothing is saved by leaving a cell: edits are staged, shown with `ReviewChanges` and written by Save.
+- Text typed in the document drawer and not applied is in `stagedEdits.store.ts` (`typedText`), one per tab. Whatever leaves that
+  document goes through `mayLeaveText`, and closing the tab counts it as unsaved.
+
 ## Results
 
 - `shared/resultRows.ts` makes one column of each top-level field, `_id` first. A cell is plain JavaScript only where nothing is

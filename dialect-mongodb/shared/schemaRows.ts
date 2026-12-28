@@ -4,6 +4,7 @@
 
 import type { IsOpen } from './documentRows';
 import type { InferredField, InferredNode, InferredSchema, PathExamples } from './schemaAnalyser';
+import { isAddressable } from './schemaFields';
 import { SCHEMA_BUDGETS, type MongoSchemaAnalysis } from './schemaOps';
 import { kindLabel } from './valueText';
 
@@ -18,6 +19,8 @@ export interface SchemaRow {
   readonly parentId?: string;
   readonly depth: number;
   readonly name: string;
+  /** As a query names it; absent where none can. */
+  readonly queryPath?: string;
   /** A field; or the items of an array, or all the keys of an object that look like data. */
   readonly kind: 'field' | 'items' | 'dataKeys';
   readonly types: readonly SchemaRowType[];
@@ -62,8 +65,10 @@ export function schemaRows(
   const rows: SchemaRow[] = [];
   const add = (
     node: InferredNode,
-    own: Pick<SchemaRow, 'name' | 'kind' | 'presence' | 'parentId'>,
-    depth: number
+    own: Pick<SchemaRow, 'name' | 'kind' | 'presence' | 'parentId' | 'queryPath'>,
+    depth: number,
+    /** Of the fields inside; absent below what a query cannot name. */
+    prefix: string | undefined
   ) => {
     const hasInside = node.fields.length > 0 || node.items !== undefined;
     const isShown = hasInside && isOpen(node.path, depth);
@@ -76,18 +81,34 @@ export function schemaRows(
       ...(hasInside && { toggle: isShown ? 'open' : 'closed' })
     });
     if (!isShown) return;
-    addFields(node.fields, depth + 1, node.path);
+    addFields(node.fields, depth + 1, prefix, node.path);
     if (node.items) {
-      add(node.items, { name: 'items', kind: 'items', parentId: node.path }, depth + 1);
+      // A query looks into the items of an array by itself.
+      const own = { name: 'items', kind: 'items', parentId: node.path } as const;
+      add(node.items, own, depth + 1, prefix);
     }
   };
-  const addFields = (fields: readonly InferredField[], depth: number, parentId?: string) => {
+  const addFields = (
+    fields: readonly InferredField[],
+    depth: number,
+    prefix: string | undefined,
+    parentId?: string
+  ) => {
     for (const field of fields) {
       const kind = field.isDataKey ? 'dataKeys' : 'field';
-      add(field, { name: field.name, kind, presence: presenceOf(field), parentId }, depth);
+      const queryPath =
+        prefix !== undefined && isAddressable(field) ? prefix + field.name : undefined;
+      const own = {
+        name: field.name,
+        kind,
+        presence: presenceOf(field),
+        parentId,
+        queryPath
+      } as const;
+      add(field, own, depth, queryPath === undefined ? undefined : `${queryPath}.`);
     }
   };
-  addFields(schema.fields, 0);
+  addFields(schema.fields, 0, '');
   return rows;
 }
 

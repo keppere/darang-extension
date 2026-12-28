@@ -1,7 +1,6 @@
-import { useMemo, useState, type Dispatch } from 'react';
-import { Play, SlidersHorizontal, Square, Undo2, Workflow } from 'lucide-react';
-import { hostDialogs } from '@host/renderer/dialogs';
-import { Button } from '@host/renderer/ui';
+import { useMemo, useState, type Dispatch, type ReactNode } from 'react';
+import { MoreVertical, Play, Plus, SlidersHorizontal, Square, X } from 'lucide-react';
+import { Button, type MenuItem } from '@host/renderer/ui';
 import type { MongoScriptProblem } from '@ext/dialect-mongodb/shared/mongoScript';
 import { queryPaths } from '@ext/dialect-mongodb/shared/schemaFields';
 import type { MongoCollectionRef } from '../collectionTabs';
@@ -10,12 +9,13 @@ import type { CompletionSource } from '../completion/useQueryCompletion';
 import { openExplainTab } from '../explain/explainTabKind';
 import { useCollectionSchema } from '../schema/useCollectionSchema';
 import {
-  confirmationsOf,
   draftQuery,
   type DocumentsAction,
   type DocumentsState,
   type QueryField
 } from './documentsState';
+import { PopupMenuButton } from '../table/PopupChoice';
+import { runQuery } from './runQuery';
 import { TextProblem } from './TextProblem';
 
 const COMPLETED: Readonly<Record<QueryField, CompletionSource['completed'] | undefined>> = {
@@ -85,6 +85,11 @@ export interface MongoFilterBarProps {
   readonly isLoading: boolean;
   readonly isConnected: boolean;
   readonly dispatch: Dispatch<DocumentsAction>;
+  /** Before the filter. */
+  readonly badges: ReactNode;
+  /** The rest of what can be done with the collection. */
+  readonly moreItems: readonly MenuItem[];
+  readonly onAdd: () => void;
 }
 
 export function MongoFilterBar({
@@ -92,27 +97,21 @@ export function MongoFilterBar({
   state,
   isLoading,
   isConnected,
-  dispatch
+  dispatch,
+  badges,
+  moreItems,
+  onAdd
 }: MongoFilterBarProps) {
   const { draft, problems, showsOptions, info } = state;
+  const addRefusal = info.kind === 'known' ? info.info.insertRefusal : undefined;
   // The names of the fields are read when someone starts to write a query, not for every collection that opens.
   const [hasBeenUsed, setHasBeenUsed] = useState(false);
   const { analysis } = useCollectionSchema(target, 'small', hasBeenUsed);
   const paths = useMemo(() => (analysis ? queryPaths(analysis.schema) : []), [analysis]);
   const optionsInUse = OPTION_FIELDS.filter(({ field }) => draft[field].trim() !== '').length;
   const isBlank = optionsInUse === 0 && draft.filter === '';
-  const run = async () => {
-    if (!isConnected) return;
-    const runsUnasked = info.kind === 'known' && info.info.runsUnasked;
-    const reasons = runsUnasked ? [] : confirmationsOf(draft);
-    const mayRun =
-      reasons.length === 0 ||
-      (await hostDialogs.confirm({
-        title: 'Run this query?',
-        message: reasons.join(' '),
-        confirmText: 'Run'
-      }));
-    if (mayRun) dispatch({ type: 'run' });
+  const run = () => {
+    if (isConnected) void runQuery(state, dispatch);
   };
   const explain = () => {
     const query = draftQuery(target.collection, draft);
@@ -127,15 +126,16 @@ export function MongoFilterBar({
       problem: problems[field],
       completion: completed && { completed, paths },
       onChange: (text: string) => dispatch({ type: 'edit', field, text }),
-      onRun: () => void run()
+      onRun: run
     };
   };
   return (
     <div
-      className="border-border-subtle @container flex flex-col gap-2 border-b p-2"
+      className="border-border-subtle @container flex flex-col gap-1.5 border-b px-2 py-1"
       onFocus={() => setHasBeenUsed(true)}
     >
       <div className="flex items-start gap-1.5">
+        {badges}
         <QueryText {...textProps('filter')} label="Filter" placeholder='{ status: "open" }' />
         <Button
           variant="secondary"
@@ -147,29 +147,19 @@ export function MongoFilterBar({
           <SlidersHorizontal size={13} aria-hidden="true" />
           Options{optionsInUse > 0 && ` (${optionsInUse})`}
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          data-testid="mongo-query-reset"
-          disabled={!isConnected || isBlank}
-          onClick={() => dispatch({ type: 'reset' })}
-        >
-          <Undo2 size={13} aria-hidden="true" />
-          Reset
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          data-testid="mongo-query-explain"
-          aria-label="Explain"
-          title="Show how the server would run this query, without running it"
-          disabled={!isConnected}
-          onClick={explain}
-        >
-          <Workflow size={13} aria-hidden="true" />
-          {/* In a narrow tab the filter needs the room. */}
-          <span className="hidden @2xl:inline">Explain</span>
-        </Button>
+        {!isBlank && (
+          <Button
+            variant="icon"
+            size="sm"
+            title="Clear the filter and the options"
+            aria-label="Reset"
+            data-testid="mongo-query-reset"
+            disabled={!isConnected}
+            onClick={() => dispatch({ type: 'reset' })}
+          >
+            <X size={13} aria-hidden="true" />
+          </Button>
+        )}
         {isLoading ? (
           <Button
             variant="secondary"
@@ -186,12 +176,36 @@ export function MongoFilterBar({
             size="sm"
             data-testid="mongo-query-run"
             disabled={!isConnected}
-            onClick={() => void run()}
+            onClick={run}
           >
             <Play size={13} aria-hidden="true" />
             Find
           </Button>
         )}
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="mongo-document-add"
+          disabled={addRefusal !== undefined}
+          title={addRefusal}
+          onClick={onAdd}
+        >
+          <Plus size={13} aria-hidden="true" />
+          {/* In a narrow tab the filter needs the room. */}
+          <span className="hidden @2xl:inline">Add Document</span>
+        </Button>
+        <PopupMenuButton
+          label="More"
+          testId="mongo-documents-more"
+          variant="icon"
+          items={() => [
+            { label: 'Explain This Query', disabled: !isConnected, onClick: explain },
+            { divider: true },
+            ...moreItems
+          ]}
+        >
+          <MoreVertical size={14} aria-hidden="true" />
+        </PopupMenuButton>
       </div>
       {showsOptions && (
         <div className="flex flex-wrap items-start gap-2" data-testid="mongo-query-option-fields">

@@ -272,7 +272,10 @@ describe.skipIf(!isLabUp).each(TOPOLOGIES)('schema and index ops on a %s', (topo
         { ...target('new_name'), newName: nameOf('small') },
         { signal: never }
       )
-    ).rejects.toMatchObject({ code: 'NamespaceExists' });
+    ).rejects.toMatchObject({
+      code: 'MONGO_REFUSED',
+      message: expect.stringContaining('There is already a collection or view named') as string
+    });
     for (const what of ['new_name', 'new_capped', 'new_series', 'new_view']) {
       await mongoSchemaOps['mongo.dropCollection'].run(adapter, target(what), { signal: never });
     }

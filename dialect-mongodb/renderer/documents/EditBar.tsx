@@ -1,4 +1,4 @@
-import { Pencil, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button, Checkbox } from '@host/renderer/ui';
 import {
   countText,
@@ -7,11 +7,18 @@ import {
   type UnsavedOutcome
 } from '@ext/dialect-mongodb/shared/stagedEdits';
 import { hostDialogs } from '@host/renderer/dialogs';
+import { SaveBar } from '../table/SaveBar';
 import { MarkBadge, stagedName } from './StagedMark';
 import type { DocumentEditing } from './useDocumentEditing';
 
 /** Under the documents while something is not saved, or a change was just refused. */
-export function EditBar({ editing }: { readonly editing: DocumentEditing }) {
+export function EditBar({
+  editing,
+  isActive
+}: {
+  readonly editing: DocumentEditing;
+  readonly isActive: boolean;
+}) {
   const { staged, stage, showDialog } = editing;
   const { documents, refusal, isSaving } = staged;
   const discardAll = async () => {
@@ -43,66 +50,55 @@ export function EditBar({ editing }: { readonly editing: DocumentEditing }) {
         </div>
       )}
       {documents.length > 0 && (
-        <div
-          data-testid="mongo-edit-bar"
-          className="bg-bg-surface border-border shrink-0 border-t text-xs"
+        <SaveBar
+          testId="mongo-edit"
+          isActive={isActive}
+          summary={stagedSummary(documents)}
+          isSaving={isSaving}
+          canSave={editing.isConnected}
+          onDiscard={() => void discardAll()}
+          onSave={() => void editing.save()}
+          onReview={() => showDialog({ kind: 'review' })}
+          options={<AllOrNothing editing={editing} />}
         >
           <Outcomes editing={editing} />
-          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
-            <Pencil size={13} className="text-warning shrink-0" aria-hidden="true" />
-            <span className="text-warning-text min-w-0 flex-1 font-medium" role="status">
-              {stagedSummary(documents)}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="mongo-edit-discard"
-              disabled={isSaving}
-              onClick={() => void discardAll()}
-            >
-              Discard
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="mongo-edit-review"
-              disabled={isSaving}
-              onClick={() => showDialog({ kind: 'review' })}
-            >
-              Review
-            </Button>
-            <SaveControls editing={editing} />
-          </div>
-        </div>
+        </SaveBar>
       )}
     </>
   );
 }
 
-/** Save, and whether all of it is one transaction: in the bar and in the review. */
+/** Whether a save is one transaction. */
+function AllOrNothing({ editing }: { readonly editing: DocumentEditing }) {
+  const { staged, wantsTransaction, transactionRefusal, setWantsTransaction } = editing;
+  return (
+    <span
+      className="flex shrink-0"
+      title={
+        transactionRefusal ??
+        'Saves in one transaction: when one document cannot be saved, none is.'
+      }
+    >
+      <Checkbox
+        label="All or nothing"
+        checked={wantsTransaction}
+        disabled={staged.isSaving || (transactionRefusal !== undefined && !wantsTransaction)}
+        onChange={event => setWantsTransaction(event.target.checked)}
+      />
+    </span>
+  );
+}
+
+/** Save and its choice, in the review. */
 export function SaveControls({ editing }: { readonly editing: DocumentEditing }) {
-  const { staged, isConnected, wantsTransaction, transactionRefusal, setWantsTransaction, save } =
-    editing;
+  const { staged, isConnected, save } = editing;
   return (
     <>
-      <span
-        className="flex shrink-0"
-        title={
-          transactionRefusal ??
-          'Saves in one transaction: when one document cannot be saved, none is.'
-        }
-      >
-        <Checkbox
-          label="All or nothing"
-          checked={wantsTransaction}
-          disabled={staged.isSaving || (transactionRefusal !== undefined && !wantsTransaction)}
-          onChange={event => setWantsTransaction(event.target.checked)}
-        />
-      </span>
+      <AllOrNothing editing={editing} />
       <Button
         variant="success"
         size="sm"
-        data-testid="mongo-edit-save"
+        data-testid="mongo-review-save"
         loading={staged.isSaving}
         disabled={staged.isSaving || !isConnected || staged.documents.length === 0}
         onClick={() => void save()}

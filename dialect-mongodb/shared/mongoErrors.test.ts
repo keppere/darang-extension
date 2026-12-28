@@ -60,6 +60,12 @@ describe('normalizeMongoError', () => {
     });
   });
 
+  it('names a numeric address once', () => {
+    const reason = 'connect ECONNREFUSED 10.0.0.1:1';
+    expect(noUsableServer([{ address: '10.0.0.1:1', reason }]).message).toBe(reason);
+    expect(noUsableServer([{ address: '0.0.0.1:1', reason }]).message).toBe(`0.0.0.1:1: ${reason}`);
+  });
+
   it('names every server that was tried, each with its reason', () => {
     const refused = Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:1'), {
       code: 'ECONNREFUSED'

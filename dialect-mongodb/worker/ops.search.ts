@@ -91,20 +91,25 @@ export async function searchIndexNote(
 }
 
 /** The driver puts neither the comment nor the time limit into a plain command. */
+function sendCommand(
+  client: MongoClient,
+  run: MongoRun,
+  database: string,
+  command: Document
+): Promise<Document> {
+  const { session, comment, maxTimeMS } = run.options();
+  return client.db(database).command({ ...command, comment, maxTimeMS }, { session });
+}
+
 function runCommand(
   adapter: MongoAdapter,
   database: string,
   command: Document,
   signal: AbortSignal
 ): Promise<StoppableWrite> {
-  return runStoppableWrite(
-    adapter,
-    (client, run) => {
-      const { session, comment, maxTimeMS } = run.options();
-      return client.db(database).command({ ...command, comment, maxTimeMS }, { session });
-    },
-    { signal }
-  );
+  return runStoppableWrite(adapter, (client, run) => sendCommand(client, run, database, command), {
+    signal
+  });
 }
 
 function outcomeOf(write: StoppableWrite, unknown: string): MongoSearchIndexOutcome {
@@ -157,7 +162,20 @@ export const mongoSearchOps = {
     writes: true,
     async run(adapter, { database, collection, index }, { signal }) {
       const command = { dropSearchIndex: collection, name: index };
-      const write = await runCommand(adapter, database, command, signal);
+      let isGone = false;
+      const write = await runStoppableWrite(
+        adapter,
+        async (client, run) => {
+          try {
+            await sendCommand(client, run, database, command);
+          } catch (err) {
+            isGone = err instanceof MongoServerError && err.codeName === 'IndexNotFound';
+            if (!isGone) throw err;
+          }
+        },
+        { signal }
+      );
+      if (isGone) return { kind: 'gone' };
       return outcomeOf(write, 'The index may or may not have been dropped.');
     }
   }

@@ -2,24 +2,25 @@
 // The Topology tab of a connection: what kind of server it leads to, and how that is set up. It only reads.
 // ──────────────────────────────────────────────
 
-import { Network, RefreshCw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Activity } from 'lucide-react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { updateTabPayload } from '@host/renderer/tabs';
-import { Button, LogoLoader, Select } from '@host/renderer/ui';
+import { Button, LogoLoader } from '@host/renderer/ui';
 import type { MongoTopology } from '@ext/dialect-mongodb/shared/topologyOps';
 import { CentredMessage, ConnectButton, Notice } from '../documents/DocumentsNotices';
+import { MONGO_INSIGHTS_TAB_KIND, openServerTab } from '../insights/insightsTabKinds';
+import { ReadingFooter } from '../table/ReadingFooter';
+import { FilterBox, ScreenBar } from '../table/ScreenBar';
+import { useOpenRow } from '../table/useOpenRow';
+import { WithDrawer } from '../table/WithDrawer';
 import { ReplicaSetView } from './ReplicaSetView';
-import { ShardedView } from './ShardedView';
+import { ShardedView, type ShardedViewProps } from './ShardedView';
+import { TopologyRowDetails } from './TopologyRowDetails';
+import { rowTitle, topologyRowId, type TopologyRow } from './topologyRows';
 import { MONGO_TOPOLOGY_TAB_KIND } from './topologyTabKind';
 import { useTopology } from './useTopology';
-
-const REFRESH_OPTIONS = [
-  { value: 0, label: 'Refresh by hand' },
-  { value: 5, label: 'Every 5 seconds' },
-  { value: 10, label: 'Every 10 seconds' },
-  { value: 30, label: 'Every 30 seconds' },
-  { value: 60, label: 'Every minute' }
-];
+import { useTopologyRows } from './useTopologyRows';
 
 function headline(topology: MongoTopology): string {
   switch (topology.kind) {
@@ -37,58 +38,42 @@ function headline(topology: MongoTopology): string {
 export function MongoTopologyTab({
   tabId,
   isActive,
-  payload: { connectionId, refreshSecs = 0 }
+  payload: { connectionId, database, refreshSecs = 0 }
 }: TabViewProps<'mongo-topology'>) {
   const reading = useTopology(connectionId, { isActive, refreshSecs });
-  const { topology, readAtMs, error, isConnected, isLoading, reload } = reading;
-  // A read that nobody asked for just now does not show on the button.
-  const isAwaited = isLoading && topology !== undefined && refreshSecs === 0;
-
-  const setRefresh = (seconds: number) =>
-    updateTabPayload(tabId, MONGO_TOPOLOGY_TAB_KIND, previous => ({
-      ...previous,
-      refreshSecs: seconds || undefined
-    }));
+  const { topology, error, isConnected, isLoading, reload } = reading;
+  const { rows, ...measuring } = useTopologyRows(connectionId, topology);
+  const allRows = useMemo<TopologyRow[]>(() => Object.values(rows).flat(), [rows]);
+  const [filter, setFilter] = useState('');
+  const { row, open, select, close } = useOpenRow(allRows, topologyRowId);
 
   return (
     <div data-testid="mongo-topology-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
-      <div className="border-border-subtle flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
-        <Network size={14} className="text-accent shrink-0" aria-hidden="true" />
+      <ScreenBar>
         <h2
           data-testid="mongo-topology-headline"
-          className="text-text-primary m-0 min-w-0 truncate text-sm font-semibold"
+          className="text-text-primary m-0 min-w-0 shrink-0 truncate text-xs font-semibold"
         >
           {topology ? headline(topology) : 'Topology'}
         </h2>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {readAtMs !== undefined && (
-            <span className="text-text-muted text-xs whitespace-nowrap tabular-nums">
-              Read at {new Date(readAtMs).toLocaleTimeString()}
-            </span>
-          )}
-          <div className="w-40">
-            <Select
-              size="sm"
-              aria-label="Automatic refresh"
-              data-testid="mongo-topology-interval"
-              options={REFRESH_OPTIONS}
-              value={refreshSecs}
-              onChange={event => setRefresh(Number(event.target.value))}
-            />
-          </div>
+        <FilterBox
+          label="Filter rows"
+          testId="mongo-topology-filter"
+          value={filter}
+          onChange={setFilter}
+        />
+        {database !== undefined && (
           <Button
             variant="secondary"
             size="sm"
-            data-testid="mongo-topology-refresh"
-            loading={isAwaited}
-            disabled={!isConnected || isAwaited}
-            onClick={reload}
+            data-testid="mongo-topology-insights"
+            onClick={() => openServerTab(MONGO_INSIGHTS_TAB_KIND, connectionId, database)}
           >
-            <RefreshCw size={13} aria-hidden="true" />
-            Refresh
+            <Activity size={13} aria-hidden="true" />
+            Insights
           </Button>
-        </div>
-      </div>
+        )}
+      </ScreenBar>
       {topology && !isConnected && (
         <Notice testId="mongo-topology-disconnected" tone="warning">
           Disconnected. This was read before.
@@ -100,37 +85,54 @@ export function MongoTopologyTab({
           {error} This was read before.
         </Notice>
       )}
-      <div className="min-h-0 flex-1 overflow-auto" aria-busy={isLoading}>
-        {topology ? (
-          <div className="p-4">
-            <TopologyView
+      <WithDrawer
+        drawer={row && { title: rowTitle(row), body: <TopologyRowDetails row={row} /> }}
+        onClose={close}
+      >
+        <div className="min-h-0 flex-1 overflow-auto" aria-busy={isLoading}>
+          {topology ? (
+            <div className="p-3">
+              <TopologyView
+                topology={topology}
+                rows={rows}
+                measuring={measuring}
+                isConnected={isConnected}
+                filter={filter}
+                onOpen={open}
+                onSelect={select}
+              />
+            </div>
+          ) : (
+            <NoTopology
               connectionId={connectionId}
               isConnected={isConnected}
-              topology={topology}
+              error={isLoading ? undefined : error}
+              onRetry={reload}
             />
-          </div>
-        ) : (
-          <NoTopology
-            connectionId={connectionId}
-            isConnected={isConnected}
-            error={isLoading ? undefined : error}
-            onRetry={reload}
-          />
-        )}
-      </div>
+          )}
+        </div>
+        <ReadingFooter
+          testId="mongo-topology"
+          reading={reading}
+          refreshSecs={refreshSecs}
+          shortestSecs={5}
+          onRefreshSecs={seconds =>
+            updateTabPayload(tabId, MONGO_TOPOLOGY_TAB_KIND, previous => ({
+              ...previous,
+              refreshSecs: seconds || undefined
+            }))
+          }
+          onReload={reload}
+        />
+      </WithDrawer>
     </div>
   );
 }
 
 function TopologyView({
-  connectionId,
-  isConnected,
-  topology
-}: {
-  readonly connectionId: string;
-  readonly isConnected: boolean;
-  readonly topology: MongoTopology;
-}) {
+  topology,
+  ...props
+}: Omit<ShardedViewProps, 'topology'> & { readonly topology: MongoTopology }) {
   switch (topology.kind) {
     case 'standalone':
       return (
@@ -141,11 +143,9 @@ function TopologyView({
         </p>
       );
     case 'replicaSet':
-      return <ReplicaSetView topology={topology} />;
+      return <ReplicaSetView {...props} topology={topology} rows={props.rows.members} />;
     case 'sharded':
-      return (
-        <ShardedView connectionId={connectionId} isConnected={isConnected} topology={topology} />
-      );
+      return <ShardedView {...props} topology={topology} />;
     default:
       return topology satisfies never;
   }

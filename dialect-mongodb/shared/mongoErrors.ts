@@ -96,9 +96,10 @@ export function noUsableServer(tried: readonly TriedServer[]): Error {
     tried.find(server => server.code === 'MONGO_REPLICA_SET')?.code ??
     tried.find(server => server.code)?.code ??
     'MONGO_UNREACHABLE';
-  const named = tried
-    .slice(0, MAX_NAMED_SERVERS)
-    .map(({ address, reason }) => `${address}: ${reason}`);
+  const named = tried.slice(0, MAX_NAMED_SERVERS).map(({ address, reason }) =>
+    // A refused connection to a numeric address names it already.
+    reason.endsWith(` ${address}`) ? reason : `${address}: ${reason}`
+  );
   if (tried.length === 1) return withCode(new Error(named[0]), code);
   const rest = tried.length - named.length;
   const parts = [...named, ...(rest > 0 ? [`and ${rest} more`] : [])];

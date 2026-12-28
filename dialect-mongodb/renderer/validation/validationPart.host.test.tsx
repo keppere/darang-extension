@@ -144,8 +144,16 @@ describe('the Validation part', () => {
     const signals = callsOf('mongo.readValidator').map(([, , , options]) => options?.signal);
     expect(signals).toHaveLength(2);
     expect(signals[0]?.aborted).toBe(true);
-    expect(screen.getByTestId<HTMLButtonElement>('mongo-validation-save').disabled).toBe(true);
+    expect(screen.queryByTestId('mongo-validation-bar')).toBeNull();
     expect(hasUnsavedRules('t')).toBe(false);
+  });
+
+  it('does not speak of checks where there are no rules', async () => {
+    await openPart();
+    const settings = () => screen.getByTestId('mongo-validation-settings').textContent;
+    expect(settings()).toBe('Nothing is checked');
+    type('{ status: "open" }');
+    expect(settings()).toContain('Every new and changed document is checked');
   });
 
   it('says why a view has no rules, and why rules cannot be saved', async () => {
@@ -202,17 +210,27 @@ describe('checking', () => {
     type('{ status: 1 }');
     click('mongo-validation-check');
     const failing = await screen.findByTestId('mongo-validation-failing');
-    expect(failing.textContent).toContain('status must be int');
+    expect(within(failing).getByText('status')).toBeTruthy();
+    expect(within(failing).getByText('must be int')).toBeTruthy();
     expect(callsOf('mongo.testValidator').at(-1)?.[2]).toEqual({
       ...target,
       validatorEjson: '{"status":{"$numberInt":"1"}}'
     });
-    fireEvent.click(within(failing).getByRole('button', { name: '7' }));
-    expect(failing.textContent).toContain('status: "lost"');
+    fireEvent.doubleClick(within(failing).getByText('7'));
+    expect(screen.getByTestId('mongo-validation-document').textContent).toContain('status: "lost"');
 
     expect(screen.queryByTestId('mongo-validation-outdated')).toBeNull();
     type('{ status: 2 }');
     expect(screen.getByTestId('mongo-validation-outdated')).toBeTruthy();
+  });
+
+  it('says nothing of documents that meet the rules once there are none', async () => {
+    await openPart();
+    type('{ status: 1 }');
+    click('mongo-validation-check');
+    await screen.findByTestId('mongo-validation-summary');
+    type('');
+    expect(screen.queryByTestId('mongo-validation-result')).toBeNull();
   });
 
   it('can be stopped, and stops when the tab goes', async () => {

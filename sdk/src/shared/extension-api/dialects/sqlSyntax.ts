@@ -152,6 +152,14 @@ export interface SqlSyntaxCapabilities {
   /** Expands the widget `$__timeGroup(column, interval)` macro into this dialect's
    *  time-bucketing SQL expression. */
   timeGroupExpr(column: string, seconds: number): string;
+  /**
+   * A widget's time range for a language without SQL's dates: `$__timeFrom()` and `$__timeTo()` as `literal`,
+   * `$__timeFilter(column)` as `range`. Absent: a quoted local time and `BETWEEN`.
+   */
+  timeMacros?: {
+    literal(date: Date): string;
+    range(column: string, from: Date, to: Date): string;
+  };
   /** Statement starters that can be evaluated as pure read queries in this dialect beyond SELECT and WITH
    *  (e.g. FROM-first, PIVOT, SUMMARIZE, DESCRIBE, SHOW, EXPLAIN). */
   readOnlyStarters?: string[];

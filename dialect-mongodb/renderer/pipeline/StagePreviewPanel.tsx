@@ -1,9 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { RefreshCw, Square } from 'lucide-react';
-import { Button, LogoLoader, VirtualTree } from '@host/renderer/ui';
-import { bsonByteLength } from '@ext/dialect-mongodb/shared/bsonSize';
-import { documentLines, type DocumentLine } from '@ext/dialect-mongodb/shared/documentRows';
-import { readEjsonObject, writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
+import { Button, LogoLoader } from '@host/renderer/ui';
+import { writeEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import {
   PREVIEW_DOCUMENTS,
   PREVIEW_INPUT_DOCUMENTS,
@@ -11,21 +9,45 @@ import {
 } from '@ext/dialect-mongodb/shared/pipelineOps';
 import { previewPipeline, type PipelineStage } from '@ext/dialect-mongodb/shared/pipelineStages';
 import type { MongoCollectionRef } from '../collectionTabs';
-import { DocumentLineRow } from '../documents/DocumentLineRow';
-import { openDepths, useOpenNodes } from '../documents/openNodes';
+import { PopupChoice } from '../table/PopupChoice';
+import { PreviewDocuments } from './PreviewDocuments';
+import { PreviewTable } from './PreviewTable';
 import { useStagePreview, type StagePreview } from './useStagePreview';
 
 const HEIGHT = 'h-56';
+
+type PreviewView = 'table' | 'json';
+
+const VIEWS: { value: PreviewView; label: string }[] = [
+  { value: 'table', label: 'Table' },
+  { value: 'json', label: 'JSON' }
+];
+
+/** A document of a preview whose details are open. */
+export interface PreviewedDocument {
+  readonly stageId: string;
+  /** Its place in the preview, from 0. */
+  readonly at: number;
+  readonly documentEjson: string;
+}
 
 export interface StagePreviewPanelProps {
   readonly target: MongoCollectionRef;
   readonly stages: readonly PipelineStage[];
   readonly stageId: string;
   readonly isVisible: boolean;
+  readonly onOpenDocument: (document: PreviewedDocument) => void;
 }
 
 /** The first documents that come out of a stage. */
-export function StagePreviewPanel({ target, stages, stageId, isVisible }: StagePreviewPanelProps) {
+export function StagePreviewPanel({
+  target,
+  stages,
+  stageId,
+  isVisible,
+  onOpenDocument
+}: StagePreviewPanelProps) {
+  const [view, setView] = useState<PreviewView>('table');
   const pipeline = useMemo(() => previewPipeline(stages, stageId), [stages, stageId]);
   const pipelineEjson = useMemo(
     () => (pipeline.ok ? writeEjson(pipeline.pipeline) : undefined),
@@ -36,7 +58,7 @@ export function StagePreviewPanel({ target, stages, stageId, isVisible }: StageP
     return (
       <p
         data-testid="mongo-stage-preview-refusal"
-        className="border-border-subtle text-text-secondary m-0 border-t px-3 py-2 text-xs"
+        className="text-text-secondary m-0 pr-3 pb-2 pl-10 text-xs"
       >
         {pipeline.message}
       </p>
@@ -44,12 +66,8 @@ export function StagePreviewPanel({ target, stages, stageId, isVisible }: StageP
   }
   const { isConnected, isLoading, stop, runAgain } = preview;
   return (
-    <div
-      data-testid="mongo-stage-preview"
-      aria-busy={isLoading}
-      className="border-border-subtle border-t"
-    >
-      <div className="flex min-h-8 items-center gap-2 px-3 py-1 text-xs">
+    <div data-testid="mongo-stage-preview" aria-busy={isLoading} className="pr-1.5 pb-2 pl-10">
+      <div className="flex min-h-7 items-center gap-1 text-xs">
         <span
           role="status"
           data-testid="mongo-stage-preview-status"
@@ -57,6 +75,13 @@ export function StagePreviewPanel({ target, stages, stageId, isVisible }: StageP
         >
           {statusText(preview)}
         </span>
+        <PopupChoice
+          label="View"
+          testId="mongo-stage-preview-view"
+          value={view}
+          options={VIEWS}
+          onChange={setView}
+        />
         {isLoading ? (
           <Button variant="ghost" size="sm" data-testid="mongo-stage-preview-stop" onClick={stop}>
             <Square size={12} aria-hidden="true" />
@@ -71,11 +96,16 @@ export function StagePreviewPanel({ target, stages, stageId, isVisible }: StageP
             onClick={runAgain}
           >
             <RefreshCw size={12} aria-hidden="true" />
-            Run again
+            Run Again
           </Button>
         )}
       </div>
-      <PreviewBody preview={preview} isVisible={isVisible} />
+      <PreviewBody
+        preview={preview}
+        view={view}
+        isVisible={isVisible}
+        onOpen={(at, documentEjson) => onOpenDocument({ stageId, at, documentEjson })}
+      />
     </div>
   );
 }
@@ -117,17 +147,21 @@ function previewText({
 
 function PreviewBody({
   preview: { ending, preview, isLoading },
-  isVisible
+  view,
+  isVisible,
+  onOpen
 }: {
   readonly preview: StagePreview;
+  readonly view: PreviewView;
   readonly isVisible: boolean;
+  readonly onOpen: (at: number, documentEjson: string) => void;
 }) {
   if (ending?.kind === 'failed') {
     return (
       <p
         role="alert"
         data-testid="mongo-stage-preview-error"
-        className="text-error m-0 px-3 pb-2 text-xs break-words"
+        className="text-error m-0 text-xs break-words"
       >
         {ending.message}
       </p>
@@ -135,8 +169,17 @@ function PreviewBody({
   }
   if (preview && preview.documentEjsons.length > 0) {
     return (
-      <div className={`${HEIGHT} ${isLoading ? 'opacity-60' : ''}`}>
-        <PreviewDocuments documentEjsons={preview.documentEjsons} isVisible={isVisible} />
+      <div className={isLoading ? 'opacity-60' : ''}>
+        {view === 'table' ? (
+          <PreviewTable
+            documentEjsons={preview.documentEjsons}
+            onOpen={at => onOpen(at, preview.documentEjsons[at])}
+          />
+        ) : (
+          <div className={HEIGHT}>
+            <PreviewDocuments documentEjsons={preview.documentEjsons} isVisible={isVisible} />
+          </div>
+        )}
       </div>
     );
   }
@@ -145,40 +188,5 @@ function PreviewBody({
     <div className={`${HEIGHT} flex items-center justify-center`}>
       <LogoLoader size="sm" />
     </div>
-  );
-}
-
-function PreviewDocuments({
-  documentEjsons,
-  isVisible
-}: {
-  readonly documentEjsons: readonly string[];
-  readonly isVisible: boolean;
-}) {
-  const { isOpenTo, toggle } = useOpenNodes();
-  const documents = useMemo(() => documentEjsons.map(readEjsonObject), [documentEjsons]);
-  const lines = useMemo(() => {
-    const depths = openDepths(
-      documents.map(value => ({ kind: 'document', value, byteLength: bsonByteLength(value) }))
-    );
-    return documents.flatMap((document, at) =>
-      documentLines(document, 'shell', `d${at}`, isOpenTo(depths[at]))
-    );
-  }, [documents, isOpenTo]);
-  return (
-    <VirtualTree<DocumentLine>
-      rows={lines}
-      getRowId={line => line.id}
-      renderRow={line => (
-        <DocumentLineRow
-          line={line}
-          startsDocument={line.depth === 0 && line.text !== '}'}
-          onToggle={toggle}
-        />
-      )}
-      estimateRowSize={() => 20}
-      isVisible={isVisible}
-      className="h-full overflow-y-auto"
-    />
   );
 }

@@ -5,7 +5,6 @@
 // ──────────────────────────────────────────────
 
 import type { ReactNode } from 'react';
-import { ScrollText } from 'lucide-react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { updateTabPayload } from '@host/renderer/tabs';
 import { SegmentedControl } from '@host/renderer/ui';
@@ -15,9 +14,9 @@ import { ServerLog } from './ServerLog';
 import { SlowOperations } from './SlowOperations';
 
 const VIEWS: { value: LogsView; label: string }[] = [
-  { value: 'running', label: 'Running now' },
-  { value: 'slow', label: 'Slow operations' },
-  { value: 'log', label: 'Server log' }
+  { value: 'running', label: 'Running Now' },
+  { value: 'slow', label: 'Slow Operations' },
+  { value: 'log', label: 'Server Log' }
 ];
 
 /** The profiler and the log are read by hand: each read of them can be recorded there too. */
@@ -31,7 +30,7 @@ export interface LogsViewProps {
   readonly isActive: boolean;
   readonly refreshSecs: number;
   readonly onRefreshSecs: (seconds: number) => void;
-  /** The choice of the view, which each view puts at the start of its toolbar. */
+  /** The choice of the view, which each view puts at the start of its bar. */
   readonly switcher: ReactNode;
 }
 
@@ -55,21 +54,18 @@ export function MongoLogsTab({
           }))
         }
         switcher={
-          <>
-            <ScrollText size={14} className="text-accent shrink-0" aria-hidden="true" />
-            <SegmentedControl
-              size="sm"
-              ariaLabel="View"
-              value={view}
-              options={VIEWS}
-              onChange={next =>
-                updateTabPayload(tabId, MONGO_LOGS_TAB_KIND, previous => ({
-                  ...previous,
-                  view: next
-                }))
-              }
-            />
-          </>
+          <SegmentedControl
+            size="sm"
+            ariaLabel="View"
+            value={view}
+            options={VIEWS}
+            onChange={next =>
+              updateTabPayload(tabId, MONGO_LOGS_TAB_KIND, previous => ({
+                ...previous,
+                view: next
+              }))
+            }
+          />
         }
       />
     </div>

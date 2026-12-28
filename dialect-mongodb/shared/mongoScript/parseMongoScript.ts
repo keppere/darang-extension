@@ -126,7 +126,10 @@ function scriptError(err: unknown, text: string): MongoScriptError {
   if (err instanceof SyntaxError && 'pos' in err && typeof err.pos === 'number') {
     const at = Math.min(err.pos, text.length);
     // acorn ends its messages with "(line:column)", which the result carries as fields.
-    const message = err.message.replace(/ \(\d+:\d+\)$/, '');
+    const isUnfinished = text.slice(at).trim() === '' && err.message.startsWith('Unexpected token');
+    const message = isUnfinished
+      ? 'The text ends too early. A closing bracket, brace or parenthesis is missing'
+      : err.message.replace(/ \(\d+:\d+\)$/, '');
     return new MongoScriptError(shellCommandHint(text, at) ?? message, at, at);
   }
   // Operators nest without brackets (`- - - 1`), so a long enough run of them still ends the parser's stack.

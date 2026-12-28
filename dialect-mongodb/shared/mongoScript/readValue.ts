@@ -283,8 +283,13 @@ function readDate(call: Call, zoneOptional: boolean): MongoValue {
     const ms = match && isoMilliseconds(match);
     return (ms && dateValue(ms)) || invalid(call, 'a date such as "2026-01-31T10:00:00Z"');
   }
-  if (zoneOptional) return invalid(call, 'a date in quotes');
   const [argument] = call.args;
+  // `ISODate($__timeFrom())` in a dashboard, whose macro is a date already.
+  if (argument.type === 'CallExpression' || argument.type === 'NewExpression') {
+    const inner = readConstructor(argument);
+    if (inner.kind === 'date') return inner;
+  }
+  if (zoneOptional) return invalid(call, 'a date in quotes');
   const milliseconds = numberText(argument) ?? longText(argument);
   return (
     (milliseconds !== undefined && dateValue(milliseconds)) ||

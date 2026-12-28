@@ -335,10 +335,20 @@ describe('what cannot be edited', () => {
 
   it.each([
     ['{ _id: 1, a: 1, "b.c": 1 }', /a dot in its name/],
-    ['{ _id: 1, a: 1, b: [{ $ref: "x" }] }', /starts with "\$"/],
     ['{ _id: 1, a: 1, "": 1 }', /an empty name/]
   ])('single fields of %s', (loaded, reason) => {
     expect(refusal(loaded, [set(['a'], '2')])).toMatch(reason);
+  });
+
+  it('a field inside a reference, but any other field next to it', () => {
+    const loaded = '{ _id: 1, a: 1, b: { $ref: "c", $id: 1 }, l: [{ $ref: "c", $id: 1 }] }';
+    expect(refusal(loaded, [set(['b', '$id'], '2')])).toMatch(/starts with "\$"/);
+    expect(refusal(loaded, [unset('b', '$id')])).toMatch(/starts with "\$"/);
+    expect(plan(loaded, [set(['a'], '2')])).toMatchObject({
+      update: '{ $set: { a: 2 } }',
+      checks: [typeIs('a', 'int'), valueIs('a', '1')]
+    });
+    expect(plan(loaded, [unset('b')]).update).toBe('{ $unset: { b: "" } }');
   });
 
   it('single fields of a document with a repeated name', () => {
@@ -350,8 +360,8 @@ describe('what cannot be edited', () => {
 
   it('new names a path cannot reach', () => {
     for (const name of ['a.b', '$a', '']) {
-      expect(refusal('{ _id: 1 }', [set([name], '1')])).toMatch(/editing the document as JSON/);
-      expect(refusal('{ _id: 1, a: 1 }', [rename(['a'], name)])).toMatch(/as JSON/);
+      expect(refusal('{ _id: 1 }', [set([name], '1')])).toMatch(/Edit Document as Text…/);
+      expect(refusal('{ _id: 1, a: 1 }', [rename(['a'], name)])).toMatch(/Edit Document as Text…/);
     }
   });
 

@@ -61,8 +61,10 @@ describe('SetupTab read-only disclosure', () => {
     expect(screen.queryByTestId('widget-readonly-note')).toBeNull();
   });
 
-  it.each(['ms', 'd1'])('tells the user a %s widget is checked by SQL analysis only', id => {
+  it.each(['ms', 'd1'])('tells the user a %s widget is checked by reading the query only', id => {
     renderTab(id);
-    expect(screen.getByTestId('widget-readonly-note').textContent).toMatch(/SQL analysis only/);
+    expect(screen.getByTestId('widget-readonly-note').textContent).toMatch(
+      /reading the query only/
+    );
   });
 });

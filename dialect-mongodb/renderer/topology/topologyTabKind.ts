@@ -7,6 +7,8 @@ import { focusTab, listTabs, openTab } from '@host/renderer/tabs';
 
 export interface MongoTopologyTabPayload {
   readonly connectionId: string;
+  /** The database it was opened from, which its Insights are of. */
+  readonly database?: string;
   /** Seconds between two automatic reads; absent when it is only read on request. */
   readonly refreshSecs?: number;
 }
@@ -30,7 +32,7 @@ export function openTopologyTab(connectionId: string, database: string): string 
   }
   return openTab(
     MONGO_TOPOLOGY_TAB_KIND,
-    { connectionId },
+    { connectionId, database },
     { title: 'Topology', connectionId, database }
   );
 }

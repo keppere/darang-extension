@@ -2,102 +2,182 @@
 // ShardedView.tsx: the parts of a sharded cluster: balancer, shards, sharded collections, zones, databases and routers.
 // ──────────────────────────────────────────────
 
-import { Badge } from '@host/renderer/ui';
-import {
-  durationText,
-  type ClusterBalancer,
-  type ClusterDatabase,
-  type ClusterRouter,
-  type ClusterShard,
-  type ClusterZone,
-  type ShardedTopology,
-  type TopologyPart
+import type { ReactNode } from 'react';
+import { Button } from '@host/renderer/ui';
+import type {
+  ClusterBalancer,
+  ShardedTopology,
+  TopologyPart
 } from '@ext/dialect-mongodb/shared/topologyOps';
-import { ShardedCollectionList } from './ShardedCollectionList';
+import { MongoTable } from '../table/MongoTable';
+import type { MongoColumn } from '../table/mongoTableRows';
+import { countText, cutText, Problem, Section, SpreadBar, StateLabel } from './topologyParts';
 import {
-  CELL_CLASS,
-  countText,
-  cutText,
-  DataTable,
-  LongName,
-  ROW_CLASS,
-  Section,
-  StateLabel,
-  timeText,
-  UNKNOWN
-} from './topologyParts';
+  CHUNKS_COLUMN,
+  COLLECTION_COLUMNS,
+  DATA_COLUMN,
+  DATABASES_COLUMNS,
+  ROUTER_COLUMNS,
+  SHARD_COLUMNS,
+  topologyRowId,
+  ZONE_COLUMNS,
+  type CollectionRow,
+  type TopologyRow,
+  type TopologyRows
+} from './topologyRows';
+import type { CollectionRowsReading } from './useTopologyRows';
 
-const problemOf = (part: TopologyPart<unknown>) =>
-  part.kind === 'refused' ? part.problem : undefined;
-
-export function ShardedView({
-  connectionId,
-  isConnected,
-  topology
-}: {
-  readonly connectionId: string;
-  readonly isConnected: boolean;
+export interface ShardedViewProps {
   readonly topology: ShardedTopology;
-}) {
+  readonly rows: TopologyRows;
+  readonly measuring: Omit<CollectionRowsReading, 'rows'>;
+  readonly isConnected: boolean;
+  readonly filter: string;
+  readonly onOpen: (row: TopologyRow) => void;
+  readonly onSelect: (row: TopologyRow) => void;
+}
+
+export function ShardedView(props: ShardedViewProps) {
+  const { topology, rows, measuring, isConnected } = props;
   const { balancer, shards, collections, zones, databases, routers } = topology;
   return (
     <div data-testid="mongo-topology-sharded" className="flex flex-col gap-6">
       <Section testId="mongo-topology-balancer" title="Balancer" problem={problemOf(balancer)}>
         {balancer.kind === 'read' && <Balancer balancer={balancer.value} />}
       </Section>
-      <Section
+      <PartTable
+        {...props}
         testId="mongo-topology-shards"
         title="Shards"
+        part={shards}
         note={shards.kind === 'read' ? countText(shards.value.length) : undefined}
-        problem={problemOf(shards)}
-      >
-        {shards.kind === 'read' && <Shards shards={shards.value} />}
-      </Section>
-      <Section
+        rows={rows.shards}
+        columns={SHARD_COLUMNS}
+        emptyText="This cluster has no shards."
+      />
+      <PartTable
+        {...props}
         testId="mongo-topology-collections"
         title="Sharded collections"
+        part={collections}
         note={collections.kind === 'read' ? cutText(collections.value) : undefined}
-        problem={problemOf(collections)}
+        rows={rows.collections}
+        columns={COLLECTION_COLUMNS}
+        cellIcon={spreadIcon}
+        emptyText="No collection is sharded."
       >
-        {collections.kind === 'read' && (
-          <ShardedCollectionList
-            connectionId={connectionId}
-            isConnected={isConnected}
-            collections={collections.value}
-            shardNames={shards.kind === 'read' ? shards.value.map(({ name }) => name) : []}
-          />
+        {collections.kind === 'read' && collections.value.chunksProblem && (
+          <Problem>{collections.value.chunksProblem}</Problem>
         )}
-      </Section>
-      <Section
+        {measuring.error && <Problem>The data could not be measured. {measuring.error}</Problem>}
+        {measuring.onMeasureAll && (
+          <div className="text-text-secondary flex items-center gap-2 text-xs">
+            The data of the first {countText(measuring.measuredCount)} is measured.
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="mongo-topology-measure-all"
+              disabled={!isConnected}
+              onClick={measuring.onMeasureAll}
+            >
+              Measure All {countText(rows.collections.length)}
+            </Button>
+          </div>
+        )}
+      </PartTable>
+      <PartTable
+        {...props}
         testId="mongo-topology-zones"
         title="Zones"
+        part={zones}
         note={zones.kind === 'read' && zones.value.isCut ? 'Not all ranges are listed' : undefined}
-        problem={problemOf(zones)}
-      >
-        {zones.kind === 'read' && <Zones zones={zones.value.zones} />}
-      </Section>
-      <Section
+        rows={rows.zones}
+        columns={ZONE_COLUMNS}
+        emptyText="This cluster has no zones."
+      />
+      <PartTable
+        {...props}
         testId="mongo-topology-databases"
         title="Databases by primary shard"
+        part={databases}
         note={databases.kind === 'read' ? cutText(databases.value) : undefined}
-        problem={problemOf(databases)}
-      >
-        {databases.kind === 'read' && <Databases databases={databases.value.items} />}
-      </Section>
-      <Section
+        rows={rows.databases}
+        columns={DATABASES_COLUMNS}
+        emptyText="This cluster has no databases yet."
+      />
+      <PartTable
+        {...props}
         testId="mongo-topology-routers"
         title="Routers"
+        part={routers}
         note={routers.kind === 'read' ? cutText(routers.value, 'latest') : undefined}
-        problem={problemOf(routers)}
-      >
-        {routers.kind === 'read' && <Routers routers={routers.value.items} />}
-      </Section>
+        rows={rows.routers}
+        columns={ROUTER_COLUMNS}
+        emptyText="No router has reported."
+      />
     </div>
   );
 }
 
-function Nothing({ children }: { readonly children: string }) {
-  return <p className="text-text-secondary m-0 text-xs">{children}</p>;
+const problemOf = (part: TopologyPart<unknown>) =>
+  part.kind === 'refused' ? part.problem : undefined;
+
+function spreadIcon({ shares, isMeasuring }: CollectionRow, column: string): ReactNode {
+  if (column === CHUNKS_COLUMN && shares.some(({ chunks }) => chunks !== undefined)) {
+    return <SpreadBar shares={shares.map(({ chunkShare }) => chunkShare)} of="chunks" />;
+  }
+  if (column !== DATA_COLUMN || isMeasuring) return null;
+  if (!shares.some(({ dataBytes }) => dataBytes !== undefined)) return null;
+  return <SpreadBar shares={shares.map(({ dataShare }) => dataShare)} of="data" />;
+}
+
+interface PartTableProps<T extends TopologyRow> extends Pick<
+  ShardedViewProps,
+  'filter' | 'onOpen' | 'onSelect'
+> {
+  readonly testId: string;
+  readonly title: string;
+  readonly part: TopologyPart<unknown>;
+  readonly note: string | undefined;
+  readonly rows: readonly T[];
+  readonly columns: readonly MongoColumn<T>[];
+  readonly cellIcon?: (row: T, column: string) => ReactNode;
+  readonly emptyText: string;
+  readonly children?: ReactNode;
+}
+
+function PartTable<T extends TopologyRow>({
+  testId,
+  title,
+  part,
+  note,
+  rows,
+  columns,
+  cellIcon,
+  filter,
+  emptyText,
+  onOpen,
+  onSelect,
+  children
+}: PartTableProps<T>) {
+  return (
+    <Section testId={testId} title={title} note={note} problem={problemOf(part)}>
+      <MongoTable
+        tableKey={testId}
+        testId={`${testId}-list`}
+        rows={rows}
+        rowId={topologyRowId}
+        columns={columns}
+        filter={filter}
+        isEmbedded
+        onOpen={onOpen}
+        onSelect={onSelect}
+        cellIcon={cellIcon}
+        emptyText={emptyText}
+      />
+      {children}
+    </Section>
+  );
 }
 
 function Balancer({ balancer }: { readonly balancer: ClusterBalancer }) {
@@ -118,112 +198,5 @@ function Balancer({ balancer }: { readonly balancer: ClusterBalancer }) {
         </span>
       )}
     </div>
-  );
-}
-
-function Shards({ shards }: { readonly shards: readonly ClusterShard[] }) {
-  return (
-    <DataTable headings={['Shard', 'State', 'Replica set', 'Members', 'Zones']}>
-      {shards.map(({ name, replicaSet, hosts, zones, isDraining }) => (
-        <tr key={name} data-testid="mongo-topology-shard" data-shard={name} className={ROW_CLASS}>
-          <th scope="row" className={`${CELL_CLASS} text-text-primary font-mono font-normal`}>
-            {name}
-          </th>
-          <td className={CELL_CLASS}>
-            <StateLabel tone={isDraining ? 'attention' : 'good'}>
-              {isDraining ? 'Being removed' : 'In use'}
-            </StateLabel>
-          </td>
-          <td className={`${CELL_CLASS} text-text-secondary font-mono`}>{replicaSet ?? UNKNOWN}</td>
-          <td className={`${CELL_CLASS} text-text-secondary font-mono`}>
-            {hosts.map(host => (
-              <div key={host}>
-                <LongName>{host}</LongName>
-              </div>
-            ))}
-          </td>
-          <td className={`${CELL_CLASS} text-text-secondary`}>{zones.join(', ') || UNKNOWN}</td>
-        </tr>
-      ))}
-    </DataTable>
-  );
-}
-
-function Zones({ zones }: { readonly zones: readonly ClusterZone[] }) {
-  if (zones.length === 0) return <Nothing>This cluster has no zones.</Nothing>;
-  return (
-    <DataTable headings={['Zone', 'Shards', 'Ranges']}>
-      {zones.map(({ name, shards, ranges }) => (
-        <tr key={name} data-testid="mongo-topology-zone" className={ROW_CLASS}>
-          <th scope="row" className={`${CELL_CLASS} text-text-primary font-mono font-normal`}>
-            {name}
-          </th>
-          <td className={`${CELL_CLASS} text-text-secondary font-mono`}>
-            {shards.join(', ') || 'none'}
-          </td>
-          <td className={`${CELL_CLASS} text-text-secondary`}>
-            {ranges.length === 0 && 'none'}
-            {ranges.map(({ namespace, count }) => (
-              <div key={namespace}>
-                <LongName>{namespace}</LongName>: {countText(count)}
-              </div>
-            ))}
-          </td>
-        </tr>
-      ))}
-    </DataTable>
-  );
-}
-
-function Databases({ databases }: { readonly databases: readonly ClusterDatabase[] }) {
-  if (databases.length === 0) return <Nothing>This cluster has no databases yet.</Nothing>;
-  const byShard = new Map<string, string[]>();
-  for (const { name, primaryShard } of databases) {
-    byShard.set(primaryShard, [...(byShard.get(primaryShard) ?? []), name]);
-  }
-  const shards = [...byShard].sort(([a], [b]) => (a < b ? -1 : 1));
-  return (
-    <DataTable headings={['Primary shard', 'Databases']}>
-      {shards.map(([shard, names]) => (
-        <tr key={shard} data-testid="mongo-topology-databases-of" className={ROW_CLASS}>
-          <th scope="row" className={`${CELL_CLASS} text-text-primary font-mono font-normal`}>
-            {shard}
-          </th>
-          <td className={`${CELL_CLASS} text-text-secondary font-mono wrap-anywhere`}>
-            {names.join(', ')}
-          </td>
-        </tr>
-      ))}
-    </DataTable>
-  );
-}
-
-function Routers({ routers }: { readonly routers: readonly ClusterRouter[] }) {
-  return (
-    <DataTable headings={['Router', 'State', 'Version', 'Uptime', 'Last report']}>
-      {routers.map(({ host, version, isAlive, uptimeSecs, lastSeenMs }) => (
-        <tr key={host} data-testid="mongo-topology-router" className={ROW_CLASS}>
-          <th scope="row" className={`${CELL_CLASS} text-text-primary font-mono font-normal`}>
-            {host}
-          </th>
-          <td className={CELL_CLASS}>
-            {isAlive ? (
-              <StateLabel tone="good">Running</StateLabel>
-            ) : (
-              <StateLabel tone="unknown">No longer reports</StateLabel>
-            )}
-          </td>
-          <td className={`${CELL_CLASS} text-text-secondary`}>
-            {version ? <Badge>{version}</Badge> : UNKNOWN}
-          </td>
-          <td className={`${CELL_CLASS} text-text-secondary whitespace-nowrap tabular-nums`}>
-            {uptimeSecs === undefined ? UNKNOWN : durationText(uptimeSecs)}
-          </td>
-          <td className={`${CELL_CLASS} text-text-secondary whitespace-nowrap tabular-nums`}>
-            {lastSeenMs === undefined ? UNKNOWN : timeText(lastSeenMs)}
-          </td>
-        </tr>
-      ))}
-    </DataTable>
   );
 }

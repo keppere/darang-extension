@@ -382,6 +382,30 @@ describe('dashboard.ts utilities', () => {
     });
   });
 
+  describe('expandQuery for MongoDB', () => {
+    const from = new Date('2026-12-26T14:42:10.000Z');
+    const to = new Date('2026-12-26T15:42:10.000Z');
+    const compile = (query: string) =>
+      expandQuery(query, [], from, to, 'mongodb', 'Asia/Phnom_Penh');
+
+    it('writes moments, not local times in quotes', () => {
+      expect(compile('db.sales.find({ at: { $gte: $__timeFrom(), $lt: ${__timeTo()} } })')).toBe(
+        'db.sales.find({ at: { $gte: ISODate("2026-12-26T14:42:10.000Z"), $lt: ISODate("2026-12-26T15:42:10.000Z") } })'
+      );
+    });
+
+    it('writes the time filter as a field of the filter', () => {
+      const range =
+        '{ $gte: ISODate("2026-12-26T14:42:10.000Z"), $lte: ISODate("2026-12-26T15:42:10.000Z") }';
+      expect(compile('db.sales.find({ $__timeFilter(at) })')).toBe(
+        `db.sales.find({ at: ${range} })`
+      );
+      expect(compile('db.sales.find({ $__timeFilter(meta.at) })')).toBe(
+        `db.sales.find({ "meta.at": ${range} })`
+      );
+    });
+  });
+
   describe('detectWidgetType', () => {
     it('should default to table if output is empty/null', () => {
       expect(detectWidgetType(null)).toBe('table');

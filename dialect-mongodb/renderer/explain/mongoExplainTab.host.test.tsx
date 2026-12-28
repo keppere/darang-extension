@@ -114,12 +114,14 @@ const tab = (payload: MongoExplainTabPayload) => (
 
 async function openPlan(text = FIND) {
   const view = render(tab(payloadOf(text)));
-  await screen.findByTestId('mongo-explain-tree');
+  await screen.findByTestId('mongo-explain-plan');
   return view;
 }
 
 const stages = () =>
   screen.getAllByTestId('mongo-explain-stage').map(({ dataset }) => dataset.stage);
+const openStage = (name: string) => fireEvent.doubleClick(screen.getByText(name));
+const details = () => screen.getByTestId('mongo-explain-stage-details');
 const button = (testId: string) => screen.getByTestId<HTMLButtonElement>(testId);
 
 describe('the plan', () => {
@@ -145,8 +147,8 @@ describe('the plan', () => {
     expect(measured()).toHaveLength(1);
     expect(screen.getByTestId('mongo-explain-mode').textContent).toBe('Ran and measured');
     expect(stages()).toEqual(['SORT', 'COLLSCAN']);
-    const sort = screen.getAllByTestId('mongo-explain-stage')[0];
-    expect(sort.textContent).toMatch(/Sort in memory.*ms with the stages below.*returned/is);
+    openStage('SORT');
+    expect(details().textContent).toMatch(/Sort in memory.*returned.*ms with the stages below/is);
   });
 
   it('shows the index, its bounds and a branch for each shard', async () => {
@@ -156,7 +158,8 @@ describe('the plan', () => {
     await openPlan();
     expect(stages()).toEqual(['SINGLE_SHARD', 'SHARD', 'FETCH', 'IXSCAN']);
     expect(screen.getByText('Shard s1')).toBeTruthy();
-    expect(screen.getByTestId('mongo-explain-index').textContent).toMatch(/^Index \S+/);
+    openStage('IXSCAN');
+    expect(details().textContent).toMatch(/Index\S+/);
     expect(screen.getByTestId('mongo-explain-bounds').textContent).toContain('[');
     expect(screen.getByTestId('mongo-explain-no-flags')).toBeTruthy();
   });
@@ -178,17 +181,19 @@ describe('the plan', () => {
     });
     await openPlan();
     expect(screen.getByText('WARP_SCAN')).toBeTruthy();
-    expect(screen.getByText('speed')).toBeTruthy();
+    expect(screen.getByText('speed: 9')).toBeTruthy();
     expect(stages()).toEqual(['WARP_SCAN']);
     const toggle = button('mongo-explain-rejected-toggle');
-    expect(toggle.textContent).toContain('1 plan the server rejected');
+    expect(toggle.textContent).toBe('Show 1 Rejected Plan');
     fireEvent.click(toggle);
     expect(stages()).toEqual(['WARP_SCAN', 'COLLSCAN']);
+    expect(screen.getByText('Rejected plan 1')).toBeTruthy();
   });
 
   it('has the raw answer one click away', async () => {
     await openPlan();
-    fireEvent.click(screen.getByText('Raw answer'));
+    fireEvent.click(button('mongo-explain-view'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Raw Answer' }));
     const raw = screen.getByTestId('mongo-explain-raw');
     expect(raw.textContent).toContain('winningPlan: { stage: "COLLSCAN" }');
     fireEvent.click(button('mongo-explain-copy'));
@@ -202,7 +207,7 @@ describe('the plan', () => {
     await waitFor(() =>
       expect(screen.getByTestId('mongo-explain-query').textContent).toContain('countDocuments')
     );
-    await screen.findByTestId('mongo-explain-tree');
+    await screen.findByTestId('mongo-explain-plan');
     expect(explains().at(-1)?.req).toMatchObject({ mode: 'queryPlanner', confirmed: false });
   });
 });
@@ -279,7 +284,7 @@ describe('what can go wrong', () => {
     expect((await screen.findByTestId('mongo-explain-error')).textContent).toContain('$foo');
     answers['mongo.explain'] = plan;
     fireEvent.click(button('mongo-explain-retry'));
-    await screen.findByTestId('mongo-explain-tree');
+    await screen.findByTestId('mongo-explain-plan');
   });
 
   it('keeps the plan when measuring fails', async () => {
@@ -297,7 +302,9 @@ describe('an index for the query', () => {
   it('is suggested with a reason for each key, and opens the form filled in', async () => {
     await openPlan();
     const create = await screen.findByTestId('mongo-explain-create-index');
-    const keys = suggestion().getAllByTestId('mongo-explain-key');
+    expect(suggestion().getByText('{ status: 1, at: -1 }')).toBeTruthy();
+    fireEvent.click(create);
+    const keys = screen.getAllByTestId('mongo-explain-key');
     expect(keys.map(({ dataset }) => [dataset.field, dataset.kind])).toEqual([
       ['status', 'asc'],
       ['at', 'desc']
@@ -305,7 +312,6 @@ describe('an index for the query', () => {
     expect(keys[0].textContent).toContain('compared with one value');
     expect(keys[1].textContent).toContain('gives the order');
 
-    fireEvent.click(create);
     expect(screen.getByLabelText<HTMLInputElement>('Field 1').value).toBe('status');
     expect(screen.getByLabelText<HTMLInputElement>('Field 2').value).toBe('at');
     expect(calls.some(({ op }) => op === 'mongo.createIndex')).toBe(false);
@@ -347,7 +353,8 @@ describe('an index for the query', () => {
 
   it('names what the index does nothing for', async () => {
     await openPlan('db.orders.find({ status: "open", name: /ann/ })');
-    const leftOut = await screen.findByTestId('mongo-explain-left-out');
+    fireEvent.click(await screen.findByTestId('mongo-explain-create-index'));
+    const leftOut = screen.getByTestId('mongo-explain-left-out');
     expect(leftOut.textContent).toContain('no fixed start');
   });
 

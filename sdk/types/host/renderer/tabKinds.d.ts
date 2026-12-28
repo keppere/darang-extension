@@ -26,6 +26,11 @@ interface UnsavedEdits {
     count(tabId: string): number;
     /** "2 unsaved edits to an object (never applied)", for the question before closing. */
     describe(count: number): string;
+    /**
+     * Marks the tab in the sidebar while it holds any. `listener` is called when a count may have changed; what follows from
+     * the payload alone needs no call. Without it the tab is not marked (a run that is going on is no unsaved work).
+     */
+    subscribe?(listener: () => void): () => void;
 }
 interface TabKindDef<K extends ExtensionTabKind = ExtensionTabKind> extends Registration {
     readonly id: K;

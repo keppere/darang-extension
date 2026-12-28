@@ -1,38 +1,121 @@
-import { useMemo, useRef, type KeyboardEvent } from 'react';
-import { AbcGrid } from '@host/renderer/grid';
-import { documentTable } from '@ext/dialect-mongodb/shared/documentPage';
-import { isChangedAt, type DocumentRow } from '@ext/dialect-mongodb/shared/stagedRows';
-import type { CellEdit, EditabilityContext, FieldInfo, RowDelete } from '@shared/types/query.types';
-import { StubRow, type StubLoading } from './StubRow';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react';
+import { Download } from 'lucide-react';
+import { AbcGrid, type AbcGridRef, type GridTextEditor } from '@host/renderer/grid';
+import { ContextMenu, type MenuItem } from '@host/renderer/ui';
+import { formatCellText } from '@ext/dialect-mongodb/shared/cellEdit';
+import type { DocumentRow } from '@ext/dialect-mongodb/shared/stagedRows';
+import { documentsGrid, sortedPlaces, unloadedNote } from './documentsGrid';
+import type { DocumentsAction, DocumentsState } from './documentsState';
+import type { StubLoading } from './StubRow';
+import { useDocumentColumns } from './useDocumentColumns';
 import type { DocumentEditing } from './useDocumentEditing';
 
 const NO_INSERTS: [] = [];
 const NOOP = () => undefined;
-
-const MIN_WIDTH = 100;
-const MAX_WIDTH = 320;
-
-/** The grid reads a type's name for how to draw a cell: `TIMESTAMP` is a SQL date there. */
-const GRID_TYPES: Readonly<Record<string, string>> = { timestamp: 'BSON time' };
-
-/** The grid finds rows by table and key; every field here is of this one. */
-const GRID_TABLE = 'documents';
-
 export interface DocumentsTableProps {
-  /** What the column widths are remembered under. */
+  /** What the column widths and hidden columns are remembered under. */
   readonly tableKey: string;
+  readonly state: DocumentsState;
+  readonly dispatch: Dispatch<DocumentsAction>;
   readonly editing: DocumentEditing;
   readonly stubLoading: StubLoading;
+  readonly footerText: string;
+  readonly footerActions: ReactNode;
+  /** The user went to another row. */
+  readonly onSelect: (row: DocumentRow) => void;
+  readonly onOpen: (row: DocumentRow) => void;
 }
 
-export function DocumentsTable({ tableKey, editing, stubLoading }: DocumentsTableProps) {
-  const { rows } = editing;
+export function DocumentsTable({
+  tableKey,
+  state,
+  dispatch,
+  editing,
+  stubLoading,
+  footerText,
+  footerActions,
+  onSelect,
+  onOpen
+}: DocumentsTableProps) {
+  const { rows, openValue, commitValue } = editing;
+  const { page, load, expanded, frozenColumn, localSort } = state;
+  const { isConnected } = stubLoading;
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
   const selected = useRef<readonly number[]>([]);
-  const grid = useMemo(() => gridOf(rows), [rows]);
-  const hasStubs = rows.some(({ document }) => document.kind !== 'document');
+  const gridRef = useRef<AbcGridRef>(null);
+  const shownQuery = page?.query;
+  // Another query has other documents: they are read from the first one, not from where the last ones were left.
+  useEffect(() => gridRef.current?.scrollToCell(0, 0), [shownQuery]);
+  const grid = useMemo(() => documentsGrid(rows, expanded), [rows, expanded]);
+  const order = useMemo(() => sortedPlaces(rows, localSort), [rows, localSort]);
+  const { hiddenColumns, activeSort, columnItems, sortItems, gridColumns } = useDocumentColumns({
+    tableKey,
+    state,
+    dispatch,
+    columns: grid.columns,
+    isConnected
+  });
+  const shownFields = grid.fields.filter(({ name }) => !hiddenColumns.has(name));
+  const frozenAt = shownFields.findIndex(({ name }) => name === frozenColumn);
 
-  const rowsAt = (indices: readonly number[]) =>
-    indices.flatMap(index => (index in rows ? [rows[index]] : []));
+  const rowAt = useCallback(
+    (index: number): DocumentRow | undefined => rows[order ? order[index] : index],
+    [rows, order]
+  );
+  const rowsAt = (indices: readonly number[]) => indices.flatMap(index => rowAt(index) ?? []);
+
+  const { at: loadingAt } = stubLoading;
+  const loadStub = useCallback(
+    (row: DocumentRow) => {
+      if (isConnected && row.at !== undefined && loadingAt === undefined) {
+        dispatch({ type: 'readStub', at: row.at });
+      }
+    },
+    [dispatch, isConnected, loadingAt]
+  );
+  const textEditor: GridTextEditor = {
+    open: (index, name) => {
+      const row = rowAt(index);
+      const column = grid.columns.get(name);
+      if (!row || !column) return null;
+      if (row.document.kind === 'stub') loadStub(row);
+      const value = openValue(row, column.path, column.kind);
+      if (!value) return null;
+      const { text, typeName, isShellText, choices, isReadOnly } = value;
+      const language = isShellText ? 'code' : 'text';
+      return { text, type: typeName, language, choices, isReadOnly };
+    },
+    commit: (index, name, text) => {
+      const row = rowAt(index);
+      const column = grid.columns.get(name);
+      if (!row || !column) return 'This document is no longer in the list.';
+      return commitValue(row, column.path, text, column.kind);
+    },
+    format: formatCellText
+  };
+  const isNewRow = useCallback((index: number) => rowAt(index)?.mark === 'new', [rowAt]);
+  const rowAction = useCallback(
+    (index: number) => {
+      const row = rowAt(index);
+      if (row?.document.kind !== 'stub') return null;
+      return {
+        label: `Load This Document (${unloadedNote(row)})`,
+        icon: <Download size={12} />,
+        onClick: () => loadStub(row)
+      };
+    },
+    [rowAt, loadStub]
+  );
+
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Delete') return;
     const toDelete = rowsAt(selected.current);
@@ -42,131 +125,76 @@ export function DocumentsTable({ tableKey, editing, stubLoading }: DocumentsTabl
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="mongo-documents-table">
-      {hasStubs && (
-        <div className="border-border-subtle max-h-32 shrink-0 overflow-y-auto border-b">
-          {rows.map(
-            row =>
-              row.document.kind !== 'document' && (
-                <StubRow
-                  key={row.id}
-                  row={row}
-                  document={row.document}
-                  loading={stubLoading}
-                  editing={editing}
-                />
-              )
-          )}
-        </div>
-      )}
-      <div className="min-h-0 flex-1" onKeyDown={handleKeyDown}>
-        <AbcGrid
-          tableKey={tableKey}
-          fields={grid.fields}
-          rows={grid.rows}
-          rowKey={grid.rowKey}
-          initialColumnWidths={grid.widths}
-          frozenColumnCount={grid.fields[0]?.isPrimaryKey ? 1 : 0}
-          pendingEdits={grid.edits}
-          pendingDeletes={grid.deletes}
-          pendingInserts={NO_INSERTS}
-          editabilityContext={grid.context}
-          onCellValueChanged={NOOP}
-          onPendingInsertCellChange={NOOP}
-          onEditCell={(index, name) => {
-            const [row] = rowsAt([index]);
-            if (row) editing.editValue(row, [name]);
-          }}
-          onSelectedRowsChange={indices => {
-            selected.current = indices;
-          }}
-          onCellContextMenu={(index, name, indices, event) => {
-            event.preventDefault();
-            const [row] = rowsAt([index]);
-            if (!row) return;
-            const others = indices.includes(index) ? indices.filter(other => other !== index) : [];
-            editing.showMenu({
-              x: event.clientX,
-              y: event.clientY,
-              rows: [row, ...rowsAt(others)],
-              path: name === null ? undefined : [name]
-            });
-          }}
-        />
-      </div>
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      data-testid="mongo-documents-table"
+      onKeyDown={handleKeyDown}
+    >
+      <AbcGrid
+        ref={gridRef}
+        tableKey={tableKey}
+        fields={grid.fieldsWith(shownFields)}
+        allFields={grid.fields}
+        rows={grid.rows}
+        rowOrder={order}
+        rowKey={grid.rowKey}
+        initialColumnWidths={grid.widths}
+        frozenColumnCount={frozenAt + 1}
+        {...gridColumns}
+        sortConfig={activeSort}
+        onHeaderMenuClick={(name, x, y) => {
+          const column = grid.columns.get(name);
+          if (!column) return;
+          setMenu({
+            x,
+            y,
+            items: [...sortItems(column), { divider: true }, ...columnItems(column)]
+          });
+        }}
+        pendingEdits={grid.edits}
+        pendingDeletes={grid.deletes}
+        pendingInserts={NO_INSERTS}
+        isNewRow={isNewRow}
+        rowAction={rowAction}
+        editabilityContext={grid.context}
+        textEditor={textEditor}
+        onCellValueChanged={NOOP}
+        onPendingInsertCellChange={NOOP}
+        onRowHeaderDoubleClick={index => {
+          const row = rowAt(index);
+          if (row) onOpen(row);
+        }}
+        onSelectedRowsChange={(indices, isColumn) => {
+          // A click on a header selects its column: that picks no documents, least of all to delete.
+          selected.current = isColumn ? [] : indices;
+          const [row] = isColumn ? [] : rowsAt(indices);
+          if (row && indices.length === 1) onSelect(row);
+        }}
+        onCellContextMenu={(index, name, indices, event) => {
+          event.preventDefault();
+          const row = rowAt(index);
+          if (!row) return;
+          const column = name === null ? undefined : grid.columns.get(name);
+          const others = indices.includes(index) ? indices.filter(other => other !== index) : [];
+          editing.showMenu({
+            x: event.clientX,
+            y: event.clientY,
+            rows: [row, ...rowsAt(others)],
+            path: column?.path,
+            moreItems: column && columnItems(column)
+          });
+        }}
+        hasMore={page?.next !== undefined && isConnected}
+        isLoadingMore={load.kind === 'loading'}
+        onLoadMore={() => dispatch({ type: 'loadMore' })}
+        isRunning={isConnected && load.kind === 'loading'}
+        executionTimeMs={page && Math.round(page.elapsedMs)}
+        onRefresh={isConnected ? () => dispatch({ type: 'refresh' }) : undefined}
+        refreshTitle="Refresh"
+        footerText={footerText}
+        footerActions={footerActions}
+      />
+      {menu && <ContextMenu {...menu} onClose={() => setMenu(undefined)} />}
     </div>
   );
-}
-
-/** The document's own id where it has one, so that a selection stays with its documents. */
-function gridRowId(row: DocumentRow): string {
-  return row.subject?.id ?? row.id;
-}
-
-/** The page as the grid takes it. Each row's id is a column that is not shown: the grid marks changes by it. */
-function gridOf(rows: readonly DocumentRow[]) {
-  const table = documentTable(rows.map(row => row.document));
-  const names = table.columns.map(({ name }) => name);
-  let keyName = 'row';
-  while (names.includes(keyName)) keyName += '_';
-  const columns = table.columns.map(({ name, type }): FieldInfo => ({
-    name,
-    type: GRID_TYPES[type] ?? type,
-    nullable: true,
-    isPrimaryKey: name === '_id',
-    orgName: name,
-    orgTable: GRID_TABLE,
-    // Of a view too: only then does Enter reach `editValue`, which says why the value cannot be edited.
-    isEditable: true
-  }));
-  const key: FieldInfo = {
-    name: keyName,
-    type: '',
-    nullable: false,
-    orgName: keyName,
-    orgTable: GRID_TABLE,
-    hidden: true
-  };
-  const context: EditabilityContext = {
-    canEdit: true,
-    canInsert: false,
-    isJoinQuery: false,
-    tables: { [GRID_TABLE]: { database: '', pkColumns: [keyName], pkInResult: true } }
-  };
-  const widths = table.columns.map(({ name, type }): [string, number] => {
-    const lengths = table.rows.map(row => String(row[name] ?? '').length);
-    const longest = Math.max(name.length + 4, type.length + 4, ...lengths);
-    return [name, Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, longest * 8 + 28))];
-  });
-  table.rows.forEach((row, at) => {
-    row[keyName] = gridRowId(rows[at]);
-  });
-  return {
-    fields: [...columns, key],
-    rows: table.rows,
-    widths: Object.fromEntries(widths),
-    rowKey: (row: Record<string, unknown>) => String(row[keyName]),
-    context,
-    ...gridChanges(rows, names, keyName)
-  };
-}
-
-function gridChanges(rows: readonly DocumentRow[], names: readonly string[], keyName: string) {
-  const deleteOf = (row: DocumentRow): RowDelete => ({
-    rowKey: JSON.stringify({ [keyName]: gridRowId(row) }),
-    orgTable: GRID_TABLE,
-    database: '',
-    pkValues: {}
-  });
-  const edits = rows.flatMap((row): CellEdit[] => {
-    const changed = row.staged ? names.filter(name => isChangedAt(row, [name])) : [];
-    return changed.map(name => ({
-      ...deleteOf(row),
-      field: name,
-      orgName: name,
-      originalValue: undefined,
-      newValue: undefined
-    }));
-  });
-  return { edits, deletes: rows.filter(row => row.mark === 'deleted').map(deleteOf) };
 }

@@ -3,6 +3,15 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+vi.hoisted(() => {
+  // The grid's stores read the bridge when they load; nothing here calls it.
+  const handler: ProxyHandler<() => void> = {
+    get: (_target, name) => (name === 'then' ? undefined : new Proxy(() => undefined, handler)),
+    apply: () => Promise.resolve(null)
+  };
+  Object.assign(window, { electron: new Proxy(() => undefined, handler) });
+});
+
 const connection = vi.hoisted(() => ({ status: 'connected' }));
 const ipc = vi.hoisted(() => ({
   deliver: undefined as ((payload: unknown, ports: readonly MessagePort[]) => void) | undefined,
@@ -105,6 +114,7 @@ async function openTab() {
 }
 
 const click = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+const shownKeys = () => screen.queryAllByText(/^"\w"$/).map(({ textContent }) => textContent);
 const status = () => screen.getByTestId('mongo-changes-status').textContent;
 
 // ── Tests ──
@@ -115,12 +125,14 @@ describe('the Changes tab', () => {
     expect(status()).toBe('Live');
     expect(screen.getByTestId('mongo-changes-empty')).toBeTruthy();
     await send(change('a'), change('b'));
-    const rows = screen.getAllByTestId('mongo-change');
-    expect(rows.map(row => row.textContent?.includes('"b"'))).toEqual([true, false]);
-    fireEvent.click(rows[0]);
-    expect(screen.getByText('"note of b"')).toBeTruthy();
+    expect(shownKeys()).toEqual(['"b"', '"a"']);
+    fireEvent.doubleClick(screen.getByText('"b"'));
+    expect(screen.getByTestId('mongo-change-details').textContent).toContain('"note of b"');
+    await send(change('c'));
+    expect(screen.getByTestId('mongo-change-details').textContent).toContain('"note of b"');
     click('mongo-changes-clear');
-    expect(screen.queryAllByTestId('mongo-change')).toHaveLength(0);
+    expect(shownKeys()).toEqual([]);
+    expect(screen.queryByTestId('mongo-change-details')).toBeNull();
   });
 
   it('ends the stream while it is paused and goes on from there', async () => {
@@ -132,7 +144,15 @@ describe('the Changes tab', () => {
     click('mongo-changes-resume');
     await waitFor(() => expect(running()).toHaveLength(1));
     expect(last().req.positionEjson).toBe('after a');
-    expect(screen.getAllByTestId('mongo-change')).toHaveLength(1);
+    expect(shownKeys()).toEqual(['"a"']);
+  });
+
+  it('does not promise changes from now on while it is paused', async () => {
+    await openTab();
+    expect(screen.getByTestId('mongo-changes-empty').textContent).toContain('from now on');
+    click('mongo-changes-pause');
+    expect(screen.getByTestId('mongo-changes-empty').textContent).toContain('once you resume');
+    expect(screen.getByTestId('mongo-changes-empty').textContent).not.toContain('from now on');
   });
 
   it('ends the stream when it closes, and one that was put away goes on', async () => {
@@ -143,7 +163,7 @@ describe('the Changes tab', () => {
     render(tab());
     await waitFor(() => expect(running()).toHaveLength(1));
     expect(last().req.positionEjson).toBe('after a');
-    expect(screen.getAllByTestId('mongo-change')).toHaveLength(1);
+    expect(shownKeys()).toEqual(['"a"']);
   });
 
   it('waits for the connection and goes on when it is back', async () => {
@@ -167,7 +187,7 @@ describe('the Changes tab', () => {
     await waitFor(() => expect(running()).toHaveLength(1));
     // The server refuses a position in another collection.
     expect(last().req.positionEjson).toBeUndefined();
-    expect(screen.getAllByTestId('mongo-change')).toHaveLength(1);
+    expect(shownKeys()).toEqual(['"a"']);
   });
 
   it('also does so when the stream had ended before the tab got the new name', async () => {
@@ -182,7 +202,8 @@ describe('the Changes tab', () => {
 
   it('takes the kinds and the filter to the server', async () => {
     await openTab();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Deletes' }));
+    click('mongo-changes-kinds');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Deletes' }));
     await waitFor(() => expect(last().req.kinds).toEqual(['insert', 'update']));
     const filter = screen.getByTestId('mongo-changes-filter');
     fireEvent.change(filter, { target: { value: '{ "fullDocument.n": ' } });

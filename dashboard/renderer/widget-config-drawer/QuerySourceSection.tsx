@@ -43,7 +43,7 @@ export function QuerySourceSection({
       {lexicalOnly && (
         <p className="text-text-muted -mt-2 text-xs" data-testid="widget-readonly-note">
           Widget queries are read-only. This database type has no engine-level read-only mode, so
-          they are checked by SQL analysis only.
+          they are checked by reading the query only.
         </p>
       )}
 

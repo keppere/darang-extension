@@ -3,19 +3,28 @@
 // ──────────────────────────────────────────────
 
 import { useMemo, useState } from 'react';
-import { Gauge, RefreshCw, Square, Workflow } from 'lucide-react';
+import { Gauge, RefreshCw, Square } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
 import type { TabViewProps } from '@host/renderer/tabKinds';
-import { Badge, Button, LogoLoader, SegmentedControl } from '@host/renderer/ui';
+import { Button, LogoLoader } from '@host/renderer/ui';
 import { explainedCommand, measureRefusal } from '@ext/dialect-mongodb/shared/explainOps';
 import { guardMongoCommand } from '@ext/dialect-mongodb/shared/mongoGuard';
 import { CentredMessage, ConnectButton, Notice } from '../documents/DocumentsNotices';
+import { PopupChoice } from '../table/PopupChoice';
+import { ScreenBar } from '../table/ScreenBar';
+import { ScreenFooter } from '../table/ScreenFooter';
+import { useOpenRow } from '../table/useOpenRow';
+import { WithDrawer } from '../table/WithDrawer';
 import type { ExplainAnswer } from './explainState';
 import type { MongoExplainTabPayload } from './explainTabKind';
-import { PlanStages, PlanSummary } from './PlanView';
-import { queryText } from './planText';
+import { planRows, type PlanRow } from './planRows';
+import { PlanSummary } from './PlanSummary';
+import { PlanTable } from './PlanTable';
+import { amountText, queryText, stageHeading } from './planText';
 import { RawAnswer } from './RawAnswer';
-import { SuggestionCard } from './SuggestionCard';
+import { StageDetails } from './StageDetails';
+import { SuggestedIndexForm } from './SuggestedIndexForm';
+import { SuggestionLine } from './SuggestionLine';
 import { useExplain, type Explain } from './useExplain';
 import { useIndexSuggestion } from './useIndexSuggestion';
 
@@ -23,7 +32,7 @@ type ExplainView = 'plan' | 'raw';
 
 const VIEWS: { value: ExplainView; label: string }[] = [
   { value: 'plan', label: 'Plan' },
-  { value: 'raw', label: 'Raw answer' }
+  { value: 'raw', label: 'Raw Answer' }
 ];
 
 export function MongoExplainTab({ tabId, payload }: TabViewProps<'mongo-explain'>) {
@@ -38,7 +47,6 @@ function ExplainedQuery({
   readonly payload: MongoExplainTabPayload;
 }) {
   const explain = useExplain(tabId, payload);
-  const [view, setView] = useState<ExplainView>('plan');
   const [builtNotice, setBuiltNotice] = useState<string>();
   const { state, dispatch, isConnected } = explain;
   const { answer, load } = state;
@@ -47,12 +55,148 @@ function ExplainedQuery({
 
   return (
     <div data-testid="mongo-explain-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
-      <Header payload={payload} explain={explain} isLoading={isLoading} onPlanAgain={planAgain} />
-      <QueryPart payload={payload} />
+      <QueryBar payload={payload} explain={explain} isLoading={isLoading} onPlanAgain={planAgain} />
+      <Notices payload={payload} explain={explain} />
+      {builtNotice && (
+        <Notice testId="mongo-explain-built" tone="info">
+          {builtNotice}
+        </Notice>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col" aria-busy={isLoading}>
+        {answer ? (
+          <Plan
+            payload={payload}
+            answer={answer}
+            isConnected={isConnected}
+            onIndexBuilt={(name, existed) => {
+              setBuiltNotice(
+                existed
+                  ? `The same index is there already: ${name}`
+                  : `Index ${name} was created, and the query was planned again.`
+              );
+              planAgain();
+            }}
+          />
+        ) : (
+          <NoAnswer
+            connectionId={payload.connectionId}
+            load={load}
+            isConnected={isConnected}
+            onRetry={planAgain}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What is explained, and the two ways to ask about it. */
+function QueryBar({
+  payload: { query },
+  explain: { dispatch, isConnected },
+  isLoading,
+  onPlanAgain
+}: {
+  readonly payload: MongoExplainTabPayload;
+  readonly explain: Explain;
+  readonly isLoading: boolean;
+  readonly onPlanAgain: () => void;
+}) {
+  const { text, refusal } = useMemo(
+    () => ({ text: queryText(query), refusal: measureRefusal(query) }),
+    [query]
+  );
+
+  const measure = async () => {
+    const reasons = guardMongoCommand(explainedCommand(query)).confirm;
+    const mayRun =
+      reasons.length === 0 ||
+      (await hostDialogs.confirm({
+        title: 'Run this query?',
+        message: reasons.join(' '),
+        confirmText: 'Run'
+      }));
+    if (!mayRun) return;
+    dispatch({ type: 'explain', mode: 'executionStats', confirmed: reasons.length > 0 });
+  };
+
+  return (
+    <ScreenBar>
+      <pre
+        data-testid="mongo-explain-query"
+        className="text-text-primary m-0 max-h-20 min-w-40 flex-1 overflow-auto px-1 font-mono text-xs wrap-anywhere whitespace-pre-wrap select-text"
+      >
+        {text}
+      </pre>
+      {isLoading ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="mongo-explain-stop"
+          onClick={() => dispatch({ type: 'stop' })}
+        >
+          <Square size={13} aria-hidden="true" />
+          Stop
+        </Button>
+      ) : (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="mongo-explain-again"
+            title="Ask for the plan again, without running the query"
+            disabled={!isConnected}
+            onClick={onPlanAgain}
+          >
+            <RefreshCw size={13} aria-hidden="true" />
+            Plan Again
+          </Button>
+          {/* A disabled button shows no tooltip of its own. */}
+          <span title={refusal}>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="mongo-explain-measure"
+              title={
+                refusal
+                  ? undefined
+                  : 'Runs the query on the server, for a minute at most, and counts what each stage does. Its documents are not loaded.'
+              }
+              disabled={!isConnected || refusal !== undefined}
+              onClick={() => void measure()}
+            >
+              <Gauge size={13} aria-hidden="true" />
+              Run and Measure
+            </Button>
+          </span>
+        </>
+      )}
+    </ScreenBar>
+  );
+}
+
+function Notices({
+  payload: { query, connectionId },
+  explain: {
+    state: { answer, load },
+    isConnected
+  }
+}: {
+  readonly payload: MongoExplainTabPayload;
+  readonly explain: Explain;
+}) {
+  const refusal = measureRefusal(query);
+  return (
+    <>
+      {refusal && (
+        <Notice testId="mongo-explain-plan-only" tone="info">
+          {refusal}
+        </Notice>
+      )}
       {answer && !isConnected && (
         <Notice testId="mongo-explain-disconnected" tone="warning">
           Disconnected. This plan was read before.
-          <ConnectButton connectionId={payload.connectionId} />
+          <ConnectButton connectionId={connectionId} />
         </Notice>
       )}
       {answer && load.kind === 'failed' && (
@@ -72,167 +216,15 @@ function ExplainedQuery({
           </span>
         </Notice>
       )}
-      {builtNotice && (
-        <Notice testId="mongo-explain-built" tone="info">
-          {builtNotice}
-        </Notice>
-      )}
-      <div className="flex min-h-0 flex-1 flex-col" aria-busy={isLoading}>
-        {answer ? (
-          <>
-            <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-1.5">
-              <SegmentedControl
-                size="sm"
-                ariaLabel="View"
-                value={view}
-                options={VIEWS}
-                onChange={setView}
-              />
-              <Badge data-testid="mongo-explain-mode" className="ml-auto">
-                {answer.mode === 'executionStats' ? 'Ran and measured' : 'Planned, not run'}
-              </Badge>
-            </div>
-            <div className="min-h-0 flex-1 overflow-auto">
-              {view === 'raw' ? (
-                <RawAnswer reply={answer.reply} />
-              ) : (
-                <Plan
-                  payload={payload}
-                  answer={answer}
-                  isConnected={isConnected}
-                  onIndexBuilt={(name, existed) => {
-                    setBuiltNotice(
-                      existed
-                        ? `The same index is there already: ${name}`
-                        : `Index ${name} was created, and the query was planned again.`
-                    );
-                    planAgain();
-                  }}
-                />
-              )}
-            </div>
-          </>
-        ) : (
-          <NoAnswer
-            connectionId={payload.connectionId}
-            load={load}
-            isConnected={isConnected}
-            onRetry={planAgain}
-          />
-        )}
-      </div>
-    </div>
+    </>
   );
 }
 
-function Header({
-  payload,
-  explain: { dispatch, isConnected },
-  isLoading,
-  onPlanAgain
-}: {
-  readonly payload: MongoExplainTabPayload;
-  readonly explain: Explain;
-  readonly isLoading: boolean;
-  readonly onPlanAgain: () => void;
-}) {
-  const { database, collection, query } = payload;
-  const refusal = useMemo(() => measureRefusal(query), [query]);
-
-  const measure = async () => {
-    const reasons = guardMongoCommand(explainedCommand(query)).confirm;
-    const mayRun =
-      reasons.length === 0 ||
-      (await hostDialogs.confirm({
-        title: 'Run this query?',
-        message: reasons.join(' '),
-        confirmText: 'Run'
-      }));
-    if (!mayRun) return;
-    dispatch({ type: 'explain', mode: 'executionStats', confirmed: reasons.length > 0 });
-  };
-
-  return (
-    <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-1.5">
-      <Workflow size={14} className="text-accent shrink-0" aria-hidden="true" />
-      <h2 className="text-text-primary m-0 min-w-0 truncate font-mono text-sm font-semibold">
-        {collection === undefined ? database : `${database}.${collection}`}
-      </h2>
-      <div className="ml-auto flex shrink-0 items-center gap-2">
-        {isLoading ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="mongo-explain-stop"
-            onClick={() => dispatch({ type: 'stop' })}
-          >
-            <Square size={13} aria-hidden="true" />
-            Stop
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="mongo-explain-again"
-              title="Ask for the plan again, without running the query"
-              disabled={!isConnected}
-              onClick={onPlanAgain}
-            >
-              <RefreshCw size={13} aria-hidden="true" />
-              Plan again
-            </Button>
-            {/* A disabled button shows no tooltip of its own. */}
-            <span title={refusal}>
-              <Button
-                variant="secondary"
-                size="sm"
-                data-testid="mongo-explain-measure"
-                title={
-                  refusal
-                    ? undefined
-                    : 'Runs the query on the server, for a minute at most, and counts what each stage does. Its documents are not loaded.'
-                }
-                disabled={!isConnected || refusal !== undefined}
-                onClick={() => void measure()}
-              >
-                <Gauge size={13} aria-hidden="true" />
-                Run and measure
-              </Button>
-            </span>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** What is explained, and why it can only be planned when that is so. */
-function QueryPart({ payload: { query } }: { readonly payload: MongoExplainTabPayload }) {
-  const { text, refusal } = useMemo(
-    () => ({ text: queryText(query), refusal: measureRefusal(query) }),
-    [query]
-  );
-  return (
-    <div className="border-border-subtle flex flex-col gap-1 border-b px-3 py-2 text-xs">
-      <pre
-        data-testid="mongo-explain-query"
-        className="text-text-primary m-0 max-h-24 overflow-auto font-mono wrap-anywhere whitespace-pre-wrap select-text"
-      >
-        {text}
-      </pre>
-      {refusal && (
-        <p className="text-text-secondary m-0" data-testid="mongo-explain-plan-only">
-          {refusal}
-        </p>
-      )}
-    </div>
-  );
-}
+const rowId = ({ id }: PlanRow) => id;
 
 function Plan({
   payload,
-  answer: { plan },
+  answer: { plan, reply },
   isConnected,
   onIndexBuilt
 }: {
@@ -242,18 +234,103 @@ function Plan({
   readonly onIndexBuilt: (name: string, existed: boolean) => void;
 }) {
   const { connectionId, database, collection } = payload;
+  const [view, setView] = useState<ExplainView>('plan');
+  const [showsRejected, setShowsRejected] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
   const reading = useIndexSuggestion(payload, plan, isConnected);
+  const rows = useMemo(() => planRows(plan, showsRejected), [plan, showsRejected]);
+  const { row, open, select, close } = useOpenRow(rows, rowId);
+  const suggestion =
+    reading.kind === 'known' && reading.suggestion.kind === 'index'
+      ? reading.suggestion
+      : undefined;
+
+  const drawer = () => {
+    if (isCreating && suggestion && collection !== undefined) {
+      return {
+        title: 'Index for this query',
+        body: (
+          <SuggestedIndexForm
+            target={{ connectionId, database, collection }}
+            suggestion={suggestion}
+            onClose={() => setIsCreating(false)}
+            onCreated={({ name, existed }) => {
+              setIsCreating(false);
+              onIndexBuilt(name, existed);
+            }}
+          />
+        )
+      };
+    }
+    if (row?.kind !== 'stage') return undefined;
+    return { title: stageHeading(row.node).name, body: <StageDetails node={row.node} /> };
+  };
+
+  const stageCount = rows.filter(({ kind }) => kind === 'stage').length;
+  const rejectedCount = plan.rejectedPlans.length;
   return (
-    <div className="flex flex-col gap-5 p-3">
+    <WithDrawer
+      drawer={view === 'plan' ? drawer() : undefined}
+      onClose={() => {
+        setIsCreating(false);
+        close();
+      }}
+    >
       <PlanSummary plan={plan} />
-      <SuggestionCard
-        target={collection === undefined ? undefined : { connectionId, database, collection }}
-        reading={reading}
-        isConnected={isConnected}
-        onCreated={({ name, existed }) => onIndexBuilt(name, existed)}
-      />
-      <PlanStages plan={plan} />
-    </div>
+      {view === 'raw' ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <RawAnswer reply={reply} />
+        </div>
+      ) : (
+        <>
+          <SuggestionLine
+            hasCollection={collection !== undefined}
+            reading={reading}
+            isConnected={isConnected}
+            isOpen={isCreating}
+            onOpen={() => {
+              close();
+              setIsCreating(true);
+            }}
+          />
+          <PlanTable
+            rows={rows}
+            hasNumbers={plan.executed}
+            onOpen={next => {
+              setIsCreating(false);
+              open(next);
+            }}
+            onSelect={select}
+          />
+        </>
+      )}
+      <ScreenFooter
+        text={
+          view === 'plan' &&
+          `${amountText(stageCount, 'stage')} · the result is on top, and each stage gets its documents from the ones below it`
+        }
+        refreshTestId="mongo-explain-refresh"
+      >
+        {view === 'plan' && rejectedCount > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="mongo-explain-rejected-toggle"
+            aria-expanded={showsRejected}
+            onClick={() => setShowsRejected(!showsRejected)}
+          >
+            {showsRejected ? 'Hide' : 'Show'} {amountText(rejectedCount, 'Rejected Plan')}
+          </Button>
+        )}
+        <PopupChoice
+          label="View"
+          testId="mongo-explain-view"
+          value={view}
+          options={VIEWS}
+          onChange={setView}
+        />
+      </ScreenFooter>
+    </WithDrawer>
   );
 }
 
@@ -288,7 +365,7 @@ function NoAnswer({
           </p>
         )}
         <Button variant="secondary" size="sm" data-testid="mongo-explain-retry" onClick={onRetry}>
-          Plan again
+          Plan Again
         </Button>
       </CentredMessage>
     );

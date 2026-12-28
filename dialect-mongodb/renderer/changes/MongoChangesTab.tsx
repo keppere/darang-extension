@@ -3,14 +3,20 @@
 // ──────────────────────────────────────────────
 
 import type { Dispatch, KeyboardEvent } from 'react';
-import { Eraser, Pause, Play, Radio } from 'lucide-react';
+import { Check, ChevronDown, Eraser, Pause, Play } from 'lucide-react';
 import { hostDialogs } from '@host/renderer/dialogs';
 import type { TabViewProps } from '@host/renderer/tabKinds';
-import { Badge, Button, Checkbox, Input } from '@host/renderer/ui';
+import { Badge, Button, Input } from '@host/renderer/ui';
 import { MONGO_CHANGE_KINDS, type MongoChangeKind } from '@ext/dialect-mongodb/shared/changes';
 import { CentredMessage, ConnectButton, Notice } from '../documents/DocumentsNotices';
 import { TextProblem } from '../documents/TextProblem';
-import { ChangesList } from './ChangesList';
+import { PopupMenuButton } from '../table/PopupChoice';
+import { ScreenBar } from '../table/ScreenBar';
+import { ScreenFooter } from '../table/ScreenFooter';
+import { useOpenRow } from '../table/useOpenRow';
+import { WithDrawer } from '../table/WithDrawer';
+import { ChangeDetails } from './ChangeDetails';
+import { changeCells } from './changeRows';
 import {
   filterConfirmations,
   wantsStream,
@@ -18,6 +24,7 @@ import {
   type ChangesState,
   type ChangesStatus
 } from './changesState';
+import { changeId, ChangesTable } from './ChangesTable';
 import { useMongoChanges } from './useMongoChanges';
 
 const KIND_LABELS: Readonly<Record<MongoChangeKind, string>> = {
@@ -53,48 +60,68 @@ interface PartProps {
 export function MongoChangesTab({ tabId, isActive, payload }: TabViewProps<'mongo-changes'>) {
   const { connectionId, database, collection } = payload;
   const { state, dispatch, isConnected } = useMongoChanges(tabId, payload);
-  const { status, entries } = state;
+  const { status, entries, missing } = state;
+  const { row, open, select, close } = useOpenRow(entries, changeId);
   const name = collection === undefined ? database : `${database}.${collection}`;
   const badge = isConnected ? STATUS_BADGES[status.kind] : DISCONNECTED_BADGE;
 
   if (status.kind === 'failed' && status.code === 'MONGO_NO_CHANGE_STREAMS') return <Standalone />;
   return (
     <div data-testid="mongo-changes-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
-      <div className="border-border-subtle flex items-center gap-2 border-b px-3 py-1.5">
-        <Radio size={14} className="text-accent shrink-0" aria-hidden="true" />
-        <h2 className="text-text-primary m-0 min-w-0 truncate font-mono text-sm font-semibold">
-          {name}
-        </h2>
-        <Badge variant={badge.variant} data-testid="mongo-changes-status">
-          {badge.label}
-        </Badge>
-        <HeaderButtons state={state} dispatch={dispatch} />
-      </div>
-      <ChangesFilterBar state={state} dispatch={dispatch} />
+      <ChangesBar state={state} dispatch={dispatch} />
       <ChangesNotices
         connectionId={connectionId}
         isConnected={isConnected}
         state={state}
         dispatch={dispatch}
       />
-      <div className="min-h-0 flex-1">
+      <WithDrawer
+        drawer={
+          row && {
+            title: `${row.change.operation} ${changeCells(row.change).key}`,
+            body: <ChangeDetails key={row.id} entry={row} isVisible={isActive} />
+          }
+        }
+        onClose={close}
+      >
         {entries.length > 0 ? (
-          <ChangesList
+          <ChangesTable
             entries={entries}
             showsCollection={collection === undefined}
-            isVisible={isActive}
+            onOpen={open}
+            onSelect={select}
           />
         ) : (
-          <CentredMessage testId="mongo-changes-empty" title="No changes yet">
-            <p className="m-0">What changes in {name} from now on appears here.</p>
-            {state.isSharded && (
+          <div className="min-h-0 flex-1">
+            <CentredMessage testId="mongo-changes-empty" title="No changes yet">
               <p className="m-0">
-                On a sharded cluster where little is written, it can take about ten seconds.
+                {status.kind === 'paused'
+                  ? `Paused. What changes in ${name} meanwhile appears once you resume.`
+                  : `What changes in ${name} from now on appears here.`}
               </p>
-            )}
-          </CentredMessage>
+              {state.isSharded && status.kind !== 'paused' && (
+                <p className="m-0">
+                  On a sharded cluster where little is written, it can take about ten seconds.
+                </p>
+              )}
+            </CentredMessage>
+          </div>
         )}
-      </div>
+        <ScreenFooter
+          text={
+            <span className="flex items-center gap-2">
+              <Badge variant={badge.variant} data-testid="mongo-changes-status">
+                {badge.label}
+              </Badge>
+              <span data-testid="mongo-changes-count">
+                {entries.length.toLocaleString('en-US')} shown
+                {missing > 0 && `, ${missing.toLocaleString('en-US')} older or too fast to show`}
+              </span>
+            </span>
+          }
+          refreshTestId="mongo-changes-refresh"
+        />
+      </WithDrawer>
     </div>
   );
 }
@@ -114,14 +141,50 @@ function Standalone() {
   );
 }
 
-function HeaderButtons({ state, dispatch }: PartProps) {
-  const { entries, status, missing } = state;
+function ChangesBar({ state, dispatch }: PartProps) {
+  const { filterText, problem, entries, status } = state;
+  const apply = async () => {
+    const reasons = filterConfirmations(filterText);
+    const mayRun =
+      reasons.length === 0 ||
+      (await hostDialogs.confirm({
+        title: 'Use this filter?',
+        message: reasons.join(' '),
+        confirmText: 'Use'
+      }));
+    if (mayRun) dispatch({ type: 'applyFilter' });
+  };
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    void apply();
+  };
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-2">
-      <span className="text-text-muted text-xs" data-testid="mongo-changes-count">
-        {entries.length.toLocaleString('en-US')} shown
-        {missing > 0 && `, ${missing.toLocaleString('en-US')} older or too fast to show`}
-      </span>
+    <ScreenBar>
+      <div className="min-w-56 flex-1">
+        <Input
+          size="sm"
+          aria-label="Filter"
+          aria-invalid={problem !== undefined}
+          aria-describedby={problem ? FILTER_PROBLEM_ID : undefined}
+          data-testid="mongo-changes-filter"
+          value={filterText}
+          placeholder='Filter on the server: { "fullDocument.status": "open" }'
+          spellCheck={false}
+          className={`font-mono! ${problem ? 'border-error!' : ''}`}
+          onChange={event => dispatch({ type: 'editFilter', text: event.target.value })}
+          onKeyDown={handleKeyDown}
+        />
+      </div>
+      <Button
+        variant="secondary"
+        size="sm"
+        data-testid="mongo-changes-filter-apply"
+        onClick={() => void apply()}
+      >
+        Filter
+      </Button>
+      <KindsChoice query={state.query} dispatch={dispatch} />
       {wantsStream(state) && (
         <Button
           variant="secondary"
@@ -155,79 +218,55 @@ function HeaderButtons({ state, dispatch }: PartProps) {
         <Eraser size={13} aria-hidden="true" />
         Clear
       </Button>
-    </div>
+      {problem && (
+        <div className="basis-full">
+          <TextProblem
+            id={FILTER_PROBLEM_ID}
+            testId="mongo-changes-filter-problem"
+            text={filterText}
+            problem={problem}
+          />
+        </div>
+      )}
+    </ScreenBar>
   );
 }
 
-function ChangesFilterBar({ state, dispatch }: PartProps) {
-  const { filterText, problem, query } = state;
-  const apply = async () => {
-    const reasons = filterConfirmations(filterText);
-    const mayRun =
-      reasons.length === 0 ||
-      (await hostDialogs.confirm({
-        title: 'Use this filter?',
-        message: reasons.join(' '),
-        confirmText: 'Use'
-      }));
-    if (mayRun) dispatch({ type: 'applyFilter' });
-  };
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    void apply();
-  };
+function KindsChoice({
+  query: { kinds, withDocuments },
+  dispatch
+}: {
+  readonly query: ChangesState['query'];
+  readonly dispatch: Dispatch<ChangesAction>;
+}) {
+  const names = MONGO_CHANGE_KINDS.filter(kind => kinds.includes(kind)).map(
+    kind => KIND_LABELS[kind]
+  );
+  const shown =
+    names.length === MONGO_CHANGE_KINDS.length ? 'All Changes' : names.join(', ') || 'No Kinds';
+  const mark = (isOn: boolean) => ({ active: isOn, icon: isOn ? <Check size={12} /> : ' ' });
   return (
-    <div className="border-border-subtle flex flex-col gap-1 border-b p-2">
-      <div className="flex flex-wrap items-center gap-3">
-        {MONGO_CHANGE_KINDS.map(kind => (
-          <Checkbox
-            key={kind}
-            label={KIND_LABELS[kind]}
-            checked={query.kinds.includes(kind)}
-            onChange={() => dispatch({ type: 'toggleKind', kind })}
-          />
-        ))}
-        <Checkbox
-          label="Read the document after an update"
-          checked={query.withDocuments}
-          onChange={() => dispatch({ type: 'toggleDocuments' })}
-        />
-        <div className="flex min-w-72 flex-1 items-start gap-1.5">
-          <div className="min-w-0 flex-1">
-            <Input
-              size="sm"
-              aria-label="Filter"
-              aria-invalid={problem !== undefined}
-              aria-describedby={problem ? FILTER_PROBLEM_ID : undefined}
-              data-testid="mongo-changes-filter"
-              value={filterText}
-              placeholder='{ "fullDocument.status": "open" }'
-              spellCheck={false}
-              className={`font-mono! ${problem ? 'border-error!' : ''}`}
-              onChange={event => dispatch({ type: 'editFilter', text: event.target.value })}
-              onKeyDown={handleKeyDown}
-            />
-          </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="mongo-changes-filter-apply"
-            onClick={() => void apply()}
-          >
-            Filter
-          </Button>
-        </div>
-      </div>
-      {problem && (
-        <TextProblem
-          id={FILTER_PROBLEM_ID}
-          testId="mongo-changes-filter-problem"
-          text={filterText}
-          problem={problem}
-        />
-      )}
-    </div>
+    <PopupMenuButton
+      label={`Changes to show: ${shown}`}
+      testId="mongo-changes-kinds"
+      variant="secondary"
+      items={() => [
+        ...MONGO_CHANGE_KINDS.map(kind => ({
+          label: KIND_LABELS[kind],
+          ...mark(kinds.includes(kind)),
+          onClick: () => dispatch({ type: 'toggleKind', kind })
+        })),
+        { divider: true },
+        {
+          label: 'Read the Document after an Update',
+          ...mark(withDocuments),
+          onClick: () => dispatch({ type: 'toggleDocuments' })
+        }
+      ]}
+    >
+      {shown}
+      <ChevronDown size={12} aria-hidden="true" />
+    </PopupMenuButton>
   );
 }
 

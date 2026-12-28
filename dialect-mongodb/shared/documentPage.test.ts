@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { documentTable, shownDocument } from './documentPage';
+import { columnKey, documentTable, shownDocument } from './documentPage';
 
 const page = (...documents: string[]) =>
   documents.map(documentEjson =>
@@ -15,10 +15,10 @@ describe('documentTable', () => {
       )
     );
     expect(columns).toEqual([
-      { name: '_id', type: 'int32' },
-      { name: 'b', type: 'int32' },
-      { name: 'c', type: 'null' },
-      { name: 'd', type: 'object' }
+      expect.objectContaining({ name: '_id', path: ['_id'], type: 'int32' }),
+      expect.objectContaining({ name: 'b', path: ['b'], type: 'int32' }),
+      expect.objectContaining({ name: 'c', path: ['c'], type: 'null' }),
+      expect.objectContaining({ name: 'd', path: ['d'], type: 'object' })
     ]);
     expect(rows.map(row => ({ ...row }))).toEqual([
       { _id: '1', b: '1', c: '', d: '' },
@@ -31,8 +31,8 @@ describe('documentTable', () => {
       page('{"a":null,"b":"x"}', '{"a":"x","b":{"$numberInt":"1"}}', '{"a":null}')
     );
     expect(columns).toEqual([
-      { name: 'a', type: 'string' },
-      { name: 'b', type: 'mixed' }
+      expect.objectContaining({ name: 'a', path: ['a'], type: 'string' }),
+      expect.objectContaining({ name: 'b', path: ['b'], type: 'mixed' })
     ]);
   });
 
@@ -61,5 +61,38 @@ describe('documentTable', () => {
   it('shows what is known of a stub', () => {
     const stub = shownDocument({ kind: 'stub', keyEjson: '{"_id":"big"}', byteLength: 2_000_000 });
     expect({ ...documentTable([stub]).rows[0] }).toEqual({ _id: 'big' });
+  });
+
+  it('shows an object by its fields, and what is no object in a column of its own', () => {
+    const documents = page(
+      '{"_id":"1","at":{"city":"Berlin","geo":{"lat":{"$numberInt":"1"}}}}',
+      '{"_id":"2","at":null}',
+      '{"_id":"3","at":"unknown"}'
+    );
+    const { columns, rows } = documentTable(documents, new Set([columnKey(['at'])]));
+    expect(columns.map(({ name, path }) => [name, path])).toEqual([
+      ['_id', ['_id']],
+      ['at.city', ['at', 'city']],
+      ['at.geo', ['at', 'geo']],
+      ['at', ['at']]
+    ]);
+    expect({ ...rows[0] }).toEqual({
+      _id: '1',
+      'at.city': 'Berlin',
+      'at.geo': '{ lat: 1 }',
+      at: ''
+    });
+    expect({ ...rows[2] }).toEqual({ _id: '3', 'at.city': '', 'at.geo': '', at: 'unknown' });
+  });
+
+  it('keeps names apart when a field has a dot in its own', () => {
+    const documents = page('{"a":{"b":"nested"},"a.b":"own"}');
+    const { rows } = documentTable(documents, new Set([columnKey(['a'])]));
+    expect({ ...rows[0] }).toEqual({ 'a.b': 'nested', 'a.b ': 'own' });
+  });
+
+  it('knows the type most values of a column have', () => {
+    const documents = page('{"a":null}', '{"a":"x"}', '{"a":"y"}', '{"a":{"$numberInt":"1"}}');
+    expect(documentTable(documents).columns[0].kind).toBe('string');
   });
 });

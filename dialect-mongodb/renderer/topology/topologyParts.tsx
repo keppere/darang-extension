@@ -1,12 +1,10 @@
 // ──────────────────────────────────────────────
-// topologyParts.tsx: what the views of the Topology tab are made of: sections, tables, states and bars.
+// topologyParts.tsx: what the views of the Topology tab are made of: sections, states, bars and texts.
 // ──────────────────────────────────────────────
 
 import { useId, type ReactNode } from 'react';
 import { CircleAlert, CircleCheck, CircleHelp, Info, CircleX, Lock } from 'lucide-react';
 import type { CutList } from '@ext/dialect-mongodb/shared/topologyOps';
-
-export const UNKNOWN = '–';
 
 export const countText = (count: number) => count.toLocaleString('en-US');
 export const timeText = (ms: number) => new Date(ms).toLocaleString();
@@ -58,39 +56,6 @@ export function Problem({ children }: { readonly children: ReactNode }) {
   );
 }
 
-export function DataTable({
-  headings,
-  children
-}: {
-  readonly headings: readonly string[];
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="bg-bg-surface border-border overflow-x-auto rounded-md border">
-      <table className="w-full border-collapse text-left text-xs">
-        <thead>
-          <tr className="text-text-secondary border-border border-b">
-            {headings.map(heading => (
-              <th key={heading} scope="col" className="px-3 py-1.5 font-medium whitespace-nowrap">
-                {heading}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="[&>tr:last-child]:border-b-0">{children}</tbody>
-      </table>
-    </div>
-  );
-}
-
-export const ROW_CLASS = 'border-border border-b align-top';
-export const CELL_CLASS = 'px-3 py-2';
-
-/** A name kept whole until it is very long: a narrow table scrolls rather than break a host in two. */
-export function LongName({ children }: { readonly children: ReactNode }) {
-  return <span className="inline-block max-w-60 font-mono wrap-break-word">{children}</span>;
-}
-
 export type StateTone = 'good' | 'attention' | 'bad' | 'unknown' | 'info';
 
 const STATE_ICONS = {
@@ -136,6 +101,29 @@ export function ShareBar({
         className={`block h-full ${BAR_COLOURS[of]}`}
         style={{ width: `${(share * 100).toFixed(1)}%` }}
       />
+    </span>
+  );
+}
+
+/** How evenly something is spread, small enough for a cell: one part for each shard, the largest first. */
+export function SpreadBar({
+  shares,
+  of
+}: {
+  readonly shares: readonly number[];
+  readonly of: keyof typeof BAR_COLOURS;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid={`mongo-spread-${of}`}
+      className="mr-1 inline-flex h-2 w-20 shrink-0 gap-px overflow-hidden rounded-sm"
+    >
+      {[...shares]
+        .sort((a, b) => b - a)
+        .map((share, at) => (
+          <span key={at} className={BAR_COLOURS[of]} style={{ flexGrow: share, flexBasis: 0 }} />
+        ))}
     </span>
   );
 }

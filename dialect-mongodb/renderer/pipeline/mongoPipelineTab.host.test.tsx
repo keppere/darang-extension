@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const connection = vi.hoisted(() => ({ status: 'connected' }));
 vi.mock('@host/renderer/query', () => ({
@@ -85,6 +85,24 @@ const pause = () => new Promise(resolve => setTimeout(resolve, 600));
 
 const TWO_STAGES = '[\n  // open only\n  { $match: { status: "open" } },\n  { $limit: 5 }\n]';
 
+describe('adding a stage', () => {
+  it('goes on to its body, so that typing writes the stage', async () => {
+    await openTab('[{ $limit: 5 }]');
+    const add = screen.getByTestId('mongo-stage-add');
+    fireEvent.click(add);
+    const option = await screen.findByRole('option', { name: '$match' });
+    fireEvent.pointerDown(option);
+    fireEvent.pointerUp(option);
+    fireEvent.click(option);
+    const body = stage(1).getByTestId<HTMLTextAreaElement>('mongo-stage-body');
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    expect([body.selectionStart, body.selectionEnd]).toEqual([0, body.value.length]);
+
+    act(() => add.focus());
+    expect(document.activeElement).toBe(add);
+  });
+});
+
 describe('closing the tab', () => {
   it('loses only what someone wrote and made no view from', () => {
     const isLost = (state?: { text?: string; savedText?: string }) => {
@@ -133,7 +151,9 @@ describe('cards and text', () => {
   it('lock the cards while a change of one would lose text', async () => {
     const editor = await openTab(TWO_STAGES);
     change(editor, 'db.orders.find()');
-    expect(screen.getByTestId('mongo-pipeline-lock').textContent).toContain('those from before');
+    expect((await screen.findByTestId('mongo-pipeline-lock')).textContent).toContain(
+      'those from before'
+    );
     expect(screen.getAllByTestId('mongo-stage')).toHaveLength(2);
     expect(stage(0).getByTestId<HTMLButtonElement>('mongo-stage-remove').disabled).toBe(true);
     expect(stage(0).getByTestId<HTMLTextAreaElement>('mongo-stage-body').readOnly).toBe(true);
@@ -142,16 +162,34 @@ describe('cards and text', () => {
     expect(screen.queryByTestId('mongo-pipeline-lock')).toBeNull();
   });
 
-  it('say where a mistake is, in the card and in the text', async () => {
+  it('say where a mistake is, in the card and in the text, once one stops typing', async () => {
     await openTab(TWO_STAGES);
     change(stage(0).getByTestId('mongo-stage-body'), '{ status: }');
-    expect(stage(0).getByTestId('mongo-stage-problem').textContent).toContain('Line 1');
+    expect(screen.queryByTestId('mongo-stage-problem')).toBeNull();
+    expect(screen.queryByTestId('mongo-pipeline-problem')).toBeNull();
+    const inStage = await stage(0).findByTestId('mongo-stage-problem');
+    expect(inStage.textContent).toContain('Line 1');
     expect(screen.getByTestId('mongo-pipeline-problem').textContent).toContain('Line 3');
     expect(button('mongo-pipeline-save-view').disabled).toBe(true);
   });
 });
 
 describe('a preview', () => {
+  it('is a table, or JSON, and a document opens beside it until the pipeline changes', async () => {
+    await openTab(TWO_STAGES);
+    showPreview(1);
+    const table = within(await screen.findByTestId('mongo-stage-preview-table'));
+    fireEvent.doubleClick(table.getByText('open'));
+    expect(screen.getByText('Document 1 after stage 2')).toBeTruthy();
+    expect(screen.getByTestId('mongo-pipeline-document')).toBeTruthy();
+    change(stage(1).getByTestId('mongo-stage-body'), '7');
+    expect(screen.queryByTestId('mongo-pipeline-document')).toBeNull();
+
+    fireEvent.click(stage(1).getByTestId('mongo-stage-preview-view'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'JSON' }));
+    expect(screen.queryByTestId('mongo-stage-preview-table')).toBeNull();
+  });
+
   it('runs the stages up to its own, and again after a change', async () => {
     await openTab(TWO_STAGES);
     await pause();

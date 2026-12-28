@@ -27,6 +27,13 @@ const PLAIN_TEXTS: readonly (readonly [RegExp, string])[] = [
   ],
   [/^index not found with name \[([\s\S]*)\]$/, 'There is no index "$1".'],
   [/^cannot find index ([\s\S]*) for ns [\s\S]*$/, 'There is no index "$1".'],
+  [/^No index with name ([\s\S]*) exists in namespace [\s\S]*$/, 'There is no index "$1".'],
+  [
+    /^references non-existent analyzers: ([\s\S]*)$/,
+    'The definition names an analyzer that does not exist: $1.'
+  ],
+  [/ must be within bounds \[(\d+)\.\.(\d+)\]$/, ' must be from $1 to $2.'],
+  [/ must be a integer$/, ' must be a whole number.'],
   [
     /\bhint provided does not correspond to an existing index$/,
     'the collection has no index like the one in its hint.'

@@ -1,6 +1,3 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Button } from '@host/renderer/ui';
 import { readEjson } from '@ext/dialect-mongodb/shared/mongoEjson';
 import { prettyShellText, shellText } from '@ext/dialect-mongodb/shared/mongoShellText';
 import type {
@@ -8,6 +5,9 @@ import type {
   MongoValidatorTest
 } from '@ext/dialect-mongodb/shared/validationOps';
 import { clipText } from '@ext/dialect-mongodb/shared/valueText';
+import { DetailList, DetailText } from '../table/DetailList';
+import { MongoTable } from '../table/MongoTable';
+import type { MongoColumn } from '../table/mongoTableRows';
 import type { CheckOutcome } from './useRulesCheck';
 import { checkText, partialText } from './validationText';
 
@@ -43,61 +43,71 @@ export function CheckSummary({ outcome }: { readonly outcome: CheckOutcome }) {
   );
 }
 
+const COLUMNS: readonly MongoColumn<MongoFailingDocument>[] = [
+  { name: '_id', text: ({ idEjson }) => idText(idEjson) },
+  {
+    name: 'Fields',
+    text: ({ failed }) => failed.map(({ path }) => path || 'the document').join(', ') || undefined
+  },
+  { name: 'Rules', text: ({ failed }) => failed.map(({ rule }) => rule).join(', ') || undefined }
+];
+
+const idText = (idEjson: string) => clipText(shellText(readEjson(idEjson)), MAX_ID_TEXT);
+
+export const failingId = ({ idEjson }: MongoFailingDocument) => idEjson;
+
 /** The first documents that break the rules, and which rule of which field. */
-export function FailingDocuments({ test }: { readonly test: MongoValidatorTest }) {
-  if (test.first.length === 0) return null;
+export function FailingDocuments({
+  test: { first, failing },
+  onOpen,
+  onSelect
+}: {
+  readonly test: MongoValidatorTest;
+  readonly onOpen: (document: MongoFailingDocument) => void;
+  readonly onSelect: (document: MongoFailingDocument) => void;
+}) {
+  if (first.length === 0) return null;
   return (
-    <div>
-      {test.failing > test.first.length && (
-        <p className="text-text-secondary m-0 mb-1 text-xs">The first {test.first.length}:</p>
+    <>
+      {failing > first.length && (
+        <p className="text-text-secondary m-0 text-xs">The first {first.length}:</p>
       )}
-      <ul className="m-0 flex list-none flex-col p-0">
-        {test.first.map(document => (
-          <FailingDocument key={document.idEjson} document={document} />
-        ))}
-      </ul>
-    </div>
+      <MongoTable
+        tableKey="mongo-validation-failing"
+        testId="mongo-validation-failing"
+        rows={first}
+        rowId={failingId}
+        columns={COLUMNS}
+        isEmbedded
+        onOpen={onOpen}
+        onSelect={onSelect}
+        emptyText="Every document meets the rules."
+      />
+    </>
   );
 }
 
-function FailingDocument({ document }: { readonly document: MongoFailingDocument }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const { idEjson, documentEjson, failed } = document;
-  const Chevron = isOpen ? ChevronDown : ChevronRight;
-  const id = clipText(shellText(readEjson(idEjson)), MAX_ID_TEXT);
+export function FailingDocument({
+  document: { idEjson, documentEjson, failed }
+}: {
+  readonly document: MongoFailingDocument;
+}) {
   return (
-    <li
-      data-testid="mongo-validation-failing"
-      className="border-border-subtle border-t py-1 text-xs first:border-t-0"
-    >
-      <div className="flex items-start gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-5! shrink-0 px-1! font-mono!"
-          aria-expanded={isOpen}
-          disabled={documentEjson === undefined}
-          title={documentEjson === undefined ? 'Too large to show here' : 'Show the document'}
-          onClick={() => setIsOpen(!isOpen)}
-        >
-          <Chevron size={12} aria-hidden="true" />
-          {id}
-        </Button>
-        {failed.length > 0 && (
-          <ul className="m-0 flex min-w-0 list-none flex-col gap-0.5 p-0 pt-0.5">
-            {failed.map(({ path, rule }) => (
-              <li key={`${path} ${rule}`} className="text-text-secondary break-words">
-                <code className="text-text-primary font-mono">{path || 'The document'}</code> {rule}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      {isOpen && documentEjson !== undefined && (
-        <pre className="bg-bg-panel text-text-primary m-0 mt-1 max-h-60 overflow-auto rounded-md p-2 font-mono text-xs select-text">
-          {clipText(prettyShellText(readEjson(documentEjson)), MAX_DOCUMENT_TEXT)}
-        </pre>
-      )}
-    </li>
+    <div data-testid="mongo-validation-document" className="min-h-0 flex-1 overflow-y-auto">
+      <DetailList
+        details={[
+          { label: '_id', value: <code className="font-mono">{idText(idEjson)}</code> },
+          ...failed.map(({ path, rule }) => ({ label: path || 'The document', value: rule }))
+        ]}
+      />
+      <DetailText
+        label="Document"
+        text={
+          documentEjson === undefined
+            ? 'Too large to show here'
+            : clipText(prettyShellText(readEjson(documentEjson)), MAX_DOCUMENT_TEXT)
+        }
+      />
+    </div>
   );
 }

@@ -10,7 +10,7 @@ import { DatabaseMenuContext } from './explorerMenus.js';
 export { g as getConnectionCapabilities } from '../../chunks/registry-ok3KIaw2.js';
 import { DialectId } from '@shared/types/connection.types';
 import { SqlSyntaxCapabilities } from '@host/shared/dialects/sqlSyntax';
-export { D as DialectQueryModeContribution, Q as QueryModeCompletionContext, a as QueryModeDestructiveConfirmText, b as QueryModeEditorProps, c as QueryModeExplainRequest, e as QueryModeTranslationViewProps } from '../../chunks/queryModes-BNqAVJ1D.js';
+export { D as DialectQueryModeContribution, Q as QueryModeCompletionContext, a as QueryModeDestructiveConfirmText, b as QueryModeEditorProps, c as QueryModeExplainRequest, e as QueryModeTranslationViewProps } from '../../chunks/queryModes-D8ggxW-W.js';
 import 'lucide-react';
 import '@host/shared/kinds/core';
 import '@shared/types/connectionTest.types';

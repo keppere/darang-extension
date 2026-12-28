@@ -24,7 +24,11 @@ import {
 import { mongoConnectionUi } from './connection';
 import { forgetSettings } from './documents/documentsMemory';
 import { LazyMongoDocumentsTab, MONGO_DOCUMENTS_TAB_KIND } from './documents/mongoDocumentsTabKind';
-import { forgetStagedEdits, stagedEdits } from './documents/stagedEdits.store';
+import {
+  countUnsavedDocuments,
+  forgetStagedEdits,
+  subscribeUnsavedDocuments
+} from './documents/stagedEdits.store';
 import { mongoEditorUi } from './editor';
 import { forgetExplain } from './explain/explainMemory';
 import { LazyMongoExplainTab, MONGO_EXPLAIN_TAB_KIND } from './explain/explainTabKind';
@@ -43,10 +47,19 @@ import {
 } from './pipeline/pipelineTab';
 import { mongoQueryModes } from './queryModes';
 import { mongoResultsUi } from './results';
+import {
+  forgetIndexChanges,
+  indexChanges,
+  subscribeIndexChanges
+} from './indexes/indexChanges.store';
 import { MongoTelemetryProvider } from './telemetry';
 import { LazyMongoTopologyTab, MONGO_TOPOLOGY_TAB_KIND } from './topology/topologyTabKind';
 import { mongoUi } from './ui';
-import { forgetValidationDraft, hasUnsavedRules } from './validation/validationDrafts.store';
+import {
+  forgetValidationDraft,
+  hasUnsavedRules,
+  subscribeValidationDrafts
+} from './validation/validationDrafts.store';
 
 const TAB_ICON = { size: 14, className: 'text-accent' };
 
@@ -68,10 +81,12 @@ export const mongoRenderer = defineRendererExtension({
       icon: () => createElement(FileJson, TAB_ICON),
       scope: 'session',
       persisted: true,
+      ownsSave: true,
       unsavedEdits: {
-        count: tabId => stagedEdits(tabId).documents.length,
+        count: countUnsavedDocuments,
         describe: count =>
-          `${count} document${count === 1 ? '' : 's'} with changes that were never saved`
+          `${count} document${count === 1 ? '' : 's'} with changes that were never saved`,
+        subscribe: subscribeUnsavedDocuments
       },
       onClosed: (_payload, tabId) => {
         forgetSettings(tabId);
@@ -85,9 +100,11 @@ export const mongoRenderer = defineRendererExtension({
       icon: () => createElement(ListTree, TAB_ICON),
       scope: 'session',
       persisted: true,
+      ownsSave: true,
       unsavedEdits: {
         count: tabId => (hasUnsavedRules(tabId) ? 1 : 0),
-        describe: () => 'validation rules that were never saved'
+        describe: () => 'validation rules that were never saved',
+        subscribe: subscribeValidationDrafts
       },
       onClosed: (_payload, tabId) => forgetValidationDraft(tabId)
     });
@@ -97,7 +114,14 @@ export const mongoRenderer = defineRendererExtension({
       component: LazyMongoIndexesTab,
       icon: () => createElement(ListOrdered, TAB_ICON),
       scope: 'session',
-      persisted: true
+      persisted: true,
+      ownsSave: true,
+      unsavedEdits: {
+        count: tabId => indexChanges(tabId).list.length,
+        describe: count => `${count} change${count === 1 ? '' : 's'} to indexes never saved`,
+        subscribe: subscribeIndexChanges
+      },
+      onClosed: (_payload, tabId) => forgetIndexChanges(tabId)
     });
     ctx.tabKinds.register({
       id: MONGO_PIPELINE_TAB_KIND,
@@ -111,7 +135,9 @@ export const mongoRenderer = defineRendererExtension({
         describe: count =>
           count === 1
             ? 'a pipeline that was never saved'
-            : `${count} pipelines that were never saved`
+            : `${count} pipelines that were never saved`,
+        // The payload holds the text.
+        subscribe: () => () => {}
       }
     });
     ctx.tabKinds.register({

@@ -35,7 +35,7 @@ export const SHARDED = portOf('sharded cluster');
 export const hasShardedLab = isLabUp && SHARDED !== 0;
 
 /** The optional server with MongoDB Search (`lab.sh up search`). Its set knows it by another name: connect to it directly. */
-export const SEARCH_PORT = 27121;
+export const SEARCH_PORT = Number(process.env.MONGO_LAB_SEARCH_PORT ?? 27121);
 
 export function isSearchLabUp(): Promise<boolean> {
   return new Promise(resolve => {

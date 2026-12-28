@@ -29,6 +29,8 @@ interface GridCellKinds {
     cellIcon?: (rowIndex: number, colName: string) => ReactNode;
     /** The number a display row shows in the gutter. */
     rowNumber?: (rowIndex: number) => number;
+    /** Whether a data row is new and not saved yet. */
+    isNewRow?: (rowIndex: number) => boolean;
     /** The button of a data row, or of the pending insert `insertId` (its `rowIndex` is -1). */
     rowAction?: (rowIndex: number, insertId?: string) => GridRowAction | null;
     /** A `link` cell was clicked: the display row and the column. */
@@ -39,6 +41,31 @@ interface GridCellKinds {
     statusTone?: (value: string, colName: string) => GridTone;
     /** Whether the grid is in embedded mode (every text cell carries its full text as tooltip). */
     embedded?: boolean;
+}
+
+/** What a cell is edited as. */
+interface GridCellText {
+    text: string;
+    /** The type named beside the column in the large editor. */
+    type?: string;
+    /** `code` is text with a syntax of its own, which the large editor colours and can format. */
+    language?: 'text' | 'code';
+    /** The only texts there are: a list to pick from takes the place of the text box. */
+    choices?: readonly string[];
+    /** The text can be read and copied, and not changed. */
+    isReadOnly?: boolean;
+}
+/**
+ * The caller's own reading and writing of cells, for values the grid's SQL editors would misread. Its texts are edited in the
+ * cell, over several lines where they have them.
+ */
+interface GridTextEditor {
+    /** Null opens nothing: the caller has said why. */
+    open: (rowIndex: number, colName: string) => GridCellText | null;
+    /** Gives the reason when the text is refused: the editor then stays open and shows it. Not called for an unchanged text. */
+    commit: (rowIndex: number, colName: string, text: string) => string | undefined;
+    /** Lays out a `code` text; throws when it cannot be read. */
+    format?: (text: string) => string;
 }
 
 /** Display-to-raw row index map (e.g. from local sort). Undefined means identity order `0..N-1`. */
@@ -122,6 +149,8 @@ interface AbcGridProps {
     statusTone?: (value: string, colName: string) => GridTone;
     /** Embedded mode: no footer, no row-number gutter, no load more row, no insert row; caller gives height. */
     embedded?: boolean;
+    /** The row numbers, also in embedded mode. */
+    showsRowNumbers?: boolean;
     /** In embedded mode, rows shown before the grid scrolls (default 12). */
     maxRows?: number;
     /** The display rows (indices into `rows`) that the selection covers changed. A selected column covers every row. */
@@ -131,6 +160,10 @@ interface AbcGridProps {
      * field's `isEditable`, as with the grid's own editors.
      */
     onEditCell?: (rowIndex: number, colName: string) => void;
+    /** Reads and writes the cells as texts of the caller's own, edited in the cell in place of the grid's SQL editors. Keep it stable. */
+    textEditor?: GridTextEditor;
+    /** Whether a row is new and not saved yet: it is drawn like a pending insert. Keep it stable: the rows are memoised. */
+    isNewRow?: GridCellKinds['isNewRow'];
     /** Header cell click handler. */
     onHeaderClick?: (colName: string) => void;
     /** Stretch the columns to fill the grid's width when they are narrower than it (they scroll when wider). */
@@ -169,4 +202,4 @@ interface AbcGridRef {
 declare const AbcGrid: React$1.ForwardRefExoticComponent<AbcGridProps & React$1.RefAttributes<AbcGridRef>>;
 
 export { AbcGrid, heightFor };
-export type { AbcGridRef, GridTone };
+export type { AbcGridRef, GridCellText, GridTextEditor, GridTone };

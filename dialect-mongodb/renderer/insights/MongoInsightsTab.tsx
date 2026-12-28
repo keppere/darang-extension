@@ -5,8 +5,8 @@
 // collection, so they are read when the tab opens and on request.
 // ──────────────────────────────────────────────
 
-import { useCallback } from 'react';
-import { Activity, Network } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { Network, ScrollText } from 'lucide-react';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { updateTabPayload } from '@host/renderer/tabs';
 import { Button } from '@host/renderer/ui';
@@ -16,10 +16,16 @@ import {
   type ServerHistory
 } from '@ext/dialect-mongodb/shared/insightsOps';
 import { callMongo } from '../mongo.api';
+import { ReadingFooter } from '../table/ReadingFooter';
+import { FilterBox, ScreenBar } from '../table/ScreenBar';
+import { useOpenRow } from '../table/useOpenRow';
+import { WithDrawer } from '../table/WithDrawer';
 import { openTopologyTab } from '../topology/topologyTabKind';
+import { DatabaseRowDetails } from './DatabaseRowDetails';
+import { databaseRowId, databaseRows, type DatabaseRow } from './databaseRows';
 import { DatabaseSections } from './DatabaseSections';
-import { ReadingBody, RefreshControls, Toolbar } from './insightsParts';
-import { MONGO_INSIGHTS_TAB_KIND } from './insightsTabKinds';
+import { ReadingBody } from './insightsParts';
+import { MONGO_INSIGHTS_TAB_KIND, MONGO_LOGS_TAB_KIND, openServerTab } from './insightsTabKinds';
 import { ServerSection } from './ServerSection';
 import { keepLatest, usePolledRead } from './usePolledRead';
 
@@ -59,15 +65,35 @@ export function MongoInsightsTab({
     isWorthPolling: isDatabaseReadable
   });
 
+  const { value } = sizes;
+  const rows = useMemo(() => {
+    if (!value) return [];
+    const { collections, indexes } = databaseRows(value);
+    return [...collections, ...indexes];
+  }, [value]);
+  const [filter, setFilter] = useState('');
+  const { row, open, select, close } = useOpenRow<DatabaseRow>(rows, databaseRowId);
+
   return (
     <div data-testid="mongo-insights-tab" className="bg-bg-app flex h-full min-h-0 flex-col">
-      <Toolbar>
-        <Activity size={14} className="text-accent shrink-0" aria-hidden="true" />
-        <h2 className="text-text-primary m-0 min-w-0 truncate text-sm font-semibold">
-          Insights: {database}
-        </h2>
+      <ScreenBar>
+        <FilterBox
+          label="Filter collections and indexes"
+          testId="mongo-insights-filter"
+          value={filter}
+          onChange={setFilter}
+        />
         <Button
-          variant="ghost"
+          variant="secondary"
+          size="sm"
+          data-testid="mongo-insights-logs"
+          onClick={() => openServerTab(MONGO_LOGS_TAB_KIND, connectionId, database)}
+        >
+          <ScrollText size={13} aria-hidden="true" />
+          Logs & Queries
+        </Button>
+        <Button
+          variant="secondary"
           size="sm"
           data-testid="mongo-insights-topology"
           onClick={() => openTopologyTab(connectionId, database)}
@@ -75,7 +101,36 @@ export function MongoInsightsTab({
           <Network size={13} aria-hidden="true" />
           Topology
         </Button>
-        <RefreshControls
+      </ScreenBar>
+      <WithDrawer
+        drawer={
+          row && {
+            title: row.kind === 'collection' ? row.collection : row.name,
+            body: <DatabaseRowDetails row={row} />
+          }
+        }
+        onClose={close}
+      >
+        <ReadingBody
+          testId="mongo-insights"
+          connectionId={connectionId}
+          failure="The state of the server could not be read"
+          reading={server}
+        >
+          {history => (
+            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-auto p-3">
+              <ServerSection history={history} />
+              <DatabaseSections
+                database={database}
+                reading={sizes}
+                filter={filter}
+                onOpen={open}
+                onSelect={select}
+              />
+            </div>
+          )}
+        </ReadingBody>
+        <ReadingFooter
           testId="mongo-insights"
           reading={server}
           refreshSecs={refreshSecs}
@@ -90,20 +145,7 @@ export function MongoInsightsTab({
             sizes.reload();
           }}
         />
-      </Toolbar>
-      <ReadingBody
-        testId="mongo-insights"
-        connectionId={connectionId}
-        failure="The state of the server could not be read"
-        reading={server}
-      >
-        {history => (
-          <div className="flex flex-col gap-6">
-            <ServerSection history={history} />
-            <DatabaseSections database={database} reading={sizes} />
-          </div>
-        )}
-      </ReadingBody>
+      </WithDrawer>
     </div>
   );
 }

@@ -438,8 +438,8 @@ export function stagedKind({ origin, deletedAt }: StagedDocument): StagedKind {
   return origin.kind === 'new' ? 'new' : 'edited';
 }
 
-export function countText(count: number, noun: string): string {
-  return `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
+export function countText(count: number, noun: string, plural = `${noun}s`): string {
+  return `${count.toLocaleString('en-US')} ${count === 1 ? noun : plural}`;
 }
 
 /** "3 documents not saved: 2 edited, 1 deleted". */
