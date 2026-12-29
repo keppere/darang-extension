@@ -29,6 +29,7 @@ import {
   type BlockTarget,
   type BlockTurnIntoKind
 } from '@ext/notebook/renderer/blockActions';
+import { takeDropsBesideText } from '@ext/notebook/renderer/dropsBesideText';
 import { buildBlockColorMenuItem } from '@ext/notebook/renderer/NotebookColorPicker';
 
 const DRAG_HANDLE_POSITION_CONFIG: DragHandleProps['computePositionConfig'] = {
@@ -292,11 +293,12 @@ function BlockGutterControls({
 export interface BlockDragHandleProps {
   editor: Editor | null;
   gutterId?: string;
+  scrollerEl?: HTMLElement | null;
 }
 
-export function BlockDragHandle({ editor, gutterId }: BlockDragHandleProps) {
+export function BlockDragHandle({ editor, gutterId, scrollerEl = null }: BlockDragHandleProps) {
   if (!editor) return null;
-  return <BlockDragHandleInner editor={editor} gutterId={gutterId} />;
+  return <BlockDragHandleInner editor={editor} gutterId={gutterId} scrollerEl={scrollerEl} />;
 }
 
 function useDragHandleTransactionSync(
@@ -345,7 +347,19 @@ function useDragHandleTransactionSync(
   }, [editor, refs, setMenuState]);
 }
 
-function BlockDragHandleInner({ editor, gutterId }: { editor: Editor; gutterId?: string }) {
+function BlockDragHandleInner({
+  editor,
+  gutterId,
+  scrollerEl
+}: {
+  editor: Editor;
+  gutterId?: string;
+  scrollerEl: HTMLElement | null;
+}) {
+  useEffect(
+    () => (scrollerEl ? takeDropsBesideText(editor, scrollerEl) : undefined),
+    [editor, scrollerEl]
+  );
   const gutterRef = useRef<HTMLDivElement>(null);
   const gripBtnRef = useRef<HTMLButtonElement>(null);
   const targetBlockRef = useRef<BlockTarget | null>(null);

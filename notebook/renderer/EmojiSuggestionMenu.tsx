@@ -39,6 +39,7 @@ export const EmojiSuggestionMenu = forwardRef<EmojiSuggestionMenuHandle, EmojiSu
       }
     }, [activeIndex, items.length]);
 
+    const picksWhenLoaded = useRef(false);
     useImperativeHandle(
       ref,
       () => ({
@@ -46,7 +47,7 @@ export const EmojiSuggestionMenu = forwardRef<EmojiSuggestionMenuHandle, EmojiSu
           if (event.isComposing || event.keyCode === 229 || view.composing) {
             return false;
           }
-          if (items.length === 0) return false;
+          if (items.length === 0 && !loading) return false;
 
           if (event.key === 'ArrowUp') {
             event.preventDefault();
@@ -68,6 +69,11 @@ export const EmojiSuggestionMenu = forwardRef<EmojiSuggestionMenuHandle, EmojiSu
 
           if (event.key === 'Enter' || event.key === 'Tab') {
             event.preventDefault();
+            // The items are still those of the text before the last key.
+            if (loading) {
+              picksWhenLoaded.current = true;
+              return true;
+            }
             const chosen = items[activeIndex >= 0 ? activeIndex : 0];
             if (chosen) command(chosen);
             return true;
@@ -76,8 +82,14 @@ export const EmojiSuggestionMenu = forwardRef<EmojiSuggestionMenuHandle, EmojiSu
           return false;
         }
       }),
-      [items, activeIndex, command]
+      [items, activeIndex, command, loading]
     );
+
+    useEffect(() => {
+      if (loading || !picksWhenLoaded.current) return;
+      picksWhenLoaded.current = false;
+      if (items[0]) command(items[0]);
+    }, [loading, items, command]);
 
     return (
       <div
