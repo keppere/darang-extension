@@ -57,12 +57,19 @@ export function readModule(raw: string, kind: 'view' | 'trigger'): StoredModule 
   if (as < 0) return { before: '', options: [], isNotForReplication: false, body: raw.trim() };
 
   const { start } = tokens[create];
-  const inner = all.filter(
-    token => token.type === 'comment' && token.start > start && token.end <= tokens[name - 1].start
-  );
   const header = tokens.slice(name, as);
   const open = kind === 'view' ? header.findIndex(token => isPunctuation(token, '(')) : -1;
   const close = header.findIndex(token => isPunctuation(token, ')'));
+  const isInColumns = (token: Token) =>
+    open >= 0 && token.start > header[open].start && token.end < header[close].end;
+  // The header is written anew, so what is said in it goes above it.
+  const inner = all.filter(
+    token =>
+      token.type === 'comment' &&
+      token.start > start &&
+      token.end <= tokens[as].start &&
+      !isInColumns(token)
+  );
   return {
     before: raw.slice(0, start) + inner.map(token => `${token.value.trimEnd()}\n`).join(''),
     columns: open < 0 ? undefined : raw.slice(header[open].start, header[close].end),

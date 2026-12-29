@@ -46,6 +46,15 @@ describe('readModule', () => {
     });
   });
 
+  it('keeps what is said in the rest of the header, above it', () => {
+    const { before, body } = readModule(
+      'CREATE TRIGGER t ON dbo.a -- audit\nAFTER INSERT AS SELECT 1 -- end',
+      'trigger'
+    );
+    expect(before).toBe('-- audit\n');
+    expect(body).toBe('SELECT 1 -- end');
+  });
+
   it('keeps the comments between CREATE and the kind', () => {
     const raw = '-- first\nCREATE /* one */ OR ALTER -- two\n VIEW v AS SELECT 1 AS a';
     expect(readModule(raw, 'view').before).toBe('-- first\n/* one */\n-- two\n');
