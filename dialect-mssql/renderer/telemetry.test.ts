@@ -155,6 +155,10 @@ describe('MssqlProvider', () => {
       expect(sql).toContain('xp_readerrorlog');
     });
 
+    it('leaves out what a log row does not say', () => {
+      expect(provider.parseLogs([{ Text: 'x' }])).toEqual([{ time: '', host: '', message: 'x' }]);
+    });
+
     it('parses LogDate/ProcessInfo/Text into time/host/message', () => {
       const parsed = provider.parseLogs([
         { LogDate: '2026-01-01T00:00:00.000Z', ProcessInfo: 'spid51', Text: 'Server started.' }

@@ -186,7 +186,7 @@ export class MySQLProvider implements DialectProvider {
   }
 
   getLogsQuery(): string {
-    return `SELECT event_time as time, 'mysqld.service' as host, argument as message 
+    return `SELECT event_time as time, user_host as host, argument as message 
             FROM mysql.general_log 
             ORDER BY event_time DESC 
             LIMIT 50;`;
@@ -194,7 +194,7 @@ export class MySQLProvider implements DialectProvider {
   parseLogs(rows: GeneralLogRow[]): LogEntry[] {
     return rows.map(r => ({
       time: String(r.time || ''),
-      host: String(r.host || 'mysqld.service'),
+      host: String(r.host || ''),
       message: String(r.message || '')
     }));
   }

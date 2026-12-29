@@ -20,4 +20,17 @@ describe('PostgreSQLProvider', () => {
     );
     expect(sql).not.toMatch(/tup_returned/);
   });
+
+  it('lists the statements of client sessions with their real client', () => {
+    const sql = provider.getLogsQuery();
+    expect(sql).toMatch(/FROM pg_stat_activity\s+WHERE backend_type = 'client backend'/);
+    expect(sql).toContain('client_addr');
+    expect(sql).not.toContain('postgres.service');
+  });
+
+  it('leaves out what a log row does not say', () => {
+    expect(provider.parseLogs([{ message: 'SELECT 1' }])).toEqual([
+      { time: '', host: '', message: 'SELECT 1' }
+    ]);
+  });
 });
