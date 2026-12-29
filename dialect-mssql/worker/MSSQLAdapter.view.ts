@@ -124,6 +124,11 @@ export const mssqlAdapterViewMixin: MSSQLAdapterViewMixin = {
 
     const stored = await storedView(this, targetDb, originalName, targetSchema);
     const indexes = await this.getIndexes(database, originalName, targetSchema);
+    if (indexes.length > 0 && !definition.schemaBinding) {
+      throw new Error(
+        `The view "${originalName}" has indexes, and SQL Server allows those only WITH SCHEMABINDING. Drop its indexes first, or keep schema binding on.`
+      );
+    }
     const isRenamed = originalName !== definition.name;
     const statements = [
       ...(isRenamed ? [renameObjectSql(targetSchema, originalName, definition.name)] : []),

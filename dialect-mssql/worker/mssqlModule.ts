@@ -31,22 +31,20 @@ function isWord(token: Token | undefined, ...words: string[]): boolean {
   return token !== undefined && words.includes(token.value.toLowerCase());
 }
 
-function optionTexts(raw: string, header: Token[]): string[] {
+function optionTexts(header: Token[]): string[] {
   const start = header.findIndex(token => isWord(token, 'with'));
   if (start < 0) return [];
   const rest = header.slice(start + 1);
   const end = rest.findIndex(token => isWord(token, 'for', 'after', 'instead'));
   const options = end < 0 ? rest : rest.slice(0, end);
   if (options.length === 0) return [];
-  const texts: string[] = [];
-  let from = options[0].start;
+  // From the words, without the comments between them: a `--` would take the rest of the line with it.
+  const texts: string[][] = [[]];
   for (const token of options) {
-    if (!isPunctuation(token, ',')) continue;
-    texts.push(raw.slice(from, token.start).trim());
-    from = token.end;
+    if (isPunctuation(token, ',')) texts.push([]);
+    else texts[texts.length - 1].push(token.value);
   }
-  texts.push(raw.slice(from, options[options.length - 1].end).trim());
-  return texts;
+  return texts.map(words => words.join(' '));
 }
 
 /** Reads the text of `sys.sql_modules`; text that is no `CREATE` of this kind is all body. */
@@ -65,7 +63,7 @@ export function readModule(raw: string, kind: 'view' | 'trigger'): StoredModule 
   return {
     before: raw.slice(0, tokens[create].start),
     columns: open < 0 ? undefined : raw.slice(header[open].start, header[close].end),
-    options: optionTexts(raw, header),
+    options: optionTexts(header),
     isNotForReplication: header.some(
       (token, i) => isWord(token, 'not') && isWord(header[i + 1], 'for')
     ),

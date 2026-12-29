@@ -6,13 +6,25 @@ type ReadValue = typeof ValueParser.readValue;
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- only `require` gives the object to change
 const valueParser = require('tedious/lib/value-parser') as { readValue: ReadValue };
 
-/** The digits of `unscaled / 10^scale` without zeros at the end: a number when that shows the same, else text. */
+/** What a JavaScript number keeps of every decimal number. With 16 digits it can print the same and be another number. */
+const EXACT_DIGITS = 15;
+
+/** A number when it holds exactly what `text` says, else the text. */
+export function numberOrText(text: string): number | string {
+  const value = Number(text);
+  const digits = text.replace(/[-.]/g, '').replace(/^0+/, '');
+  const isExact = digits.length <= EXACT_DIGITS || Number.isSafeInteger(value);
+  // A very small one would be shown as `1e-10`.
+  return isExact && String(value) === text ? value : text;
+}
+
+/** `unscaled / 10^scale` without zeros at the end. */
 export function exactDecimal(unscaled: bigint, scale: number): number | string {
   const digits = String(unscaled < 0n ? -unscaled : unscaled).padStart(scale + 1, '0');
   const whole = digits.slice(0, digits.length - scale);
   const fraction = digits.slice(digits.length - scale).replace(/0+$/, '');
   const text = `${unscaled < 0n ? '-' : ''}${whole}${fraction && `.${fraction}`}`;
-  return String(Number(text)) === text ? Number(text) : text;
+  return numberOrText(text);
 }
 
 function littleEndian(bytes: Buffer): bigint {

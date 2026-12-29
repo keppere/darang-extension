@@ -43,7 +43,11 @@ describe.skipIf(!host)('SQL Server objects and exact values', { timeout: 60_000 
       '-- for the report\nCREATE VIEW dbo.[v]]old] (k, total) WITH SCHEMABINDING, VIEW_METADATA AS SELECT id, n FROM dbo.t'
     );
     await run('CREATE UNIQUE CLUSTERED INDEX ix_k ON dbo.[v]]old] (k DESC)');
+    await run('CREATE INDEX a_total ON dbo.[v]]old] (total)');
     const view = await adapter.getView(DB, 'v]old', 'dbo');
+    await expect(
+      adapter.createOrReplaceView(DB, { ...view, schemaBinding: false }, 'dbo', 'v]old')
+    ).rejects.toThrow(/has indexes/);
 
     const result = await adapter.createOrReplaceView(
       DB,
@@ -59,7 +63,8 @@ describe.skipIf(!host)('SQL Server objects and exact values', { timeout: 60_000 
     expect(definition).toMatch(/^-- for the report\nCREATE\s+VIEW \[dbo\]\.\[v'new\]/);
     expect(definition).toContain('VIEW_METADATA');
     expect(await adapter.getIndexes(DB, "v'new", 'dbo')).toMatchObject([
-      { name: 'ix_k', unique: true, type: 'CLUSTERED', columns: ['k'], descending: [true] }
+      { name: 'ix_k', unique: true, type: 'CLUSTERED', columns: ['k'], descending: [true] },
+      { name: 'a_total', columns: ['total'] }
     ]);
   });
 
@@ -94,6 +99,15 @@ describe.skipIf(!host)('SQL Server objects and exact values', { timeout: 60_000 
            FROM sys.triggers t JOIN sys.sql_modules m ON m.object_id = t.object_id`
       )
     ).toEqual([{ name: 'trg_new', is_disabled: true, is_not_for_replication: true, runs_as: -2 }]);
+  });
+
+  it('gives back the new key with all its digits', async () => {
+    await run(
+      'CREATE TABLE dbo.long_key (id BIGINT IDENTITY(100000000000000020, 1) PRIMARY KEY, v INT)'
+    );
+    const { insertId } = await adapter.insertRow(DB, 'long_key', { v: 1 });
+    expect(insertId).toBe('100000000000000020');
+    expect(await adapter.deleteRow(DB, 'long_key', { id: insertId })).toEqual({ affectedRows: 1 });
   });
 
   it('changes the row whose key the driver would round', async () => {

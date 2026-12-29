@@ -5,6 +5,7 @@
 import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/types/query.types';
 import type { MSSQLAdapter } from './MSSQLAdapter';
 import { resolveSchema, resolvePhysicalDatabase } from './MSSQLAdapter.schema';
+import { numberOrText } from './mssqlExactRead';
 import { tokenize } from '@host/shared/sql';
 import { literalColumnDefault } from '@shared/utils/columnDefault';
 
@@ -441,11 +442,10 @@ export const mssqlAdapterDmlMixin: MSSQLAdapterDmlMixin = {
       const rawVal = firstRow[pkCol] ?? Object.values(firstRow)[0];
       if (typeof rawVal === 'number') {
         insertId = isNaN(rawVal) ? undefined : rawVal;
-      } else if (typeof rawVal === 'bigint') {
-        insertId = Number(rawVal);
-      } else if (typeof rawVal === 'string') {
+      } else if (typeof rawVal === 'bigint' || typeof rawVal === 'string') {
+        const text = String(rawVal);
         // A longer number stays text: rounded, it would be the key of another row.
-        insertId = String(Number(rawVal)) === rawVal ? Number(rawVal) : rawVal;
+        insertId = /^-?\d+$/.test(text) ? numberOrText(text) : text;
       }
     }
 

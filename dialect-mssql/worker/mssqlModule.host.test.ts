@@ -26,6 +26,14 @@ describe('readModule', () => {
     });
   });
 
+  it('leaves the comments between the options out', () => {
+    const { options } = readModule(
+      'CREATE VIEW v WITH VIEW_METADATA -- keep\n, /* needed */ SCHEMABINDING\nAS SELECT 1 AS a',
+      'view'
+    );
+    expect(options).toEqual(['VIEW_METADATA', 'SCHEMABINDING']);
+  });
+
   it('reads the options of a trigger, whose EXECUTE AS is not the end of its header', () => {
     const raw =
       "CREATE TRIGGER dbo.trg_has ON dbo.t WITH EXECUTE AS 'someone', RECOMPILE AFTER INSERT NOT FOR REPLICATION AS BEGIN SET NOCOUNT ON END";
