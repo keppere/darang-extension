@@ -84,6 +84,8 @@ interface ExportOptions {
     tableName?: string;
     dialect?: DialectId;
     utf8Bom?: boolean;
+    /** Put a `'` before a text cell that a spreadsheet would run as a formula (CSV and delimited text). On when left out. */
+    guardsFormulas?: boolean;
     /**
      * Write date/time cells (and epoch-marked integers) the way the grid shows them, in the display zone.
      * Left out, they are written as the database holds them, which is what a re-import needs.
