@@ -199,8 +199,8 @@ interface TabsStore {
     openViewEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: ViewDefinition, schema?: string, isMaterialized?: boolean) => string;
     openTriggerEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: TriggerDefinition, schema?: string) => string;
     openEventEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: EventDefinition) => string;
-    openFunctionEditorTab: (connectionId: string, database: string, initialDefinition: FunctionDefinition, schema?: string) => string;
-    openProcedureEditorTab: (connectionId: string, database: string, initialDefinition: FunctionDefinition, schema?: string) => string;
+    openFunctionEditorTab: (connectionId: string, database: string, initialDefinition: FunctionDefinition, schema?: string, mode?: 'create') => string;
+    openProcedureEditorTab: (connectionId: string, database: string, initialDefinition: FunctionDefinition, schema?: string, mode?: 'create') => string;
     openSequenceEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: SequenceDefinition, schema?: string) => string;
     openEnumEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: EnumTypeInfo, schema?: string) => string;
     openCompositeEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: CompositeTypeInfo, schema?: string) => string;

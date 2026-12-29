@@ -1,5 +1,5 @@
 import { TableDefinition, ViewDefinition, TriggerDefinition, EventDefinition, FunctionDefinition, SequenceDefinition, EnumTypeInfo, CompositeTypeInfo } from '@shared/types/query.types';
-import { T as TableEditorDraft, c as TriggerEditorDraft, a as EventEditorDraft } from './tabs.types-BpqKvwgc.js';
+import { T as TableEditorDraft, c as TriggerEditorDraft, a as EventEditorDraft } from './tabs.types-BwuLQEuk.js';
 
 /** The table a `table` tab shows; one opened from SQL alone (a pragma, the ERD) names neither. */
 interface TableTabPayload {
@@ -21,8 +21,10 @@ interface EditorState<Definition> {
     schema?: string;
     initialDefinition?: Definition;
 }
-/** A routine editor only edits: a new routine starts as a SQL scaffold. */
-type RoutineState = Omit<EditorState<FunctionDefinition>, 'mode'>;
+/** A new routine is a SQL scaffold in the same editor; `mode` goes once it is saved. */
+type RoutineState = Omit<EditorState<FunctionDefinition>, 'mode'> & {
+    mode?: 'create';
+};
 declare module '@host/renderer/tabKinds' {
     interface TabPayloads {
         'table-editor': EditorState<TableDefinition> & {

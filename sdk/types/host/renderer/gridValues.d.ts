@@ -1,7 +1,7 @@
 import { DialectId } from '@shared/types/connection.types';
-import '../../chunks/core-C1gqQMm0.js';
+import '../../chunks/core-Dzq6MAjG.js';
 import '@shared/types/query.types';
-import '../../chunks/tabs.types-BpqKvwgc.js';
+import '../../chunks/tabs.types-BwuLQEuk.js';
 import '@host/shared/dialects/queryExecution';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';
