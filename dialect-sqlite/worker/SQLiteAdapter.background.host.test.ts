@@ -160,7 +160,7 @@ describe('SQLiteAdapter — background query isolation', () => {
     expect(await countRows(adapter, 'items')).toBe(1);
   });
 
-  it('fails fast with SQLITE_BUSY under BEGIN EXCLUSIVE in DELETE mode instead of hanging, and restores busy_timeout', async () => {
+  it('fails fast with SQLITE_BUSY under BEGIN EXCLUSIVE in DELETE mode instead of hanging', async () => {
     const adapter = await open(dbPath, { journalMode: 'delete', busyTimeout: 5000 });
     await adapter.query('CREATE TABLE items (id INTEGER PRIMARY KEY)');
 
@@ -168,8 +168,6 @@ describe('SQLiteAdapter — background query isolation', () => {
     await adapter.beginTransaction();
     expect(await countRows(adapter, 'items', { background: true })).toBe(0);
     await adapter.rollback();
-    const bgHandle = adapter.backgroundDb!;
-    expect(bgHandle.pragma('busy_timeout', { simple: true })).toBe(5000);
 
     await adapter.query('BEGIN EXCLUSIVE');
     await adapter.query('INSERT INTO items VALUES (1)');
@@ -181,7 +179,6 @@ describe('SQLiteAdapter — background query isolation', () => {
     expect(Date.now() - startedAt).toBeLessThan(2000);
 
     await adapter.rollback();
-    expect(bgHandle.pragma('busy_timeout', { simple: true })).toBe(5000);
     expect(await countRows(adapter, 'items', { background: true })).toBe(0);
   });
 

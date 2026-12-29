@@ -85,11 +85,6 @@
       "count": 2
     }
   },
-  "dialect-d1/worker/D1Adapter.schema.ts": {
-    "no-useless-escape": {
-      "count": 1
-    }
-  },
   "dialect-elasticsearch/renderer/completion/dslCompletion.ts": {
     "max-lines-per-function": {
       "count": 2
@@ -142,19 +137,11 @@
   "dialect-sqlite/shared/family/sqliteDdlParsing.ts": {
     "no-irregular-whitespace": {
       "count": 2
-    },
-    "no-useless-escape": {
-      "count": 2
     }
   },
   "dialect-sqlite/worker/SQLiteAdapter.query.ts": {
     "no-useless-escape": {
       "count": 2
-    }
-  },
-  "dialect-sqlite/worker/SQLiteAdapter.schema.ts": {
-    "no-useless-escape": {
-      "count": 1
     }
   },
   "kubernetes/main/ai/kubeAccess.ts": {

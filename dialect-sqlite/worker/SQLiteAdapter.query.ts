@@ -5,15 +5,13 @@
 import type Database from 'better-sqlite3';
 import { basename } from 'path';
 import { splitStatements, tokenize } from '@host/shared/sql';
-import { toSqliteBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
+import { toNativeBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
 import type { QueryResult, FieldInfo } from '@shared/types/query.types';
-import { bestEffortSync } from '@shared/utils/async';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
-import { log as rootLog } from '@host/worker/log';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import type { SQLiteAdapter } from './SQLiteAdapter';
-
-const log = rootLog.child('sqlite');
+import type { TabRun } from './tabSessions';
+import { isAboutWait } from './tabStatement';
 
 /**
  * Counts bind placeholders (`?`, `?NNN`, `:name`, `$name`, `@name`) in one statement, so the
@@ -113,7 +111,6 @@ interface SingleQueryResult<T> extends QueryResult<T> {
 }
 
 async function runSingleQuery<T>(
-  adapter: SQLiteAdapter,
   db: Database.Database,
   filePath: string,
   sql: string,
@@ -122,16 +119,22 @@ async function runSingleQuery<T>(
   onRowBatch: ((rows: T[], set?: number) => void) | undefined,
   onFields: ((fields: FieldInfo[], set?: number) => void) | undefined,
   database: string | undefined,
-  opts?: { maxRows?: number; queryId?: string }
+  opts: {
+    maxRows?: number;
+    throwIfStopped: () => void;
+    beforePrepare: (sql: string) => void;
+    beforeRun: (statement: Database.Statement) => void;
+  }
 ): Promise<SingleQueryResult<T>> {
-  adapter.throwIfCancelled(opts?.queryId);
+  opts.throwIfStopped();
+  opts.beforePrepare(sql);
   const stmt = db.prepare(sql);
+  opts.beforeRun(stmt);
   stmt.safeIntegers(true);
-  const bindParams = toSqliteBindValues(params);
+  const bindParams = toNativeBindValues(params);
 
-  const maxRows = opts?.maxRows;
+  const maxRows = opts.maxRows;
   const isCapped = typeof maxRows === 'number' && maxRows >= 0;
-  const queryId = opts?.queryId;
 
   if (!stmt.reader) {
     // DML/DDL — no rows returned
@@ -161,7 +164,9 @@ async function runSingleQuery<T>(
     nullable: true,
     orgName: c.column || c.name,
     orgTable: c.table || parsedTable,
-    database: c.database || dbName
+    database: c.database || dbName,
+    // `id + 1 AS id` must not pass for the key: a save would go to another row.
+    ...(c.column === null && { isExpression: true })
   }));
   if (onFields) onFields(fields);
 
@@ -188,7 +193,7 @@ async function runSingleQuery<T>(
           if (++sinceYield >= BATCHES_PER_YIELD) {
             sinceYield = 0;
             await tick();
-            adapter.throwIfCancelled(queryId);
+            opts.throwIfStopped();
           }
         }
       } else {
@@ -196,7 +201,7 @@ async function runSingleQuery<T>(
         if (++sinceYield >= BUFFERED_ROWS_PER_YIELD) {
           sinceYield = 0;
           await tick();
-          adapter.throwIfCancelled(queryId);
+          opts.throwIfStopped();
         }
       }
     }
@@ -251,41 +256,32 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
     const releaseMutex = isEphemeral ? await this.memoryMutex.acquire() : undefined;
     let queryOnlyActive = false;
     let prevQueryOnly = false;
-    let secondaryDb: Database.Database | undefined;
-    let shortenedBusyTimeout = false;
+    let tabRun: TabRun | undefined;
+    let runningDb: Database.Database | undefined;
+    let endUse: (() => void) | undefined;
+    const throwIfStopped = () => {
+      this.throwIfCancelled(queryId);
+      if (tabRun?.isReleased() || (runningDb && this.handles.isInterrupted(runningDb))) {
+        throw new Error('Query execution was interrupted: its tab or connection was closed.');
+      }
+    };
+    /** Puts the handle back, once. Returns whether the tab has a transaction. */
+    const finishRun = (): boolean | undefined => {
+      const [end, run] = [endUse, tabRun];
+      endUse = undefined;
+      tabRun = undefined;
+      end?.();
+      const hasTransaction = run?.finish();
+      this.passOnAttached();
+      return hasTransaction;
+    };
+    /** The result as the tab gets it, once its handle is put back. */
+    const finishTab = (result: QueryResult<T>): QueryResult<T> => {
+      const openTransaction = finishRun();
+      return openTransaction === undefined ? result : { ...result, openTransaction };
+    };
 
     try {
-      let targetDb: Database.Database;
-      if (isEphemeral) {
-        targetDb = this.requireDb();
-        if (isReadOnly) {
-          prevQueryOnly = !!targetDb.pragma('query_only', { simple: true });
-          targetDb.pragma('query_only = ON');
-          queryOnlyActive = true;
-        }
-      } else if (isReadOnly) {
-        targetDb = this.getReadOnlyDb();
-        secondaryDb = targetDb;
-      } else if (isBackground && this.db?.inTransaction) {
-        // Only while the user's transaction is open: outside one, the main handle keeps TEMP
-        // objects visible and can't sit in a busy wait on a lock that this same thread holds.
-        targetDb = this.getBackgroundDb();
-        secondaryDb = targetDb;
-      } else {
-        targetDb = this.requireDb();
-      }
-
-      if (secondaryDb) {
-        // Avoid synchronously blocking the worker thread if the main handle holds an open
-        // transaction (e.g. BEGIN EXCLUSIVE or a spilled cache in rollback journal mode).
-        if (this.db?.inTransaction) {
-          secondaryDb.pragma('busy_timeout = 0');
-          shortenedBusyTimeout = true;
-        } else {
-          secondaryDb.pragma(`busy_timeout = ${this.configuredBusyTimeout()}`);
-        }
-      }
-
       const trimmed = sql.trim();
       const startTime = Date.now();
 
@@ -293,16 +289,49 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
       // (a trailing `-- note` after the last `;` splits into its own chunk that can't be prepared).
       const statements = splitStatements(trimmed, 'sqlite').filter(isExecutableSql);
 
+      let targetDb: Database.Database;
+      if (isEphemeral) {
+        targetDb = this.requireDb();
+        if (isReadOnly) {
+          runningDb = targetDb;
+          prevQueryOnly = !!targetDb.pragma('query_only', { simple: true });
+          targetDb.pragma('query_only = ON');
+          queryOnlyActive = true;
+        }
+      } else if (isReadOnly) {
+        targetDb = this.getReadOnlyDb();
+      } else if (isBackground && this.db?.inTransaction) {
+        // Only while the user's transaction is open: outside one, the main handle keeps TEMP
+        // objects visible and can't sit in a busy wait on a lock that this same thread holds.
+        targetDb = this.getBackgroundDb();
+      } else {
+        targetDb = this.requireDb();
+      }
+      if (options?.sessionKey && !isReadOnly && !isBackground) {
+        tabRun = this.tabSessions.start(options.sessionKey, statements);
+        targetDb = tabRun.db;
+      }
+      runningDb = targetDb;
+      endUse = this.handles.use(targetDb);
+      const hooks = {
+        throwIfStopped,
+        beforePrepare: (statement: string) =>
+          this.handles.settleWait(targetDb, isAboutWait(statement)),
+        beforeRun: (statement: Database.Statement) => {
+          if (targetDb === this.db) this.tabSessions.enterShared(statement, options?.sessionKey);
+        }
+      };
+
       if (statements.length === 0) {
         // Nothing but comments / whitespace.
-        return {
+        return finishTab({
           rows: [] as T[],
           fields: [],
           affectedRows: 0,
           insertId: undefined,
           executionTimeMs: Date.now() - startTime,
           sql: trimmed
-        };
+        });
       }
 
       if (statements.length > 1) {
@@ -329,7 +358,6 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
           // so that is the one the cap applies to.
           const applyMaxRows = isLast ? options?.maxRows : undefined;
           const result = await runSingleQuery<T>(
-            this,
             targetDb,
             this.filePath,
             stmtStr,
@@ -338,25 +366,24 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
             isLast ? onRowBatch : undefined,
             isLast ? onFields : undefined,
             database,
-            { maxRows: applyMaxRows, queryId }
+            { maxRows: applyMaxRows, ...hooks }
           );
           totalAffected += result.affectedRows ?? 0;
           lastResult = result;
         }
 
         const { isReader: _isReader, ...finalResult } = lastResult as SingleQueryResult<T>;
-        return {
+        return finishTab({
           ...finalResult,
           affectedRows: totalAffected,
           executionTimeMs: Date.now() - startTime,
           sql: trimmed
-        };
+        });
       }
 
       // Single executable statement — run the split fragment (not `trimmed`) so a trailing
       // comment like `SELECT 1; -- note` doesn't reach `db.prepare` as a second "statement".
       const singleResult = await runSingleQuery<T>(
-        this,
         targetDb,
         this.filePath,
         statements[0],
@@ -365,27 +392,21 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
         onRowBatch,
         onFields,
         database,
-        { maxRows: options?.maxRows, queryId }
+        { maxRows: options?.maxRows, ...hooks }
       );
       const { isReader: _isReader, ...finalResult } = singleResult;
-      return finalResult;
+      return finishTab(finalResult);
+    } catch (err) {
+      throw this.tabSessions.explain(err, runningDb);
     } finally {
-      if (shortenedBusyTimeout && secondaryDb) {
-        const dbToRestore = secondaryDb;
-        const timeout = this.configuredBusyTimeout();
-        bestEffortSync(
-          () => dbToRestore.pragma(`busy_timeout = ${timeout}`),
-          'restore SQLite secondary handle busy_timeout',
-          log
-        );
-      }
       if (queryOnlyActive) {
         try {
-          this.requireDb().pragma(`query_only = ${prevQueryOnly ? 'ON' : 'OFF'}`);
+          runningDb?.pragma(`query_only = ${prevQueryOnly ? 'ON' : 'OFF'}`);
         } catch {
           /* ignore */
         }
       }
+      finishRun();
       if (releaseMutex) {
         releaseMutex();
       }

@@ -2,11 +2,16 @@
 // SQLiteAdapter — Row-level DML and editability metadata.
 // ──────────────────────────────────────────────
 
-import { basename } from 'path';
-import { toSqliteBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
+import type Database from 'better-sqlite3';
+import { toNativeBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
 import { normalizeInsertId } from './SQLiteAdapter.query';
 import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/types/query.types';
 import { literalColumnDefault, type ColumnDefault } from '@shared/utils/columnDefault';
+import { quoteSqliteIdent } from '@ext/dialect-sqlite/shared/family/sqliteTokens';
+import {
+  tablesReadTwiceUnseen,
+  type StoredView
+} from '@ext/dialect-sqlite/shared/family/viewSources';
 import type { SQLiteAdapter } from './SQLiteAdapter';
 
 export interface SQLiteAdapterDmlMixin {
@@ -28,14 +33,27 @@ export interface SQLiteAdapterDmlMixin {
   ): Promise<{ affectedRows: number; insertId?: number | string }>;
   buildEditabilityContext(
     fields: FieldInfo[],
-    databaseContext?: string
+    databaseContext?: string,
+    sql?: string
   ): Promise<EditabilityContext>;
+}
+
+function storedViews(db: Database.Database): StoredView[] {
+  const schemas = db.pragma('database_list') as { name: string }[];
+  return schemas.flatMap(
+    ({ name }) =>
+      db
+        .prepare(
+          `SELECT name, sql FROM ${quoteSqliteIdent(name)}.sqlite_master WHERE type = 'view' AND sql IS NOT NULL`
+        )
+        .all() as StoredView[]
+  );
 }
 
 export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
   async updateRow(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     table: string,
     pkValues: Record<string, unknown>,
     columnValues: Record<string, unknown>
@@ -45,22 +63,22 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
     }
     const db = this.requireDb();
     const setClauses = Object.keys(columnValues)
-      .map(k => `"${k}" = ?`)
+      .map(k => `${this.quoteIdentifier(k)} = ?`)
       .join(', ');
     const whereClauses = Object.keys(pkValues)
-      .map(k => `"${k}" = ?`)
+      .map(k => `${this.quoteIdentifier(k)} = ?`)
       .join(' AND ');
-    const sql = `UPDATE "${table}" SET ${setClauses} WHERE ${whereClauses}`;
+    const sql = `UPDATE ${this.qualify(database, table)} SET ${setClauses} WHERE ${whereClauses}`;
     const params = [...Object.values(columnValues), ...Object.values(pkValues)];
     const stmt = db.prepare(sql);
     stmt.safeIntegers(true);
-    const info = stmt.run(...toSqliteBindValues(params));
+    const info = this.explainingLocks(() => stmt.run(...toNativeBindValues(params)));
     return { affectedRows: info.changes };
   },
 
   async deleteRow(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     table: string,
     pkValues: Record<string, unknown>
   ): Promise<{ affectedRows: number }> {
@@ -69,32 +87,36 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
     }
     const db = this.requireDb();
     const whereClauses = Object.keys(pkValues)
-      .map(k => `"${k}" = ?`)
+      .map(k => `${this.quoteIdentifier(k)} = ?`)
       .join(' AND ');
-    const sql = `DELETE FROM "${table}" WHERE ${whereClauses}`;
+    const sql = `DELETE FROM ${this.qualify(database, table)} WHERE ${whereClauses}`;
     const stmt = db.prepare(sql);
     stmt.safeIntegers(true);
-    const info = stmt.run(...toSqliteBindValues(Object.values(pkValues)));
+    const info = this.explainingLocks(() =>
+      stmt.run(...toNativeBindValues(Object.values(pkValues)))
+    );
     return { affectedRows: info.changes };
   },
 
   async insertRow(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     table: string,
     columnValues: Record<string, unknown>
   ): Promise<{ affectedRows: number; insertId?: number | string }> {
     const db = this.requireDb();
     const cols = Object.keys(columnValues)
-      .map(k => `"${k}"`)
+      .map(k => this.quoteIdentifier(k))
       .join(', ');
     const placeholders = Object.keys(columnValues)
       .map(() => '?')
       .join(', ');
-    const sql = `INSERT INTO "${table}" (${cols}) VALUES (${placeholders})`;
+    const sql = `INSERT INTO ${this.qualify(database, table)} (${cols}) VALUES (${placeholders})`;
     const stmt = db.prepare(sql);
     stmt.safeIntegers(true);
-    const info = stmt.run(...toSqliteBindValues(Object.values(columnValues)));
+    const info = this.explainingLocks(() =>
+      stmt.run(...toNativeBindValues(Object.values(columnValues)))
+    );
     return {
       affectedRows: info.changes,
       insertId: normalizeInsertId(info.lastInsertRowid)
@@ -104,13 +126,19 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
   async buildEditabilityContext(
     this: SQLiteAdapter,
     fields: FieldInfo[],
-    databaseContext?: string
+    databaseContext?: string,
+    sql?: string
   ): Promise<EditabilityContext> {
     const db = this.requireDb();
-    const tableKeys = new Set<string>();
+    // The engine names the database of each column, so a query on an attached one is not taken for the file's own table.
+    const tableDatabases = new Map<string, Set<string>>();
     for (const f of fields) {
       if (f.orgTable && !f.isExpression) {
-        tableKeys.add(f.orgTable);
+        const databases = tableDatabases.get(f.orgTable) ?? new Set();
+        tableDatabases.set(
+          f.orgTable,
+          databases.add(this.schemaFor(f.database ?? databaseContext))
+        );
       }
     }
 
@@ -118,7 +146,8 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
     const tableTypes: Record<string, Record<string, string>> = {};
     const tableDefaults: Record<string, Record<string, ColumnDefault>> = {};
 
-    for (const tbl of tableKeys) {
+    for (const [tbl, databases] of tableDatabases) {
+      const [schema] = databases;
       // PRAGMA table_xinfo adds `hidden` (2 = VIRTUAL generated, 3 = STORED generated) on top
       // of table_info's cid/name/type/notnull/dflt_value/pk.
       let rows: Array<{
@@ -129,7 +158,11 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
         dflt_value: string | null;
       }> = [];
       try {
-        rows = db.prepare(`PRAGMA table_xinfo("${tbl}")`).all() as Array<{
+        rows = db
+          .prepare(
+            `PRAGMA ${this.quoteIdentifier(schema)}.table_xinfo(${this.quoteIdentifier(tbl)})`
+          )
+          .all() as Array<{
           name: string;
           type: string;
           pk: number;
@@ -170,20 +203,28 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
       }
       tableDefaults[tbl] = defaults;
 
-      // In SQLite, the "database" is generally the file name or 'main'
-      const dbName = databaseContext || (this.filePath ? basename(this.filePath) : 'main');
-
       // Check if every PK column is present in the result set for this table
+      const isAmbiguous = databases.size > 1;
       const pkInResult =
+        !isAmbiguous &&
         pkColumns.length > 0 &&
-        pkColumns.every(pk => fields.some(f => f.orgTable === tbl && f.orgName === pk));
+        pkColumns.every(pk =>
+          fields.some(f => f.orgTable === tbl && f.orgName === pk && !f.isExpression)
+        );
 
       tables[tbl] = {
-        database: dbName,
+        database: schema,
         pkColumns,
         pkInResult,
         autoIncrementColumns,
-        generatedColumns
+        generatedColumns,
+        ...(isAmbiguous && {
+          readOnlyReason: `The query reads ${tbl} from more than one database, so a cell cannot be tied to one row.`
+        }),
+        ...(schema === 'temp' &&
+          rows.length === 0 && {
+            readOnlyReason: `${tbl} is a temporary table of the query tab. Change its rows with SQL in that tab.`
+          })
       };
     }
 
@@ -216,9 +257,17 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
       }
     }
 
+    const readTwice = sql ? tablesReadTwiceUnseen(sql, Object.keys(tables), storedViews(db)) : [];
+    for (const name of readTwice) {
+      tables[name].pkInResult = false;
+      tables[name].readOnlyReason ??=
+        `The query can read ${name} more than once through a view or a subquery, so a cell cannot be tied to one row.`;
+      for (const field of fields) if (field.orgTable === name) field.isEditable = false;
+    }
+
     const canEdit = fields.some(f => f.isEditable === true);
     const canInsert = Object.values(tables).some(t => t.pkInResult);
-    const isJoinQuery = tableKeys.size > 1;
+    const isJoinQuery = tableDatabases.size > 1;
 
     return { canEdit, canInsert, isJoinQuery, tables };
   }

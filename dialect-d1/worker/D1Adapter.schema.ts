@@ -18,8 +18,7 @@ import type {
 import type { D1Adapter } from './D1Adapter';
 import {
   parseSQLiteDDLColumns,
-  extractCreateTableBody,
-  splitSqlLines
+  type ParsedColumn
 } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
 import {
   needsIndexSql,
@@ -27,7 +26,10 @@ import {
   type IndexColumnRow,
   type IndexListRow
 } from '@ext/dialect-sqlite/shared/family/sqliteIndexes';
-import type { ParsedColumn } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
+import { parseTableCheckConstraints } from '@ext/dialect-sqlite/shared/family/sqliteTableDdlParser';
+import { quoteSqliteIdent } from '@ext/dialect-sqlite/shared/family/sqliteTokens';
+
+const q = quoteSqliteIdent;
 
 export interface D1AdapterSchemaMixin {
   getDatabases(): Promise<string[]>;
@@ -72,7 +74,7 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     const [result, listResult] = await Promise.all([
       this.execute(
         database,
-        `SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name`
+        `SELECT name, type, sql FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name`
       ).then(r => r[0]),
       // `wr` (WITHOUT ROWID) and `strict` flags — D1 is SQLite ≥ 3.37 under the hood.
       this.execute(database, `PRAGMA table_list`)
@@ -81,7 +83,7 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
         .catch(() => undefined)
     ]);
 
-    const rows = (result?.results ?? []) as { name: string; type: string }[];
+    const rows = (result?.results ?? []) as { name: string; type: string; sql?: string | null }[];
     const flags = new Map<string, { wr: boolean; strict: boolean }>();
     for (const t of (listResult?.results ?? []) as Array<{
       schema: string;
@@ -104,7 +106,8 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
         schema: undefined,
         rowCount: undefined,
         withoutRowid: isView ? undefined : f?.wr,
-        strict: isView ? undefined : f?.strict
+        strict: isView ? undefined : f?.strict,
+        tableOptions: isView ? undefined : (r.sql ?? undefined)
       };
     });
   },
@@ -130,7 +133,7 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
       // Ignore
     }
 
-    const [result] = await this.execute(database, `PRAGMA table_xinfo("${table}")`);
+    const [result] = await this.execute(database, `PRAGMA table_xinfo(${q(table)})`);
     const rows = (result?.results ?? []) as Array<{
       cid: number;
       name: string;
@@ -148,12 +151,12 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
       const isIntegerPk = !isCompositePk && r.pk === 1 && /integer/i.test(r.type);
       return {
         name: r.name,
-        type: r.type || 'TEXT',
+        type: r.type,
         nullable: r.notnull === 0,
-        defaultValue: r.dflt_value ?? undefined,
+        defaultValue: parsed.defaultValue ?? r.dflt_value ?? undefined,
         isPrimaryKey: r.pk > 0,
         isAutoIncrement: isIntegerPk && (haveDdl ? !!parsed.isAutoIncrement : true),
-        isUnique: r.pk > 0,
+        isUnique: r.pk > 0 || !!parsed.isUnique,
         isGenerated: parsed.isGenerated || r.hidden > 0,
         generationExpression: parsed.generationExpression,
         generationType: parsed.generationType,
@@ -168,12 +171,12 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     table: string,
     _schema?: string
   ): Promise<IndexInfo[]> {
-    const [listResult] = await this.execute(database, `PRAGMA index_list("${table}")`);
+    const [listResult] = await this.execute(database, `PRAGMA index_list(${q(table)})`);
     const indexes = (listResult?.results ?? []) as IndexListRow[];
 
     const result: IndexInfo[] = [];
     for (const idx of indexes) {
-      const [columns] = await this.execute(database, `PRAGMA index_xinfo("${idx.name}")`);
+      const [columns] = await this.execute(database, `PRAGMA index_xinfo(${q(idx.name)})`);
       const [stored] = needsIndexSql(idx)
         ? await this.execute(
             database,
@@ -193,32 +196,44 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     table: string,
     _schema?: string
   ): Promise<ForeignKeyInfo[]> {
-    const [result] = await this.execute(database, `PRAGMA foreign_key_list("${table}")`);
+    const [result] = await this.execute(database, `PRAGMA foreign_key_list(${q(table)})`);
     const rows = (result?.results ?? []) as Array<{
       id: number;
       seq: number;
       table: string;
       from: string;
-      to: string;
+      to: string | null;
       on_update: string;
       on_delete: string;
     }>;
 
-    // Group by id (each FK id can span multiple columns)
-    const map = new Map<number, ForeignKeyInfo>();
-    for (const r of rows) {
-      if (!map.has(r.id)) {
-        map.set(r.id, {
-          name: `fk_${table}_${r.id}`,
-          column: r.from,
-          referencedTable: r.table,
-          referencedColumn: r.to,
-          onUpdate: r.on_update,
-          onDelete: r.on_delete
-        });
+    const pkCache = new Map<string, string[]>();
+    const resolveParentCol = async (parentTable: string, seq: number): Promise<string> => {
+      let pks = pkCache.get(parentTable);
+      if (!pks) {
+        try {
+          pks = await this.getPrimaryKeys(database, parentTable);
+        } catch {
+          pks = [];
+        }
+        pkCache.set(parentTable, pks);
       }
+      return pks[seq] ?? '';
+    };
+
+    const sorted = rows.slice().sort((a, b) => a.id - b.id || a.seq - b.seq);
+    const out: ForeignKeyInfo[] = [];
+    for (const r of sorted) {
+      out.push({
+        name: `fk_${table}_${r.id}`,
+        column: r.from,
+        referencedTable: r.table,
+        referencedColumn: r.to ?? (await resolveParentCol(r.table, r.seq)),
+        onUpdate: r.on_update,
+        onDelete: r.on_delete
+      });
     }
-    return [...map.values()];
+    return out;
   },
 
   async getCheckConstraints(
@@ -226,8 +241,6 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     database: string,
     table: string
   ): Promise<CheckConstraintDefinition[]> {
-    const result: CheckConstraintDefinition[] = [];
-
     try {
       const [masterResult] = await this.execute(
         database,
@@ -235,30 +248,10 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
         [table]
       );
       const masterRow = masterResult?.results?.[0] as { sql: string } | undefined;
-      if (masterRow?.sql) {
-        const body = extractCreateTableBody(masterRow.sql);
-        if (body) {
-          const lines = splitSqlLines(body);
-          for (const line of lines) {
-            const trimmed = line.trim();
-            const checkMatch = trimmed.match(
-              /^(?:CONSTRAINT\s+["`\[]?([a-zA-Z0-9_]+)["`\]]?\s+)?CHECK\s*\(([\s\S]*)\)/i
-            );
-            if (checkMatch) {
-              result.push({
-                name: checkMatch[1] || '',
-                expression: checkMatch[2].trim(),
-                enforced: true
-              });
-            }
-          }
-        }
-      }
+      return masterRow?.sql ? parseTableCheckConstraints(masterRow.sql) : [];
     } catch {
-      // Ignore
+      return [];
     }
-
-    return result;
   },
 
   async getPrimaryKeys(
@@ -267,7 +260,7 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     table: string,
     _schema?: string
   ): Promise<string[]> {
-    const [result] = await this.execute(database, `PRAGMA table_info("${table}")`);
+    const [result] = await this.execute(database, `PRAGMA table_info(${q(table)})`);
     const rows = (result?.results ?? []) as Array<{ name: string; pk: number }>;
     return rows
       .filter(r => r.pk > 0)

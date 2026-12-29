@@ -26,8 +26,7 @@ export function sqliteDatabaseMenuItems(context: DatabaseMenuContext): MenuItem[
     openTab,
     refreshDatabase,
     attachedSchemaFor,
-    setDatabases,
-    tablesData
+    setDatabases
   } = deps;
   const items: MenuItem[] = [];
   const maint = (sql: string, title: string) => ({
@@ -111,9 +110,21 @@ export function sqliteDatabaseMenuItems(context: DatabaseMenuContext): MenuItem[
             confirmText: 'Continue'
           });
           if (!tableName?.trim()) return;
-          const existing = tablesData?.[database]?.some(t => t.name === tableName.trim());
+          const importAs = (mode: 'create' | 'append') =>
+            importTabularFile({
+              connectionId,
+              database,
+              filePath: file,
+              tableName: tableName.trim(),
+              mode,
+              schema: attachedSchemaFor(database)
+            });
           let mode: 'create' | 'append' = 'create';
-          if (existing) {
+          let res;
+          try {
+            res = await importAs(mode);
+          } catch (err) {
+            if (!/\btable\b.*already exists/i.test(errorMessage(err))) throw err;
             const append = await dialog.confirm({
               title: 'Table exists',
               message: `"${tableName.trim()}" already exists. Append the file's rows to it?`,
@@ -121,15 +132,8 @@ export function sqliteDatabaseMenuItems(context: DatabaseMenuContext): MenuItem[
             });
             if (!append) return;
             mode = 'append';
+            res = await importAs(mode);
           }
-          const res = await importTabularFile({
-            connectionId,
-            database,
-            filePath: file,
-            tableName: tableName.trim(),
-            mode,
-            schema: attachedSchemaFor(database)
-          });
           if (mode === 'create') await refreshDatabase(database);
           await dialog.alert({
             title: 'Import complete',

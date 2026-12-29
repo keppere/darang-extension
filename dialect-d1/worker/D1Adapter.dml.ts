@@ -41,12 +41,12 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
       throw new Error(`Cannot update row: no primary key values provided for ${table}`);
     }
     const setClauses = Object.keys(columnValues)
-      .map(k => `"${k}" = ?`)
+      .map(k => `${this.quoteIdentifier(k)} = ?`)
       .join(', ');
     const whereClauses = Object.keys(pkValues)
-      .map(k => `"${k}" = ?`)
+      .map(k => `${this.quoteIdentifier(k)} = ?`)
       .join(' AND ');
-    const sql = `UPDATE "${table}" SET ${setClauses} WHERE ${whereClauses}`;
+    const sql = `UPDATE ${this.quoteIdentifier(table)} SET ${setClauses} WHERE ${whereClauses}`;
     const params = [...Object.values(columnValues), ...Object.values(pkValues)];
 
     if (this.inTransaction) {
@@ -69,9 +69,9 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
       throw new Error(`Cannot delete row: no primary key values provided for ${table}`);
     }
     const whereClauses = Object.keys(pkValues)
-      .map(k => `"${k}" = ?`)
+      .map(k => `${this.quoteIdentifier(k)} = ?`)
       .join(' AND ');
-    const sql = `DELETE FROM "${table}" WHERE ${whereClauses}`;
+    const sql = `DELETE FROM ${this.quoteIdentifier(table)} WHERE ${whereClauses}`;
     const params = Object.values(pkValues);
 
     if (this.inTransaction) {
@@ -90,12 +90,12 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
     columnValues: Record<string, unknown>
   ): Promise<{ affectedRows: number; insertId?: number }> {
     const cols = Object.keys(columnValues)
-      .map(k => `"${k}"`)
+      .map(k => this.quoteIdentifier(k))
       .join(', ');
     const placeholders = Object.keys(columnValues)
       .map(() => '?')
       .join(', ');
-    const sql = `INSERT INTO "${table}" (${cols}) VALUES (${placeholders})`;
+    const sql = `INSERT INTO ${this.quoteIdentifier(table)} (${cols}) VALUES (${placeholders})`;
     const params = Object.values(columnValues);
 
     if (this.inTransaction) {
@@ -136,7 +136,10 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
         dflt_value: string | null;
       }> = [];
       try {
-        const [result] = await this.execute(databaseContext, `PRAGMA table_xinfo("${tbl}")`);
+        const [result] = await this.execute(
+          databaseContext,
+          `PRAGMA table_xinfo(${this.quoteIdentifier(tbl)})`
+        );
         rows = (result?.results ?? []) as Array<{
           name: string;
           type: string;

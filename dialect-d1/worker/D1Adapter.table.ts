@@ -1,20 +1,32 @@
 // ──────────────────────────────────────────────
 // D1Adapter — Table management: createTable, dropTable, editTable.
 //
-// Every statement built here is pure, param-free SQL text (identifiers/values are inlined via
-// buildColumnDDL, never bound as `?` params), so multi-statement operations are sent as ONE
-// `execute()` call wrapped in a literal `BEGIN TRANSACTION; ... COMMIT;` script — giving real
-// SQLite-engine atomicity for the whole operation within that single HTTP round trip.
+// Shares the SQLite-family planner for native ALTER TABLE and DDL-preserving rebuilds. Because
+// Cloudflare D1 keeps foreign keys enforced and does not allow PRAGMA foreign_keys = OFF, any
+// rebuild of a table referenced with a row-modifying ON DELETE action is refused up front.
 // ──────────────────────────────────────────────
 
-import type { TableDefinition } from '@shared/types/query.types';
-import type { D1Adapter } from './D1Adapter';
-import {
-  buildTableColumnLines,
-  buildTableOptions
-} from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
-import { buildIndexSql } from '@ext/dialect-sqlite/shared/family/sqliteIndexes';
+import type {
+  ForeignKeyDefinition,
+  ForeignKeyInfo,
+  IndexDefinition,
+  TableDefinition
+} from '@shared/types/query.types';
 import { errorMessage } from '@shared/utils/errors';
+import { isSqliteFamilyPrimaryIndex } from '@ext/dialect-sqlite/shared/family/isPrimaryIndex';
+import {
+  createSqliteTableStatements,
+  planSqliteTableEdit,
+  type SqliteLiveSchema,
+  type SqliteReferencingFk,
+  type SqliteSchemaObject
+} from '@ext/dialect-sqlite/shared/family/sqliteTableDdl';
+import { quoteSqliteIdent } from '@ext/dialect-sqlite/shared/family/sqliteTokens';
+import type { D1Adapter } from './D1Adapter';
+
+const q = quoteSqliteIdent;
+
+const DESTRUCTIVE_DELETE_ACTIONS = new Set(['CASCADE', 'SET NULL', 'SET DEFAULT']);
 
 export interface D1AdapterTableMixin {
   createTable(database: string, definition: TableDefinition, schema?: string): Promise<void>;
@@ -27,38 +39,192 @@ export interface D1AdapterTableMixin {
   ): Promise<void>;
 }
 
-/** Builds the FOREIGN KEY / CHECK constraint DDL lines shared by createTable and editTable. */
-function buildConstraintLines(definition: TableDefinition): string[] {
-  const lines: string[] = [];
-
-  if (definition.foreignKeys && definition.foreignKeys.length > 0) {
-    for (const fk of definition.foreignKeys) {
-      if (fk.columns.length > 0 && fk.referencedTable && fk.referencedColumns.length > 0) {
-        const fkCols = fk.columns.map(c => `"${c}"`).join(', ');
-        const refCols = fk.referencedColumns.map(c => `"${c}"`).join(', ');
-        let fkLine = `CONSTRAINT "${fk.name}" FOREIGN KEY (${fkCols}) REFERENCES "${fk.referencedTable}" (${refCols})`;
-        if (fk.onUpdate && fk.onUpdate !== 'NO ACTION') fkLine += ` ON UPDATE ${fk.onUpdate}`;
-        if (fk.onDelete && fk.onDelete !== 'NO ACTION') fkLine += ` ON DELETE ${fk.onDelete}`;
-        lines.push(fkLine);
-      }
+function groupForeignKeys(fks: ForeignKeyInfo[]): ForeignKeyDefinition[] {
+  const map = new Map<string, ForeignKeyDefinition>();
+  for (const fk of fks) {
+    const existing = map.get(fk.name);
+    if (existing) {
+      existing.columns.push(fk.column);
+      existing.referencedColumns.push(fk.referencedColumn);
+    } else {
+      map.set(fk.name, {
+        name: fk.name,
+        columns: [fk.column],
+        referencedTable: fk.referencedTable,
+        referencedColumns: [fk.referencedColumn],
+        onUpdate: (fk.onUpdate || 'NO ACTION') as ForeignKeyDefinition['onUpdate'],
+        onDelete: (fk.onDelete || 'NO ACTION') as ForeignKeyDefinition['onDelete']
+      });
     }
   }
-
-  if (definition.checks && definition.checks.length > 0) {
-    for (const chk of definition.checks) {
-      if (chk.expression.trim() && chk.enforced !== false) {
-        lines.push(`CONSTRAINT "${chk.name}" CHECK (${chk.expression})`);
-      }
-    }
-  }
-
-  return lines;
+  return [...map.values()];
 }
 
-function buildIndexStatements(tableName: string, definition: TableDefinition): string[] {
-  return (definition.indexes ?? [])
-    .filter(idx => !idx.isPrimary)
-    .map(idx => buildIndexSql(tableName, idx, { ifNotExists: true }));
+async function readReferencingFks(
+  adapter: D1Adapter,
+  database: string,
+  targetTable: string,
+  allTableNames: string[]
+): Promise<SqliteReferencingFk[]> {
+  const targetLower = targetTable.toLowerCase();
+  const out: SqliteReferencingFk[] = [];
+
+  for (const tbl of allTableNames) {
+    const [fkRes] = await adapter.execute(database, `PRAGMA foreign_key_list(${q(tbl)})`);
+    const rows = (fkRes?.results ?? []) as Array<{
+      id: number;
+      seq: number;
+      table: string;
+      from: string;
+      to: string | null;
+      on_update: string;
+      on_delete: string;
+    }>;
+    const byId = new Map<number, typeof rows>();
+    for (const r of rows) {
+      if (r.table.toLowerCase() !== targetLower) continue;
+      const list = byId.get(r.id);
+      if (list) list.push(r);
+      else byId.set(r.id, [r]);
+    }
+    for (const group of byId.values()) {
+      group.sort((a, b) => a.seq - b.seq);
+      out.push({
+        table: tbl,
+        fromColumns: group.map(r => r.from),
+        toColumns: group.map(r => r.to).filter((c): c is string => c !== null && c !== ''),
+        onUpdate: group[0].on_update,
+        onDelete: group[0].on_delete
+      });
+    }
+  }
+
+  return out;
+}
+
+async function readSequenceValue(
+  adapter: D1Adapter,
+  database: string,
+  table: string,
+  hasSequenceTable: boolean
+): Promise<number | undefined> {
+  if (!hasSequenceTable) return undefined;
+  try {
+    const [res] = await adapter.execute(
+      database,
+      `SELECT seq FROM sqlite_sequence WHERE name = ?`,
+      [table]
+    );
+    const row = res?.results?.[0] as { seq?: number } | undefined;
+    return typeof row?.seq === 'number' ? row.seq : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readLiveState(
+  adapter: D1Adapter,
+  database: string,
+  oldName: string,
+  newName: string
+): Promise<{ liveDef: TableDefinition; liveSchema: SqliteLiveSchema }> {
+  const [columns, indexes, foreignKeys, checks, tables, masterRes] = await Promise.all([
+    adapter.getColumns(database, oldName),
+    adapter.getIndexes(database, oldName),
+    adapter.getForeignKeys(database, oldName),
+    adapter.getCheckConstraints(database, oldName),
+    adapter.getTables(database),
+    adapter.execute(
+      database,
+      `SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table', 'index', 'trigger', 'view')`
+    )
+  ]);
+
+  const masterRows = (masterRes[0]?.results ?? []) as Array<{
+    type: string;
+    name: string;
+    tbl_name: string;
+    sql: string | null;
+  }>;
+
+  const createTableSql =
+    masterRows.find(r => r.type === 'table' && r.name === oldName)?.sql ?? undefined;
+  const hasSequenceTable = masterRows.some(r => r.type === 'table' && r.name === 'sqlite_sequence');
+
+  const liveIndexes: SqliteSchemaObject[] = [];
+  const triggers: SqliteSchemaObject[] = [];
+  const otherTriggers: SqliteSchemaObject[] = [];
+  const views: SqliteSchemaObject[] = [];
+  const realTableNames: string[] = [];
+  const existingNamesLower = new Set<string>();
+
+  for (const r of masterRows) {
+    existingNamesLower.add(r.name.toLowerCase());
+    if (r.type === 'table' && !r.name.startsWith('sqlite_') && !r.name.startsWith('_cf_')) {
+      realTableNames.push(r.name);
+    } else if (r.type === 'index' && r.tbl_name === oldName && r.sql) {
+      liveIndexes.push({ name: r.name, sql: r.sql });
+    } else if (r.type === 'trigger' && r.sql) {
+      // A trigger keeps the table name in the case it was written with.
+      if (r.tbl_name.toLowerCase() === oldName.toLowerCase())
+        triggers.push({ name: r.name, sql: r.sql });
+      else otherTriggers.push({ name: r.name, sql: r.sql });
+    } else if (r.type === 'view' && r.sql) {
+      views.push({ name: r.name, sql: r.sql });
+    }
+  }
+
+  const [referencingFks, autoIncrementSeq] = await Promise.all([
+    readReferencingFks(adapter, database, oldName, realTableNames),
+    readSequenceValue(adapter, database, oldName, hasSequenceTable)
+  ]);
+
+  let tempTableName = `__darang_new_${newName}_${Date.now()}`;
+  let suffix = 0;
+  while (existingNamesLower.has(tempTableName.toLowerCase())) {
+    tempTableName = `__darang_new_${newName}_${Date.now()}_${suffix++}`;
+  }
+
+  const oldTable = tables.find(t => t.name === oldName);
+  const liveDef: TableDefinition = {
+    name: oldName,
+    columns: columns.map(c => ({
+      ...c,
+      originalName: c.name,
+      isUnique: c.isUnique ?? false,
+      isGenerated: c.isGenerated ?? false
+    })),
+    indexes: indexes.map(i => ({
+      name: i.name,
+      columns: i.columns,
+      unique: i.unique,
+      indexType: (i.type || 'BTREE') as IndexDefinition['indexType'],
+      isPrimary: isSqliteFamilyPrimaryIndex(i),
+      predicate: i.predicate,
+      descending: i.descending,
+      expressions: i.expressions,
+      createOptions: i.createOptions
+    })),
+    foreignKeys: groupForeignKeys(foreignKeys),
+    checks,
+    tableOptions: createTableSql,
+    withoutRowid: oldTable?.withoutRowid,
+    strict: oldTable?.strict
+  };
+
+  const liveSchema: SqliteLiveSchema = {
+    createTableSql,
+    indexes: liveIndexes,
+    triggers,
+    views,
+    otherTriggers,
+    referencingFks,
+    autoIncrementSeq,
+    tempTableName,
+    canDisableForeignKeys: false
+  };
+
+  return { liveDef, liveSchema };
 }
 
 export const d1AdapterTableMixin: D1AdapterTableMixin = {
@@ -68,13 +234,8 @@ export const d1AdapterTableMixin: D1AdapterTableMixin = {
     definition: TableDefinition,
     _schema?: string
   ): Promise<void> {
-    const lines = [...buildTableColumnLines(definition), ...buildConstraintLines(definition)];
-    const createStmt =
-      `CREATE TABLE IF NOT EXISTS "${definition.name}" (\n  ${lines.join(',\n  ')}\n)` +
-      buildTableOptions(definition);
-    const indexStmts = buildIndexStatements(definition.name, definition);
-
-    await this.execute(database, [createStmt, ...indexStmts].join(';\n'));
+    const stmts = createSqliteTableStatements(definition);
+    await this.execute(database, stmts.join(';\n'));
   },
 
   async dropTable(
@@ -83,33 +244,9 @@ export const d1AdapterTableMixin: D1AdapterTableMixin = {
     table: string,
     _schema?: string
   ): Promise<void> {
-    await this.execute(database, `DROP TABLE IF EXISTS "${table}"`);
+    await this.execute(database, `DROP TABLE IF EXISTS ${q(table)}`);
   },
 
-  /**
-   * D1/SQLite doesn't support ALTER TABLE ... DROP/MODIFY COLUMN, so we rebuild the table —
-   * same sequence as SQLiteAdapter.editTable, but expressed as one literal multi-statement
-   * script (see file header) instead of a native `db.transaction()` callback, since D1 has no
-   * local connection to hold a transaction open across separate calls:
-   * 1. Create the new table under a temp name (never directly under oldName/definition.name)
-   * 2. Copy data using explicit old->new column pairs (via originalName, so renames preserve data)
-   * 3. Drop the old table under its real name
-   * 4. Rename the temp table into the real name
-   * 5. Re-create indexes, then replay triggers captured before step 3
-   *
-   * Order matters: SQLite auto-rewrites OTHER tables' FOREIGN KEY ... REFERENCES clauses to
-   * follow a RENAME (but not a DROP). Renaming oldName away first — the old approach — caused
-   * those rewritten references to end up pointing at a temp name that then got dropped,
-   * permanently orphaning them. Freeing the real name via DROP (step 3) before the only rename
-   * in this sequence (step 4, temp -> real) means nothing ever gets rewritten to a name that
-   * won't exist afterward.
-   *
-   * Dropping the old table also auto-drops any triggers defined on it, so triggers are
-   * snapshotted before the drop and replayed after the rebuild. Triggers are replayed from their
-   * verbatim captured SQL, which still references the table by its OLD name — safe as long as
-   * the table isn't also being renamed, which is why renaming a table that has triggers (or that
-   * other tables reference via foreign key) is blocked below rather than attempted.
-   */
   async editTable(
     this: D1Adapter,
     database: string,
@@ -117,90 +254,60 @@ export const d1AdapterTableMixin: D1AdapterTableMixin = {
     definition: TableDefinition,
     _schema?: string
   ): Promise<void> {
-    // Gather old state up front (all reads, no side effects).
-    const allTriggers = await this.getTriggers(database);
-    const triggersOnTable = allTriggers.filter(t => t.table === oldName);
+    const { liveDef, liveSchema } = await readLiveState(this, database, oldName, definition.name);
+    const plan = planSqliteTableEdit(definition, liveDef, liveSchema);
+    if (plan.kind === 'noop') return;
 
-    if (definition.name !== oldName) {
-      const otherTables = (await this.getTables(database)).filter(
-        t => t.type === 'table' && t.name !== oldName
-      );
-
-      const referencingTables: string[] = [];
-      for (const other of otherTables) {
-        const fks = await this.getForeignKeys(database, other.name);
-        if (fks.some(fk => fk.referencedTable === oldName)) {
-          referencingTables.push(other.name);
-        }
-      }
-
-      if (referencingTables.length > 0) {
-        throw new Error(
-          `Cannot rename table "${oldName}" to "${definition.name}": ` +
-            `${referencingTables.join(', ')} reference it via foreign key. ` +
-            `Remove or update those foreign keys first.`
-        );
-      }
-
-      if (triggersOnTable.length > 0) {
-        throw new Error(
-          `Cannot rename table "${oldName}" to "${definition.name}": it has ` +
-            `${triggersOnTable.length} trigger(s) defined on it. Drop or recreate those ` +
-            `triggers under the new name first.`
-        );
-      }
+    if (plan.kind === 'alter') {
+      const script = ['BEGIN TRANSACTION', ...plan.statements, 'COMMIT'].join(';\n');
+      await this.execute(database, script);
+      return;
     }
 
-    // Verbatim CREATE TRIGGER text (from sqlite_master) to replay after the rebuild — not via
-    // getTrigger, which now returns just the action body for the editor.
-    const [triggerSqlResult] = await this.execute(
-      database,
-      `SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?`,
-      [oldName]
-    );
-    const triggerSql = ((triggerSqlResult?.results ?? []) as Array<{ sql: string }>)
-      .map(r => r.sql)
-      .filter(Boolean);
+    // D1 cannot disable foreign_keys, so DROP TABLE during a rebuild would trigger ON DELETE
+    // CASCADE / SET NULL / SET DEFAULT on referencing tables (including self-references).
+    const hazardousTables = [
+      ...new Set(
+        (liveSchema.referencingFks ?? [])
+          .filter(fk => DESTRUCTIVE_DELETE_ACTIONS.has(fk.onDelete.toUpperCase()))
+          .map(fk => fk.table)
+      )
+    ];
+    if (hazardousTables.length > 0) {
+      throw new Error(
+        `Cannot rebuild table "${oldName}" on D1: foreign keys cannot be disabled and dropping ` +
+          `the table would modify or delete rows in ${hazardousTables.map(q).join(', ')}. ` +
+          `Remove or change those foreign key ON DELETE actions first.`
+      );
+    }
 
-    const [xinfoResult] = await this.execute(database, `PRAGMA table_info("${oldName}")`);
-    const existingCols = ((xinfoResult?.results ?? []) as Array<{ name: string }>).map(r => r.name);
-    const newColByOriginal = new Map(definition.columns.map(c => [c.originalName ?? c.name, c]));
-    const copyPairs = existingCols
-      .map(oldColName => {
-        const newCol = newColByOriginal.get(oldColName);
-        return newCol && !newCol.isGenerated ? { oldColName, newColName: newCol.name } : null;
-      })
-      .filter((p): p is { oldColName: string; newColName: string } => p !== null);
+    if (plan.needsTriggerRefresh && (liveSchema.triggers ?? []).length > 0) {
+      throw new Error(
+        `Cannot rename and rebuild table "${oldName}" in one step while it has triggers on D1. ` +
+          `Rename the table or columns first, then apply the structural change.`
+      );
+    }
 
-    const buildName = `__darang_new_${definition.name}_${Date.now()}`;
-
-    const lines = [...buildTableColumnLines(definition), ...buildConstraintLines(definition)];
     const statements: string[] = [
       'BEGIN TRANSACTION',
-      `CREATE TABLE "${buildName}" (\n  ${lines.join(',\n  ')}\n)` + buildTableOptions(definition)
-    ];
-
-    if (copyPairs.length > 0) {
-      const insertCols = copyPairs.map(p => `"${p.newColName}"`).join(', ');
-      const selectCols = copyPairs.map(p => `"${p.oldColName}"`).join(', ');
-      statements.push(
-        `INSERT INTO "${buildName}" (${insertCols}) SELECT ${selectCols} FROM "${oldName}"`
-      );
-    }
-
-    statements.push(
-      `DROP TABLE "${oldName}"`,
-      `ALTER TABLE "${buildName}" RENAME TO "${definition.name}"`,
-      ...buildIndexStatements(definition.name, definition),
-      ...triggerSql,
+      ...plan.preRenameStatements,
+      plan.createTempStatement,
+      ...(plan.copyStatement ? [plan.copyStatement] : []),
+      plan.dropOldStatement,
+      'PRAGMA legacy_alter_table = ON',
+      plan.renameTempStatement,
+      'PRAGMA legacy_alter_table = OFF',
+      ...plan.indexStatements,
+      ...plan.triggerStatements,
+      ...plan.sequenceStatements,
       'COMMIT'
-    );
+    ];
 
     try {
       await this.execute(database, statements.join(';\n'));
     } catch (err) {
       throw new Error(
-        `Table "${definition.name}" could not be altered: ${errorMessage(err)}. If a ` +
+        `Table "${plan.targetTableName}" could not be altered: ${errorMessage(err)}. If a ` +
           `trigger failed to recreate (it likely references a column that was renamed or ` +
           `dropped in this edit), fix or remove the trigger and try again.`
       );

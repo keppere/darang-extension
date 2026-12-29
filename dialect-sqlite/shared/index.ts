@@ -1,6 +1,6 @@
 import { defineDialectCore } from '@host/shared/dialects';
 import { manifest } from '../manifest';
-import { GENERIC_SQL_VALUE_STRATEGY, type DialectCore } from '@host/shared/dialects';
+import type { DialectCore } from '@host/shared/dialects';
 import { cleanObject } from '@shared/utils/cleanObject';
 import { sqliteFamilySchemaCapabilities } from '@ext/dialect-sqlite/shared/family/caps/schema';
 import { sqliteFamilySqlSyntaxCapabilities } from '@ext/dialect-sqlite/shared/family/caps/sqlSyntax';
@@ -8,6 +8,7 @@ import { sqliteFamilyTableEditorCapabilities } from '@ext/dialect-sqlite/shared/
 import { sqliteFamilyTriggerEditorCapabilities } from '@ext/dialect-sqlite/shared/family/caps/triggerEditor';
 import { sqliteFamilyViewEditorCapabilities } from '@ext/dialect-sqlite/shared/family/caps/viewEditor';
 import { sqliteFamilyIntrospectionLog } from '@ext/dialect-sqlite/shared/family/caps/introspectionLog';
+import { sqliteFamilySqlValue } from '@ext/dialect-sqlite/shared/family/sqliteValues';
 import { buildSQLitePreviewSQL } from '@ext/dialect-sqlite/shared/family/sqliteSqlBuilder';
 import { SQLITE_FAMILY_TYPE_KEYWORDS } from '@ext/dialect-sqlite/shared/family/typeKeywords';
 import { isSqliteFamilyPrimaryIndex } from '@ext/dialect-sqlite/shared/family/isPrimaryIndex';
@@ -25,7 +26,8 @@ export const sqliteCore: DialectCore<'sqlite'> = defineDialectCore<'sqlite'>({
   caps: {
     connection: sqliteConnectionCapabilities,
     connectionDefaults: sqliteConnectionDefaults,
-    schema: sqliteFamilySchemaCapabilities,
+    // A query can read an attached database, and the engine names the one each column comes from.
+    schema: { ...sqliteFamilySchemaCapabilities, dmlFollowsColumnOrigin: true },
     sqlSyntax: sqliteFamilySqlSyntaxCapabilities,
     tableEditor: sqliteFamilyTableEditorCapabilities,
     triggerEditor: sqliteFamilyTriggerEditorCapabilities,
@@ -35,7 +37,7 @@ export const sqliteCore: DialectCore<'sqlite'> = defineDialectCore<'sqlite'>({
     queryExecution: sqliteQueryExecution,
     introspectionLog: sqliteFamilyIntrospectionLog
   },
-  sqlValue: GENERIC_SQL_VALUE_STRATEGY,
+  sqlValue: sqliteFamilySqlValue,
   previewBuilders: (def, mode, initial) => buildSQLitePreviewSQL(def, mode, initial),
   typeKeywords: SQLITE_FAMILY_TYPE_KEYWORDS,
   isPrimaryIndex: isSqliteFamilyPrimaryIndex,

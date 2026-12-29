@@ -2,55 +2,86 @@
 // SQLiteAdapter — View management.
 // ──────────────────────────────────────────────
 
-import type { ViewDefinition } from '@shared/types/query.types';
+import type { ObjectSaveResult, ViewDefinition } from '@shared/types/query.types';
+import {
+  readViewParts,
+  viewSaveStatements
+} from '@ext/dialect-sqlite/shared/family/sqliteObjectDdl';
 import type { SQLiteAdapter } from './SQLiteAdapter';
 
 export interface SQLiteAdapterViewMixin {
   getView(database: string, viewName: string, schema?: string): Promise<ViewDefinition>;
-  createOrReplaceView(database: string, definition: ViewDefinition, schema?: string): Promise<void>;
+  createOrReplaceView(
+    database: string,
+    definition: ViewDefinition,
+    schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult>;
   dropView(database: string, viewName: string, schema?: string): Promise<void>;
 }
 
 export const sqliteAdapterViewMixin: SQLiteAdapterViewMixin = {
   async getView(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     viewName: string,
     _schema?: string
   ): Promise<ViewDefinition> {
-    const db = this.requireDb();
-    const row = db
-      .prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'view' AND name = ?`)
+    const row = this.requireDb()
+      .prepare(
+        `SELECT name, sql FROM ${this.qualify(database, 'sqlite_master')} WHERE type = 'view' AND name = ?`
+      )
       .get(viewName) as { name: string; sql: string } | undefined;
 
     if (!row) throw new Error(`View "${viewName}" not found`);
-    const raw = row.sql ?? '';
-    const asIdx = raw.search(/\bAS\b/i);
-    const body = asIdx !== -1 ? raw.slice(asIdx + 2).trim() : raw;
-    return {
-      name: row.name,
-      body
-    };
+    return { name: row.name, body: readViewParts(row.sql).body };
   },
 
   async createOrReplaceView(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     definition: ViewDefinition,
-    _schema?: string
-  ): Promise<void> {
+    _schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult> {
     const db = this.requireDb();
-    // DROP + CREATE (SQLite has no CREATE OR REPLACE VIEW)
-    db.prepare(`DROP VIEW IF EXISTS "${definition.name}"`).run();
-    db.prepare(`CREATE VIEW "${definition.name}" AS ${definition.body}`).run();
+    const master = this.qualify(database, 'sqlite_master');
+    // Inside a transaction of the user this is a savepoint.
+    const save = db.transaction((): ObjectSaveResult => {
+      const stored = db
+        .prepare(`SELECT name, sql FROM ${master} WHERE type = 'view' AND name = ? COLLATE NOCASE`)
+        .get(originalName ?? null) as { name: string; sql: string } | undefined;
+      const triggers = stored
+        ? (db
+            .prepare(
+              `SELECT sql FROM ${master} WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE ORDER BY rowid`
+            )
+            .pluck()
+            .all(stored.name) as string[])
+        : [];
+      const statements = viewSaveStatements({
+        definition,
+        original: stored && { ...stored, triggers },
+        schema: this.schemaFor(database)
+      });
+      for (const sql of statements) {
+        const statement = db.prepare(sql);
+        if (statement.reader) statement.all();
+        else statement.run();
+      }
+      const isRenamed = stored !== undefined && stored.name !== definition.name;
+      return { warnings: [], ...(isRenamed && { isRenamed }) };
+    });
+    return this.explainingLocks(save);
   },
 
   async dropView(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     viewName: string,
     _schema?: string
   ): Promise<void> {
-    this.requireDb().prepare(`DROP VIEW IF EXISTS "${viewName}"`).run();
+    const drop = `DROP VIEW IF EXISTS ${this.qualify(database, viewName)}`;
+    this.explainingLocks(() => this.requireDb().prepare(drop).run());
   }
 };
