@@ -5,5 +5,6 @@ export const d1ExportCapabilities: CapsInput<'export'> = {
   // underneath — bulk-INSERT batches must respect this or the transfer fails outright.
   ddlTargetDialects: ['d1', 'sqlite'],
   // D1 databases are account-level resources, not SQL-creatable.
-  supportsSchemaExport: true
+  supportsSchemaExport: true,
+  identityStrategy: 'sequence-reset'
 };

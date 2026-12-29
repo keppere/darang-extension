@@ -5,13 +5,14 @@
 import type Database from 'better-sqlite3';
 import { basename } from 'path';
 import { splitStatements, tokenize } from '@host/shared/sql';
-import { toSqliteBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
+import { toNativeBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
 import type { QueryResult, FieldInfo } from '@shared/types/query.types';
 import { bestEffortSync } from '@shared/utils/async';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import { log as rootLog } from '@host/worker/log';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import type { SQLiteAdapter } from './SQLiteAdapter';
+import type { TabRun } from './tabSessions';
 
 const log = rootLog.child('sqlite');
 
@@ -113,7 +114,6 @@ interface SingleQueryResult<T> extends QueryResult<T> {
 }
 
 async function runSingleQuery<T>(
-  adapter: SQLiteAdapter,
   db: Database.Database,
   filePath: string,
   sql: string,
@@ -122,16 +122,15 @@ async function runSingleQuery<T>(
   onRowBatch: ((rows: T[], set?: number) => void) | undefined,
   onFields: ((fields: FieldInfo[], set?: number) => void) | undefined,
   database: string | undefined,
-  opts?: { maxRows?: number; queryId?: string }
+  opts: { maxRows?: number; throwIfStopped: () => void }
 ): Promise<SingleQueryResult<T>> {
-  adapter.throwIfCancelled(opts?.queryId);
+  opts.throwIfStopped();
   const stmt = db.prepare(sql);
   stmt.safeIntegers(true);
-  const bindParams = toSqliteBindValues(params);
+  const bindParams = toNativeBindValues(params);
 
-  const maxRows = opts?.maxRows;
+  const maxRows = opts.maxRows;
   const isCapped = typeof maxRows === 'number' && maxRows >= 0;
-  const queryId = opts?.queryId;
 
   if (!stmt.reader) {
     // DML/DDL — no rows returned
@@ -161,7 +160,9 @@ async function runSingleQuery<T>(
     nullable: true,
     orgName: c.column || c.name,
     orgTable: c.table || parsedTable,
-    database: c.database || dbName
+    database: c.database || dbName,
+    // `id + 1 AS id` must not pass for the key: a save would go to another row.
+    ...(c.column === null && { isExpression: true })
   }));
   if (onFields) onFields(fields);
 
@@ -188,7 +189,7 @@ async function runSingleQuery<T>(
           if (++sinceYield >= BATCHES_PER_YIELD) {
             sinceYield = 0;
             await tick();
-            adapter.throwIfCancelled(queryId);
+            opts.throwIfStopped();
           }
         }
       } else {
@@ -196,7 +197,7 @@ async function runSingleQuery<T>(
         if (++sinceYield >= BUFFERED_ROWS_PER_YIELD) {
           sinceYield = 0;
           await tick();
-          adapter.throwIfCancelled(queryId);
+          opts.throwIfStopped();
         }
       }
     }
@@ -253,8 +254,28 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
     let prevQueryOnly = false;
     let secondaryDb: Database.Database | undefined;
     let shortenedBusyTimeout = false;
+    let tabRun: TabRun | undefined;
+    let runningDb: Database.Database | undefined;
+    const throwIfStopped = () => {
+      this.throwIfCancelled(queryId);
+      tabRun?.throwIfReleased();
+    };
+    /** The result as the tab gets it, once its handle is put back. */
+    const finishTab = (result: QueryResult<T>): QueryResult<T> => {
+      if (!tabRun) return result;
+      const openTransaction = tabRun.finish();
+      tabRun = undefined;
+      return { ...result, openTransaction };
+    };
 
     try {
+      const trimmed = sql.trim();
+      const startTime = Date.now();
+
+      // Split multiple statements using dialect-aware parser, dropping comment-only fragments
+      // (a trailing `-- note` after the last `;` splits into its own chunk that can't be prepared).
+      const statements = splitStatements(trimmed, 'sqlite').filter(isExecutableSql);
+
       let targetDb: Database.Database;
       if (isEphemeral) {
         targetDb = this.requireDb();
@@ -274,11 +295,16 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
       } else {
         targetDb = this.requireDb();
       }
+      if (options?.sessionKey && !isReadOnly && !isBackground) {
+        tabRun = this.tabSessions.start(options.sessionKey, statements);
+        targetDb = tabRun.db;
+      }
+      runningDb = targetDb;
 
       if (secondaryDb) {
         // Avoid synchronously blocking the worker thread if the main handle holds an open
         // transaction (e.g. BEGIN EXCLUSIVE or a spilled cache in rollback journal mode).
-        if (this.db?.inTransaction) {
+        if (this.db?.inTransaction || this.tabSessions.hasTransaction()) {
           secondaryDb.pragma('busy_timeout = 0');
           shortenedBusyTimeout = true;
         } else {
@@ -286,23 +312,16 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
         }
       }
 
-      const trimmed = sql.trim();
-      const startTime = Date.now();
-
-      // Split multiple statements using dialect-aware parser, dropping comment-only fragments
-      // (a trailing `-- note` after the last `;` splits into its own chunk that can't be prepared).
-      const statements = splitStatements(trimmed, 'sqlite').filter(isExecutableSql);
-
       if (statements.length === 0) {
         // Nothing but comments / whitespace.
-        return {
+        return finishTab({
           rows: [] as T[],
           fields: [],
           affectedRows: 0,
           insertId: undefined,
           executionTimeMs: Date.now() - startTime,
           sql: trimmed
-        };
+        });
       }
 
       if (statements.length > 1) {
@@ -329,7 +348,6 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
           // so that is the one the cap applies to.
           const applyMaxRows = isLast ? options?.maxRows : undefined;
           const result = await runSingleQuery<T>(
-            this,
             targetDb,
             this.filePath,
             stmtStr,
@@ -338,25 +356,24 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
             isLast ? onRowBatch : undefined,
             isLast ? onFields : undefined,
             database,
-            { maxRows: applyMaxRows, queryId }
+            { maxRows: applyMaxRows, throwIfStopped }
           );
           totalAffected += result.affectedRows ?? 0;
           lastResult = result;
         }
 
         const { isReader: _isReader, ...finalResult } = lastResult as SingleQueryResult<T>;
-        return {
+        return finishTab({
           ...finalResult,
           affectedRows: totalAffected,
           executionTimeMs: Date.now() - startTime,
           sql: trimmed
-        };
+        });
       }
 
       // Single executable statement — run the split fragment (not `trimmed`) so a trailing
       // comment like `SELECT 1; -- note` doesn't reach `db.prepare` as a second "statement".
       const singleResult = await runSingleQuery<T>(
-        this,
         targetDb,
         this.filePath,
         statements[0],
@@ -365,11 +382,14 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
         onRowBatch,
         onFields,
         database,
-        { maxRows: options?.maxRows, queryId }
+        { maxRows: options?.maxRows, throwIfStopped }
       );
       const { isReader: _isReader, ...finalResult } = singleResult;
-      return finalResult;
+      return finishTab(finalResult);
+    } catch (err) {
+      throw this.tabSessions.explain(err, runningDb);
     } finally {
+      tabRun?.finish();
       if (shortenedBusyTimeout && secondaryDb) {
         const dbToRestore = secondaryDb;
         const timeout = this.configuredBusyTimeout();

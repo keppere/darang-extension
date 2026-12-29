@@ -1045,6 +1045,19 @@ describe('SQLiteAdapter.editTable — lossless schema preservation & findings', 
     expect(sql.match(/REFERENCES/gi)?.length).toBe(1);
   });
 
+  it('leaves the table of the file alone when a temporary one has its name', async () => {
+    const db = adapter.requireDb();
+    db.exec(`CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT); INSERT INTO t VALUES (1, 'file');
+      CREATE TEMP TABLE t (id INTEGER PRIMARY KEY, a TEXT); INSERT INTO temp.t VALUES (1, 'temp');`);
+    const def = await loadTableDef(adapter, ':memory:', 't');
+    def.columns.push({ ...def.columns[1], name: 'b', originalName: '' });
+    await expect(adapter.editTable(':memory:', 't', def)).rejects.toThrow(/temporary table "t"/);
+
+    await adapter.dropTable(':memory:', 't');
+    expect(db.prepare('SELECT a FROM temp.t').pluck().all()).toEqual(['temp']);
+    expect(() => db.prepare('SELECT a FROM main.t')).toThrow(/no such table/);
+  });
+
   it('createTable rejects a table name that already exists', async () => {
     const def: TableDefinition = {
       name: 'taken',

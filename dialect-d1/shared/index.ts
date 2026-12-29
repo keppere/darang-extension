@@ -1,11 +1,12 @@
 import { defineDialectCore } from '@host/shared/dialects';
 import { manifest } from '../manifest';
-import { GENERIC_SQL_VALUE_STRATEGY, type DialectCore } from '@host/shared/dialects';
+import type { DialectCore, SqlValueStrategy } from '@host/shared/dialects';
 import { sqliteFamilySqlSyntaxCapabilities } from '@ext/dialect-sqlite/shared/family/caps/sqlSyntax';
 import { sqliteFamilyTableEditorCapabilities } from '@ext/dialect-sqlite/shared/family/caps/tableEditor';
 import { sqliteFamilyTriggerEditorCapabilities } from '@ext/dialect-sqlite/shared/family/caps/triggerEditor';
 import { sqliteFamilyViewEditorCapabilities } from '@ext/dialect-sqlite/shared/family/caps/viewEditor';
 import { sqliteFamilyIntrospectionLog } from '@ext/dialect-sqlite/shared/family/caps/introspectionLog';
+import { sqliteFamilySqlValue } from '@ext/dialect-sqlite/shared/family/sqliteValues';
 import { buildSQLitePreviewSQL } from '@ext/dialect-sqlite/shared/family/sqliteSqlBuilder';
 import { SQLITE_FAMILY_TYPE_KEYWORDS } from '@ext/dialect-sqlite/shared/family/typeKeywords';
 import { isSqliteFamilyPrimaryIndex } from '@ext/dialect-sqlite/shared/family/isPrimaryIndex';
@@ -15,6 +16,19 @@ import { d1ExportCapabilities } from './caps/export';
 import { d1QueryExecution } from './caps/queryExecution';
 import { d1SchemaCapabilities } from './caps/schema';
 import { d1Terminology } from './caps/terminology';
+
+/** The API takes its parameters as JSON, which has no bytes and does not tell an integer from a REAL. */
+const d1SqlValue: SqlValueStrategy = {
+  ...sqliteFamilySqlValue,
+  inlineSql(value) {
+    if (value instanceof Uint8Array) {
+      return `x'${Array.from(value, byte => byte.toString(16).padStart(2, '0')).join('')}'`;
+    }
+    return Number.isSafeInteger(value) && !Object.is(value, -0)
+      ? String(value)
+      : sqliteFamilySqlValue.inlineSql(value);
+  }
+};
 
 export const d1Core: DialectCore<'d1'> = defineDialectCore<'d1'>({
   manifest,
@@ -33,7 +47,7 @@ export const d1Core: DialectCore<'d1'> = defineDialectCore<'d1'>({
     queryExecution: d1QueryExecution,
     introspectionLog: sqliteFamilyIntrospectionLog
   },
-  sqlValue: GENERIC_SQL_VALUE_STRATEGY,
+  sqlValue: d1SqlValue,
   previewBuilders: (def, mode, initial) => buildSQLitePreviewSQL(def, mode, initial),
   typeKeywords: SQLITE_FAMILY_TYPE_KEYWORDS,
   isPrimaryIndex: isSqliteFamilyPrimaryIndex,

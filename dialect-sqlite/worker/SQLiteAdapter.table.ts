@@ -16,9 +16,9 @@ import {
   planSqliteTableEdit,
   type SqliteLiveSchema,
   type SqliteReferencingFk,
-  type SqliteSchemaObject
+  type SqliteSchemaObject,
+  type SqliteEditPlan
 } from '@ext/dialect-sqlite/shared/family/sqliteTableDdl';
-import { qualifySqliteName } from '@ext/dialect-sqlite/shared/family/sqliteTableRebuildDdl';
 import {
   injectSchemaQualifier,
   quoteSqliteIdent
@@ -299,6 +299,166 @@ async function readLiveState(
   return { liveDef, liveSchema, triggers };
 }
 
+/** A statement without a schema would reach the temporary table instead of the one of the file. */
+function assertNoTempTwin(db: Database.Database, sch: string, table: string): void {
+  if (sch === 'temp') return;
+  const twin = db
+    .prepare(
+      `SELECT 1 FROM temp.sqlite_master WHERE type IN ('table', 'view') AND name = ? COLLATE NOCASE`
+    )
+    .get(table);
+  if (twin === undefined) return;
+  throw new Error(
+    `There is a temporary table "${table}" beside the one of the file. Drop the temporary one first, or connect again.`
+  );
+}
+
+interface TableEditRun {
+  plan: Exclude<SqliteEditPlan, { kind: 'noop' }>;
+  sch: string;
+  oldName: string;
+  liveSchema: SqliteLiveSchema;
+  triggers: SqliteSchemaObject[];
+}
+
+function runTableEdit(
+  db: Database.Database,
+  { plan, sch, oldName, liveSchema, triggers }: TableEditRun
+): void {
+  const schemaOpt = sch === 'main' ? undefined : sch;
+  const prevFk = Number(db.pragma('foreign_keys', { simple: true }));
+  const prevLegacy = Number(db.pragma('legacy_alter_table', { simple: true }));
+
+  if (plan.kind === 'alter') {
+    try {
+      db.exec('BEGIN TRANSACTION');
+      for (const stmt of plan.statements) db.prepare(stmt).run();
+      db.exec('COMMIT');
+    } finally {
+      if (db.inTransaction) db.exec('ROLLBACK');
+      db.pragma(`legacy_alter_table = ${prevLegacy ? 'ON' : 'OFF'}`);
+      db.pragma(`foreign_keys = ${prevFk ? 'ON' : 'OFF'}`);
+    }
+    return;
+  }
+
+  // Section-7 rebuild: snapshot pre-existing FK violations so old violations do not block,
+  // toggle foreign_keys OFF outside the transaction, and restore every PRAGMA in `finally`.
+  const childTables = [
+    ...new Set(
+      (liveSchema.referencingFks ?? [])
+        .map(f => f.table)
+        .filter(t => t.toLowerCase() !== oldName.toLowerCase())
+    )
+  ];
+  const selfCheckBefore = readFkCheck(db, sch, oldName);
+  const tempTrigger = db
+    .prepare(
+      `SELECT name FROM temp.sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE`
+    )
+    .pluck()
+    .get(oldName);
+  if (tempTrigger !== undefined) {
+    throw new Error(
+      `Table "${oldName}" has the temporary trigger "${String(tempTrigger)}", which this change would drop. ` +
+        `Drop the trigger first, or connect again.`
+    );
+  }
+
+  const problemBefore = readSchemaProblem(db, sch, oldName);
+  const childChecksBefore = new Map(childTables.map(t => [t, readFkCheck(db, sch, t)]));
+
+  const normParent = (parent: string) =>
+    parent.toLowerCase() === plan.targetTableName.toLowerCase()
+      ? oldName.toLowerCase()
+      : parent.toLowerCase();
+  const selfKey = (r: FkCheckRow) => `${oldName.toLowerCase()}|${normParent(r.parent)}`;
+  const childKey = (r: FkCheckRow) =>
+    `${r.table.toLowerCase()}|${r.rowid ?? ''}|${normParent(r.parent)}|${r.fkid}`;
+
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.exec('BEGIN TRANSACTION');
+
+    for (const stmt of plan.preRenameStatements) db.prepare(stmt).run();
+
+    // If pre-renames ran, SQLite already rewrote triggers in sqlite_master to the new names.
+    const triggersToReplay: SqliteSchemaObject[] = plan.needsTriggerRefresh
+      ? (
+          db
+            .prepare(
+              `SELECT name, sql FROM ${q(sch)}.sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE AND sql IS NOT NULL`
+            )
+            .all(plan.targetTableName) as SqliteSchemaObject[]
+        ).map(t => ({ name: t.name, sql: injectSchemaQualifier(t.sql, 'trigger', schemaOpt) }))
+      : triggers.map((t, idx) => ({
+          name: t.name,
+          sql: plan.triggerStatements[idx] ?? injectSchemaQualifier(t.sql, 'trigger', schemaOpt)
+        }));
+
+    db.prepare(plan.createTempStatement).run();
+    if (plan.copyStatement) db.prepare(plan.copyStatement).run();
+    db.prepare(plan.dropOldStatement).run();
+
+    db.pragma('legacy_alter_table = ON');
+    db.prepare(plan.renameTempStatement).run();
+    db.pragma(`legacy_alter_table = ${prevLegacy ? 'ON' : 'OFF'}`);
+
+    for (const stmt of plan.indexStatements) db.prepare(stmt).run();
+
+    for (const trg of triggersToReplay) {
+      try {
+        db.prepare(trg.sql).run();
+      } catch (err) {
+        throw new Error(
+          `Table "${plan.targetTableName}" could not be altered: trigger "${trg.name}" could not ` +
+            `be recreated (it likely references a column that was renamed or dropped in this ` +
+            `edit): ${errorMessage(err)}. Fix or remove the trigger and try again.`
+        );
+      }
+    }
+
+    for (const stmt of plan.sequenceStatements) db.prepare(stmt).run();
+
+    const problem = problemBefore === undefined && readSchemaProblem(db, sch, plan.targetTableName);
+    if (problem) {
+      throw new Error(
+        `Table "${oldName}" could not be altered, because a view or trigger would no longer work: ${problem}. ` +
+          `Change or drop that one first.`
+      );
+    }
+
+    const selfViolation = hasNewFkViolations(
+      selfCheckBefore,
+      readFkCheck(db, sch, plan.targetTableName),
+      selfKey
+    );
+    if (selfViolation) {
+      throw new Error(
+        `Foreign key check failed on "${plan.targetTableName}" after table edit: ${selfViolation}.`
+      );
+    }
+    for (const child of childTables) {
+      const childViolation = hasNewFkViolations(
+        childChecksBefore.get(child)!,
+        readFkCheck(db, sch, child),
+        childKey
+      );
+      if (childViolation) {
+        throw new Error(
+          `Foreign key check failed on referencing table "${child}" after table edit: ${childViolation}.`
+        );
+      }
+    }
+
+    db.exec('COMMIT');
+  } finally {
+    if (db.inTransaction) db.exec('ROLLBACK');
+    db.pragma(`legacy_alter_table = ${prevLegacy ? 'ON' : 'OFF'}`);
+    db.pragma(`foreign_keys = ${prevFk ? 'ON' : 'OFF'}`);
+  }
+}
+
 export const sqliteAdapterTableMixin: SQLiteAdapterTableMixin = {
   async createTable(
     this: SQLiteAdapter,
@@ -321,8 +481,9 @@ export const sqliteAdapterTableMixin: SQLiteAdapterTableMixin = {
     _schema?: string
   ): Promise<void> {
     const sch = this.schemaFor(database);
-    const target = qualifySqliteName(table, sch === 'main' ? undefined : sch);
-    this.requireDb().prepare(`DROP TABLE IF EXISTS ${target}`).run();
+    // Without the schema a temporary table of this name would go instead.
+    const drop = `DROP TABLE IF EXISTS ${q(sch)}.${q(table)}`;
+    this.explainingLocks(() => this.requireDb().prepare(drop).run());
   },
 
   async editTable(
@@ -344,7 +505,7 @@ export const sqliteAdapterTableMixin: SQLiteAdapterTableMixin = {
     }
 
     const sch = this.schemaFor(database);
-    const schemaOpt = sch === 'main' ? undefined : sch;
+    assertNoTempTwin(db, sch, oldName);
     const { liveDef, liveSchema, triggers } = await readLiveState(
       this,
       database,
@@ -356,137 +517,6 @@ export const sqliteAdapterTableMixin: SQLiteAdapterTableMixin = {
     const plan = planSqliteTableEdit(definition, liveDef, liveSchema);
     if (plan.kind === 'noop') return;
 
-    const prevFk = Number(db.pragma('foreign_keys', { simple: true }));
-    const prevLegacy = Number(db.pragma('legacy_alter_table', { simple: true }));
-
-    if (plan.kind === 'alter') {
-      try {
-        db.exec('BEGIN TRANSACTION');
-        for (const stmt of plan.statements) db.prepare(stmt).run();
-        db.exec('COMMIT');
-      } finally {
-        if (db.inTransaction) db.exec('ROLLBACK');
-        db.pragma(`legacy_alter_table = ${prevLegacy ? 'ON' : 'OFF'}`);
-        db.pragma(`foreign_keys = ${prevFk ? 'ON' : 'OFF'}`);
-      }
-      return;
-    }
-
-    // Section-7 rebuild: snapshot pre-existing FK violations so old violations do not block,
-    // toggle foreign_keys OFF outside the transaction, and restore every PRAGMA in `finally`.
-    const childTables = [
-      ...new Set(
-        (liveSchema.referencingFks ?? [])
-          .map(f => f.table)
-          .filter(t => t.toLowerCase() !== oldName.toLowerCase())
-      )
-    ];
-    const selfCheckBefore = readFkCheck(db, sch, oldName);
-    const tempTrigger = db
-      .prepare(
-        `SELECT name FROM temp.sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE`
-      )
-      .pluck()
-      .get(oldName);
-    if (tempTrigger !== undefined) {
-      throw new Error(
-        `Table "${oldName}" has the temporary trigger "${String(tempTrigger)}", which this change would drop. ` +
-          `Drop the trigger first, or connect again.`
-      );
-    }
-
-    const problemBefore = readSchemaProblem(db, sch, oldName);
-    const childChecksBefore = new Map(childTables.map(t => [t, readFkCheck(db, sch, t)]));
-
-    const normParent = (parent: string) =>
-      parent.toLowerCase() === plan.targetTableName.toLowerCase()
-        ? oldName.toLowerCase()
-        : parent.toLowerCase();
-    const selfKey = (r: FkCheckRow) => `${oldName.toLowerCase()}|${normParent(r.parent)}`;
-    const childKey = (r: FkCheckRow) =>
-      `${r.table.toLowerCase()}|${r.rowid ?? ''}|${normParent(r.parent)}|${r.fkid}`;
-
-    db.pragma('foreign_keys = OFF');
-    try {
-      db.exec('BEGIN TRANSACTION');
-
-      for (const stmt of plan.preRenameStatements) db.prepare(stmt).run();
-
-      // If pre-renames ran, SQLite already rewrote triggers in sqlite_master to the new names.
-      const triggersToReplay: SqliteSchemaObject[] = plan.needsTriggerRefresh
-        ? (
-            db
-              .prepare(
-                `SELECT name, sql FROM ${q(sch)}.sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE AND sql IS NOT NULL`
-              )
-              .all(plan.targetTableName) as SqliteSchemaObject[]
-          ).map(t => ({ name: t.name, sql: injectSchemaQualifier(t.sql, 'trigger', schemaOpt) }))
-        : triggers.map((t, idx) => ({
-            name: t.name,
-            sql: plan.triggerStatements[idx] ?? injectSchemaQualifier(t.sql, 'trigger', schemaOpt)
-          }));
-
-      db.prepare(plan.createTempStatement).run();
-      if (plan.copyStatement) db.prepare(plan.copyStatement).run();
-      db.prepare(plan.dropOldStatement).run();
-
-      db.pragma('legacy_alter_table = ON');
-      db.prepare(plan.renameTempStatement).run();
-      db.pragma(`legacy_alter_table = ${prevLegacy ? 'ON' : 'OFF'}`);
-
-      for (const stmt of plan.indexStatements) db.prepare(stmt).run();
-
-      for (const trg of triggersToReplay) {
-        try {
-          db.prepare(trg.sql).run();
-        } catch (err) {
-          throw new Error(
-            `Table "${plan.targetTableName}" could not be altered: trigger "${trg.name}" could not ` +
-              `be recreated (it likely references a column that was renamed or dropped in this ` +
-              `edit): ${errorMessage(err)}. Fix or remove the trigger and try again.`
-          );
-        }
-      }
-
-      for (const stmt of plan.sequenceStatements) db.prepare(stmt).run();
-
-      const problem =
-        problemBefore === undefined && readSchemaProblem(db, sch, plan.targetTableName);
-      if (problem) {
-        throw new Error(
-          `Table "${oldName}" could not be altered, because a view or trigger would no longer work: ${problem}. ` +
-            `Change or drop that one first.`
-        );
-      }
-
-      const selfViolation = hasNewFkViolations(
-        selfCheckBefore,
-        readFkCheck(db, sch, plan.targetTableName),
-        selfKey
-      );
-      if (selfViolation) {
-        throw new Error(
-          `Foreign key check failed on "${plan.targetTableName}" after table edit: ${selfViolation}.`
-        );
-      }
-      for (const child of childTables) {
-        const childViolation = hasNewFkViolations(
-          childChecksBefore.get(child)!,
-          readFkCheck(db, sch, child),
-          childKey
-        );
-        if (childViolation) {
-          throw new Error(
-            `Foreign key check failed on referencing table "${child}" after table edit: ${childViolation}.`
-          );
-        }
-      }
-
-      db.exec('COMMIT');
-    } finally {
-      if (db.inTransaction) db.exec('ROLLBACK');
-      db.pragma(`legacy_alter_table = ${prevLegacy ? 'ON' : 'OFF'}`);
-      db.pragma(`foreign_keys = ${prevFk ? 'ON' : 'OFF'}`);
-    }
+    this.explainingLocks(() => runTableEdit(db, { plan, sch, oldName, liveSchema, triggers }));
   }
 };

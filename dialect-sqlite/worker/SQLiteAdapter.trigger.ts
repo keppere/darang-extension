@@ -9,6 +9,7 @@ import {
   resolveTriggerDdl,
   extractTriggerActionBody
 } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
+import { inSchema } from '@ext/dialect-sqlite/shared/family/sqliteObjectDdl';
 
 export interface SQLiteAdapterTriggerMixin {
   getTriggers(database: string, schema?: string): Promise<TriggerInfo[]>;
@@ -26,13 +27,14 @@ export interface SQLiteAdapterTriggerMixin {
 export const sqliteAdapterTriggerMixin: SQLiteAdapterTriggerMixin = {
   async getTriggers(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     _schema?: string
   ): Promise<TriggerInfo[]> {
     const db = this.requireDb();
+    const master = this.qualify(database, 'sqlite_master');
     const rows = db
       .prepare(
-        `SELECT name, tbl_name AS tableName, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name`
+        `SELECT name, tbl_name AS tableName, sql FROM ${master} WHERE type = 'trigger' ORDER BY name`
       )
       .all() as { name: string; tableName: string; sql: string }[];
 
@@ -44,14 +46,15 @@ export const sqliteAdapterTriggerMixin: SQLiteAdapterTriggerMixin = {
 
   async getTrigger(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     triggerName: string,
     _schema?: string
   ): Promise<TriggerDefinition> {
     const db = this.requireDb();
+    const master = this.qualify(database, 'sqlite_master');
     const row = db
       .prepare(
-        `SELECT name, tbl_name AS tableName, sql FROM sqlite_master WHERE type = 'trigger' AND name = ?`
+        `SELECT name, tbl_name AS tableName, sql FROM ${master} WHERE type = 'trigger' AND name = ?`
       )
       .get(triggerName) as { name: string; tableName: string; sql: string } | undefined;
 
@@ -74,35 +77,37 @@ export const sqliteAdapterTriggerMixin: SQLiteAdapterTriggerMixin = {
 
   async createTrigger(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     definition: TriggerDefinition,
     _schema?: string
   ): Promise<void> {
-    this.requireDb().prepare(resolveTriggerDdl(definition)).run();
+    const create = inSchema(resolveTriggerDdl(definition), this.schemaFor(database));
+    this.explainingLocks(() => this.requireDb().prepare(create).run());
   },
 
   async dropTrigger(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     triggerName: string,
     _schema?: string
   ): Promise<void> {
-    const q = (n: string) => `"${n.replace(/"/g, '""')}"`;
-    this.requireDb()
-      .prepare(`DROP TRIGGER IF EXISTS ${q(triggerName)}`)
-      .run();
+    const drop = `DROP TRIGGER IF EXISTS ${this.qualify(database, triggerName)}`;
+    this.explainingLocks(() => this.requireDb().prepare(drop).run());
   },
 
   async updateTrigger(
     this: SQLiteAdapter,
-    _database: string,
+    database: string,
     oldName: string,
     definition: TriggerDefinition,
     _schema?: string
   ): Promise<void> {
     const db = this.requireDb();
-    const q = (n: string) => `"${n.replace(/"/g, '""')}"`;
-    db.prepare(`DROP TRIGGER IF EXISTS ${q(oldName)}`).run();
-    db.prepare(resolveTriggerDdl(definition)).run();
+    // A refused trigger leaves the old one, also inside a transaction of the user, where this is a savepoint.
+    const save = db.transaction(() => {
+      db.prepare(`DROP TRIGGER IF EXISTS ${this.qualify(database, oldName)}`).run();
+      db.prepare(inSchema(resolveTriggerDdl(definition), this.schemaFor(database))).run();
+    });
+    this.explainingLocks(save);
   }
 };

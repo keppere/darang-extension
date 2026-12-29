@@ -42,8 +42,12 @@ export interface SQLiteAdapterSchemaMixin {
 
 export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
   async getDatabases(this: SQLiteAdapter): Promise<string[]> {
-    // The connection's own file plus any ATTACH-ed database aliases (shown as sibling nodes).
-    return [this.dbName, ...this.attached];
+    // The connection's own file plus the attached databases, also those a typed ATTACH added.
+    const schemas = this.requireDb().pragma('database_list') as Array<{ name: string }>;
+    const attached = schemas
+      .map(({ name }) => name)
+      .filter(name => !['main', 'temp'].includes(name));
+    return [this.dbName, ...attached];
   },
 
   async getCollations(): Promise<string[]> {
@@ -73,7 +77,7 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
     const systemFilter = this.showSystemObjects ? '' : `AND name NOT LIKE 'sqlite_%'`;
     const rows = db
       .prepare(
-        `SELECT name, type, sql FROM "${sch}".sqlite_master WHERE type IN ('table', 'view') ${systemFilter} ORDER BY name`
+        `SELECT name, type, sql FROM ${this.quoteIdentifier(sch)}.sqlite_master WHERE type IN ('table', 'view') ${systemFilter} ORDER BY name`
       )
       .all() as { name: string; type: string; sql: string | null }[];
 
@@ -86,7 +90,9 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
     // records nothing — so this is a hint, not a live `COUNT(*)` (which would scan).
     let statRows: { tbl: string; stat: string | null }[] = [];
     try {
-      statRows = db.prepare(`SELECT tbl, stat FROM "${sch}".sqlite_stat1`).all() as typeof statRows;
+      statRows = db
+        .prepare(`SELECT tbl, stat FROM ${this.quoteIdentifier(sch)}.sqlite_stat1`)
+        .all() as typeof statRows;
     } catch {
       // sqlite_stat1 absent — ANALYZE has never run. Leave rowCount undefined.
     }

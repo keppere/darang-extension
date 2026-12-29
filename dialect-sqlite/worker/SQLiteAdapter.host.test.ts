@@ -388,7 +388,7 @@ describe('SQLiteAdapter Integration Tests', () => {
       // AUTOINCREMENT forces the internal sqlite_sequence table to exist.
       await base.query(`CREATE TABLE keeps (id INTEGER PRIMARY KEY AUTOINCREMENT)`);
       await base.query(`INSERT INTO keeps DEFAULT VALUES`);
-      expect((await base.getTables('s')).map(t => t.name)).not.toContain('sqlite_sequence');
+      expect((await base.getTables('main')).map(t => t.name)).not.toContain('sqlite_sequence');
       await base.disconnect();
 
       const withSys = new SQLiteAdapter();
@@ -405,7 +405,7 @@ describe('SQLiteAdapter Integration Tests', () => {
         },
         ''
       );
-      expect((await withSys.getTables('s')).map(t => t.name)).toContain('sqlite_sequence');
+      expect((await withSys.getTables('main')).map(t => t.name)).toContain('sqlite_sequence');
       await withSys.disconnect();
     });
   });
@@ -1891,7 +1891,7 @@ describe('SQLiteAdapter Integration Tests', () => {
       expect(ctx.canInsert).toBe(true);
       expect(ctx.isJoinQuery).toBe(false);
       expect(ctx.tables['editable_users']).toEqual({
-        database: ':memory:',
+        database: 'main',
         pkColumns: ['id'],
         pkInResult: true,
         autoIncrementColumns: new Set(['id']),

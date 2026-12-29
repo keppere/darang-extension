@@ -16,6 +16,7 @@ function buildPreviewSql(args: ViewPreviewArgs): string {
 }
 
 export const sqliteFamilyViewEditorCapabilities: CapsInput<'viewEditor'> = {
-  editModeNote: 'SQLite has no in-place view change — Save runs DROP VIEW + CREATE VIEW.',
+  editModeNote:
+    'SQLite has no in-place view change: Save drops the view and creates it again in one transaction, with its column list and triggers.',
   buildPreviewSql
 };

@@ -390,7 +390,19 @@ function assertRenamesAreClear(
   oldDef: TableDefinition,
   renames: Array<{ oldName: string; newName: string }>
 ): void {
+  const kept = new Set(newDef.columns.map(c => (c.originalName ?? c.name).toLowerCase()));
   const oldNames = new Set(oldDef.columns.map(c => c.name.toLowerCase()));
+  const reused = renames.find(({ newName }) => {
+    const name = newName.toLowerCase();
+    return oldNames.has(name) && !kept.has(name);
+  });
+  if (reused) {
+    // Constraints, views and triggers that name the dropped column would go on with the values of the other one.
+    throw new Error(
+      `Column "${reused.oldName}" takes the name of the dropped column "${reused.newName}". ` +
+        `Save without "${reused.newName}" first, then rename "${reused.oldName}".`
+    );
+  }
   const unclear = new Set(
     renames
       .filter(r => r.oldName.toLowerCase() !== r.newName.toLowerCase())
