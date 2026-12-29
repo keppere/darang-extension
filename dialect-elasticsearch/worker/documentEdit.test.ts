@@ -70,6 +70,18 @@ describe('applyChanges', () => {
     expect(edit(before, { 'a.b': '2' }, { 'a.b': 'long' })).toBe(after);
   });
 
+  it('does not replace an object the grid had only a part of', () => {
+    const stored = { o: { a: 1, list: [{ b: 1, c: 2 }] } };
+    const change = { o: '{"a":2}' };
+    expect(() => applyChanges(stored, change, new Map(), { o: { a: 1 } })).toThrow(/only a part/);
+    expect(() =>
+      applyChanges(stored, change, new Map(), { o: { a: 1, list: [{ b: 1 }] } })
+    ).toThrow(/only a part/);
+    expect(stored.o.a).toBe(1);
+    applyChanges(stored, change, new Map(), structuredClone(stored));
+    expect(stored).toEqual({ o: { a: 2 } });
+  });
+
   it('writes fields that begin with an underscore, and no metadata', () => {
     expect(
       edit('{"_note":"a","_id":"own"}', { _note: 'b', _id: 'x', _score: 3, '_source._id': 'mine' })

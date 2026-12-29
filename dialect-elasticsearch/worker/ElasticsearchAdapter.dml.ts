@@ -19,7 +19,7 @@ export interface ElasticsearchAdapterDmlMixin {
     table: string,
     pkValues: Record<string, unknown>,
     columnValues: Record<string, unknown>,
-    options?: { seqNo?: number; primaryTerm?: number }
+    options?: { seqNo?: number; primaryTerm?: number; originalValues?: Record<string, unknown> }
   ): Promise<{ affectedRows: number; seqNo?: number; primaryTerm?: number }>;
   deleteRow(
     database: string,
@@ -36,6 +36,7 @@ export interface ElasticsearchAdapterDmlMixin {
     insertId?: number | string;
     seqNo?: number;
     primaryTerm?: number;
+    row?: Record<string, unknown>;
   }>;
   buildEditabilityContext(
     fields: FieldInfo[],
@@ -158,7 +159,7 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
     table: string,
     pkValues: Record<string, unknown>,
     columnValues: Record<string, unknown>,
-    options?: { seqNo?: number; primaryTerm?: number }
+    options?: { seqNo?: number; primaryTerm?: number; originalValues?: Record<string, unknown> }
   ): Promise<{ affectedRows: number; seqNo?: number; primaryTerm?: number }> {
     if (pkValues._id === undefined || pkValues._id === null) {
       throw new Error(`Missing primary key '_id' for Elasticsearch update on index '${table}'.`);
@@ -178,7 +179,8 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
     try {
       // The whole document goes back: a partial one is merged into objects, so a key could not be removed.
       const stored = await readStored(client, address);
-      applyChanges(stored.source, columnValues, await mappedTypes(this, address.index));
+      const types = await mappedTypes(this, address.index);
+      applyChanges(stored.source, columnValues, types, options.originalValues);
       const res = await client.index({
         ...address,
         document: stored.source,
@@ -239,6 +241,7 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
     insertId?: number | string;
     seqNo?: number;
     primaryTerm?: number;
+    row?: Record<string, unknown>;
   }> {
     const client = this.requireClient();
     const typedId = columnValues._id;
@@ -257,7 +260,9 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
         affectedRows: 1,
         insertId: res._id,
         seqNo: res._seq_no,
-        primaryTerm: res._primary_term
+        primaryTerm: res._primary_term,
+        // A copied document names the index it was read from, and an alias writes to one of its own.
+        row: { _index: res._index }
       };
     } catch (err) {
       if (id !== '' && statusOf(err) === 409) {

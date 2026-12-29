@@ -7,6 +7,7 @@ import { createDslCompletionProvider, createDslHoverProvider } from './completio
 import { formatDslText, getDslBlockAtLine, parseDslBlocks } from './dslConsole';
 import { assessDslRisk } from './dslRisk';
 import { getDslDestructiveConfirmText } from './dslConfirm';
+import { nextDslPage } from './dslPaging';
 import { modifyDslSort } from './dslSort';
 
 const LazyDslJsonEditor = lazy(() =>
@@ -72,6 +73,7 @@ export const elasticsearchQueryModes: Partial<Record<QueryMode, DialectQueryMode
     assessRisk: assessDslRisk,
     destructiveConfirm: getDslDestructiveConfirmText,
     modifySort: modifyDslSort,
+    nextPage: nextDslPage,
     nonReadSortError:
       'Database sort is only available for _search queries — this result came from a non-search DSL request.',
     browseQuery: limit => JSON.stringify({ query: { match_all: {} }, size: limit }, null, 2),

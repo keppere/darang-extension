@@ -127,6 +127,8 @@ interface DialectQueryModeContribution {
     database?: string) => QueryModeDestructiveConfirmText | null;
     readonly modifySort?: (query: string, column: string, direction: 'ASC' | 'DESC') => string;
     readonly nonReadSortError?: string;
+    /** The request for the rows after the `loaded` ones, or undefined when there are none or the server has no way to ask. */
+    readonly nextPage?: (query: string, loaded: number) => string | undefined;
     readonly browseQuery?: (limit: number) => string;
     readonly runLabels: QueryModeRunLabels;
     readonly explain?: QueryModeExplain;

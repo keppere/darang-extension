@@ -135,16 +135,41 @@ function fieldOf(column: string): string | undefined {
   return column.startsWith(SOURCE_PREFIX) ? column.slice(SOURCE_PREFIX.length) : column;
 }
 
-/** Puts the changed columns into the stored document. Everything else stays as it is. */
+/** Whether `shown` has every key of `stored`: a search can return a part of an object. */
+function isWhole(shown: unknown, stored: unknown): boolean {
+  if (Array.isArray(stored)) {
+    return (
+      Array.isArray(shown) &&
+      shown.length === stored.length &&
+      stored.every((item, i) => isWhole(shown[i], item))
+    );
+  }
+  if (!isJsonObject(stored)) return true;
+  return (
+    isJsonObject(shown) &&
+    Object.entries(stored).every(([key, item]) => key in shown && isWhole(shown[key], item))
+  );
+}
+
+/**
+ * Puts the changed columns into the stored document. Everything else stays as it is. `shown` is what the columns held in the
+ * grid: an object of which it had only a part is not replaced, since the rest would be lost.
+ */
 export function applyChanges(
   document: Record<string, unknown>,
   changes: Record<string, unknown>,
-  types: FieldTypes
+  types: FieldTypes,
+  shown?: Record<string, unknown>
 ): void {
   for (const [column, value] of Object.entries(changes)) {
     const field = fieldOf(column);
     if (field === undefined || value === undefined) continue;
     const { parent, key } = locate(document, field) ?? { parent: document, key: field };
+    if (shown && !isWhole(shown[column], parent[key])) {
+      throw new Error(
+        `The result has only a part of "${field}", so saving it would lose the rest. Run a search that returns the whole field, and edit it there.`
+      );
+    }
     parent[key] = valueForField(value, types.get(field), parent[key]);
   }
 }
