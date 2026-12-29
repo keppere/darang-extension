@@ -83,7 +83,7 @@ const EXTERNAL_PROTOCOLS = /^(https?|mailto):/i;
 
 /**
  * Allows typing `- [ ] ` or `- [x] ` sequentially: `BulletList` handles `- ` first,
- * and this rule converts that `listItem` into a `taskList > taskItem` when `[ ] ` is typed.
+ * and this rule converts that `listItem` into a `taskList > taskItem` when `[ ] ` is typed. In a task it sets the box.
  */
 const NotebookTaskListShortcut = Extension.create({
   name: 'notebookTaskListShortcut',
@@ -93,13 +93,17 @@ const NotebookTaskListShortcut = Extension.create({
         find: /^\[([ xX]?)\]\s$/,
         handler: ({ state, range, match, chain }) => {
           const $from = state.doc.resolve(range.from);
+          const checked = (match[1] ?? '').toLowerCase() === 'x';
+          if ($from.depth >= 3 && $from.node($from.depth - 1).type.name === 'taskItem') {
+            chain().deleteRange(range).updateAttributes('taskItem', { checked }).run();
+            return;
+          }
           const inBulletListItem =
             $from.depth >= 3 &&
             $from.node($from.depth - 1).type.name === 'listItem' &&
             $from.node($from.depth - 2).type.name === 'bulletList';
           if (!inBulletListItem) return;
 
-          const checked = (match[1] ?? '').toLowerCase() === 'x';
           chain()
             .deleteRange(range)
             .toggleTaskList()

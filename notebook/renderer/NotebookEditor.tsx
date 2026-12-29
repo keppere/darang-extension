@@ -376,7 +376,7 @@ function NotebookEditorCanvas({
             </div>
           )}
           <div className="notebook-editor-host" data-testid="notebook-content">
-            <BlockDragHandle editor={editor} gutterId={gutterId} />
+            <BlockDragHandle editor={editor} gutterId={gutterId} scrollerEl={scrollerEl} />
             <TableControls editor={editor} scrollerEl={scrollerEl} />
             <SelectionToolbar editor={editor} scrollerEl={scrollerEl} />
             <NotebookEmojiPickerHost

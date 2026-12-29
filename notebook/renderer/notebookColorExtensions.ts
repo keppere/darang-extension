@@ -164,6 +164,8 @@ export const NotebookTextHighlight = Mark.create({
           if (element.tagName === 'MARK' || element.matches(BLOCK_COLOR_ELEMENT_SELECTOR)) {
             return false;
           }
+          // The background of a page or a box is not a highlight of all the text in it.
+          if (element.querySelector(`${BLOCK_COLOR_ELEMENT_SELECTOR}, div, table`)) return false;
           const color = resolveNoteColorFromCss(element.style?.backgroundColor);
           return color ? { color } : false;
         }
