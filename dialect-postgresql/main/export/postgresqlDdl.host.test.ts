@@ -387,9 +387,7 @@ describe('buildPostgresTableDdl constraints', () => {
     );
     expect(ddl).toContain('  CONSTRAINT "orders_pk" PRIMARY KEY (b, a),');
     expect(ddl).toContain('  CONSTRAINT "one_code" UNIQUE (code) DEFERRABLE,');
-    expect(ddl).toContain(
-      '  CONSTRAINT "a_or_b" CHECK (((a IS NOT NULL) OR (b IS NOT NULL)))\n);'
-    );
+    expect(ddl).toContain('  CONSTRAINT "a_or_b" CHECK (((a IS NOT NULL) OR (b IS NOT NULL)))\n);');
     expect(ddl.match(/CREATE .*INDEX.*/g)).toEqual([
       'CREATE INDEX "old_pkey" ON "public"."orders" ("a");'
     ]);
