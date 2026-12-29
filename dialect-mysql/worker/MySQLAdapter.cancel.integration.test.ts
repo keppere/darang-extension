@@ -113,6 +113,8 @@ describe.runIf(isDbReachable)('MySQL Adapter Cancel & MaxRows Integration Tests'
       undefined,
       { queryId: sleepQueryId }
     );
+    // Listened to from the start: it rejects while the test still waits for `cancelQuery`.
+    const rejection = expect(sleepPromise).rejects.toMatchObject({ code: 'ECANCEL' });
 
     // Give the query a moment to start on the server and register its threadId
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -128,9 +130,7 @@ describe.runIf(isDbReachable)('MySQL Adapter Cancel & MaxRows Integration Tests'
     expect(cancelled).toBe(true);
 
     // The cancelled query must reject with ECANCEL
-    await expect(sleepPromise).rejects.toMatchObject({
-      code: 'ECANCEL'
-    });
+    await rejection;
 
     // The sibling query must succeed unaffected
     const fastResult = await fastPromise;

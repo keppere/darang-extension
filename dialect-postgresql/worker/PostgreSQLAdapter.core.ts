@@ -22,7 +22,9 @@ import type { QueryResult, FieldInfo } from '@shared/types/query.types';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import { splitStatements } from '@host/shared/sql';
 import { pgTemporalKind, pgUserQueryTypes } from './pgValues';
-import { isInTransaction, returnToPool, TabSessions } from './tabSessions';
+import { TabSessions } from '@host/worker/tabSessions';
+import { leavesSessionState } from './sessionState';
+import { isInTransaction, postgresSessionDriver, returnToPool } from './tabSessions';
 import { errorMessage } from '@shared/utils/errors';
 import { bestEffort } from '@shared/utils/async';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
@@ -270,7 +272,9 @@ export class PostgreSQLAdapterCore {
   /** Dedicated connections of a database backup (see PostgreSQLAdapter.session.ts); never pooled again. */
   snapshotSessions = new Map<string, BackupSession>();
   writeSessions = new Map<string, BackupSession>();
-  readonly tabSessions = new TabSessions();
+  readonly tabSessions = new TabSessions(
+    postgresSessionDriver(() => statementTimeoutMs(this.config) > 0)
+  );
   activePids = new Set<number>();
   activeQueries = new Map<
     string,
@@ -995,11 +999,12 @@ export class PostgreSQLAdapterCore {
       const searchPath = schemaName ? `${this.quoteIdentifier(schemaName)}, public` : 'DEFAULT';
       const searchPathSql = `SET search_path TO ${searchPath}`;
       const lease = tabId
-        ? await this.tabSessions.lease(
-            tabId,
-            { pool, database, schemaName, searchPathSql },
-            { sql: cleanedSql, hasTimeout: timeoutMs > 0 }
-          )
+        ? await this.tabSessions.lease(tabId, {
+            pool,
+            canStay: !database,
+            place: schemaName,
+            move: tabClient => tabClient.query(searchPathSql)
+          })
         : undefined;
       const client = lease?.client ?? (await pool.connect());
       const pid = backendPid(client);
@@ -1028,7 +1033,11 @@ export class PostgreSQLAdapterCore {
         if (pid) {
           this.activePids.delete(pid);
         }
-        if (lease) openTransaction = await lease.finish();
+        // A failed script may have run its first statements, so its text counts too.
+        if (lease)
+          openTransaction = await lease.finish(
+            leavesSessionState(cleanedSql) ? 'settings' : 'nothing'
+          );
         else await returnToPool(client, timeoutMs > 0);
       }
     }
@@ -1057,7 +1066,7 @@ export class PostgreSQLAdapterCore {
   }
 
   async resolveSessionTransaction(sessionKey: string, commit: boolean): Promise<void> {
-    await this.tabSessions.resolve(sessionKey, commit, statementTimeoutMs(this.config) > 0);
+    await this.tabSessions.resolve(sessionKey, commit);
   }
 
   // ── Transactions ──────────────────────────

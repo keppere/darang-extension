@@ -42,3 +42,9 @@
   stay in core (`electron/ipc/mysql*.integration.test.ts`, `electron/services/backup/BackupRunner*.integration.test.ts`).
 - **Unit tests:** `main/backup/*.test.ts` run in CI.
 - The MySQL dump rules in `electron/CLAUDE.md` (Export) still apply to `main/export/`.
+- **A transaction or a setting stays with its tab** (`TabSessions` of `@host/worker/tabSessions`; `worker/tabSessions.ts` is its `mysql2` driver). A
+  statement with a `sessionKey` runs on any pooled connection; when it leaves a transaction open, or something `leavesSessionState` knows (`SET`, a
+  variable, a temporary table, a lock) or an insert id, its tab keeps that connection until the tab closes or nothing is left on it. Such a statement
+  never runs on another connection (not in a grid save, not on the one for compound DDL), and stopping it (row limit, cancel) reads it to its end
+  after a `KILL QUERY`: closing the connection would roll the transaction back. `mysql2` drops the transaction flag of most answers, so `DO 0` asks
+  for it after each statement. `MySQLAdapter.tabSessions.integration.test.ts` checks it live.

@@ -211,6 +211,7 @@ export const WORKER_HOST_MODULES = [
   { id: '@host/worker/define', kind: 'sync' },
   { id: '@host/worker/dialect', kind: 'sync' },
   { id: '@host/worker/log', kind: 'sync' },
+  { id: '@host/worker/tabSessions', kind: 'sync' },
   { id: '@renderer/utils/sql', kind: 'sync', retired: true },
   { id: '@shared/utils/async', kind: 'sync' },
   { id: '@shared/utils/cleanObject', kind: 'sync' },

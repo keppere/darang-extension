@@ -30,11 +30,14 @@ import {
   mysqlTemporalKind,
   resolveMysqlSessionZone
 } from './mysqlValues';
-import { errorMessage } from '@shared/utils/errors';
+import { errorCode, errorMessage } from '@shared/utils/errors';
 import { bestEffort } from '@shared/utils/async';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import { log as rootLog } from '@host/worker/log';
+import { TabSessions, type LeftOnSession } from '@host/worker/tabSessions';
 import { splitMysqlScript } from './mysqlScript';
+import { leavesSessionState, mayOpenTransaction } from './sessionState';
+import { mysqlSessionDriver, returnToPool } from './tabSessions';
 
 const log = rootLog.child('mysql');
 
@@ -249,18 +252,36 @@ export function mysqlLogin(config: ConnectionConfig, password: string) {
   };
 }
 
+interface ActiveQuery {
+  threadId: number;
+  cancelled: boolean;
+  /** Settles when the `KILL QUERY` of a cancel is done: one that is still on its way would stop the next statement. */
+  stopping?: Promise<boolean>;
+}
+
+/** How one statement uses its connection. */
+interface ConnectionUse {
+  skipUse?: boolean;
+  skipSessionZone?: boolean;
+  /** The connection is needed afterwards: a statement that is stopped is read to its end, not cut off with the connection. */
+  isKept?: boolean;
+}
+
 export class MySQLAdapterCore {
   readonly dialect = 'mysql' as const;
   isMariaDB = false;
 
   pool: Pool | null = null;
   activeTransaction: PoolConnection | null = null;
+  readonly tabSessions = new TabSessions(mysqlSessionDriver);
+  /** The threads of the statements that run on the kept connection of their tab, by tab. */
+  private readonly runningInTabs = new Map<string, number>();
   config: ConnectionConfig | null = null;
   password = '';
   activeThreadIds = new Set<number>();
   /** Session `time_zone` per connection, for TIMESTAMP results (see sessionZoneForResult). */
   private sessionZones = new WeakMap<object, string>();
-  activeQueries = new Map<string, { threadId: number; cancelled: boolean }>();
+  activeQueries = new Map<string, ActiveQuery>();
   snapshotSessions = new Map<string, { conn: PoolConnection; timer: NodeJS.Timeout }>();
   writeSessions = new Map<string, { conn: PoolConnection; timer: NodeJS.Timeout }>();
 
@@ -302,6 +323,7 @@ export class MySQLAdapterCore {
       await bestEffort(this.endWriteSession(sessionId), 'end write session', log);
     }
     this.writeSessions.clear();
+    this.tabSessions.closeAll();
     if (this.activeTransaction) {
       await this.activeTransaction.rollback();
       this.activeTransaction.release();
@@ -458,13 +480,14 @@ export class MySQLAdapterCore {
     // No thread id (the driver did not report one): nothing can be killed, so nothing was cancelled.
     if (!record || !record.threadId) return false;
     record.cancelled = true;
-    try {
-      await this.killThread(record.threadId);
-      return true;
-    } catch {
-      record.cancelled = false;
-      return false;
-    }
+    record.stopping = this.killThread(record.threadId).then(
+      () => true,
+      () => {
+        record.cancelled = false;
+        return false;
+      }
+    );
+    return record.stopping;
   }
 
   async ping(): Promise<boolean> {
@@ -513,6 +536,44 @@ export class MySQLAdapterCore {
     const singleSql =
       plan.kind === 'single-rewritten' ? commentOutMySQLCliCommands(plan.sql) : cleanedSql;
 
+    const runOn = (
+      conn: PoolConnection,
+      queryRecord: ActiveQuery | undefined,
+      destroyAfterwards?: () => void
+    ) => {
+      const execOpts = { isKept: !destroyAfterwards };
+      return plan.kind === 'multi'
+        ? this.executeScriptOnConnection<T>(
+            conn,
+            plan.statements,
+            plan.hasDelimiter,
+            cleanedSql,
+            database,
+            onRowBatch,
+            onFields,
+            opts,
+            queryRecord,
+            destroyAfterwards,
+            execOpts
+          )
+        : this.executeOnConnection<T>(
+            conn,
+            singleSql,
+            params,
+            database,
+            onRowBatch,
+            onFields,
+            opts,
+            queryRecord,
+            destroyAfterwards,
+            execOpts
+          );
+    };
+    // Before the compound DDL below: on a connection of its own that would wait for the locks of the tab's transaction.
+    if (opts?.sessionKey && !opts.background && !opts.readOnly) {
+      return this.queryInTab(opts.sessionKey, cleanedSql, opts.queryId, runOn);
+    }
+
     // Auto-route compound DDL (CREATE EVENT/TRIGGER/PROCEDURE/FUNCTION with a
     // BEGIN...END body) through a dedicated multipleStatements connection so
     // that the semicolons inside the body don't cause ER_PARSE_ERROR.
@@ -539,7 +600,7 @@ export class MySQLAdapterCore {
     const isTx = !!this.activeTransaction && !opts?.background && !opts?.readOnly;
     const conn = isTx ? this.activeTransaction! : await this.pool!.getConnection();
     const queryId = opts?.queryId;
-    let queryRecord: { threadId: number; cancelled: boolean } | undefined;
+    let queryRecord: ActiveQuery | undefined;
     if (queryId) {
       queryRecord = { threadId: conn.threadId ?? 0, cancelled: false };
       this.activeQueries.set(queryId, queryRecord);
@@ -557,35 +618,9 @@ export class MySQLAdapterCore {
         sessionFlagSet = true;
         await conn.query('START TRANSACTION');
       }
-      if (plan.kind === 'multi') {
-        return await this.executeScriptOnConnection<T>(
-          conn,
-          plan.statements,
-          plan.hasDelimiter,
-          cleanedSql,
-          database,
-          onRowBatch,
-          onFields,
-          opts,
-          queryRecord,
-          () => {
-            shouldDestroyConnection = true;
-          }
-        );
-      }
-      return await this.executeOnConnection<T>(
-        conn,
-        singleSql,
-        params,
-        database,
-        onRowBatch,
-        onFields,
-        opts,
-        queryRecord,
-        () => {
-          shouldDestroyConnection = true;
-        }
-      );
+      return await runOn(conn, queryRecord, () => {
+        shouldDestroyConnection = true;
+      });
     } catch (err) {
       if (opts?.readOnly) {
         shouldDestroyConnection = true;
@@ -621,13 +656,61 @@ export class MySQLAdapterCore {
         shouldDestroyConnection = true;
       }
       if (!isTx) {
-        if (shouldDestroyConnection) {
+        if (shouldDestroyConnection || (!opts?.readOnly && leavesSessionState(cleanedSql))) {
           conn.destroy();
+        } else if (!opts?.readOnly && mayOpenTransaction(cleanedSql)) {
+          await returnToPool(conn);
         } else {
           conn.release();
         }
       }
     }
+  }
+
+  /** Runs a statement of a tab on the connection the tab keeps, or on one it may keep afterwards. */
+  private async queryInTab<T>(
+    tabId: string,
+    sql: string,
+    queryId: string | undefined,
+    runOn: (conn: PoolConnection, queryRecord?: ActiveQuery) => Promise<QueryResult<T>>
+  ): Promise<QueryResult<T>> {
+    this.ensurePool();
+    const lease = await this.tabSessions.lease(tabId, { pool: this.pool! });
+    const threadId = lease.client.threadId ?? 0;
+    const queryRecord: ActiveQuery | undefined = queryId
+      ? { threadId, cancelled: false }
+      : undefined;
+    if (queryId && queryRecord) this.activeQueries.set(queryId, queryRecord);
+    if (lease.isHeld) this.runningInTabs.set(tabId, threadId);
+    // A failed script may have run its first statements, so its text counts too.
+    let left: LeftOnSession = leavesSessionState(sql) ? 'settings' : 'nothing';
+    let openTransaction = false;
+    let result: QueryResult<T>;
+    try {
+      result = await runOn(lease.client, queryRecord);
+      // LAST_INSERT_ID() in the next run is the id of this one on the same connection only.
+      if (left === 'nothing' && result.insertId) left = 'trace';
+    } catch (err) {
+      if (queryRecord?.cancelled && errorCode(err) !== 'ECANCEL') throw createCancelError(err);
+      throw err;
+    } finally {
+      if (queryId) this.activeQueries.delete(queryId);
+      await queryRecord?.stopping;
+      this.runningInTabs.delete(tabId);
+      openTransaction = await lease.finish(left);
+    }
+    return { ...result, openTransaction };
+  }
+
+  async releaseSession(sessionKey: string): Promise<void> {
+    const threadId = this.runningInTabs.get(sessionKey);
+    this.tabSessions.close(sessionKey);
+    // The server goes on with a statement whose connection is gone, and holds the locks of its transaction until the end.
+    if (threadId) await bestEffort(this.killThread(threadId), 'stop the statement of a tab', log);
+  }
+
+  async resolveSessionTransaction(sessionKey: string, commit: boolean): Promise<void> {
+    await this.tabSessions.resolve(sessionKey, commit);
   }
 
   private async executeScriptOnConnection<T = Record<string, unknown>>(
@@ -639,8 +722,9 @@ export class MySQLAdapterCore {
     onRowBatch?: (rows: T[], set?: number) => void,
     onFields?: (fields: FieldInfo[]) => void,
     opts?: QueryExecOptions,
-    queryRecord?: { threadId: number; cancelled: boolean },
-    onDestroyConnection?: () => void
+    queryRecord?: ActiveQuery,
+    onDestroyConnection?: () => void,
+    execOpts?: ConnectionUse
   ): Promise<QueryResult<T>> {
     const scriptStart = Date.now();
     // Apply initial database once so an in-script `USE other_db;` is not overwritten on the next statement.
@@ -671,7 +755,7 @@ export class MySQLAdapterCore {
         isLast ? opts : undefined,
         queryRecord,
         onDestroyConnection,
-        { skipUse: true, skipSessionZone: !isLast }
+        { ...execOpts, skipUse: true, skipSessionZone: !isLast }
       );
       if (result.affectedRows !== undefined) {
         totalAffectedRows = (totalAffectedRows ?? 0) + result.affectedRows;
@@ -704,9 +788,9 @@ export class MySQLAdapterCore {
     onRowBatch?: (rows: T[], set?: number) => void,
     onFields?: (fields: FieldInfo[]) => void,
     opts?: QueryExecOptions,
-    queryRecord?: { threadId: number; cancelled: boolean },
+    queryRecord?: ActiveQuery,
     onDestroyConnection?: () => void,
-    execOpts?: { skipUse?: boolean; skipSessionZone?: boolean }
+    execOpts?: ConnectionUse
   ): Promise<QueryResult<T>> {
     const start = Date.now();
     const threadId = conn.threadId;
@@ -800,6 +884,7 @@ export class MySQLAdapterCore {
           return;
         }
 
+        const socket: Socket | undefined = Reflect.get(rawConn, 'stream');
         const query = rawConn.query({
           sql: cleanedSql,
           values: params,
@@ -808,6 +893,7 @@ export class MySQLAdapterCore {
         });
 
         let isMaxRowsTruncated = false;
+        let hasSkippedRows = false;
         let isSettled = false;
 
         // A socket that fails while the statement is still being sent (a statement bigger than the server's
@@ -823,7 +909,7 @@ export class MySQLAdapterCore {
           );
         const detachConnectionListeners = () => {
           rawConn.removeListener?.('error', onConnectionError);
-          rawConn.removeListener?.('close', onConnectionClose);
+          socket?.removeListener('close', onConnectionClose);
         };
 
         const settleReject = (err: unknown) => {
@@ -840,9 +926,17 @@ export class MySQLAdapterCore {
           resolve();
         };
 
+        const { promise: hasEnded, resolve: resolveEnded } = Promise.withResolvers<void>();
+        let hasEndedByItself = false;
+        const end = () => {
+          hasEndedByItself = true;
+          resolveEnded();
+        };
+
         const handleError = (err: unknown) => {
           if (isMaxRowsTruncated) {
             // Treat the resulting interruption as truncation, not an error
+            end();
             return;
           }
           if (queryRecord?.cancelled) {
@@ -861,7 +955,8 @@ export class MySQLAdapterCore {
 
         query.on('error', handleError);
         rawConn.on?.('error', onConnectionError);
-        rawConn.on?.('close', onConnectionClose);
+        // On the socket: the driver tells nobody when a connection that is closed with its tab takes a statement along.
+        socket?.on('close', onConnectionClose);
 
         // A multi-result-set query (`CALL` a procedure with several SELECTs) emits one 'fields' event per result set,
         // then one with an empty list for the trailing OK packet, which is not a set. 'fields' and 'result' fire as the
@@ -908,6 +1003,10 @@ export class MySQLAdapterCore {
             return;
           }
           if (queryRecord?.cancelled) {
+            if (execOpts?.isKept) {
+              hasSkippedRows = true;
+              return;
+            }
             if (onDestroyConnection) onDestroyConnection();
             stream.pause();
             stream.destroy();
@@ -936,6 +1035,17 @@ export class MySQLAdapterCore {
 
                 flushBatch();
 
+                if (execOpts?.isKept) {
+                  // Without the KILL the rest would be read to its end, however long it is.
+                  const killed = this.killThread(threadId ?? 0).catch(() => {
+                    // Only a statement that still runs has to be cut off: this ends the transaction of the tab.
+                    if (hasEndedByItself) return;
+                    conn.destroy();
+                    end();
+                  });
+                  void Promise.all([killed, hasEnded]).then(settleResolve);
+                  return;
+                }
                 stream.pause();
                 stream.destroy();
 
@@ -973,7 +1083,7 @@ export class MySQLAdapterCore {
             if (streamedRows % 100 === 0) {
               stream.pause();
               setImmediate(() => {
-                if (!isMaxRowsTruncated && !isSettled) {
+                if ((!isMaxRowsTruncated || execOpts?.isKept) && !isSettled) {
                   stream.resume();
                 }
               });
@@ -983,9 +1093,11 @@ export class MySQLAdapterCore {
 
         stream.on('end', () => {
           if (isMaxRowsTruncated) {
+            end();
             return;
           }
-          if (queryRecord?.cancelled) {
+          // A cancel whose KILL failed is taken back, but the rows that came meanwhile are missing.
+          if (queryRecord?.cancelled || hasSkippedRows) {
             if (onDestroyConnection) onDestroyConnection();
             const cancelErr: CodedError = new Error('Query execution was interrupted');
             cancelErr.code = 'ECANCEL';

@@ -1,3 +1,4 @@
+import type { SqlSyntaxCapabilities } from '@shared/extension-api/dialects/sqlSyntax';
 import type { DialectId } from '@shared/types/connection.types';
 import { tokenize } from './tokenizer';
 import { commentOutCliCommands } from './cliHelpers';
@@ -259,25 +260,18 @@ export function splitStatements(sql: string, dialect: DialectId = FALLBACK_DIALE
   // Track nesting depth of compound blocks (BEGIN, IF, WHILE, LOOP, CASE)
   // so we don't split on semicolons inside them.
   let compoundDepth = 0;
+  let isCompound: boolean | undefined;
   let lastNonWsToken = '';
 
   for (const token of tokens) {
-    const isCompound = isStatementCompound(current, dialect);
-    if (isCompound) {
-      const v = token.value.toLowerCase();
-      if (v === 'begin') {
-        compoundDepth++;
-      } else if (caps.compoundBlockKeywords?.includes(v)) {
-        if (lastNonWsToken !== 'end') {
-          compoundDepth++;
-        }
-      } else if (v === 'end') {
-        if (compoundDepth > 0) compoundDepth--;
-      }
-    }
-
     if (token.type !== 'whitespace' && token.type !== 'comment') {
-      lastNonWsToken = token.value.toLowerCase();
+      const word = token.value.toLowerCase();
+      const step = compoundStep(word, lastNonWsToken, caps);
+      if (step !== 0) {
+        isCompound ??= isStatementCompound(current, dialect);
+        if (isCompound) compoundDepth = Math.max(0, compoundDepth + step);
+      }
+      lastNonWsToken = word;
     }
 
     if (token.type === 'punctuation' && token.value === ';' && compoundDepth === 0) {
@@ -285,6 +279,7 @@ export function splitStatements(sql: string, dialect: DialectId = FALLBACK_DIALE
       if (trimmed) statements.push(trimmed);
       current = '';
       lastNonWsToken = '';
+      isCompound = undefined;
     } else {
       current += token.value;
     }
@@ -335,25 +330,18 @@ export function splitStatementsWithRanges(
   let currentText = '';
   let startOffset = -1;
   let compoundDepth = 0;
+  let isCompound: boolean | undefined;
   let lastNonWsToken = '';
 
   for (const token of tokens) {
-    const isCompound = isStatementCompound(currentText, dialect);
-    if (isCompound) {
-      const v = token.value.toLowerCase();
-      if (v === 'begin') {
-        compoundDepth++;
-      } else if (caps.compoundBlockKeywords?.includes(v)) {
-        if (lastNonWsToken !== 'end') {
-          compoundDepth++;
-        }
-      } else if (v === 'end') {
-        if (compoundDepth > 0) compoundDepth--;
-      }
-    }
-
     if (token.type !== 'whitespace' && token.type !== 'comment') {
-      lastNonWsToken = token.value.toLowerCase();
+      const word = token.value.toLowerCase();
+      const step = compoundStep(word, lastNonWsToken, caps);
+      if (step !== 0) {
+        isCompound ??= isStatementCompound(currentText, dialect);
+        if (isCompound) compoundDepth = Math.max(0, compoundDepth + step);
+      }
+      lastNonWsToken = word;
     }
 
     if (token.type === 'whitespace' && currentText === '') continue;
@@ -369,6 +357,7 @@ export function splitStatementsWithRanges(
       currentText = '';
       startOffset = -1;
       lastNonWsToken = '';
+      isCompound = undefined;
     } else {
       currentText += token.value;
     }
@@ -511,6 +500,16 @@ function splitWithDelimiterDirectives(sql: string): string[] {
   }
 
   return statements;
+}
+
+/**
+ * How `word` changes the depth of blocks in a compound statement. The first word that does decides whether the statement is
+ * one, since its opening is complete by then: reading the statement so far again and again is quadratic.
+ */
+function compoundStep(word: string, previousWord: string, caps: SqlSyntaxCapabilities): number {
+  if (word === 'end') return -1;
+  if (word === 'begin') return 1;
+  return previousWord !== 'end' && caps.compoundBlockKeywords?.includes(word) ? 1 : 0;
 }
 
 function isStatementCompound(stmtText: string, dialect: DialectId): boolean {

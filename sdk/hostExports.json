@@ -529,6 +529,9 @@
     ],
     "@host/worker/log": [
       "log"
+    ],
+    "@host/worker/tabSessions": [
+      "TabSessions"
     ]
   }
 }

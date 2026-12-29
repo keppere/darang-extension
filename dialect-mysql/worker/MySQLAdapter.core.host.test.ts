@@ -955,7 +955,8 @@ describe('MySQLAdapter executeOnConnection when the socket dies mid-statement', 
   // A statement bigger than the server's max_allowed_packet makes the server close the socket while it is still being
   // sent. mysql2 then emits EPIPE on the connection only: the query and its stream never settle (found by the Backup UAT).
   function connectionThatDies(event: 'error' | 'close') {
-    const rawConn = new EventEmitter() as EventEmitter & { query: unknown };
+    const socket = new EventEmitter();
+    const rawConn = Object.assign(new EventEmitter(), { stream: socket, query: {} as unknown });
     const queryEmitter = Object.assign(new EventEmitter(), {
       stream: () => new Readable({ objectMode: true, read() {} })
     });
@@ -973,24 +974,25 @@ describe('MySQLAdapter executeOnConnection when the socket dies mid-statement', 
             'error',
             Object.assign(new Error('write EPIPE'), { code: 'EPIPE', fatal: true })
           )
-        : rawConn.emit('close');
-    return { conn, rawConn, die };
+        : socket.emit('close');
+    return { conn, rawConn, socket, die };
   }
 
-  it.each(['error', 'close'] as const)('rejects when the connection emits %s', async event => {
+  it.each(['error', 'close'] as const)('rejects on the %s of the connection', async event => {
     const a = new MySQLAdapter();
-    const { conn, rawConn, die } = connectionThatDies(event);
+    const { conn, rawConn, socket, die } = connectionThatDies(event);
     const pending = a['executeOnConnection'](asPoolConnection(conn), 'INSERT INTO t VALUES (1)');
     die();
     await expect(pending).rejects.toThrow(event === 'error' ? /EPIPE/ : /Connection lost/);
     // Listeners are removed once it has settled, so a long-lived pooled connection does not collect them.
     expect(rawConn.listenerCount('error')).toBe(0);
-    expect(rawConn.listenerCount('close')).toBe(0);
+    expect(socket.listenerCount('close')).toBe(0);
   });
 
   it('does not leave listeners behind after a normal result', async () => {
     const a = new MySQLAdapter();
-    const rawConn = new EventEmitter() as EventEmitter & { query: unknown };
+    const socket = new EventEmitter();
+    const rawConn = Object.assign(new EventEmitter(), { stream: socket, query: {} as unknown });
     const stream = new Readable({ objectMode: true, read() {} });
     const queryEmitter = Object.assign(new EventEmitter(), { stream: () => stream });
     rawConn.query = () => queryEmitter;
@@ -1005,7 +1007,7 @@ describe('MySQLAdapter executeOnConnection when the socket dies mid-statement', 
     stream.push(null);
     await pending;
     expect(rawConn.listenerCount('error')).toBe(0);
-    expect(rawConn.listenerCount('close')).toBe(0);
+    expect(socket.listenerCount('close')).toBe(0);
   });
 });
 
