@@ -18,7 +18,7 @@ describe('mysqlViewEditorCapabilities.buildPreviewSql', () => {
     );
   });
 
-  it('omits DEFINER when absent', () => {
+  it('omits DEFINER when absent, and replaces nothing with a new view', () => {
     const sql = mysqlViewEditorCapabilities.buildPreviewSql!({
       viewName: 'v_plain',
       body: 'SELECT 1',
@@ -28,6 +28,6 @@ describe('mysqlViewEditorCapabilities.buildPreviewSql', () => {
       securityType: 'DEFINER',
       checkOption: 'NONE'
     });
-    expect(sql).toBe('CREATE OR REPLACE SQL SECURITY DEFINER VIEW `shop`.`v_plain` AS\nSELECT 1;');
+    expect(sql).toBe('CREATE SQL SECURITY DEFINER VIEW `shop`.`v_plain` AS\nSELECT 1;');
   });
 });

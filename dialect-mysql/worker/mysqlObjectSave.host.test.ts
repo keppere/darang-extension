@@ -15,6 +15,7 @@ const SETTINGS = [
 ];
 const OLD = 'CREATE DEFINER="root"@"localhost" PROCEDURE "p"() SELECT 1';
 const NEW = 'CREATE PROCEDURE `p`() SELECT 2';
+const GRANT = 'GRANT EXECUTE ON PROCEDURE `shop`.`p` TO `app`@`%` WITH GRANT OPTION';
 
 describe('saving a trigger, routine or event', () => {
   let adapter: MySQLAdapter;
@@ -24,6 +25,8 @@ describe('saving a trigger, routine or event', () => {
   /** Says why the server refuses a statement, if it does. */
   let refusal: (sql: string) => string | undefined;
 
+  let grants: () => Promise<Record<string, string>[]>;
+
   const run = async (sql: string) => {
     sent.push(sql);
     const reason = refusal(sql);
@@ -31,8 +34,9 @@ describe('saving a trigger, routine or event', () => {
     const name = /(?:PROCEDURE|TRIGGER|EVENT)(?: IF EXISTS)? (?:`shop`\.)?[`"]([^`"]+)/.exec(
       sql
     )?.[1];
-    if (/^CREATE/.test(sql) && name) {
-      if (objects.has(name)) throw new Error(`${name} already exists`);
+    if (/^(?:\/\*.*\*\/ )?CREATE/.test(sql) && name) {
+      if (objects.has(name) && !sql.startsWith('CREATE OR REPLACE'))
+        throw new Error(`${name} already exists`);
       objects.set(name, sql);
     } else if (/^DROP/.test(sql) && name) {
       objects.delete(name);
@@ -48,13 +52,17 @@ describe('saving a trigger, routine or event', () => {
     objects = new Map([['p', OLD]]);
     sent = [];
     refusal = () => undefined;
+    grants = async () => [{ host: '%', user: 'app', privileges: 'Execute,Grant' }];
+    vi.spyOn(adapter, 'getTriggers').mockResolvedValue([]);
     vi.spyOn(adapter, 'query').mockImplementation(async (sql, params) => {
       const isLookup = sql.includes('information_schema');
-      const rows = isLookup
-        ? params?.some(value => objects.has(String(value)))
-          ? [STORED]
-          : []
-        : await run(sql);
+      const rows = sql.includes('procs_priv')
+        ? await grants()
+        : isLookup
+          ? params?.some(value => objects.has(String(value)))
+            ? [STORED]
+            : []
+          : await run(sql);
       return { rows: rows as never[], fields: [], executionTimeMs: 0, sql };
     });
     vi.spyOn(adapter, 'runOnOwnConnection').mockImplementation(async statements => {
@@ -64,7 +72,7 @@ describe('saving a trigger, routine or event', () => {
     });
   });
 
-  const save = () => adapter.createOrReplaceProcedure('shop', NEW);
+  const save = () => adapter.createOrReplaceProcedure('shop', NEW, undefined, 'p');
 
   it('tries the new one under another name first, each time with the settings of the old one', async () => {
     await save();
@@ -79,7 +87,8 @@ describe('saving a trigger, routine or event', () => {
       `DROP PROCEDURE IF EXISTS \`shop\`.\`${temp}\``,
       'DROP PROCEDURE IF EXISTS `shop`.`p`',
       ...SETTINGS,
-      create('p')
+      create('p'),
+      GRANT
     ]);
     expect([...objects.keys()]).toEqual(['p']);
   });
@@ -101,13 +110,15 @@ describe('saving a trigger, routine or event', () => {
     refusal = sql => (/^CREATE.*`p`\(\) SELECT 2/.test(sql) ? 'gone away' : undefined);
     await expect(save()).rejects.toThrow('gone away');
     expect([...objects]).toEqual([['p', OLD]]);
-    expect(sent.slice(-4)).toEqual([...SETTINGS, OLD]);
+    expect(sent.slice(-5)).toEqual([...SETTINGS, OLD, GRANT]);
   });
 
   it('hands over the old definition when it cannot be put back', async () => {
     refusal = sql =>
       sql === OLD || /^CREATE.*`p`\(\) SELECT 2/.test(sql) ? 'connection lost' : undefined;
-    await expect(save()).rejects.toThrow(/could not restore[\s\S]*PROCEDURE "p"/);
+    const error = await save().catch((err: Error) => err.message);
+    expect(error).toMatch(/could not restore[\s\S]*PROCEDURE "p"/);
+    expect(error).toContain(`${GRANT};`);
   });
 
   describe('under a new name', () => {
@@ -144,20 +155,34 @@ describe('saving a trigger, routine or event', () => {
     });
   });
 
-  it('tries an event as one that cannot fire', async () => {
-    await adapter.createEvent('shop', {
-      name: 'p',
-      type: 'RECURRING',
-      status: 'ENABLE',
-      interval_value: '1',
-      interval_field: 'SECOND',
-      timezone: 'America/New_York',
-      body: 'DELETE FROM sessions'
-    });
-    const created = sent.filter(sql => sql.startsWith('CREATE'));
-    expect(created[0]).toMatch(/`p_drg_\w+` .* ON COMPLETION PRESERVE DISABLE DO DELETE/);
-    expect(created[1]).toMatch(/`shop`\.`p` ON SCHEDULE EVERY 1 SECOND ENABLE DO DELETE/);
-    expect(sent).toContain("SET @@session.time_zone = 'America/New_York'");
+  it('says which permissions could not be kept', async () => {
+    refusal = sql => (sql === GRANT ? 'no GRANT OPTION' : undefined);
+    expect((await save()).warnings).toEqual([expect.stringContaining(GRANT)]);
+    grants = async () => {
+      throw new Error('SELECT command denied');
+    };
+    expect((await save()).warnings).toEqual([expect.stringContaining('may not read')]);
+  });
+
+  it('replaces in one step on MariaDB', async () => {
+    adapter.isMariaDB = true;
+    await save();
+    expect(sent).toEqual([
+      ...SETTINGS,
+      'CREATE OR REPLACE DEFINER = `root`@`localhost` PROCEDURE `p`() SELECT 2'
+    ]);
+  });
+
+  it('makes a new one with a plain CREATE, whatever the statement says', async () => {
+    const make = (name: string) =>
+      adapter.createOrReplaceProcedure(
+        'shop',
+        `/* why */ CREATE OR REPLACE PROCEDURE IF NOT EXISTS ${name}() SELECT 2`
+      );
+    await make('q');
+    expect(sent).toEqual(['/* why */ CREATE PROCEDURE `q`() SELECT 2']);
+    await expect(make('p')).rejects.toThrow('p already exists');
+    expect(objects.get('p')).toBe(OLD);
   });
 });
 

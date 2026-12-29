@@ -137,6 +137,8 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
       // across databases for a table that still has triggers on it ("Trigger in wrong schema").
       const triggers = await this.getTriggers(oldName);
       triggerDefs = await Promise.all(triggers.map(trg => this.getTrigger(oldName, trg.name)));
+      // Each new one goes behind the others of its event, so they are made in the order they run.
+      triggerDefs.sort((a, b) => (a.actionOrder ?? 0) - (b.actionOrder ?? 0));
       for (const trg of triggers) {
         await this.dropTrigger(oldName, trg.name);
       }

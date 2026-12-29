@@ -2,26 +2,44 @@
 // MySQLAdapter — Stored routine (function & procedure) management.
 //
 // MySQL/MariaDB routines are listed from information_schema.ROUTINES, their full DDL comes from
-// SHOW CREATE {FUNCTION|PROCEDURE}, and save validates a temporary copy under the prior routine's
-// session settings (sql_mode, character_set_client, collation_connection, DEFINER) before
-// dropping the old one, via the shared saveMysqlObjectSafely helper.
+// SHOW CREATE {FUNCTION|PROCEDURE}, and both are saved by saveMysqlObjectSafely.
 // ──────────────────────────────────────────────
 
-import type { FunctionInfo, FunctionDefinition, QueryResult } from '@shared/types/query.types';
+import type {
+  FunctionInfo,
+  FunctionDefinition,
+  ObjectSaveResult,
+  QueryResult
+} from '@shared/types/query.types';
 import type { MySQLAdapter } from './MySQLAdapter';
-import { findMysqlRoutineHeader } from '@ext/dialect-mysql/shared/mysqlIdent';
-import { definerClause, saveMysqlObjectSafely } from './mysqlObjectSave';
+import {
+  findMysqlRoutineHeader,
+  maskMysqlComments,
+  type MysqlRoutineHeaderSpan
+} from '@ext/dialect-mysql/shared/mysqlIdent';
+import { commentForMode } from '@ext/dialect-mysql/shared/mysqlRoutineText';
+import { definerClause, saveMysqlObjectSafely, type MysqlCreateVerb } from './mysqlObjectSave';
 
 type RoutineKind = 'FUNCTION' | 'PROCEDURE';
 
 export interface MySQLAdapterRoutineMixin {
   getFunctions(database: string): Promise<FunctionInfo[]>;
   getFunction(database: string, funcName: string): Promise<FunctionDefinition>;
-  createOrReplaceFunction(database: string, definition: string): Promise<void>;
+  createOrReplaceFunction(
+    database: string,
+    definition: string,
+    schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult>;
   dropFunction(database: string, funcName: string): Promise<void>;
   getProcedures(database: string): Promise<FunctionInfo[]>;
   getProcedure(database: string, procName: string): Promise<FunctionDefinition>;
-  createOrReplaceProcedure(database: string, definition: string): Promise<void>;
+  createOrReplaceProcedure(
+    database: string,
+    definition: string,
+    schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult>;
   dropProcedure(database: string, procName: string): Promise<void>;
 }
 
@@ -33,25 +51,25 @@ export function parseRoutineName(ddl: string): string {
   return findMysqlRoutineHeader(ddl)?.name ?? '';
 }
 
+/** `ddl` under `name`, as a plain CREATE or as a replace, whichever of the two the user wrote. */
 function rewriteRoutineDdl(
   ddl: string,
-  kind: RoutineKind,
-  q: (n: string) => string,
-  definer?: string,
-  renameTo?: string
+  header: MysqlRoutineHeaderSpan,
+  name: string,
+  verb: MysqlCreateVerb,
+  definer?: string
 ): string {
-  const header = findMysqlRoutineHeader(ddl, kind);
-  if (!header) return ddl;
-  let out = ddl;
-  // Edit from right to left so definerInsertAt remains valid after name replacement.
-  if (renameTo) {
-    out = out.slice(0, header.nameStart) + q(renameTo) + out.slice(header.nameEnd);
-  }
-  if (!header.hasDefiner && definer) {
-    const clause = definerClause(definer).trimEnd();
-    out = out.slice(0, header.definerInsertAt) + ` ${clause}` + out.slice(header.definerInsertAt);
-  }
-  return out;
+  const { createStart, definerInsertAt, ifNotExists, nameStart, nameEnd } = header;
+  const clause = header.hasDefiner || !definer ? '' : ` ${definerClause(definer).trimEnd()}`;
+  return (
+    ddl.slice(0, createStart) +
+    verb +
+    clause +
+    ddl.slice(definerInsertAt, ifNotExists?.start ?? nameStart) +
+    (ifNotExists ? ddl.slice(ifNotExists.end, nameStart) : '') +
+    name +
+    ddl.slice(nameEnd)
+  );
 }
 
 /** Groups information_schema.PARAMETERS rows into a `p1 INT, p2 VARCHAR(20)` style signature per
@@ -154,19 +172,33 @@ async function saveRoutine(
   self: MySQLAdapter,
   database: string,
   kind: RoutineKind,
-  ddl: string
-): Promise<void> {
-  const q = (n: string) => self.quoteIdentifier(n);
+  ddl: string,
+  originalName?: string
+): Promise<ObjectSaveResult> {
   const header = findMysqlRoutineHeader(ddl, kind);
-
-  await saveMysqlObjectSafely(self, {
+  if (!header || maskMysqlComments(ddl.slice(0, header.createStart)).trim() !== '') {
+    throw new Error(`The statement has to be a CREATE ${kind}, and nothing else.`);
+  }
+  if (originalName && header.schema && header.schema !== database) {
+    throw new Error(
+      `"${originalName}" is in the database "${database}", and the statement names "${header.schema}". ` +
+        'To make a copy there, run the statement in a query tab.'
+    );
+  }
+  return saveMysqlObjectSafely(self, {
     kind,
-    database: header?.schema ?? database,
-    oldName: header?.name,
-    newName: header?.name ?? '',
-    buildTempSql: (tempName, effective) =>
-      rewriteRoutineDdl(ddl, kind, q, effective.definer, tempName),
-    buildFinalSql: effective => rewriteRoutineDdl(ddl, kind, q, effective.definer)
+    database: header.schema ?? database,
+    originalName,
+    newName: header.name,
+    buildSql: (name, verb, { definer, sqlMode }) =>
+      rewriteRoutineDdl(
+        // Behind the header, so its offsets hold.
+        commentForMode(ddl, header.nameEnd, sqlMode),
+        header,
+        self.quoteIdentifier(name),
+        verb,
+        definer
+      )
   });
 }
 
@@ -179,8 +211,14 @@ export const mysqlAdapterRoutineMixin: MySQLAdapterRoutineMixin = {
     return getRoutine(this, database, funcName, 'FUNCTION');
   },
 
-  createOrReplaceFunction(this: MySQLAdapter, database: string, definition: string): Promise<void> {
-    return saveRoutine(this, database, 'FUNCTION', definition);
+  createOrReplaceFunction(
+    this: MySQLAdapter,
+    database: string,
+    definition: string,
+    _schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult> {
+    return saveRoutine(this, database, 'FUNCTION', definition, originalName);
   },
 
   async dropFunction(this: MySQLAdapter, database: string, funcName: string): Promise<void> {
@@ -203,9 +241,11 @@ export const mysqlAdapterRoutineMixin: MySQLAdapterRoutineMixin = {
   createOrReplaceProcedure(
     this: MySQLAdapter,
     database: string,
-    definition: string
-  ): Promise<void> {
-    return saveRoutine(this, database, 'PROCEDURE', definition);
+    definition: string,
+    _schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult> {
+    return saveRoutine(this, database, 'PROCEDURE', definition, originalName);
   },
 
   async dropProcedure(this: MySQLAdapter, database: string, procName: string): Promise<void> {

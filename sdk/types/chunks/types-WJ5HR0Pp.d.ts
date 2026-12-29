@@ -2,7 +2,7 @@ import { DialectId, ConnectionConfig, DbServerStats } from '@shared/types/connec
 import { QueryMode } from '@host/shared/dialects/queryExecution';
 import { NativeExportRequest, NativeExportResult } from '@shared/types/export.types';
 import { NativeImportRequest, NativeImportResult } from '@shared/types/import.types';
-import { TableInfo, ColumnInfo, IndexInfo, ForeignKeyInfo, CheckConstraintDefinition, ExclusionConstraintDefinition, TableDefinition, PartitionedTableInfo, ViewDefinition, TriggerInfo, TriggerDefinition, EventInfo, EventDefinition, FunctionInfo, FunctionDefinition, SequenceInfo, EnumTypeInfo, CompositeTypeInfo, DomainInfo, RoleInfo, RoleDefinition, GrantInfo, GrantDefinition, RlsStatusInfo, RlsPolicyInfo, RlsPolicyDefinition, ExtensionInfo, AvailableExtensionInfo, TopQueryInfo, FieldInfo, QueryResult, EditabilityContext } from '@shared/types/query.types';
+import { TableInfo, ColumnInfo, IndexInfo, ForeignKeyInfo, CheckConstraintDefinition, ExclusionConstraintDefinition, TableDefinition, PartitionedTableInfo, ViewDefinition, ObjectSaveResult, TriggerInfo, TriggerDefinition, EventInfo, EventDefinition, FunctionInfo, FunctionDefinition, SequenceInfo, EnumTypeInfo, CompositeTypeInfo, DomainInfo, RoleInfo, RoleDefinition, GrantInfo, GrantDefinition, RlsStatusInfo, RlsPolicyInfo, RlsPolicyDefinition, ExtensionInfo, AvailableExtensionInfo, TopQueryInfo, FieldInfo, QueryResult, EditabilityContext } from '@shared/types/query.types';
 
 /** Session variables a write session may set. Nothing else can be named. */
 interface WriteSessionOptions {
@@ -67,6 +67,11 @@ interface QueryExecOptions {
      * worker guard refuses unconfirmed runs with `ECONFIRM`). Never set by automated callers.
      */
     confirmed?: boolean;
+    /**
+     * The statement is the text of a file: it is sent with the bytes it has there (`encodeRawBytes`) and nothing in it is rewritten.
+     * Only for a dialect whose `runFileDbOps.sendsFileBytes` is set.
+     */
+    isFileText?: boolean;
 }
 interface DatabaseAdapter {
     readonly dialect: DialectId;
@@ -114,7 +119,8 @@ interface DatabaseAdapter {
     createTablePartition?(database: string, parentTable: string, partitionName: string, forValuesClause: string, schema?: string): Promise<void>;
     dropTablePartition?(database: string, parentTable: string, partitionName: string, schema?: string): Promise<void>;
     getView(database: string, viewName: string, schema?: string): Promise<ViewDefinition>;
-    createOrReplaceView(database: string, definition: ViewDefinition, schema?: string): Promise<void>;
+    /** `originalName` is the view this save edits; a dialect that can renames it when `definition.name` is another. */
+    createOrReplaceView(database: string, definition: ViewDefinition, schema?: string, originalName?: string): Promise<ObjectSaveResult | void>;
     dropView(database: string, viewName: string, schema?: string): Promise<void>;
     getMaterializedView?(database: string, viewName: string, schema?: string): Promise<ViewDefinition>;
     createMaterializedView?(database: string, definition: ViewDefinition, schema?: string): Promise<void>;
@@ -130,13 +136,16 @@ interface DatabaseAdapter {
     updateTrigger(database: string, oldName: string, definition: TriggerDefinition, schema?: string): Promise<void>;
     getEvents(database: string): Promise<EventInfo[]>;
     getEvent(database: string, eventName: string): Promise<EventDefinition>;
-    createEvent(database: string, definition: EventDefinition): Promise<void>;
+    /** Saves the event `originalName`, or makes a new one without it, whose name must be free. */
+    createEvent(database: string, definition: EventDefinition, originalName?: string): Promise<void>;
     dropEvent(database: string, eventName: string): Promise<void>;
     getEventSchedulerStatus?(): Promise<'ON' | 'OFF' | 'DISABLED'>;
     setEventSchedulerStatus?(status: 'ON' | 'OFF'): Promise<void>;
     getFunctions?(database: string, schema?: string): Promise<FunctionInfo[]>;
     getFunction?(database: string, funcName: string, schema?: string, argTypes?: string): Promise<FunctionDefinition>;
-    createOrReplaceFunction?(database: string, definition: string, schema?: string): Promise<void>;
+    /** `originalName` is the function this save edits, left out for a new one. A dialect with overloads ignores it: there another
+     *  name in the DDL is another function. */
+    createOrReplaceFunction?(database: string, definition: string, schema?: string, originalName?: string): Promise<ObjectSaveResult | void>;
     /** Drop a single function. Non-overloadable routines need no signature;
      *  Postgres drops routines from the tree via a raw regprocedure query instead. */
     dropFunction?(database: string, funcName: string, schema?: string): Promise<void>;
@@ -147,9 +156,9 @@ interface DatabaseAdapter {
     importNative?(req: NativeImportRequest): Promise<NativeImportResult>;
     getProcedures?(database: string, schema?: string): Promise<FunctionInfo[]>;
     getProcedure?(database: string, procName: string, schema?: string, argTypes?: string): Promise<FunctionDefinition>;
-    /** Create (drop-then-create) a stored procedure from its full DDL. Server dialects with mutable procedures only —
+    /** Save a stored procedure from its full DDL, `originalName` as for a function. Server dialects with mutable procedures only —
      *  Postgres procedures go through the generic query path in ProcedureEditor. */
-    createOrReplaceProcedure?(database: string, definition: string, schema?: string): Promise<void>;
+    createOrReplaceProcedure?(database: string, definition: string, schema?: string, originalName?: string): Promise<ObjectSaveResult | void>;
     dropProcedure?(database: string, procName: string, schema?: string): Promise<void>;
     getEnumTypes?(database: string, schema?: string): Promise<EnumTypeInfo[]>;
     createEnumType?(database: string, name: string, values: string[], schema?: string): Promise<void>;

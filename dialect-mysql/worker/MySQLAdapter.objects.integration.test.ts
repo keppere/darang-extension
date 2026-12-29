@@ -147,7 +147,7 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
       '  RETURN CONCAT(\'val;\', "p");',
       'END'
     ].join('\n');
-    await adapter.createOrReplaceFunction(DB, updatedDdl);
+    await adapter.createOrReplaceFunction(DB, updatedDdl, undefined, 'fn_tricky');
 
     const afterRow = (
       await adapter.query<Record<string, unknown>>(`SHOW CREATE FUNCTION \`${DB}\`.\`fn_tricky\``)
@@ -164,7 +164,9 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
     await expect(
       adapter.createOrReplaceFunction(
         DB,
-        `CREATE FUNCTION \`${DB}\`.\`fn_tricky\`(\`p\` INT) RETURNS VARCHAR(60) DETERMINISTIC BEGIN BROKEN SYNTAX; END`
+        `CREATE FUNCTION \`${DB}\`.\`fn_tricky\`(\`p\` INT) RETURNS VARCHAR(60) DETERMINISTIC BEGIN BROKEN SYNTAX; END`,
+        undefined,
+        'fn_tricky'
       )
     ).rejects.toThrow();
     const afterFailRow = (
@@ -186,7 +188,7 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
     ).rows[0];
     const loaded = await adapter.getProcedure(DB, 'sp_tricky');
     const updatedDdl = loaded.definition.replace('-- sp; before', '-- sp; after');
-    await adapter.createOrReplaceProcedure(DB, updatedDdl);
+    await adapter.createOrReplaceProcedure(DB, updatedDdl, undefined, 'sp_tricky');
 
     const afterRow = (
       await adapter.query<Record<string, unknown>>(`SHOW CREATE PROCEDURE \`${DB}\`.\`sp_tricky\``)
@@ -201,7 +203,9 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
     await expect(
       adapter.createOrReplaceProcedure(
         DB,
-        loaded.definition.replace(/BEGIN[\s\S]*END$/, 'BEGIN BROKEN SYNTAX; END')
+        loaded.definition.replace(/BEGIN[\s\S]*END$/, 'BEGIN BROKEN SYNTAX; END'),
+        undefined,
+        'sp_tricky'
       )
     ).rejects.toThrow();
     const afterFailRow = (
@@ -225,10 +229,11 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
     expect(loaded.comment).toBe('do event comment');
     expect(loaded.body).toContain('-- ev; before');
 
-    await adapter.createEvent(DB, {
-      ...loaded,
-      body: loaded.body.replace('-- ev; before', '-- ev; after')
-    });
+    await adapter.createEvent(
+      DB,
+      { ...loaded, body: loaded.body.replace('-- ev; before', '-- ev; after') },
+      'ev_tricky'
+    );
 
     const afterRow = (
       await adapter.query<Record<string, unknown>>(`SHOW CREATE EVENT \`${DB}\`.\`ev_tricky\``)
@@ -242,10 +247,7 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
     expect(String(afterRow['Create Event'])).toContain('-- ev; after');
 
     await expect(
-      adapter.createEvent(DB, {
-        ...loaded,
-        body: 'BEGIN BROKEN SYNTAX; END'
-      })
+      adapter.createEvent(DB, { ...loaded, body: 'BEGIN BROKEN SYNTAX; END' }, 'ev_tricky')
     ).rejects.toThrow();
     const afterFailRow = (
       await adapter.query<Record<string, unknown>>(`SHOW CREATE EVENT \`${DB}\`.\`ev_tricky\``)
@@ -305,12 +307,18 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
     ).rejects.toThrow();
     const event = await adapter.getEvent(DB, 'ev_two');
     await expect(
-      adapter.createEvent(DB, { ...event, body: 'DO 1; DELETE FROM items WHERE id = 900' })
+      adapter.createEvent(
+        DB,
+        { ...event, body: 'DO 1; DELETE FROM items WHERE id = 900' },
+        'ev_two'
+      )
     ).rejects.toThrow();
     await expect(
       adapter.createOrReplaceFunction(
         DB,
-        'DROP FUNCTION IF EXISTS fn_two; CREATE FUNCTION fn_two() RETURNS INT DETERMINISTIC BEGIN BROKEN; END'
+        'DROP FUNCTION IF EXISTS fn_two; CREATE FUNCTION fn_two() RETURNS INT DETERMINISTIC BEGIN BROKEN; END',
+        undefined,
+        'fn_two'
       )
     ).rejects.toThrow();
 
@@ -343,14 +351,16 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
     );
   });
 
-  it('a function saved with IF NOT EXISTS takes the place of the old one', async () => {
-    const make = (value: number) =>
+  it('an edited function that says IF NOT EXISTS takes the place of the old one', async () => {
+    const make = (value: number, originalName?: string) =>
       adapter.createOrReplaceFunction(
         DB,
-        `CREATE FUNCTION IF NOT EXISTS fn_ine() RETURNS INT DETERMINISTIC RETURN ${value}`
+        `CREATE FUNCTION IF NOT EXISTS fn_ine() RETURNS INT DETERMINISTIC RETURN ${value}`,
+        undefined,
+        originalName
       );
     await make(1);
-    await make(2);
+    await make(2, 'fn_ine');
     const { rows } = await adapter.query(`SELECT \`${DB}\`.fn_ine() AS v`);
     expect(rows).toEqual([{ v: 2 }]);
   });
@@ -363,26 +373,26 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
       DB
     );
     const loaded = await adapter.getFunction(DB, 'agg');
-    await adapter.createOrReplaceFunction(
-      DB,
-      loaded.definition.replace(/RETURN s\b/i, 'RETURN s + 1')
-    );
-    expect((await adapter.getFunction(DB, 'agg')).definition).toContain('RETURN s + 1');
+    const edited = loaded.definition.replace(/RETURN s\b/i, 'RETURN s + 1');
+    await adapter.createOrReplaceFunction(DB, edited, undefined, 'agg');
+    expect((await adapter.getFunction(DB, 'agg')).definition).toBe(edited);
   });
 
   it('a routine is looked for by its kind and in the database the statement names', async () => {
     const other = `${DB}_other`;
     await adapter.query(`CREATE DATABASE ${other}`);
     try {
-      const make = (name: string, value: number) =>
+      const make = (database: string, name: string, value: number, originalName?: string) =>
         adapter.createOrReplaceFunction(
-          DB,
-          `CREATE FUNCTION ${name}() RETURNS INT DETERMINISTIC RETURN ${value}`
+          database,
+          `CREATE FUNCTION ${name}() RETURNS INT DETERMINISTIC RETURN ${value}`,
+          undefined,
+          originalName
         );
-      await make('calc', 1);
-      await make(`${other}.calc`, 2);
-      await make(`${other}.calc`, 3);
-      await adapter.createOrReplaceFunction(DB, 'CREATE PROCEDURE calc() SELECT 1');
+      await make(DB, 'calc', 1);
+      await make(DB, `${other}.calc`, 2);
+      await make(other, `${other}.calc`, 3, 'calc');
+      await adapter.createOrReplaceProcedure(DB, 'CREATE PROCEDURE calc() SELECT 1');
       const { rows } = await adapter.query(`SELECT ${DB}.calc() AS here, ${other}.calc() AS there`);
       expect(rows).toEqual([{ here: 1, there: 3 }]);
       expect(await adapter.getFunctions(other)).toHaveLength(1);
@@ -401,7 +411,12 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
       (await adapter.query<{ v: string }>(`SELECT \`${DB}\`.fn_latin() AS v`)).rows[0].v;
     expect(await call()).toBe('cafe');
 
-    await adapter.createOrReplaceFunction(DB, `CREATE FUNCTION fn_latin() ${body}`);
+    await adapter.createOrReplaceFunction(
+      DB,
+      `CREATE FUNCTION fn_latin() ${body}`,
+      undefined,
+      'fn_latin'
+    );
     expect(await call()).toBe('café');
     expect(JSON.stringify(await adapter.getFunction(DB, 'fn_latin'))).toContain('café');
   });
@@ -432,7 +447,12 @@ describe.skipIf(!testUrl)('MySQL/MariaDB object editors (live)', { timeout: 60_0
     expect(preview).toContain('DEFINER =');
     expect(preview).toContain('WITH LOCAL CHECK OPTION');
 
-    await adapter.createOrReplaceView(DB, { ...loaded, checkOption: 'CASCADED' });
+    await adapter.createOrReplaceView(
+      DB,
+      { ...loaded, checkOption: 'CASCADED' },
+      undefined,
+      'v_local'
+    );
     const reloaded = await adapter.getView(DB, 'v_local');
     expect(reloaded.checkOption).toBe('CASCADED');
     expect(reloaded.definer).toBeTruthy();

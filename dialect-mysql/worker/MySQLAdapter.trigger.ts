@@ -12,7 +12,7 @@ import {
   readQualifiedMysqlIdent,
   skipWhitespace
 } from '@ext/dialect-mysql/shared/mysqlIdent';
-import { definerClause, saveMysqlObjectSafely } from './mysqlObjectSave';
+import { definerClause, saveMysqlObjectSafely, type MysqlCreateVerb } from './mysqlObjectSave';
 
 export interface MySQLAdapterTriggerMixin {
   getTriggers(database: string): Promise<TriggerInfo[]>;
@@ -29,6 +29,8 @@ interface ParsedTriggerHeader {
   orderType?: 'FOLLOWS' | 'PRECEDES';
   orderAnchor?: string;
   body: string;
+  /** Where the body starts, if the statement could be read that far. */
+  bodyStart?: number;
 }
 
 /**
@@ -103,23 +105,51 @@ function parseTriggerStatement(raw: string): ParsedTriggerHeader {
     table: tableIdent.name,
     orderType,
     orderAnchor,
-    body: raw.slice(bodyStart).trim()
+    body: raw.slice(bodyStart).trim(),
+    bodyStart
   };
 }
 
+/** The clauses that keep a trigger in front of the one that now follows it; none for the last, which is where a new one goes. */
+function placeClauses(
+  q: (n: string) => string,
+  triggers: readonly TriggerInfo[],
+  old: TriggerInfo | undefined,
+  definition: TriggerDefinition
+): { save: string; restore: string } {
+  if (!old) return { save: orderClause(q, definition), restore: '' };
+  const next = triggers
+    .filter(
+      t =>
+        t.table === old.table &&
+        t.timing === old.timing &&
+        t.event === old.event &&
+        (t.actionOrder ?? 0) > (old.actionOrder ?? 0)
+    )
+    .sort((a, b) => (a.actionOrder ?? 0) - (b.actionOrder ?? 0))[0];
+  const restore = next ? ` PRECEDES ${q(next.name)}` : '';
+  const isWhereItWas =
+    definition.table === old.table &&
+    definition.timing === old.timing &&
+    definition.event === old.event;
+  return { save: orderClause(q, definition) || (isWhereItWas ? restore : ''), restore };
+}
+
+const orderClause = (q: (n: string) => string, definition: TriggerDefinition): string =>
+  definition.orderType && definition.orderType !== 'DEFAULT' && definition.orderAnchor
+    ? ` ${definition.orderType} ${q(definition.orderAnchor)}`
+    : '';
+
 function buildCreateTriggerSql(
+  verb: MysqlCreateVerb,
   q: (n: string) => string,
   database: string,
   triggerName: string,
   definition: TriggerDefinition,
+  place: string,
   definer?: string
 ): string {
-  const definerPart = definerClause(definer);
-  const orderPart =
-    definition.orderType && definition.orderType !== 'DEFAULT' && definition.orderAnchor
-      ? ` ${definition.orderType} ${q(definition.orderAnchor)}`
-      : '';
-  return `CREATE ${definerPart}TRIGGER ${q(database)}.${q(triggerName)} ${definition.timing} ${definition.event} ON ${q(database)}.${q(definition.table)} FOR EACH ROW${orderPart} ${definition.body}`;
+  return `${verb} ${definerClause(definer)}TRIGGER ${q(database)}.${q(triggerName)} ${definition.timing} ${definition.event} ON ${q(database)}.${q(definition.table)} FOR EACH ROW${place} ${definition.body}`;
 }
 
 export const mysqlAdapterTriggerMixin: MySQLAdapterTriggerMixin = {
@@ -205,7 +235,23 @@ export const mysqlAdapterTriggerMixin: MySQLAdapterTriggerMixin = {
     database: string,
     definition: TriggerDefinition
   ): Promise<void> {
-    await this.updateTrigger(database, definition.name, definition);
+    const q = (n: string) => this.quoteIdentifier(n);
+    await saveMysqlObjectSafely(this, {
+      kind: 'TRIGGER',
+      database,
+      newName: definition.name,
+      overrideSettings: { definer: definition.definer },
+      buildSql: (name, verb, { definer }) =>
+        buildCreateTriggerSql(
+          verb,
+          q,
+          database,
+          name,
+          definition,
+          orderClause(q, definition),
+          definer
+        )
+    });
   },
 
   async dropTrigger(this: MySQLAdapter, database: string, triggerName: string): Promise<void> {
@@ -220,16 +266,25 @@ export const mysqlAdapterTriggerMixin: MySQLAdapterTriggerMixin = {
     definition: TriggerDefinition
   ): Promise<void> {
     const q = (n: string) => this.quoteIdentifier(n);
+    const triggers = await this.getTriggers(database);
+    const old = triggers.find(t => t.name === oldName);
+    const place = placeClauses(q, triggers, old, definition);
     await saveMysqlObjectSafely(this, {
       kind: 'TRIGGER',
       database,
-      oldName,
+      originalName: oldName,
       newName: definition.name,
       overrideSettings: { definer: definition.definer },
-      buildTempSql: (tempName, effective) =>
-        buildCreateTriggerSql(q, database, tempName, definition, effective.definer),
-      buildFinalSql: effective =>
-        buildCreateTriggerSql(q, database, definition.name, definition, effective.definer)
+      buildSql: (name, verb, { definer }) =>
+        buildCreateTriggerSql(verb, q, database, name, definition, place.save, definer),
+      // The names of triggers can differ in case alone, and then it would be a second one.
+      isReplaceable: old?.table === definition.table && oldName === definition.name,
+      completeRestoreSql: priorDdl => {
+        const { bodyStart } = parseTriggerStatement(priorDdl);
+        return bodyStart === undefined
+          ? priorDdl
+          : `${priorDdl.slice(0, bodyStart)}${place.restore}${priorDdl.slice(bodyStart)}`;
+      }
     });
   }
 };

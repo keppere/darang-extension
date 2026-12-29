@@ -10,15 +10,22 @@ import { parseParamClause, splitParams, type RoutineParam } from './mysqlRoutine
 import {
   maskMysqlComments,
   maskMysqlNonCode,
+  quoteMysqlText,
   readQualifiedMysqlIdent,
   skipWhitespace
 } from '../shared/mysqlIdent';
-
-export type DataAccess = 'CONTAINS SQL' | 'NO SQL' | 'READS SQL DATA' | 'MODIFIES SQL DATA';
-export type SqlSecurity = 'DEFINER' | 'INVOKER';
+import {
+  endOfParams,
+  readCharacteristics,
+  readReturns,
+  type DataAccess,
+  type SqlSecurity
+} from '../shared/mysqlRoutineText';
 
 export interface MySQLFunctionFields {
   name: string;
+  /** MariaDB: called once per row of a group (`CREATE AGGREGATE FUNCTION`). */
+  isAggregate: boolean;
   params: RoutineParam[];
   returns: string;
   deterministic: boolean;
@@ -29,16 +36,10 @@ export interface MySQLFunctionFields {
   body: string;
 }
 
-const DATA_ACCESS_VALUES: DataAccess[] = [
-  'CONTAINS SQL',
-  'NO SQL',
-  'READS SQL DATA',
-  'MODIFIES SQL DATA'
-];
-
 export function defaultFunctionFields(): MySQLFunctionFields {
   return {
     name: 'new_function',
+    isAggregate: false,
     params: [{ name: 'p', type: 'INT' }],
     returns: 'INT',
     deterministic: true,
@@ -56,26 +57,24 @@ export function parseParamList(list: string): RoutineParam[] {
 /** Locate `FUNCTION <db.>name ( … )` and return the name plus the raw parameter-list text. */
 function findFunctionClause(
   ddl: string
-): { name: string; params: string; paramsEnd: number } | null {
+): { name: string; isAggregate: boolean; params: string; paramsEnd: number } | null {
   const masked = maskMysqlNonCode(ddl);
   const code = maskMysqlComments(ddl);
-  const kw = /\bFUNCTION\s+/gi;
+  const kw = /\b(AGGREGATE\s+)?FUNCTION\s+(?:IF\s+NOT\s+EXISTS\s+)?/gi;
   let match: RegExpExecArray | null;
   while ((match = kw.exec(masked)) !== null) {
     const ident = readQualifiedMysqlIdent(code, match.index + match[0].length);
     if (!ident) continue;
     const openParen = skipWhitespace(masked, ident.end);
     if (masked[openParen] !== '(') continue;
-
-    const paramStart = openParen + 1;
-    let depth = 1;
-    let i = paramStart;
-    for (; i < masked.length && depth > 0; i++) {
-      if (masked[i] === '(') depth++;
-      else if (masked[i] === ')') depth--;
-    }
-    if (depth !== 0) return null;
-    return { name: ident.name, params: ddl.slice(paramStart, i - 1).trim(), paramsEnd: i };
+    const paramsEnd = endOfParams(masked, openParen);
+    if (paramsEnd === -1) return null;
+    return {
+      name: ident.name,
+      isAggregate: match[1] !== undefined,
+      params: ddl.slice(openParen + 1, paramsEnd - 1).trim(),
+      paramsEnd
+    };
   }
   return null;
 }
@@ -87,64 +86,22 @@ export function parseMySQLFunction(ddl: string): MySQLFunctionFields {
   const clause = findFunctionClause(ddl);
   if (!clause) return { ...defaults, body: ddl.trim() || defaults.body };
 
-  const masked = maskMysqlNonCode(ddl);
-  const afterParams = masked.slice(clause.paramsEnd);
-  const afterParamsRaw = ddl.slice(clause.paramsEnd);
-
-  // The type token allows MySQL's multi-word type synonyms (`DOUBLE PRECISION`,
-  // `CHARACTER VARYING`, `NATIONAL VARCHAR`, `LONG VARBINARY`, …) — `[A-Za-z]+` alone would
-  // capture only the first word and silently truncate the saved return type.
-  const returnsMatch = afterParams.match(
-    /\bRETURNS\s+((?:NATIONAL\s+CHARACTER\s+VARYING|NATIONAL\s+CHAR\s+VARYING|NATIONAL\s+CHARACTER|NATIONAL\s+VARCHAR|NATIONAL\s+CHAR|CHARACTER\s+VARYING|CHAR\s+VARYING|NCHAR\s+VARYING|DOUBLE\s+PRECISION|LONG\s+VARBINARY|LONG\s+VARCHAR|[A-Za-z]+)(?:\s*\([^)]*\))?(?:\s+UNSIGNED)?(?:\s+ZEROFILL)?(?:\s+(?:CHARACTER SET|CHARSET)\s+\w+)?(?:\s+COLLATE\s+\w+)?)/i
+  const returns = readReturns(ddl, clause.paramsEnd);
+  const { deterministic, dataAccess, sqlSecurity, comment, bodyStart } = readCharacteristics(
+    ddl,
+    returns?.end ?? clause.paramsEnd
   );
-  // Match against the masked copy for structural safety, but read the type text from the raw
-  // copy — otherwise a `RETURNS ENUM('a','b')` / `SET(...)` comes back with its quoted values
-  // blanked out. Capture group 1 is the trailing slice of the full match.
-  let returns = defaults.returns;
-  if (returnsMatch) {
-    const g1Start = (returnsMatch.index ?? 0) + returnsMatch[0].length - returnsMatch[1].length;
-    returns = afterParamsRaw
-      .slice(g1Start, g1Start + returnsMatch[1].length)
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  // Body starts at the first BEGIN / RETURN after the RETURNS clause.
-  const searchFrom = returnsMatch ? (returnsMatch.index ?? 0) + returnsMatch[0].length : 0;
-  const bodyRel = afterParams.slice(searchFrom).search(/\b(BEGIN|RETURN)\b/i);
-  const bodyAbs = bodyRel === -1 ? -1 : clause.paramsEnd + searchFrom + bodyRel;
-  const body = bodyAbs === -1 ? defaults.body : ddl.slice(bodyAbs).trim();
-
-  // Characteristics live between the RETURNS clause and the body.
-  const charsRegion = afterParams.slice(
-    searchFrom,
-    bodyRel === -1 ? undefined : searchFrom + bodyRel
-  );
-  const deterministic = /\bNOT\s+DETERMINISTIC\b/i.test(charsRegion)
-    ? false
-    : /\bDETERMINISTIC\b/i.test(charsRegion)
-      ? true
-      : defaults.deterministic;
-  const dataAccess =
-    DATA_ACCESS_VALUES.find(v =>
-      new RegExp(`\\b${v.replace(/ /g, '\\s+')}\\b`, 'i').test(charsRegion)
-    ) ?? defaults.dataAccess;
-  const securityMatch = charsRegion.match(/\bSQL\s+SECURITY\s+(DEFINER|INVOKER)\b/i);
-  const sqlSecurity = (securityMatch?.[1]?.toUpperCase() as SqlSecurity) ?? defaults.sqlSecurity;
-  const commentMatch = afterParamsRaw
-    .slice(searchFrom, bodyRel === -1 ? undefined : searchFrom + bodyRel)
-    .match(/\bCOMMENT\s+'((?:[^']|'')*)'/i);
-  const comment = commentMatch ? commentMatch[1].replace(/''/g, "'") : '';
 
   return {
     name: clause.name || defaults.name,
     params: clause.params ? parseParamList(clause.params) : [],
-    returns,
+    isAggregate: clause.isAggregate,
+    returns: returns?.type ?? defaults.returns,
     deterministic,
     dataAccess,
     sqlSecurity,
     comment,
-    body
+    body: ddl.slice(bodyStart).trim() || defaults.body
   };
 }
 
@@ -161,7 +118,7 @@ export function buildParamList(params: RoutineParam[]): string {
  *  the routine lands in the right schema regardless of the connection's current database. */
 export function buildMySQLFunctionDdl(fields: MySQLFunctionFields, database: string): string {
   const lines = [
-    `CREATE FUNCTION ${q(database)}.${q(fields.name.trim() || 'new_function')}(${buildParamList(
+    `CREATE ${fields.isAggregate ? 'AGGREGATE ' : ''}FUNCTION ${q(database)}.${q(fields.name.trim() || 'new_function')}(${buildParamList(
       fields.params
     )})`,
     `RETURNS ${fields.returns.trim() || 'INT'}`,
@@ -170,7 +127,7 @@ export function buildMySQLFunctionDdl(fields: MySQLFunctionFields, database: str
     `SQL SECURITY ${fields.sqlSecurity}`
   ];
   if (fields.comment.trim()) {
-    lines.push(`COMMENT '${fields.comment.replace(/'/g, "''")}'`);
+    lines.push(`COMMENT ${quoteMysqlText(fields.comment)}`);
   }
   lines.push(fields.body.trim() || 'BEGIN\n  RETURN NULL;\nEND');
   return lines.join('\n');

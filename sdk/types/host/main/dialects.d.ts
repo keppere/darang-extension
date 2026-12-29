@@ -1,6 +1,6 @@
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
 import { DialectJobTable } from '@host/shared/dialects';
-import { D as DatabaseAdapter } from '../../chunks/types-DbsBmhi0.js';
+import { D as DatabaseAdapter } from '../../chunks/types-WJ5HR0Pp.js';
 import { EventDefinition, QueryResult } from '@shared/types/query.types';
 import { BackupDialect } from './backup.js';
 import '@host/shared/dialects/queryExecution';
@@ -285,6 +285,18 @@ interface RunFileDbOps {
      * the OLD database.
      */
     sendsUse: boolean;
+    /**
+     * The adapter sends a statement of a file with its own bytes (`QueryExecOptions.isFileText`). Without it, a file with bytes
+     * that are no UTF-8 is refused before its first statement.
+     */
+    sendsFileBytes?: boolean;
+    /** For a dialect where a session can make the backslash of a text a plain character. It decides where the text ends. */
+    backslashRule?: {
+        /** Names the setting: a statement that sets something and has this in it may change the rule. */
+        setting: RegExp;
+        /** Whether it is a plain character now, in the session of the file. */
+        isPlainCharacter(adapter: DatabaseAdapter, sessionKey: string): Promise<boolean>;
+    };
 }
 
 /** How the assistant reads a dialect that has no SQL. Reads also need the core's `readOnlyGuard`. */

@@ -66,4 +66,15 @@ describe.skipIf(!SERVER)('geometry columns', () => {
     expect(await cell(3)).toBeNull();
     await expect(adapter.updateRow(DB, 't', { id: 3 }, { g: 'nope' })).rejects.toThrow(/geometry/i);
   });
+
+  it('refuses a mistyped shape and keeps what is there', async () => {
+    await adapter.query('DELETE FROM t', [], DB);
+    await adapter.insertRow(DB, 't', { id: 1, g: 'POINT(7 8)' });
+    for (const g of ['POINT(oops)', 'SRID=4326;POINT(1)', 'POLYGON((0 0,1 1))']) {
+      await expect(adapter.updateRow(DB, 't', { id: 1 }, { g })).rejects.toThrow(/geometry|GIS/i);
+      await expect(adapter.insertRow(DB, 't', { id: 2, g })).rejects.toThrow(/geometry|GIS/i);
+    }
+    const { rows } = await adapter.query('SELECT id, g FROM t', [], DB);
+    expect(rows).toEqual([{ id: 1, g: 'POINT(7 8)' }]);
+  });
 });

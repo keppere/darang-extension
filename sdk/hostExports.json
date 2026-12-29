@@ -525,7 +525,9 @@
       "defineWorkerExtension"
     ],
     "@host/worker/dialect": [
-      "connectTimeoutMs"
+      "connectTimeoutMs",
+      "encodeRawBytes",
+      "hasRawBytes"
     ],
     "@host/worker/log": [
       "log"

@@ -24,6 +24,7 @@ import type {
   ReadSnapshotOptions,
   WriteSessionOptions
 } from '@host/worker/dialect';
+import { queryFileStatement } from './fileStatement';
 import {
   CHANGES_SESSION_TIME_ZONE,
   mysqlTemporalKind,
@@ -36,7 +37,7 @@ import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import { log as rootLog } from '@host/worker/log';
 import { TabSessions, type LeftOnSession } from '@host/worker/tabSessions';
 import { readLatLongSrids } from './geometry';
-import { splitMysqlScript } from './mysqlScript';
+import { splitMysqlScript, type MysqlScriptPlan } from './mysqlScript';
 import { changesDatabase, leavesSessionState, mayOpenTransaction } from './sessionState';
 import { currentDatabaseOf, mysqlSessionDriver, returnToPool } from './tabSessions';
 
@@ -296,6 +297,8 @@ interface ConnectionUse {
   skipSessionZone?: boolean;
   /** The connection is needed afterwards: a statement that is stopped is read to its end, not cut off with the connection. */
   isKept?: boolean;
+  /** See `QueryExecOptions.isFileText`. */
+  isFileText?: boolean;
 }
 
 export class MySQLAdapterCore {
@@ -553,8 +556,9 @@ export class MySQLAdapterCore {
     _targetIndex?: string,
     opts?: QueryExecOptions
   ): Promise<QueryResult<T>> {
-    const cleanedSql = commentOutMySQLCliCommands(sql);
-    const plan = splitMysqlScript(sql);
+    const cleanedSql = opts?.isFileText ? sql : commentOutMySQLCliCommands(sql);
+    // The runner of the file has split it, by the rules of the file's own session.
+    const plan: MysqlScriptPlan = opts?.isFileText ? { kind: 'single' } : splitMysqlScript(sql);
 
     if (plan.kind === 'empty') {
       return {
@@ -580,7 +584,7 @@ export class MySQLAdapterCore {
       queryRecord: ActiveQuery | undefined,
       destroyAfterwards?: () => void
     ) => {
-      const execOpts = { isKept: !destroyAfterwards };
+      const execOpts = { isKept: !destroyAfterwards, isFileText: opts?.isFileText };
       return plan.kind === 'multi'
         ? this.executeScriptOnConnection<T>(
             conn,
@@ -932,12 +936,15 @@ export class MySQLAdapterCore {
         }
 
         const socket: Socket | undefined = Reflect.get(rawConn, 'stream');
-        const query = rawConn.query({
+        const statement = {
           sql: cleanedSql,
           values: params,
           ...userQueryOptions(this.latLongSrids),
           rowsAsArray: true
-        });
+        };
+        const query = execOpts?.isFileText
+          ? queryFileStatement(rawConn, statement)
+          : rawConn.query(statement);
 
         let isMaxRowsTruncated = false;
         let hasSkippedRows = false;

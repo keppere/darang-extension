@@ -45,16 +45,31 @@
   `IndexInfo.createOptions` (parser, comment, `INVISIBLE`, `IGNORED`), `TableInfo.tableOptions`; a definition without them keeps the live ones.
   `MySQLAdapter.tableRoundTrip.integration.test.ts` proves it; run it on MySQL and MariaDB.
 
-- **Triggers, routines and events are saved by `worker/mysqlObjectSave.ts`** only. They keep the `sql_mode`, client character set, collation, time zone and
-  `DEFINER` they were made with, and the new `CREATE` is tried under a temporary name before the old object goes. A character set that would garble the
-  text (the driver sends UTF-8) gives way to the session's. Read names in DDL with `shared/mysqlIdent.ts`: under `ANSI_QUOTES` they stand in `"…"`.
-  `MySQLAdapter.objects.integration.test.ts` proves it; run it on MySQL and MariaDB.
-  Each statement goes to the server alone (`runOnOwnConnection`), never through `queryCompound`: with several allowed, the half of a body behind a `;`
-  runs at once and the first half becomes the object. The temporary name is random and nothing is dropped to make room for it; a rename makes the new one
-  before it drops the old.
+- **After a refused save the server is as it was; after a good one only what the user changed is different.** The name of the edited object comes
+  as `originalName` (none for a new one, whose name must be free: a plain `CREATE`, so that the server refuses a taken one; views too).
+  `MySQLAdapter.objectSave.integration.test.ts` and `MySQLAdapter.objects.integration.test.ts` prove it; run them on MySQL and MariaDB.
+  - Triggers and routines go through `worker/mysqlObjectSave.ts` only. MariaDB replaces one in a single step (`CREATE OR REPLACE`). MySQL cannot, so
+    the new `CREATE` is tried under a random temporary name before the old object goes. A rename makes the new one before it drops the old.
+  - They keep the `sql_mode`, client character set, collation, time zone and `DEFINER` they were made with. A character set that would garble the text
+    (the driver sends UTF-8) gives way to the session's. Read names in DDL with `shared/mysqlIdent.ts`: under `ANSI_QUOTES` they stand in `"…"`.
+  - `SHOW CREATE TRIGGER` leaves out the place among the triggers of its event: `PRECEDES <the next one>` puts it back, in a restore too.
+  - A dropped routine loses its grants, and a renamed view leaves them behind: `worker/mysqlGrants.ts` gives them back, and what it cannot read or
+    give back goes to the user as a warning (`ObjectSaveResult`).
+  - An event is saved, renamed or both by one `ALTER EVENT`, an edited view by one `CREATE OR REPLACE VIEW`. A renamed view gets its grants after the
+    old one is dropped: they outlive a view, so a refused drop would leave them.
+  - Two names that differ in case alone are one name for a routine and an event, and two for a trigger on MariaDB with `lower_case_table_names=0`
+    (a file each). The catalog finds either: order by `exactNameFirst`.
+  - `SHOW CREATE` escapes the backslashes of a comment even for a routine under `NO_BACKSLASH_ESCAPES`. A definition
+    stays as printed for the editors and the export, which run it under the default mode; the save writes the comment for the mode (`commentForMode`).
+  - Each statement goes to the server alone (`runOnOwnConnection`), never through `queryCompound`: with several allowed, the half of a body behind a
+    `;` runs at once and the first half becomes the object.
 - **A geometry is text in the grid** (`worker/geometry.ts`, by the `typeCast` of `userQueryOptions`): `SRID=4326;POINT(10 20)`, the SRID left out when
   0, in the axis order `ST_AsText` uses, which on MySQL 8 depends on the SRID (`readLatLongSrids`). `mysqlGeometrySql` turns that text into
   `ST_GeomFromText(…)` for the save, the preview and the exports; any other text goes to the server as it is.
+  MariaDB reads a wrong shape as NULL without an error, so `MySQLAdapter.dml.ts` asks first and refuses the save.
+- **A statement of Run SQL File is sent with the bytes of the file** (`worker/fileStatement.ts`): a dump holds a BLOB as raw bytes, and the driver
+  would write the rest in the character set of a `SET NAMES`. Nothing in such a statement is rewritten or split (`QueryExecOptions.isFileText`):
+  the runner has split it, by the `sql_mode` of the file's session (`backslashRule` in `main/index.ts`).
 - **`USE` moves the tab.** `worker/tabSessions.ts` reports `sessionDatabase`, and the rows of that result are edited in that database.
 - **An executable comment (`/*! … */`, MariaDB's `/*M! … */`) is a statement.** `unwrapExecutableComments` (`@core/sql/executableComments`) opens it for
   the risk check, and Run SQL File sends it: a dump keeps its settings, views and triggers in them.

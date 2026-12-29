@@ -1,5 +1,13 @@
 // Names and code of MySQL and MariaDB DDL, whatever the quotes: backticks, `"…"` (`ANSI_QUOTES`) or none.
 
+/** Whether a backslash in a text is a plain character for a session with this `sql_mode`. */
+export const hasPlainBackslash = (sqlMode = ''): boolean =>
+  /(?:^|,)NO_BACKSLASH_ESCAPES(?:,|$)/i.test(sqlMode);
+
+/** `value` between quotes, for a statement that is read under `sqlMode`. */
+export const quoteMysqlText = (value: string, sqlMode?: string): string =>
+  `'${(hasPlainBackslash(sqlMode) ? value : value.replace(/\\/g, '\\\\')).replace(/'/g, "''")}'`;
+
 // One comment, or one quoted text or name. A backslash escapes in a text, never between backticks.
 const NON_CODE =
   /--(?=\s|$)[^\n]*|#[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|`(?:[^`]|``)*`?|'(?:[^'\\]|''|\\[\s\S])*'?|"(?:[^"\\]|""|\\[\s\S])*"?/g;
@@ -96,6 +104,10 @@ export interface MysqlRoutineHeaderSpan {
   name: string;
   nameStart: number;
   nameEnd: number;
+  /** Where `CREATE` stands. */
+  createStart: number;
+  /** The `IF NOT EXISTS` in front of the name, if there is one. */
+  ifNotExists?: { start: number; end: number };
   /** Index right after `CREATE [OR REPLACE] ` — where a `DEFINER = …` clause belongs if missing. */
   definerInsertAt: number;
   hasDefiner: boolean;
@@ -138,13 +150,14 @@ export function findMysqlRoutineHeader(
       i = skipWhitespace(masked, i);
     }
 
-    const kindMatch = /^(?:AGGREGATE\s+)?(FUNCTION|PROCEDURE)\b(?:\s+IF\s+NOT\s+EXISTS\b)?/i.exec(
+    const kindMatch = /^(?:AGGREGATE\s+)?(FUNCTION|PROCEDURE)\b(\s+IF\s+NOT\s+EXISTS\b)?/i.exec(
       masked.slice(i)
     );
     if (!kindMatch) continue;
     const kind = kindMatch[1].toUpperCase() as 'FUNCTION' | 'PROCEDURE';
     if (expectedKind && kind !== expectedKind) continue;
     i += kindMatch[0].length;
+    const ifNotExists = kindMatch[2] ? { start: i - kindMatch[2].length, end: i } : undefined;
 
     const ident = readQualifiedMysqlIdent(code, i);
     if (!ident) continue;
@@ -156,6 +169,8 @@ export function findMysqlRoutineHeader(
       name: ident.name,
       nameStart: ident.nameStart,
       nameEnd: ident.nameEnd,
+      createStart: createMatch.index,
+      ifNotExists,
       definerInsertAt,
       hasDefiner
     };

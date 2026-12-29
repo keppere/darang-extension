@@ -4,34 +4,35 @@
 
 import type { EventInfo, EventDefinition } from '@shared/types/query.types';
 import type { MySQLAdapter } from './MySQLAdapter';
-import { maskMysqlNonCode } from '@ext/dialect-mysql/shared/mysqlIdent';
-import { definerClause, escapeMysqlString, saveMysqlObjectSafely } from './mysqlObjectSave';
+import { maskMysqlNonCode, quoteMysqlText } from '@ext/dialect-mysql/shared/mysqlIdent';
+import {
+  definerClause,
+  effectiveSettings,
+  objectSettings,
+  readObjectSessionSettings
+} from './mysqlObjectSave';
 
 export interface MySQLAdapterEventMixin {
   getEvents(database: string): Promise<EventInfo[]>;
   getEvent(database: string, eventName: string): Promise<EventDefinition>;
-  createEvent(database: string, definition: EventDefinition): Promise<void>;
+  createEvent(database: string, definition: EventDefinition, originalName?: string): Promise<void>;
   dropEvent(database: string, eventName: string): Promise<void>;
   getEventSchedulerStatus(): Promise<'ON' | 'OFF' | 'DISABLED'>;
   setEventSchedulerStatus(status: 'ON' | 'OFF'): Promise<void>;
 }
 
+/** The CREATE of a new event, or the one ALTER that gives `originalName` its new name, schedule and body, or none of them. */
 function buildEventSql(
   q: (n: string) => string,
   database: string,
-  eventName: string,
   definition: EventDefinition,
-  opts: { definer?: string; sqlMode?: string; forceDisabled?: boolean }
+  opts: { definer?: string; sqlMode?: string; originalName?: string }
 ): string {
-  const noBackslash = (opts.sqlMode ?? '')
-    .toUpperCase()
-    .split(',')
-    .includes('NO_BACKSLASH_ESCAPES');
-  const esc = (s: string) => (noBackslash ? s.replace(/'/g, "''") : escapeMysqlString(s));
+  const text = (value: string) => quoteMysqlText(value, opts.sqlMode);
 
   let schedule: string;
   if (definition.type === 'ONE TIME' && definition.execute_at) {
-    schedule = `AT '${esc(definition.execute_at)}'`;
+    schedule = `AT ${text(definition.execute_at)}`;
   } else if (
     definition.type === 'RECURRING' &&
     definition.interval_value &&
@@ -39,29 +40,33 @@ function buildEventSql(
   ) {
     schedule = `EVERY ${definition.interval_value} ${definition.interval_field}`;
     if (definition.starts) {
-      schedule += ` STARTS '${esc(definition.starts)}'`;
+      schedule += ` STARTS ${text(definition.starts)}`;
     }
     if (definition.ends) {
-      schedule += ` ENDS '${esc(definition.ends)}'`;
+      schedule += ` ENDS ${text(definition.ends)}`;
     }
   } else {
     throw new Error('Invalid event schedule: missing execute_at or interval');
   }
 
-  // Keep a validation temp event disabled and preserved so it can never fire or disappear early.
-  const completion = opts.forceDisabled
-    ? 'ON COMPLETION PRESERVE'
-    : definition.onCompletion
-      ? `ON COMPLETION ${definition.onCompletion}`
+  const completion = definition.onCompletion ? `ON COMPLETION ${definition.onCompletion}` : '';
+  const { originalName } = opts;
+  // An ALTER without a comment keeps the old one.
+  const comment =
+    definition.comment || originalName ? `COMMENT ${text(definition.comment ?? '')}` : '';
+  const status = definition.status || 'ENABLE';
+  const verb = originalName ? 'ALTER' : 'CREATE';
+  // The server takes a name that differs in case alone for the same one, and refuses to rename an event to its own name.
+  const rename =
+    originalName && originalName.toLowerCase() !== definition.name.toLowerCase()
+      ? `RENAME TO ${q(database)}.${q(definition.name)}`
       : '';
-  const comment = definition.comment ? `COMMENT '${esc(definition.comment)}'` : '';
-  const status = opts.forceDisabled ? 'DISABLE' : definition.status || 'ENABLE';
-  const createStmt = `CREATE ${definerClause(opts.definer)}EVENT ${q(database)}.${q(eventName)}`;
 
   return [
-    createStmt,
+    `${verb} ${definerClause(opts.definer)}EVENT ${q(database)}.${q(originalName ?? definition.name)}`,
     `ON SCHEDULE ${schedule}`,
     completion,
+    rename,
     status, // ENABLE|DISABLE|DISABLE ON SLAVE must come before COMMENT in MySQL syntax
     comment,
     `DO ${definition.body}`
@@ -191,33 +196,23 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
   async createEvent(
     this: MySQLAdapter,
     database: string,
-    definition: EventDefinition
+    definition: EventDefinition,
+    originalName?: string
   ): Promise<void> {
-    const q = (n: string) => this.quoteIdentifier(n);
-    // Validate schedule before hitting the database so an invalid definition never touches an existing event.
-    buildEventSql(q, database, definition.name, definition, { definer: definition.definer });
-
-    await saveMysqlObjectSafely(this, {
-      kind: 'EVENT',
-      database,
-      oldName: definition.name,
-      newName: definition.name,
-      overrideSettings: {
-        timeZone: definition.timezone,
-        definer: definition.definer
-      },
-      buildTempSql: (tempName, effective) =>
-        buildEventSql(q, database, tempName, definition, {
-          definer: effective.definer,
-          sqlMode: effective.sqlMode,
-          forceDisabled: true
-        }),
-      buildFinalSql: effective =>
-        buildEventSql(q, database, definition.name, definition, {
-          definer: effective.definer,
-          sqlMode: effective.sqlMode
-        })
+    const prior = originalName
+      ? await readObjectSessionSettings(this, 'EVENT', database, originalName)
+      : null;
+    const settings = effectiveSettings(
+      { timeZone: definition.timezone, definer: definition.definer },
+      prior
+    );
+    const sql = buildEventSql(n => this.quoteIdentifier(n), database, definition, {
+      definer: settings.definer,
+      sqlMode: settings.sqlMode,
+      // An event that ran for the last time is gone, and saving it makes it again.
+      originalName: prior ? originalName : undefined
     });
+    await this.runOnOwnConnection([...objectSettings(settings, sql), sql], database);
   },
 
   async dropEvent(this: MySQLAdapter, database: string, eventName: string): Promise<void> {

@@ -1,5 +1,5 @@
 {
-  "version": "2.49.0",
+  "version": "2.50.0",
   "hostModules": [
     "@host/main/ai",
     "@host/main/aiTools",
@@ -149,6 +149,7 @@
     "@shared/utils/localConnection",
     "@shared/utils/logger",
     "@shared/utils/math",
+    "@shared/utils/rawBytes",
     "@shared/utils/resultColumns",
     "@shared/utils/utf8Size"
   ],
@@ -268,6 +269,7 @@
     "shared/utils/localConnection.ts",
     "shared/utils/logger.ts",
     "shared/utils/math.ts",
+    "shared/utils/rawBytes.ts",
     "shared/utils/resultColumns.ts",
     "shared/utils/routineLabels.ts",
     "shared/utils/secretKey.ts",

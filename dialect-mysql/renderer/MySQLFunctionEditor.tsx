@@ -19,10 +19,9 @@ import {
   buildParamList,
   defaultFunctionFields,
   normalizeRoutineDdl,
-  type MySQLFunctionFields,
-  type DataAccess,
-  type SqlSecurity
+  type MySQLFunctionFields
 } from './mysqlRoutineDdl';
+import type { DataAccess, SqlSecurity } from '../shared/mysqlRoutineText';
 import { errorMessage } from '@shared/utils/errors';
 import { mysqlColumnTypeCatalog } from '@ext/dialect-mysql/shared/caps/tableEditor';
 

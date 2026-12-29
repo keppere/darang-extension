@@ -2,18 +2,33 @@
 // MySQLAdapter — View management.
 // ──────────────────────────────────────────────
 
-import type { ViewDefinition } from '@shared/types/query.types';
+import type { ObjectSaveResult, ViewDefinition } from '@shared/types/query.types';
+import { bestEffort } from '@shared/utils/async';
+import { log as rootLog } from '@host/worker/log';
 import type { MySQLAdapter } from './MySQLAdapter';
 import {
   maskMysqlNonCode,
   readMysqlDefinerPart,
   skipWhitespace
 } from '@ext/dialect-mysql/shared/mysqlIdent';
-import { definerClause } from './mysqlObjectSave';
+import { giveGrants, readViewGrants } from './mysqlGrants';
+import {
+  definerClause,
+  effectiveSettings,
+  exactNameFirst,
+  objectSettings
+} from './mysqlObjectSave';
+
+const log = rootLog.child('mysql');
 
 export interface MySQLAdapterViewMixin {
   getView(database: string, viewName: string): Promise<ViewDefinition>;
-  createOrReplaceView(database: string, definition: ViewDefinition): Promise<void>;
+  createOrReplaceView(
+    database: string,
+    definition: ViewDefinition,
+    schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult>;
   dropView(database: string, viewName: string): Promise<void>;
 }
 
@@ -78,21 +93,65 @@ export const mysqlAdapterViewMixin: MySQLAdapterViewMixin = {
   async createOrReplaceView(
     this: MySQLAdapter,
     database: string,
-    definition: ViewDefinition
-  ): Promise<void> {
+    definition: ViewDefinition,
+    _schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult> {
     const q = (n: string) => this.quoteIdentifier(n);
+    // A new view has nothing to keep, and its name must be free.
+    const { rows } =
+      originalName === undefined
+        ? { rows: [] }
+        : await this.query<{
+            characterSetClient: string;
+            collationConnection: string;
+            definer: string | null;
+            foldsCase: number;
+          }>(
+            `SELECT CHARACTER_SET_CLIENT AS characterSetClient, COLLATION_CONNECTION AS collationConnection, DEFINER AS definer,
+              @@lower_case_table_names <> 0 AS foldsCase
+       FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ${exactNameFirst('TABLE_NAME')} LIMIT 1`,
+            [database, originalName, originalName]
+          );
+    const prior = rows[0];
+    const settings = effectiveSettings(
+      { definer: definition.definer },
+      prior ? { ...prior, definer: prior.definer ?? undefined } : null
+    );
+    const fold = (name?: string) => (Number(prior?.foldsCase) ? name?.toLowerCase() : name);
+    const isRename = originalName !== undefined && fold(originalName) !== fold(definition.name);
+
     const algo =
       definition.algorithm && definition.algorithm !== 'UNDEFINED'
         ? `ALGORITHM = ${definition.algorithm} `
         : '';
-    const definer = definerClause(definition.definer);
     const sec = definition.securityType ? `SQL SECURITY ${definition.securityType} ` : '';
     const check =
       definition.checkOption && definition.checkOption !== 'NONE'
         ? ` WITH ${definition.checkOption} CHECK OPTION`
         : '';
-    const sql = `CREATE OR REPLACE ${algo}${definer}${sec}VIEW ${q(database)}.${q(definition.name)} AS ${definition.body}${check}`;
-    await this.query(sql);
+    const verb = originalName === undefined || isRename ? 'CREATE' : 'CREATE OR REPLACE';
+    const sql = `${verb} ${algo}${definerClause(settings.definer)}${sec}VIEW ${q(database)}.${q(definition.name)} AS ${definition.body}${check}`;
+    const save = () => this.runOnOwnConnection([...objectSettings(settings, sql), sql], database);
+    if (!isRename || !prior) {
+      await save();
+      return { warnings: [] };
+    }
+
+    const grants = await readViewGrants(this, database, originalName, definition.name);
+    await save();
+    try {
+      await this.dropView(database, originalName);
+    } catch (err) {
+      await bestEffort(
+        this.dropView(database, definition.name),
+        'drop the view under its new name',
+        log
+      );
+      throw err;
+    }
+    // The permissions on a view outlive it, so the new name gets them only once the save cannot be taken back.
+    return { warnings: await giveGrants(this, grants), isRenamed: true };
   },
 
   async dropView(this: MySQLAdapter, database: string, viewName: string): Promise<void> {

@@ -48,7 +48,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
     });
 
     it('createOrReplaceView executes the correct SQL', async () => {
-      querySpy.mockResolvedValueOnce(fakeQueryResult([]));
+      querySpy.mockResolvedValue(fakeQueryResult([]));
 
       const definition: ViewDefinition = {
         name: 'my_view',
@@ -58,7 +58,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
         checkOption: 'CASCADED'
       };
 
-      await adapter.createOrReplaceView('mydb', definition);
+      await adapter.createOrReplaceView('mydb', definition, undefined, 'my_view');
 
       expect(querySpy).toHaveBeenCalledWith(
         'CREATE OR REPLACE ALGORITHM = TEMPTABLE SQL SECURITY DEFINER VIEW `mydb`.`my_view` AS SELECT * FROM users WITH CASCADED CHECK OPTION'
@@ -108,7 +108,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
     });
 
     it('createOrReplaceView preserves DEFINER when provided', async () => {
-      querySpy.mockResolvedValueOnce(fakeQueryResult([]));
+      querySpy.mockResolvedValue(fakeQueryResult([]));
       await adapter.createOrReplaceView('mydb', {
         name: 'v_tricky',
         body: 'SELECT id FROM t',
@@ -118,7 +118,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
         definer: 'alice@%'
       });
       expect(querySpy).toHaveBeenCalledWith(
-        'CREATE OR REPLACE ALGORITHM = MERGE DEFINER = `alice`@`%` SQL SECURITY INVOKER VIEW `mydb`.`v_tricky` AS SELECT id FROM t WITH LOCAL CHECK OPTION'
+        'CREATE ALGORITHM = MERGE DEFINER = `alice`@`%` SQL SECURITY INVOKER VIEW `mydb`.`v_tricky` AS SELECT id FROM t WITH LOCAL CHECK OPTION'
       );
     });
 
@@ -370,9 +370,9 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
       await adapter.createTrigger('mydb', definition);
 
-      expect(querySpy).toHaveBeenCalledTimes(2);
+      expect(querySpy).toHaveBeenCalledTimes(1);
       expect(querySpy).toHaveBeenNthCalledWith(
-        2,
+        1,
         'CREATE DEFINER = `admin`@`localhost` TRIGGER `mydb`.`after_user_delete` AFTER DELETE ON `mydb`.`users` FOR EACH ROW PRECEDES `other_trigger` BEGIN INSERT INTO log VALUES(OLD.id); END'
       );
     });
@@ -476,9 +476,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
     });
 
     it('createEvent handles ONE TIME events correctly', async () => {
-      querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // readObjectSessionSettings (new event)
-        .mockResolvedValueOnce(fakeQueryResult([])); // createEvent
+      querySpy.mockResolvedValueOnce(fakeQueryResult([])); // createEvent
 
       const definition: EventDefinition = {
         name: 'one_time_alert',
@@ -493,15 +491,13 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
       await adapter.createEvent('mydb', definition);
 
       expect(querySpy).toHaveBeenNthCalledWith(
-        2,
+        1,
         "CREATE EVENT `mydb`.`one_time_alert` ON SCHEDULE AT '2026-06-07 16:00:00' ON COMPLETION NOT PRESERVE ENABLE COMMENT 'Alert user''s task' DO INSERT INTO alerts VALUES(\"hello\")"
       );
     });
 
     it('createEvent handles RECURRING events with starts/ends and definer correctly', async () => {
-      querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // readObjectSessionSettings (new event)
-        .mockResolvedValueOnce(fakeQueryResult([])); // createEvent
+      querySpy.mockResolvedValueOnce(fakeQueryResult([])); // createEvent
 
       const definition: EventDefinition = {
         name: 'daily_cleanup',
@@ -519,15 +515,13 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
       await adapter.createEvent('mydb', definition);
 
       expect(querySpy).toHaveBeenNthCalledWith(
-        2,
+        1,
         "CREATE DEFINER = `root`@`localhost` EVENT `mydb`.`daily_cleanup` ON SCHEDULE EVERY 1 DAY STARTS '2026-06-07 14:00:00' ENDS '2027-06-07 14:00:00' ON COMPLETION PRESERVE DISABLE ON SLAVE DO DELETE FROM sessions"
       );
     });
 
     it('createEvent sets the event time zone in front of the CREATE', async () => {
-      querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // readObjectSessionSettings (new event)
-        .mockResolvedValue(fakeQueryResult([]));
+      querySpy.mockResolvedValue(fakeQueryResult([]));
 
       const definition: EventDefinition = {
         name: 'daily_cleanup',
@@ -541,7 +535,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
       await adapter.createEvent('mydb', definition);
 
-      expect(querySpy.mock.calls.slice(1)).toEqual([
+      expect(querySpy.mock.calls).toEqual([
         ["SET @@session.time_zone = 'America/New_York'"],
         [
           'CREATE EVENT `mydb`.`daily_cleanup` ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM sessions'

@@ -56,6 +56,7 @@ import type {
   TriggerDefinition,
   EventInfo,
   EventDefinition,
+  ObjectSaveResult,
   FunctionInfo,
   FunctionDefinition,
   SequenceInfo,
@@ -383,9 +384,16 @@ export interface IpcChannels {
     req: { connectionId: string; database: string; viewName: string; schema?: string };
     res: ViewDefinition;
   };
+  // `originalName` is the object a save edits, under the name it has in the database. Left out for a new one.
   'schema:create-or-replace-view': {
-    req: { connectionId: string; database: string; definition: ViewDefinition; schema?: string };
-    res: void;
+    req: {
+      connectionId: string;
+      database: string;
+      definition: ViewDefinition;
+      schema?: string;
+      originalName?: string;
+    };
+    res: ObjectSaveResult | void;
   };
   'schema:drop-view': {
     req: { connectionId: string; database: string; viewName: string; schema?: string };
@@ -471,7 +479,13 @@ export interface IpcChannels {
     res: EventDefinition;
   };
   'schema:create-event': {
-    req: { connectionId: string; database: string; definition: EventDefinition };
+    req: {
+      connectionId: string;
+      database: string;
+      definition: EventDefinition;
+      /** The event this save edits, under the name it has in the database. Left out for a new one. */
+      originalName?: string;
+    };
     res: void;
   };
   'schema:drop-event': {
@@ -507,8 +521,14 @@ export interface IpcChannels {
     res: FunctionDefinition;
   };
   'schema:create-or-replace-function': {
-    req: { connectionId: string; database: string; definition: string; schema?: string };
-    res: void;
+    req: {
+      connectionId: string;
+      database: string;
+      definition: string;
+      schema?: string;
+      originalName?: string;
+    };
+    res: ObjectSaveResult | void;
   };
   'schema:drop-function': {
     req: { connectionId: string; database: string; funcName: string; schema?: string };
@@ -535,8 +555,14 @@ export interface IpcChannels {
     res: FunctionDefinition;
   };
   'schema:create-or-replace-procedure': {
-    req: { connectionId: string; database: string; definition: string; schema?: string };
-    res: void;
+    req: {
+      connectionId: string;
+      database: string;
+      definition: string;
+      schema?: string;
+      originalName?: string;
+    };
+    res: ObjectSaveResult | void;
   };
   'schema:drop-procedure': {
     req: { connectionId: string; database: string; procName: string; schema?: string };

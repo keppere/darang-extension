@@ -1100,6 +1100,13 @@ export interface FunctionDefinition {
   definition: string;
 }
 
+/** What the save of a routine or view that went through still has to tell the user. */
+export interface ObjectSaveResult {
+  warnings: string[];
+  /** A view has moved to its new name, and the old one is gone. */
+  isRenamed?: boolean;
+}
+
 export interface SequenceInfo {
   name: string;
   dataType: string;

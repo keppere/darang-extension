@@ -124,6 +124,29 @@ function writtenValue(
   return { sql: '?', params: [boundValue(value, type)] };
 }
 
+/** MariaDB reads a geometry it does not understand as NULL, without an error, and the save would delete the old value. */
+async function assertGeometriesAreRead(
+  adapter: MySQLAdapter,
+  entries: [column: string, value: unknown][],
+  types: Map<string, string>
+): Promise<void> {
+  if (!adapter.isMariaDB) return;
+  const geometries = entries.flatMap(([column, value]) => {
+    const { sql, params } = writtenValue(value, types.get(column.toLowerCase()));
+    return params.length === 0 ? [{ column, value, sql }] : [];
+  });
+  if (geometries.length === 0) return;
+  const { rows } = await adapter.query<Record<string, unknown>>(
+    `SELECT ${geometries.map(({ sql }, i) => `${sql} IS NULL AS g${i}`).join(', ')}`
+  );
+  const wrong = geometries.find((_, i) => Number(rows[0]?.[`g${i}`]) === 1);
+  if (wrong) {
+    throw new Error(
+      `"${String(wrong.value).slice(0, 100)}" is not a geometry the server can read, so ${wrong.column} was not written.`
+    );
+  }
+}
+
 export const mysqlAdapterDmlMixin: MySQLAdapterDmlMixin = {
   /**
    * Execute a single-cell UPDATE statement.
@@ -150,6 +173,7 @@ export const mysqlAdapterDmlMixin: MySQLAdapterDmlMixin = {
     }
 
     const types = await getSpecialColumnTypes(this, database, table);
+    await assertGeometriesAreRead(this, colEntries, types);
 
     const db = this.quoteIdentifier(database);
     const tbl = this.quoteIdentifier(table);
@@ -229,6 +253,7 @@ export const mysqlAdapterDmlMixin: MySQLAdapterDmlMixin = {
     }
 
     const types = await getSpecialColumnTypes(this, database, table);
+    await assertGeometriesAreRead(this, entries, types);
 
     const db = this.quoteIdentifier(database);
     const tbl = this.quoteIdentifier(table);

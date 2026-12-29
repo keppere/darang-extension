@@ -32,7 +32,7 @@ export const mysqlSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
   supportsDelimiterDirective: true,
   compoundBlockKeywords: ['if', 'while', 'loop', 'repeat', 'case'],
   compoundStatementStarter:
-    /^\s*(create\s+(or\s+replace\s+)?(definer\s*=\s*(?:(?:'[^']*'|"[^"]*"|`[^`]*`|[^\s@]+)(?:\s*@\s*(?:'[^']*'|"[^"]*"|`[^`]*`|[^\s@]+))?)\s+)?(procedure|function|event|trigger)|delimiter)\b/i,
+    /^\s*(create\s+(or\s+replace\s+)?(definer\s*=\s*(?:(?:'[^']*'|"[^"]*"|`[^`]*`|[^\s@]+)(?:\s*@\s*(?:'[^']*'|"[^"]*"|`[^`]*`|[^\s@]+))?)\s+)?(procedure|(?:aggregate\s+)?function|event|trigger)|delimiter)\b/i,
   formatterLanguage: 'mysql',
   stripCliMetaCommands,
   preprocessLine,

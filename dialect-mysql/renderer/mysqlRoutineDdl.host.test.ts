@@ -126,6 +126,36 @@ describe('parseMySQLFunction', () => {
     expect(f.body).toBe('RETURN FLOOR(RAND() * 100)');
   });
 
+  it('keeps what makes a MariaDB function an aggregate', () => {
+    const body = 'BEGIN\n  LOOP FETCH GROUP NEXT ROW; END LOOP;\nEND';
+    const f = parseMySQLFunction(
+      `CREATE DEFINER=\`root\`@\`%\` AGGREGATE FUNCTION \`agg\`(x INT) RETURNS int(11)\n${body}`
+    );
+    expect(f).toMatchObject({ name: 'agg', isAggregate: true, body });
+    expect(buildMySQLFunctionDdl(f, 'shop')).toMatch(/^CREATE AGGREGATE FUNCTION `shop`\.`agg`/);
+  });
+
+  it('reads a function that says nothing of DETERMINISTIC as one that is not', () => {
+    expect(parseMySQLFunction('CREATE FUNCTION f() RETURNS INT RETURN 1').deterministic).toBe(
+      false
+    );
+  });
+
+  it('reads the whole body, whatever statement it is', () => {
+    const body = (text: string) =>
+      parseMySQLFunction(`CREATE FUNCTION f() RETURNS INT NO SQL\n${text}`).body;
+    for (const text of ['top: BEGIN\n  RETURN 1;\nEND top', '/* why */ BEGIN RETURN 1; END'])
+      expect(body(text)).toBe(text);
+  });
+
+  it('keeps quotes and backslashes in the comment', () => {
+    const f = parseMySQLFunction(
+      "CREATE FUNCTION f() RETURNS INT COMMENT 'it\\'s C:\\\\dir, no sql' RETURN 1"
+    );
+    expect(f).toMatchObject({ comment: "it's C:\\dir, no sql", dataAccess: 'CONTAINS SQL' });
+    expect(buildMySQLFunctionDdl(f, 'shop')).toContain("COMMENT 'it''s C:\\\\dir, no sql'");
+  });
+
   it('round-trips through build → parse', () => {
     const original = parseMySQLFunction(
       'CREATE FUNCTION `f`(p INT) RETURNS INT DETERMINISTIC CONTAINS SQL SQL SECURITY DEFINER\nBEGIN\n  RETURN p * 2;\nEND'
@@ -140,6 +170,7 @@ describe('buildMySQLFunctionDdl', () => {
     const ddl = buildMySQLFunctionDdl(
       {
         name: 'add_one',
+        isAggregate: false,
         params: [{ name: 'p', type: 'INT' }],
         returns: 'INT',
         deterministic: true,

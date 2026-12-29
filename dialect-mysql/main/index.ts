@@ -1,5 +1,6 @@
 import { defineMainExtension } from '@host/main/define';
 import { mysqlCore } from '@ext/dialect-mysql/shared';
+import { hasPlainBackslash } from '@ext/dialect-mysql/shared/mysqlIdent';
 import type { DialectMain, ExportSelectStrategy } from '@host/main/dialects';
 import { buildMysqlExportSelectList, formatUnixTimestampToUtc } from './export/exportSelectList';
 import { mysqlStrategy } from './export/mysql';
@@ -54,10 +55,36 @@ export const mysqlMain: DialectMain = {
   runFileDbOps: {
     adminDatabase: 'information_schema',
     dropDatabase: async (adapter, stmt) => {
-      await adapter.query(stmt, [], 'information_schema');
+      await adapter.query(
+        stmt,
+        [],
+        'information_schema',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { isFileText: true }
+      );
     },
     afterCreateDatabase: async () => {},
-    sendsUse: true
+    sendsUse: true,
+    sendsFileBytes: true,
+    backslashRule: {
+      setting: /sql_mode/i,
+      isPlainCharacter: async (adapter, sessionKey) => {
+        const { rows } = await adapter.query<{ sqlMode?: string }>(
+          'SELECT @@SESSION.sql_mode AS sqlMode',
+          [],
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { sessionKey }
+        );
+        return hasPlainBackslash(rows[0]?.sqlMode);
+      }
+    }
   },
   aiProfile: {
     label: 'MySQL / MariaDB',
