@@ -17,7 +17,7 @@ import {
 import { QuerySourceSection } from './QuerySourceSection';
 import { TransformationEditor } from './TransformationEditor';
 import { mappingFieldsFor, type MappingSlot } from './dataMappings';
-import { detectWidgetType } from '@ext/dashboard/renderer/utils/dashboard';
+import { detectWidgetType, type WidgetQueryMode } from '@ext/dashboard/renderer/utils/dashboard';
 
 interface SetupTabProps {
   type: DashboardWidgetType;
@@ -51,8 +51,8 @@ interface SetupTabProps {
   dashboardTimezone?: string;
   maxRows?: number;
   setMaxRows?: (val: number | undefined) => void;
-  queryMode?: 'sql' | 'esql';
-  setQueryMode?: (mode: 'sql' | 'esql') => void;
+  queryMode?: WidgetQueryMode;
+  setQueryMode?: (mode: WidgetQueryMode) => void;
   offersQueryModes?: boolean;
   /** Set: the rows come from an extension instead of a query. */
   widgetSource?: DashboardWidgetSource;

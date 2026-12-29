@@ -17,6 +17,7 @@ import { elasticsearchTableEditorCapabilities } from './caps/tableEditor';
 import { elasticsearchTerminology } from './caps/terminology';
 import { elasticsearchTriggerEditorCapabilities } from './caps/triggerEditor';
 import { elasticsearchViewEditorCapabilities } from './caps/viewEditor';
+import { assessDslReadOnly } from './dslReadOnlyGuard';
 import { assessEsqlReadOnly } from './esqlReadOnlyGuard';
 
 /** The field types the table editor's type box suggests before the cluster's own mapping has loaded. */
@@ -70,8 +71,10 @@ export const elasticsearchCore: DialectCore<'elasticsearch'> = defineDialectCore
     describeDetected: ({ host, port, database }) =>
       `Elasticsearch on ${host}${port ? `:${port}` : ''}${database ? `, database ${database}` : ''}`
   },
-  readOnlyGuard: (query, mode) =>
-    mode === 'esql' ? assessEsqlReadOnly(query, 'elasticsearch') : undefined,
+  readOnlyGuard: (query, mode) => {
+    if (mode === 'esql') return assessEsqlReadOnly(query, 'elasticsearch');
+    return mode === 'dsl' ? assessDslReadOnly(query) : undefined;
+  },
   queryModeLineCommentPrefixes: { esql: ['//'] },
   parameterlessQueryModes: ['dsl']
 });

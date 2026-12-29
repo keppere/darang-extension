@@ -5,6 +5,7 @@
 import type {
   DashboardVariable,
   DashboardWidgetOutput,
+  DashboardWidget,
   DashboardWidgetType,
   GlobalTimeRange
 } from '@shared/types/query.types';
@@ -738,22 +739,25 @@ function formatMacroTimeBounds(
   };
 }
 
+/** The language a widget's query is written in. */
+export type WidgetQueryMode = NonNullable<DashboardWidget['queryMode']>;
+
 /**
  * Replaces $__timeFrom() and $__timeTo() macros with database-friendly timestamp string literals
  * formatted as 'YYYY-MM-DD HH:mm:ss' in the specified time zone (or local time) for SQL,
- * or double-quoted ISO 8601 strings with Z (e.g. "2025-06-01T10:00:00Z") for ES|QL.
+ * or double-quoted ISO 8601 strings with Z (e.g. "2025-06-01T10:00:00Z") for ES|QL and Query DSL.
  */
 export function replaceTimeVariables(
   sql: string,
   fromDate: Date,
   toDate: Date,
   timezone?: string,
-  mode?: 'sql' | 'esql'
+  mode?: WidgetQueryMode
 ): string {
-  const isEsql = mode === 'esql';
+  const quotesAsJson = mode === 'esql' || mode === 'dsl';
   let fromStr: string;
   let toStr: string;
-  if (isEsql) {
+  if (quotesAsJson) {
     fromStr = `"${formatEsqlTimestamp(fromDate)}"`;
     toStr = `"${formatEsqlTimestamp(toDate)}"`;
   } else {
@@ -770,19 +774,20 @@ export function replaceTimeVariables(
 /**
  * Replaces ${__timeFilter(column)} and $__timeFilter(column) macros with explicit SQL or ES|QL datetime range clauses.
  * e.g., column BETWEEN '2026-07-28 00:00:00' AND '2026-07-28 23:59:59' for SQL,
- * or col >= "2026-07-28T00:00:00Z" AND col <= "2026-07-28T23:59:59Z" for ES|QL.
+ * or col >= "2026-07-28T00:00:00Z" AND col <= "2026-07-28T23:59:59Z" for ES|QL,
+ * or a `range` clause for Query DSL.
  */
 function expandTimeFilterMacro(
   sql: string,
   fromDate: Date,
   toDate: Date,
   timezone?: string,
-  mode?: 'sql' | 'esql'
+  mode?: WidgetQueryMode
 ): string {
-  const isEsql = mode === 'esql';
+  const quotesAsJson = mode === 'esql' || mode === 'dsl';
   let fromStr: string;
   let toStr: string;
-  if (isEsql) {
+  if (quotesAsJson) {
     fromStr = `"${formatEsqlTimestamp(fromDate)}"`;
     toStr = `"${formatEsqlTimestamp(toDate)}"`;
   } else {
@@ -794,7 +799,8 @@ function expandTimeFilterMacro(
   const regex = /(?:\$\{__timeFilter\(([^)]+)\)\}|\$__timeFilter\(([^)]+)\))/g;
   return sql.replace(regex, (_, col1, col2) => {
     const col = (col1 || col2 || '').trim();
-    if (isEsql) {
+    if (mode === 'dsl') return `{"range":{"${col}":{"gte":${fromStr},"lte":${toStr}}}}`;
+    if (quotesAsJson) {
       return `${col} >= ${fromStr} AND ${col} <= ${toStr}`;
     }
     return `${col} BETWEEN ${fromStr} AND ${toStr}`;
@@ -886,7 +892,7 @@ function formatVariableValue(
   includeAll?: boolean,
   allValue: string = '*',
   dialect?: string,
-  mode?: 'sql' | 'esql'
+  mode?: WidgetQueryMode
 ): string {
   let valArray: string[] = Array.isArray(value)
     ? value.map(v => String(v ?? ''))
@@ -903,10 +909,11 @@ function formatVariableValue(
   }
 
   const fmt = (format || '').toLowerCase();
-  const isEsql = mode === 'esql';
-  const escapeFn = (v: string) => (isEsql ? escapeEsqlString(v) : escapeSqlString(v, dialect));
+  const quotesAsJson = mode === 'esql' || mode === 'dsl';
+  const escapeFn = (v: string) =>
+    quotesAsJson ? escapeEsqlString(v) : escapeSqlString(v, dialect);
   const quoteFn = (v: string) =>
-    isEsql ? `"${escapeEsqlString(v)}"` : `'${escapeSqlString(v, dialect)}'`;
+    quotesAsJson ? `"${escapeEsqlString(v)}"` : `'${escapeSqlString(v, dialect)}'`;
 
   switch (fmt) {
     case 'csv':
@@ -941,7 +948,7 @@ function substituteVariables(
   fromDate: Date,
   toDate: Date,
   dialect?: string,
-  mode?: 'sql' | 'esql'
+  mode?: WidgetQueryMode
 ): { sql: string; placeholders: Map<string, string> } {
   let expanded = sql;
   const placeholders = new Map<string, string>();
@@ -1010,7 +1017,7 @@ export function expandVariables(
   fromDate: Date,
   toDate: Date,
   dialect?: string,
-  mode?: 'sql' | 'esql'
+  mode?: WidgetQueryMode
 ): string {
   const { sql: withPlaceholders, placeholders } = substituteVariables(
     sql,
@@ -1076,7 +1083,7 @@ export function expandQuery(
   toDate: Date,
   dialect: string,
   timezone?: string,
-  mode?: 'sql' | 'esql'
+  mode?: WidgetQueryMode
 ): string {
   // 1. Resolve custom and global variables to placeholders
   const { sql: withPlaceholders, placeholders } = substituteVariables(
@@ -1089,7 +1096,8 @@ export function expandQuery(
   );
   let expanded = withPlaceholders;
 
-  const timeMacros = mode === 'esql' ? undefined : getSqlSyntaxCapabilities(dialect).timeMacros;
+  const isOtherLanguage = mode === 'esql' || mode === 'dsl';
+  const timeMacros = isOtherLanguage ? undefined : getSqlSyntaxCapabilities(dialect).timeMacros;
   if (timeMacros) {
     expanded = expandOwnTimeMacros(expanded, fromDate, toDate, timeMacros);
     return restorePlaceholders(expanded, placeholders);
@@ -1101,8 +1109,8 @@ export function expandQuery(
   // 3. Resolve ${__timeFilter(col)} macro
   expanded = expandTimeFilterMacro(expanded, fromDate, toDate, timezone, mode);
 
-  // 4. Translate $__timeGroup macro to dialect SQL (only if not esql)
-  if (mode !== 'esql') {
+  // 4. Translate $__timeGroup macro to dialect SQL (only in SQL)
+  if (!isOtherLanguage) {
     expanded = expandTimeGroupMacro(expanded, dialect, placeholders);
   }
 

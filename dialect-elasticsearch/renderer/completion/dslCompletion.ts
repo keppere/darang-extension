@@ -13,7 +13,10 @@ import {
   DSL_QUERY_CLAUSES,
   DSL_AGGREGATION_TYPES
 } from '../keywords/dsl';
-import { getDslBlockAtLine } from '../dslConsole';
+import {
+  consoleBlockAtLine,
+  parseConsoleRequest
+} from '@ext/dialect-elasticsearch/shared/consoleRequest';
 import { buildColumnDoc } from '@host/renderer/sqlCompletion';
 import type { QueryModeCompletionContext } from '@host/renderer/dialects';
 import { log as rootLog } from '@host/renderer/log';
@@ -27,18 +30,9 @@ const log = rootLog.child('dsl-completion');
  * If path starts with `_` (e.g. `/_cat/indices`, `/_search`), returns null.
  */
 export function extractDslTargetIndex(blockOrRequestLine: string | undefined): string | null {
-  if (!blockOrRequestLine) return null;
-  const lines = blockOrRequestLine.split('\n');
-  for (const line of lines) {
-    const trimmed = line.trim();
-    const match = trimmed.match(/^(?:GET|POST|PUT|DELETE|HEAD)\s+\/?([a-zA-Z0-9_*.-]+)/i);
-    if (match) {
-      const candidate = match[1];
-      if (candidate.startsWith('_')) return null;
-      return candidate;
-    }
-  }
-  return null;
+  const { path } = parseConsoleRequest(blockOrRequestLine ?? '');
+  const [target] = path?.split(/[/,]/) ?? [];
+  return target && !target.startsWith('_') ? target : null;
 }
 
 export function createDslCompletionProvider(
@@ -68,7 +62,7 @@ export function createDslCompletionProvider(
       const items: monaco.languages.CompletionItem[] = [];
 
       // Determine the DSL block at the cursor line
-      const currentBlock = getDslBlockAtLine(fullText, position.lineNumber);
+      const currentBlock = consoleBlockAtLine(fullText, position.lineNumber);
       const isRequestLine =
         !currentBlock ||
         currentBlock.startLine === undefined ||
@@ -339,7 +333,7 @@ export function createDslHoverProvider(
       const fullText = model.getValue();
       const lineText = model.getLineContent(position.lineNumber);
       const allSchemas = getSchema();
-      const currentBlock = getDslBlockAtLine(fullText, position.lineNumber);
+      const currentBlock = consoleBlockAtLine(fullText, position.lineNumber);
       const isRequestLine =
         !currentBlock ||
         currentBlock.startLine === undefined ||

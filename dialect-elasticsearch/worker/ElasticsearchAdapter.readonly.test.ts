@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import type { ElasticsearchAdapter } from './ElasticsearchAdapter';
 import { elasticsearchAdapterQueryMixin } from './ElasticsearchAdapter.query';
 
 describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b)', () => {
-  let requestMock: ReturnType<typeof vi.fn>;
-  let searchMock: ReturnType<typeof vi.fn>;
+  let requestMock: Mock<(params: { path: string }, options?: unknown) => Promise<unknown>>;
+  let searchMock: typeof requestMock;
   let adapter: ElasticsearchAdapter;
 
   beforeEach(() => {
@@ -21,8 +21,10 @@ describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b
       activeQueries: new Map(),
       untrackedControllers: new Set(),
       requireClient: () => ({
-        transport: { request: requestMock },
-        search: searchMock
+        transport: {
+          request: (params: { path: string }, options: unknown) =>
+            (/_search$/i.test(params.path) ? searchMock : requestMock)(params, options)
+        }
       })
     } as unknown as ElasticsearchAdapter;
   });

@@ -3,6 +3,7 @@ import { BarChart2 } from 'lucide-react';
 import type { DashboardWidget, DashboardVariable } from '@shared/types/query.types';
 import type { DialectId } from '@shared/types/connection.types';
 import { ChartRenderer } from '../renderers';
+import { QUERY_MODE_EDITORS, QUERY_MODE_LABELS } from '@ext/dashboard/renderer/utils/queryModeText';
 import { detectWidgetType } from '@ext/dashboard/renderer/utils/dashboard';
 import { RunButton, LogoLoader, TabDrawer } from '@host/renderer/ui';
 import { SetupTab } from './SetupTab';
@@ -87,9 +88,7 @@ export function WidgetConfigDrawer(props: Props) {
             <span className="text-text-secondary text-xs font-semibold">
               {draft.widgetSource
                 ? 'Source'
-                : draft.queryMode === 'esql'
-                  ? 'ES|QL Target'
-                  : 'SQL Target'}{' '}
+                : `${QUERY_MODE_LABELS[draft.queryMode ?? 'sql']} Target`}{' '}
               &amp; Visualization Sandbox
             </span>
             <div className="flex items-center gap-2">
@@ -136,12 +135,8 @@ export function WidgetConfigDrawer(props: Props) {
                     database={draft.database}
                     theme={theme}
                     onRun={draft.handleRunQuery}
-                    language={draft.queryMode === 'esql' ? 'esql' : 'sql'}
-                    placeholder={
-                      draft.queryMode === 'esql'
-                        ? 'FROM index | LIMIT 100'
-                        : 'SELECT * FROM table LIMIT 100'
-                    }
+                    language={QUERY_MODE_EDITORS[draft.queryMode ?? 'sql'].language}
+                    placeholder={QUERY_MODE_EDITORS[draft.queryMode ?? 'sql'].placeholder}
                   />
                 </Suspense>
               )}
@@ -189,7 +184,7 @@ export function WidgetConfigDrawer(props: Props) {
                     <div className="mt-2">
                       {draft.widgetSource
                         ? 'Reading the rows…'
-                        : `Running ${draft.queryMode === 'esql' ? 'ES|QL' : 'SQL'} query…`}
+                        : `Running ${QUERY_MODE_LABELS[draft.queryMode ?? 'sql']} query…`}
                     </div>
                   </div>
                 )}

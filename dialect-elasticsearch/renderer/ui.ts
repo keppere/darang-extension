@@ -1,4 +1,5 @@
 import type { DialectUi } from '@host/renderer/dialects';
+import { ALIAS_ENGINE, DATA_STREAM_ENGINE } from '@ext/dialect-elasticsearch/shared/tableKinds';
 import { callWithPlaceholders, noUserEnums, type QueryAction } from '@host/renderer/explorerMenus';
 
 export const elasticsearchUi: DialectUi = {
@@ -36,6 +37,23 @@ export const elasticsearchUi: DialectUi = {
           queryMode: 'dsl'
         }
       ];
+    },
+    describeDrop: ({ engine }) => {
+      if (engine === ALIAS_ENGINE) {
+        return {
+          label: 'Delete Alias',
+          kind: 'alias',
+          consequence: 'Only the alias is deleted. Its indexes and their documents stay.'
+        };
+      }
+      if (engine === DATA_STREAM_ENGINE) {
+        return {
+          label: 'Delete Data Stream',
+          kind: 'data stream',
+          consequence: 'The indexes behind it and all their documents are permanently deleted.'
+        };
+      }
+      return undefined;
     },
     hasViewDdl: false,
     qualifiedName: (_database, itemName) => itemName

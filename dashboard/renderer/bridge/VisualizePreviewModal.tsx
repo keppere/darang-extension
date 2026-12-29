@@ -10,6 +10,9 @@ import { ChartTypePicker } from '../picker/ChartTypePicker';
 import { ChartRenderer } from '../renderers';
 import { detectWidgetType } from '@ext/dashboard/renderer/utils/dashboard';
 import { useThemeBase } from '@host/renderer/uiState';
+import { useActiveHostTabId, useHostTab } from '@host/renderer/cloudDocuments';
+import { NO_COLUMNS, mapColumns } from '../widget-config-drawer/mapColumns';
+import { widgetQueryOf } from './widgetQuery';
 import { AddToDashboardPicker } from './AddToDashboardPicker';
 
 interface VisualizePreviewModalProps {
@@ -23,13 +26,6 @@ interface VisualizePreviewModalProps {
 }
 
 const PIE_LIKE_TYPES: DashboardWidgetType[] = ['pie', 'doughnut', 'pie3d', 'funnel', 'treemap'];
-const NUMERIC_TYPE_HINTS = ['int', 'float', 'double', 'decimal', 'number', 'numeric'];
-
-function isNumericField(fields: DashboardWidgetOutput['fields'], name: string): boolean {
-  const type = fields.find(f => f.name === name)?.type?.toLowerCase() || '';
-  return NUMERIC_TYPE_HINTS.some(hint => type.includes(hint));
-}
-
 export function VisualizePreviewModal({
   isOpen,
   onClose,
@@ -40,12 +36,9 @@ export function VisualizePreviewModal({
   bottomOffset
 }: VisualizePreviewModalProps) {
   const computedTheme = useThemeBase();
+  const tab = useHostTab(useActiveHostTabId() ?? '');
 
   const fieldNames = useMemo(() => output.fields.map(f => f.name), [output.fields]);
-  const numericFields = useMemo(
-    () => fieldNames.filter(name => isNumericField(output.fields, name)),
-    [fieldNames, output.fields]
-  );
 
   const [type, setType] = useState<DashboardWidgetType>('auto');
   const [xAxisColumn, setXAxisColumn] = useState('');
@@ -61,11 +54,11 @@ export function VisualizePreviewModal({
     setSeededOutput(openOutput);
     if (openOutput) {
       setType(detectWidgetType(output));
-      setXAxisColumn(fieldNames[0] || '');
-      setLabelColumn(fieldNames[0] || '');
-      const targetYs = numericFields.length > 0 ? numericFields : fieldNames.slice(1);
-      setYAxisColumns(targetYs.slice(0, 3));
-      setValueColumn(targetYs[0] || fieldNames[0] || '');
+      const columns = mapColumns(output.fields, NO_COLUMNS, output.rows);
+      setXAxisColumn(columns.xAxisColumn);
+      setLabelColumn(columns.labelColumn);
+      setYAxisColumns(columns.yAxisColumns);
+      setValueColumn(columns.valueColumn);
       setShowAddToDashboard(false);
     }
   }
@@ -170,7 +163,7 @@ export function VisualizePreviewModal({
         seed={{
           type,
           title: 'Untitled Chart',
-          sql,
+          ...widgetQueryOf(sql, tab ?? {}),
           connectionId,
           database,
           xAxisColumn,
