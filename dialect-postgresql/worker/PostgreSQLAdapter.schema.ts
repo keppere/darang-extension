@@ -236,7 +236,8 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
           WHEN c.relkind = 'm' THEN 'materialized_view'
           ELSE 'table'
         END AS type,
-        CASE WHEN c.relkind <> 'v' THEN c.reltuples::bigint END AS rowcount,
+        -- Before the first ANALYZE the estimate is -1, which is no count.
+        CASE WHEN c.relkind <> 'v' AND c.reltuples >= 0 THEN c.reltuples::bigint END AS rowcount,
         pg_catalog.obj_description(c.oid, 'pg_class') AS comment,
         CASE WHEN c.relkind IN ('r', 'm') THEN pg_total_relation_size(c.oid) END AS sizebytes,
         c.relkind = 'p' AS is_partitioned,
