@@ -11,6 +11,7 @@ import { bestEffortSync } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import type { SqliteOptions } from '../shared/sqliteConfig';
 import { AsyncMutex } from './asyncMutex';
+import { TabSessions } from './tabSessions';
 
 const log = rootLog.child('sqlite');
 
@@ -71,6 +72,13 @@ export class SQLiteAdapterCore {
    */
   cancelledQueryIds = new Set<string>();
 
+  readonly tabSessions = new TabSessions({
+    shared: () => this.requireDb(),
+    openSecond: () => (this.hasSecondHandle() ? this.openTabDb() : undefined),
+    busyTimeout: () => this.configuredBusyTimeout(),
+    onAttachedChange: () => this.closeSecondaryDbs()
+  });
+
   // ── Connection ────────────────────────────
 
   async connect(config: ConnectionConfig, _password: string): Promise<void> {
@@ -95,7 +103,6 @@ export class SQLiteAdapterCore {
         : [];
     this.closeSecondaryDbs();
     this.isEphemeral = path === ':memory:';
-    this.attached = [];
     this.attachedPaths.clear();
 
     try {
@@ -181,6 +188,7 @@ export class SQLiteAdapterCore {
   }
 
   async disconnect(): Promise<void> {
+    this.tabSessions.closeAll();
     this.closeSecondaryDbs();
     if (this.db) {
       try {
@@ -191,7 +199,6 @@ export class SQLiteAdapterCore {
       this.db = null;
     }
     this.isEphemeral = false;
-    this.attached = [];
     this.attachedPaths.clear();
     this.runningQueryIds.clear();
     this.cancelledQueryIds.clear();
@@ -219,11 +226,12 @@ export class SQLiteAdapterCore {
 
   async beginTransaction(_database?: string): Promise<void> {
     // SQLite is single-file — the `database` hint used by the networked adapters is irrelevant.
+    this.tabSessions.requireSharedFree();
     this.requireDb().prepare('BEGIN TRANSACTION').run();
   }
 
   async commit(): Promise<void> {
-    this.requireDb().prepare('COMMIT').run();
+    this.explainingLocks(() => this.requireDb().prepare('COMMIT').run());
   }
 
   async rollback(): Promise<void> {
@@ -231,6 +239,25 @@ export class SQLiteAdapterCore {
       this.requireDb().prepare('ROLLBACK').run();
     } catch {
       /* ignore */
+    }
+  }
+
+  /** Ends the transaction of a query tab, for the question asked when the tab closes. */
+  async resolveSessionTransaction(sessionKey: string, commit: boolean): Promise<void> {
+    this.tabSessions.resolve(sessionKey, commit);
+  }
+
+  /** A query tab closed. */
+  async releaseSession(sessionKey: string): Promise<void> {
+    this.tabSessions.release(sessionKey);
+  }
+
+  /** Runs `work` on the shared handle; a lock that a query tab holds is named in the error. */
+  explainingLocks<T>(work: () => T): T {
+    try {
+      return work();
+    } catch (err) {
+      throw this.tabSessions.explain(err, this.requireDb());
     }
   }
 
@@ -273,9 +300,6 @@ export class SQLiteAdapterCore {
 
   // ── ATTACH DATABASE ───────────────────────
 
-  /** Attached-database aliases created via {@link attachDatabase}, in creation order. */
-  attached: string[] = [];
-
   async attachDatabase(alias: string, filePath: string): Promise<void> {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) {
       throw new Error(`Invalid attach alias "${alias}" — use letters, digits and underscores.`);
@@ -284,14 +308,14 @@ export class SQLiteAdapterCore {
       throw new Error(`Alias "${alias}" is reserved.`);
     }
     this.requireDb().prepare(`ATTACH DATABASE ? AS "${alias}"`).run(filePath);
-    if (!this.attached.includes(alias)) this.attached.push(alias);
     this.attachedPaths.set(alias, filePath);
     this.closeSecondaryDbs();
   }
 
   async detachDatabase(alias: string): Promise<void> {
-    this.requireDb().prepare(`DETACH DATABASE "${alias}"`).run();
-    this.attached = this.attached.filter(a => a !== alias);
+    this.requireDb()
+      .prepare(`DETACH DATABASE ${this.quoteIdentifier(alias)}`)
+      .run();
     this.attachedPaths.delete(alias);
     this.closeSecondaryDbs();
   }
@@ -355,7 +379,7 @@ export class SQLiteAdapterCore {
 
   private openSecondaryDb(
     readonly: boolean,
-    purpose: 'read-only' | 'background'
+    purpose: 'read-only' | 'background' | 'query tab'
   ): Database.Database {
     const mainDb = this.requireDb();
     if (this.isEphemeral || this.filePath === ':memory:' || !this.filePath) {
@@ -407,6 +431,34 @@ export class SQLiteAdapterCore {
     }
   }
 
+  /** Whether a second handle would open the same databases: not when one of them is only in memory. */
+  private hasSecondHandle(): boolean {
+    if (this.isEphemeral || !this.filePath) return false;
+    const schemas = this.requireDb().pragma('database_list') as Array<{
+      name: string;
+      file: string;
+    }>;
+    return schemas.every(({ name, file }) => name === 'temp' || file !== '');
+  }
+
+  /** A handle for a query tab, with the settings the connection was opened with. */
+  private openTabDb(): Database.Database {
+    const handle = this.openSecondaryDb(this.readOnly, 'query tab');
+    const { synchronous, journalMode } = this.sqliteOptions;
+    if (!this.readOnly) {
+      if (synchronous) handle.pragma(`synchronous = ${synchronous.toUpperCase()}`);
+      // WAL is a property of the file, the other modes are of the connection.
+      if (journalMode && journalMode !== 'wal') {
+        bestEffortSync(
+          () => handle.pragma(`journal_mode = ${journalMode.toUpperCase()}`),
+          'set the journal mode of a query tab',
+          log
+        );
+      }
+    }
+    return handle;
+  }
+
   /**
    * Lazily creates and returns a dedicated read-only handle on file-backed databases.
    * Re-applies foreign_keys, cache_size, configured extensions, and every attached database alias.
@@ -444,12 +496,31 @@ export class SQLiteAdapterCore {
   }
 
   /**
-   * The physical schema name a `database` argument from the handlers refers to. The connection's
-   * own file is exposed to the UI under its basename ({@link dbName}); everything else is either
-   * `main` or an attached alias.
+   * The schema a `database` argument names: `main` for the file of the connection, which the UI calls by its file name,
+   * `temp`, or an attached database, also one that a typed `ATTACH` added. Throws for any other, because the statement
+   * would run on the wrong file.
    */
   schemaFor(database: string | undefined): string {
-    return database && this.attached.includes(database) ? database : 'main';
+    if (!database || database === 'main') return 'main';
+    const isOwnFile = database === this.dbName || database === basename(this.filePath);
+    const schemas = this.requireDb().pragma('database_list') as Array<{ name: string }>;
+    const attached = schemas.find(
+      ({ name }) => name !== 'main' && name.toLowerCase() === database.toLowerCase()
+    );
+    if (isOwnFile && attached) {
+      throw new Error(
+        `Both the file of this connection and an attached database are named "${database}". Attach that one under another name.`
+      );
+    }
+    if (isOwnFile) return 'main';
+    if (attached) return attached.name;
+    if (database.toLowerCase() === 'temp') return 'temp';
+    throw new Error(`This connection has no database "${database}". It may have been detached.`);
+  }
+
+  /** `"schema"."name"` for an object of that database. */
+  qualify(database: string | undefined, name: string): string {
+    return `${this.quoteIdentifier(this.schemaFor(database))}.${this.quoteIdentifier(name)}`;
   }
 
   // ── Internal ──────────────────────────────

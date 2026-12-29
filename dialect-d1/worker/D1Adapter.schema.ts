@@ -130,7 +130,10 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
       // Ignore
     }
 
-    const [result] = await this.execute(database, `PRAGMA table_xinfo("${table}")`);
+    const [result] = await this.execute(
+      database,
+      `PRAGMA table_xinfo(${this.quoteIdentifier(table)})`
+    );
     const rows = (result?.results ?? []) as Array<{
       cid: number;
       name: string;
@@ -168,12 +171,18 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     table: string,
     _schema?: string
   ): Promise<IndexInfo[]> {
-    const [listResult] = await this.execute(database, `PRAGMA index_list("${table}")`);
+    const [listResult] = await this.execute(
+      database,
+      `PRAGMA index_list(${this.quoteIdentifier(table)})`
+    );
     const indexes = (listResult?.results ?? []) as IndexListRow[];
 
     const result: IndexInfo[] = [];
     for (const idx of indexes) {
-      const [columns] = await this.execute(database, `PRAGMA index_xinfo("${idx.name}")`);
+      const [columns] = await this.execute(
+        database,
+        `PRAGMA index_xinfo(${this.quoteIdentifier(idx.name)})`
+      );
       const [stored] = needsIndexSql(idx)
         ? await this.execute(
             database,
@@ -193,7 +202,10 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     table: string,
     _schema?: string
   ): Promise<ForeignKeyInfo[]> {
-    const [result] = await this.execute(database, `PRAGMA foreign_key_list("${table}")`);
+    const [result] = await this.execute(
+      database,
+      `PRAGMA foreign_key_list(${this.quoteIdentifier(table)})`
+    );
     const rows = (result?.results ?? []) as Array<{
       id: number;
       seq: number;
@@ -267,7 +279,10 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     table: string,
     _schema?: string
   ): Promise<string[]> {
-    const [result] = await this.execute(database, `PRAGMA table_info("${table}")`);
+    const [result] = await this.execute(
+      database,
+      `PRAGMA table_info(${this.quoteIdentifier(table)})`
+    );
     const rows = (result?.results ?? []) as Array<{ name: string; pk: number }>;
     return rows
       .filter(r => r.pk > 0)

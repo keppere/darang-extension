@@ -1,5 +1,5 @@
-import type { TriggerDefinition, ViewDefinition } from '@shared/types/query.types';
-import { quoteBackticked, quoteDoubleQuoted } from '@host/shared/dialects/sqlSyntax';
+import type { TriggerDefinition } from '@shared/types/query.types';
+import { quoteBackticked } from '@host/shared/dialects/sqlSyntax';
 import { resolveTriggerDdl } from './sqliteDdlParsing';
 
 export interface SqliteMasterQueryable {
@@ -10,22 +10,76 @@ export interface SqliteMasterQueryable {
   ): Promise<{ rows: T[] }>;
 }
 
-/** The `CREATE TABLE` text as stored in `sqlite_master`. */
+async function storedSql(
+  source: SqliteMasterQueryable,
+  database: string,
+  condition: string,
+  name: string
+): Promise<string[]> {
+  const { rows } = await source.query<{ sql: string }>(
+    `SELECT sql FROM sqlite_master WHERE ${condition}`,
+    [name],
+    database
+  );
+  return rows.map(row => `${row.sql};`);
+}
+
+/** The `CREATE TABLE` text as stored in `sqlite_master`, and that of its indexes. A `UNIQUE` or key index has none. */
 export async function sqliteMasterTableDdl(
   source: SqliteMasterQueryable,
   database: string,
   table: string
 ): Promise<string> {
-  const res = await source.query<{ sql: string }>(
-    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`,
+  const create = await storedSql(source, database, "type = 'table' AND name = ?", table);
+  if (create.length === 0) throw new Error(`Table "${table}" not found`);
+  const indexes = await storedSql(
+    source,
+    database,
+    "type = 'index' AND tbl_name = ? AND sql IS NOT NULL ORDER BY rowid",
+    table
+  );
+  return [...create, ...indexes].join('\n');
+}
+
+/** The `CREATE VIEW` text as stored, which has the column list too. */
+export async function sqliteMasterViewDdl(
+  source: SqliteMasterQueryable,
+  database: string,
+  view: string
+): Promise<string> {
+  const [create] = await storedSql(source, database, "type = 'view' AND name = ?", view);
+  if (!create) throw new Error(`View "${view}" not found`);
+  return create;
+}
+
+/**
+ * The statements that give an AUTOINCREMENT table the last key it handed out, which can be past the last row. A target that
+ * is further along stays there, or it would hand out a key twice.
+ */
+export async function sqliteAutoIncrementSql(
+  source: SqliteMasterQueryable,
+  database: string,
+  table: string
+): Promise<string[]> {
+  // The table exists only in a database that has an AUTOINCREMENT table.
+  const { rows: counters } = await source.query(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'`,
+    [],
+    database
+  );
+  if (counters.length === 0) return [];
+  const { rows } = await source.query<{ seq: string }>(
+    `SELECT CAST(seq AS TEXT) AS seq FROM sqlite_sequence WHERE name = ?`,
     [table],
     database
   );
-  return (res.rows[0]?.sql || '') + ';';
-}
-
-export function formatSqliteViewDdl(viewDef: Pick<ViewDefinition, 'name' | 'body'>): string {
-  return `CREATE VIEW ${quoteDoubleQuoted(viewDef.name)} AS ${viewDef.body};`;
+  const seq = rows[0]?.seq;
+  if (!seq || !/^-?\d+$/.test(seq)) return [];
+  const name = `'${table.replace(/'/g, "''")}'`;
+  return [
+    `INSERT INTO sqlite_sequence (name, seq) SELECT ${name}, 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ${name});`,
+    `UPDATE sqlite_sequence SET seq = max(seq, ${seq}) WHERE name = ${name};`
+  ];
 }
 
 export function resolveSqliteTriggerDdl(trgDef: TriggerDefinition): string {

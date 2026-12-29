@@ -1,18 +1,15 @@
 import { defineMainExtension } from '@host/main/define';
 import { sqliteCore } from '@ext/dialect-sqlite/shared';
+import { commonExportStrategy, defaultRunFileDbOps, type DialectMain } from '@host/main/dialects';
 import {
-  commonExportStrategy,
-  defaultRunFileDbOps,
-  selectAllExportRows,
-  type DialectMain
-} from '@host/main/dialects';
-import {
-  formatSqliteViewDdl,
   resolveSqliteTriggerDdl,
+  sqliteAutoIncrementSql,
   sqliteDropTriggerSql,
   sqliteDropViewSql,
-  sqliteMasterTableDdl
+  sqliteMasterTableDdl,
+  sqliteMasterViewDdl
 } from '@ext/dialect-sqlite/shared/family/exportDdl';
+import { sqliteExportRows } from '@ext/dialect-sqlite/shared/family/exportRows';
 
 export const sqliteMain: DialectMain = {
   exportDialect: {
@@ -20,16 +17,18 @@ export const sqliteMain: DialectMain = {
     tableDdl: { sqlite: sqliteMasterTableDdl, d1: sqliteMasterTableDdl },
     dropTriggerSql: async (_source, _database, trigger) => sqliteDropTriggerSql(trigger.name),
     dropViewSql: view => sqliteDropViewSql(view.name),
-    async viewDdl(source, database, view) {
-      return formatSqliteViewDdl(await source.getView(database, view.name, view.schema));
-    },
+    // The adapter's view has no column list: a live transfer runs the stored text as well.
+    liveObjectsUseDdl: true,
+    viewDdl: (source, database, view) => sqliteMasterViewDdl(source, database, view.name),
+    identityResetSql: (source, database, table) =>
+      sqliteAutoIncrementSql(source, database, table.name),
     async triggerDdl(source, database, trigger) {
       return resolveSqliteTriggerDdl(
         await source.getTrigger(database, trigger.name, trigger.schema)
       );
     }
   },
-  exportSelect: selectAllExportRows,
+  exportSelect: sqliteExportRows,
   runFileDbOps: defaultRunFileDbOps,
   aiProfile: {
     label: 'SQLite',

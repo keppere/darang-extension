@@ -4,5 +4,6 @@ export const sqliteQueryExecution: CapsInput<'queryExecution'> = {
   rowModel: 'relational',
   rowRefetchAfterSave: true,
   queryPlan: { kind: 'statement', prefix: 'EXPLAIN QUERY PLAN' },
-  resultDatabaseAlias: 'main'
+  resultDatabaseAlias: 'main',
+  pinnedSessionTransactions: true
 };
