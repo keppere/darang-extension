@@ -10,6 +10,12 @@ import type {
   PartitionedTableInfo
 } from '@shared/types/query.types';
 import type { MySQLAdapter } from './MySQLAdapter';
+import {
+  columnsNeedingUniqueKey,
+  mysqlDefaultSql,
+  mysqlIndexCols,
+  mysqlIndexKeyword
+} from '@ext/dialect-mysql/shared/mysqlSqlBuilder';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 
@@ -27,24 +33,6 @@ export interface MySQLAdapterTableMixin {
     forValuesClause: string
   ): Promise<void>;
   dropTablePartition(database: string, parentTable: string, partitionName: string): Promise<void>;
-}
-
-/**
- * Render an index's column list, applying each column's MySQL prefix length when set:
- * `` `display_name`(16), `email` ``. `prefixLengths` is aligned index-for-index with
- * `columns`; a null / missing entry means the whole column.
- */
-function indexColumnList(
-  columns: string[],
-  prefixLengths: (number | null)[] | undefined,
-  q: (n: string) => string
-): string {
-  return columns
-    .map((c, i) => {
-      const len = prefixLengths?.[i];
-      return len != null && Number.isFinite(len) ? `${q(c)}(${len})` : q(c);
-    })
-    .join(', ');
 }
 
 /** Normalise `prefixLengths` to a plain array aligned with `columns` for diffing. */
@@ -109,12 +97,7 @@ function buildColumnSQL(this: MySQLAdapter, col: ColumnDefinition): string {
     sql += col.nullable ? ' NULL' : ' NOT NULL';
 
     if (col.defaultValue !== undefined && col.defaultValue !== null && col.defaultValue !== '') {
-      const rawDefaults = ['CURRENT_TIMESTAMP', 'NOW()', 'NULL', '0', '1', 'TRUE', 'FALSE'];
-      const isRaw =
-        rawDefaults.some(r => col.defaultValue!.toUpperCase().startsWith(r)) ||
-        /^-?\d/.test(col.defaultValue!) ||
-        (col.defaultValue!.startsWith('(') && col.defaultValue!.endsWith(')'));
-      sql += isRaw ? ` DEFAULT ${col.defaultValue}` : ` DEFAULT '${col.defaultValue}'`;
+      sql += ` DEFAULT ${mysqlDefaultSql(col.defaultValue)}`;
     }
     if (col.isAutoIncrement) sql += ' AUTO_INCREMENT';
     if (col.onUpdate) sql += ` ON UPDATE ${col.onUpdate}`;
@@ -223,7 +206,7 @@ export const mysqlAdapterTableMixin: MySQLAdapterTableMixin = {
     }
 
     // UNIQUE keys from column-level isUnique (excluding PK columns)
-    for (const col of definition.columns.filter(c => c.isUnique && !c.isPrimaryKey)) {
+    for (const col of columnsNeedingUniqueKey(definition)) {
       lines.push(`  UNIQUE KEY ${q('uq_' + col.name)} (${q(col.name)})`);
     }
 
@@ -231,9 +214,9 @@ export const mysqlAdapterTableMixin: MySQLAdapterTableMixin = {
     for (const idx of definition.indexes.filter(
       i => !i.isPrimary && i.name.trim() && i.columns.length > 0
     )) {
-      const keyword = idx.unique ? 'UNIQUE KEY' : 'KEY';
-      const cols = indexColumnList(idx.columns, idx.prefixLengths, q);
-      const using = idx.indexType && idx.indexType !== 'BTREE' ? ` USING ${idx.indexType}` : '';
+      const keyword = mysqlIndexKeyword(idx, 'KEY');
+      const cols = mysqlIndexCols(idx, q);
+      const using = idx.indexType === 'HASH' ? ' USING HASH' : '';
       lines.push(`  ${keyword} ${q(idx.name)} (${cols})${using}`);
     }
 
@@ -415,9 +398,9 @@ export const mysqlAdapterTableMixin: MySQLAdapterTableMixin = {
 
       if (hasIdxDiff) {
         if (oldIdx) clauses.push(`DROP INDEX ${q(name)}`);
-        const keyword = idx.unique ? 'UNIQUE INDEX' : 'INDEX';
-        const cols = indexColumnList(idx.columns, idx.prefixLengths, q);
-        const using = idx.indexType && idx.indexType !== 'BTREE' ? ` USING ${idx.indexType}` : '';
+        const keyword = mysqlIndexKeyword(idx, 'INDEX');
+        const cols = mysqlIndexCols(idx, q);
+        const using = idx.indexType === 'HASH' ? ' USING HASH' : '';
         clauses.push(`ADD ${keyword} ${q(name)} (${cols})${using}`);
       }
     }

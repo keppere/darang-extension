@@ -369,9 +369,9 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
       database
     );
     const serverNum = parseInt(verRes.rows[0]?.num ?? '0', 10) || 0;
-    const keyColsOnly = serverNum >= 110000 ? 'AND k.pos <= ix.indnkeyatts' : '';
+    const isIncluded = serverNum >= 110000 ? 'k.pos > ix.indnkeyatts' : 'false';
 
-    // One row per index key column. `unnest(indkey::text)` keeps 0 entries (expression columns)
+    // One row per index column, the INCLUDE ones after the key. `unnest(indkey::text)` keeps 0 entries (expression columns)
     // that the old INNER JOIN on pg_attribute silently dropped [P4]; `pg_get_expr(indpred, …)`
     // recovers the partial-index WHERE the old query never selected [P5]; `indoption` bit 0 is
     // the per-column DESC flag. `pg_get_indexdef(indexrelid, k, true)` renders the exact
@@ -388,6 +388,7 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
           (NULLIF(split_part(ix.indoption::text, ' ', k.pos::int), ''))::int & 1 = 1,
           false
         ) AS descending,
+        ${isIncluded} AS is_included,
         pg_get_expr(ix.indpred, ix.indrelid) AS predicate
       FROM pg_class t
       JOIN pg_index ix ON t.oid = ix.indrelid
@@ -396,7 +397,7 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
       JOIN pg_namespace n ON t.relnamespace = n.oid
       CROSS JOIN LATERAL unnest(string_to_array(ix.indkey::text, ' ')) WITH ORDINALITY AS k(attnum, pos)
       LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = NULLIF(k.attnum, '0')::int2
-      WHERE n.nspname = $1 AND t.relname = $2 ${keyColsOnly}
+      WHERE n.nspname = $1 AND t.relname = $2
       ORDER BY i.relname, k.pos
     `;
     const result = await this.query<{
@@ -407,6 +408,7 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
       is_expression: boolean;
       column_name: string;
       descending: boolean;
+      is_included: boolean;
       predicate: string | null;
     }>(sql, [schema, table], database);
 
@@ -424,6 +426,10 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
           predicate: row.predicate ?? undefined
         };
         indexMap.set(row.index_name, entry);
+      }
+      if (row.is_included) {
+        (entry.includeColumns ??= []).push(row.column_name);
+        continue;
       }
       entry.columns.push(row.column_name);
       entry.expressions!.push(row.is_expression);

@@ -59,7 +59,7 @@ export const postgresqlCore: DialectCore<'postgresql'> = defineDialectCore<'post
     ...GENERIC_SQL_VALUE_STRATEGY,
     isArrayColumnType: columnType => columnType.includes('[]') || columnType.startsWith('_')
   },
-  previewBuilders: (def, mode, initial) => buildPostgresPreviewSQL(def, mode, initial),
+  previewBuilders: buildPostgresPreviewSQL,
   typeKeywords: POSTGRES_TYPE_KEYWORDS,
   isPrimaryIndex: index => index.name.endsWith('_pkey'),
   classifyConnectError: ({ code, message }) => {

@@ -38,6 +38,40 @@ describe('D1Adapter', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
+  it('keeps the condition, direction and expression of an index through an edit', async () => {
+    const createIndex =
+      'CREATE UNIQUE INDEX "live" ON "t" (lower(a), "b" DESC) WHERE "b" IS NOT NULL';
+    const answers: Array<[RegExp, unknown[]]> = [
+      [/index_list/, [{ name: 'live', unique: 1, origin: 'c', partial: 1 }]],
+      [
+        /index_xinfo/,
+        [
+          { name: null, desc: 0, key: 1 },
+          { name: 'b', desc: 1, key: 1 }
+        ]
+      ],
+      [/SELECT sql FROM sqlite_master/, [{ sql: createIndex }]]
+    ];
+    const execute = vi.spyOn(adapter, 'execute').mockImplementation(async (_db, sql) => [
+      {
+        success: true,
+        results: (answers.find(([statement]) => statement.test(sql))?.[1] ?? []) as Record<
+          string,
+          unknown
+        >[]
+      }
+    ]);
+    const [index] = await adapter.getIndexes('db', 't');
+    await adapter.createTable('db', {
+      name: 't',
+      columns: [],
+      indexes: [{ ...index, indexType: 'BTREE', isPrimary: false }]
+    });
+    expect(execute.mock.calls.at(-1)?.[1]).toContain(
+      createIndex.replace('INDEX', 'INDEX IF NOT EXISTS')
+    );
+  });
+
   describe('connect', () => {
     it('requires an API token and nothing else', async () => {
       await expect(adapter.connect({ ...CONFIG, apiToken: undefined }, '')).rejects.toThrow(

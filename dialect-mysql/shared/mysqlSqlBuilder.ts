@@ -9,7 +9,7 @@ import { isMySQLFeatureSupported } from './versionGates';
 
 /** The `CREATE TABLE` / `ADD` clause keyword for a secondary index. FULLTEXT and
  *  SPATIAL are their own prefixes in MySQL — not a `USING` algorithm. */
-function mysqlIndexKeyword(
+export function mysqlIndexKeyword(
   idx: Pick<IndexDefinition, 'unique' | 'indexType'>,
   form: 'KEY' | 'INDEX'
 ) {
@@ -19,7 +19,7 @@ function mysqlIndexKeyword(
 }
 
 /** `` `display_name`(16), `email` `` — per-column prefix length, aligned with `columns`. */
-function mysqlIndexCols(
+export function mysqlIndexCols(
   idx: Pick<IndexDefinition, 'columns' | 'prefixLengths'>,
   q: (n: string) => string
 ) {
@@ -29,6 +29,29 @@ function mysqlIndexCols(
       return len != null && Number.isFinite(len) ? `${q(c)}(${len})` : q(c);
     })
     .join(', ');
+}
+
+/** `UNIQUE`-flagged columns that need a key of their own: no index of the definition covers them yet. */
+export function columnsNeedingUniqueKey(def: TableDefinition): ColumnDefinition[] {
+  const covered = new Set(
+    def.indexes
+      .filter(i => !i.isPrimary && i.unique && i.columns.length === 1)
+      .map(i => i.columns[0])
+  );
+  return def.columns.filter(c => c.isUnique && !c.isPrimaryKey && !covered.has(c.name));
+}
+
+/** A default as SQL: an expression stays as typed, anything else is a value and is quoted. */
+export function mysqlDefaultSql(value: string): string {
+  // A keyword only counts when it is not the start of a longer word ('null_value').
+  const isExpression =
+    /^(?:(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|NULL|TRUE|FALSE)(?![A-Za-z0-9_])|NOW\()/i.test(
+      value
+    ) ||
+    value === "''" ||
+    /^-?\d+(\.\d+)?$/.test(value) ||
+    (value.startsWith('(') && value.endsWith(')'));
+  return isExpression ? value : `'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
 }
 
 const normPrefix = (idx: Pick<IndexDefinition, 'columns' | 'prefixLengths'>) =>
@@ -75,17 +98,7 @@ export function buildMySQLPreviewSQL(
     } else {
       line += col.nullable ? ' NULL' : ' NOT NULL';
       if (col.defaultValue !== undefined && col.defaultValue !== null && col.defaultValue !== '') {
-        // A keyword only counts when it is not the start of a longer word ('null_value').
-        const isRaw =
-          /^(?:(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|NULL|TRUE|FALSE)(?![A-Za-z0-9_])|NOW\()/i.test(
-            col.defaultValue
-          ) ||
-          col.defaultValue === "''" ||
-          /^-?\d+(\.\d+)?$/.test(col.defaultValue) ||
-          (col.defaultValue.startsWith('(') && col.defaultValue.endsWith(')'));
-        line += isRaw
-          ? ` DEFAULT ${col.defaultValue}`
-          : ` DEFAULT '${col.defaultValue.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
+        line += ` DEFAULT ${mysqlDefaultSql(col.defaultValue)}`;
       }
       if (col.isAutoIncrement) line += ' AUTO_INCREMENT';
       if (col.onUpdate) line += ` ON UPDATE ${col.onUpdate}`;
@@ -104,23 +117,13 @@ export function buildMySQLPreviewSQL(
     }
     const pkCols = def.columns.filter(c => c.isPrimaryKey);
     if (pkCols.length > 0) lines.push(`  PRIMARY KEY (${pkCols.map(c => q(c.name)).join(', ')})`);
-    // A column's `isUnique` flag gets its own synthetic `uq_<col>` key — but only
-    // when `def.indexes` doesn't already carry a single-column unique index for
-    // it (which it does for any table loaded from the DB), otherwise the same
-    // constraint is emitted twice.
-    const uniqueSingleColIdx = new Set(
-      def.indexes
-        .filter(i => !i.isPrimary && i.unique && i.columns.length === 1)
-        .map(i => i.columns[0])
-    );
-    for (const col of def.columns.filter(
-      c => c.isUnique && !c.isPrimaryKey && !uniqueSingleColIdx.has(c.name)
-    )) {
+    for (const col of columnsNeedingUniqueKey(def)) {
       lines.push(`  UNIQUE KEY ${q('uq_' + col.name)} (${q(col.name)})`);
     }
     for (const idx of def.indexes.filter(i => !i.isPrimary)) {
       const kw = mysqlIndexKeyword(idx, 'KEY');
-      lines.push(`  ${kw} ${q(idx.name)} (${mysqlIndexCols(idx, q)})`);
+      const using = idx.indexType === 'HASH' ? ' USING HASH' : '';
+      lines.push(`  ${kw} ${q(idx.name)} (${mysqlIndexCols(idx, q)})${using}`);
     }
     if (def.foreignKeys && def.foreignKeys.length > 0) {
       for (const fk of def.foreignKeys) {

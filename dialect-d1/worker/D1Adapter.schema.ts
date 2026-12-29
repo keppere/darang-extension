@@ -21,6 +21,12 @@ import {
   extractCreateTableBody,
   splitSqlLines
 } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
+import {
+  needsIndexSql,
+  readIndexInfo,
+  type IndexColumnRow,
+  type IndexListRow
+} from '@ext/dialect-sqlite/shared/family/sqliteIndexes';
 import type { ParsedColumn } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
 
 export interface D1AdapterSchemaMixin {
@@ -163,28 +169,20 @@ export const d1AdapterSchemaMixin: D1AdapterSchemaMixin = {
     _schema?: string
   ): Promise<IndexInfo[]> {
     const [listResult] = await this.execute(database, `PRAGMA index_list("${table}")`);
-    const indexes = (listResult?.results ?? []) as Array<{
-      seq: number;
-      name: string;
-      unique: number;
-      origin: string;
-      partial: number;
-    }>;
+    const indexes = (listResult?.results ?? []) as IndexListRow[];
 
     const result: IndexInfo[] = [];
     for (const idx of indexes) {
-      const [infoResult] = await this.execute(database, `PRAGMA index_info("${idx.name}")`);
-      const cols = (infoResult?.results ?? []) as Array<{
-        seqno: number;
-        cid: number;
-        name: string;
-      }>;
-      result.push({
-        name: idx.name,
-        unique: idx.unique === 1,
-        columns: cols.map(c => c.name),
-        type: 'BTREE'
-      });
+      const [columns] = await this.execute(database, `PRAGMA index_xinfo("${idx.name}")`);
+      const [stored] = needsIndexSql(idx)
+        ? await this.execute(
+            database,
+            `SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`,
+            [idx.name]
+          )
+        : [];
+      const createSql = (stored?.results?.[0] as { sql: string | null } | undefined)?.sql;
+      result.push(readIndexInfo(idx, (columns?.results ?? []) as IndexColumnRow[], createSql));
     }
     return result;
   },

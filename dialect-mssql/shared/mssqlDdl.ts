@@ -37,7 +37,7 @@ function formatColumnType(col: ColumnDefinition): string {
   return baseType;
 }
 
-function formatMssqlDefault(val: string): string {
+export function formatMssqlDefault(val: string): string {
   const trimmed = val.trim();
   if (trimmed.startsWith('(') && trimmed.endsWith(')')) {
     return trimmed;
@@ -187,7 +187,7 @@ function buildIndexCreateSQL(idx: IndexDefinition, schemaAndTable: string): stri
   return sql + ';';
 }
 
-function buildColDefSQL(col: ColumnDefinition, tableName: string): string {
+export function buildColDefSQL(col: ColumnDefinition, tableName: string): string {
   if (col.isGenerated && col.generationExpression) {
     const persisted = col.generationType === 'STORED' ? ' PERSISTED' : '';
     return `${q(col.name)} AS (${col.generationExpression})${persisted}`;

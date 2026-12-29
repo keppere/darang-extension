@@ -13,6 +13,7 @@ import {
   buildTableColumnLines,
   buildTableOptions
 } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
+import { buildIndexSql } from '@ext/dialect-sqlite/shared/family/sqliteIndexes';
 import { errorMessage } from '@shared/utils/errors';
 
 export interface D1AdapterTableMixin {
@@ -55,14 +56,9 @@ function buildConstraintLines(definition: TableDefinition): string[] {
 }
 
 function buildIndexStatements(tableName: string, definition: TableDefinition): string[] {
-  const stmts: string[] = [];
-  for (const idx of definition.indexes ?? []) {
-    if (idx.isPrimary) continue;
-    const unique = idx.unique ? 'UNIQUE ' : '';
-    const idxCols = idx.columns.map(c => `"${c}"`).join(', ');
-    stmts.push(`CREATE ${unique}INDEX IF NOT EXISTS "${idx.name}" ON "${tableName}" (${idxCols})`);
-  }
-  return stmts;
+  return (definition.indexes ?? [])
+    .filter(idx => !idx.isPrimary)
+    .map(idx => buildIndexSql(tableName, idx, { ifNotExists: true }));
 }
 
 export const d1AdapterTableMixin: D1AdapterTableMixin = {

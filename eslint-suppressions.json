@@ -104,9 +104,6 @@
     }
   },
   "dialect-mssql/worker/MSSQLAdapter.table.ts": {
-    "max-lines": {
-      "count": 1
-    },
     "max-lines-per-function": {
       "count": 1
     }
@@ -149,20 +146,10 @@
       "count": 1
     }
   },
-  "dialect-postgresql/shared/postgresSqlBuilder.ts": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "dialect-postgresql/worker/PostgreSQLAdapter.core.ts": {
     "max-lines": {
       "count": 1
     },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "dialect-postgresql/worker/PostgreSQLAdapter.table.ts": {
     "max-lines-per-function": {
       "count": 1
     }

@@ -14,9 +14,14 @@ import type { SQLiteAdapter } from './SQLiteAdapter';
 import {
   parseSQLiteDDLColumns,
   extractCreateTableBody,
-  splitSqlLines,
-  parseCreateIndex
+  splitSqlLines
 } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
+import {
+  needsIndexSql,
+  readIndexInfo,
+  type IndexColumnRow,
+  type IndexListRow
+} from '@ext/dialect-sqlite/shared/family/sqliteIndexes';
 import type { ParsedColumn } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
 
 export interface SQLiteAdapterSchemaMixin {
@@ -201,60 +206,18 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
   ): Promise<IndexInfo[]> {
     const db = this.requireDb();
     const sch = this.schemaFor(database);
-    const indexes = db.prepare(`PRAGMA "${sch}".index_list("${table}")`).all() as Array<{
-      seq: number;
-      name: string;
-      unique: number;
-      origin: string;
-      partial: number;
-    }>;
-
-    const result: IndexInfo[] = [];
-    for (const idx of indexes) {
-      // `index_xinfo` carries the per-column descending flag and marks non-key (auxiliary)
-      // columns; `index_info` doesn't. Expression columns come back with `name === null`.
-      const cols = db.prepare(`PRAGMA "${sch}".index_xinfo("${idx.name}")`).all() as Array<{
-        seqno: number;
-        cid: number;
-        name: string | null;
-        desc: number;
-        coll: string;
-        key: number;
-      }>;
-      const keyCols = cols.filter(c => c.key === 1);
-
-      let parsed: { columns: string[]; descending: boolean[]; predicate?: string } | undefined;
-      if (idx.origin === 'c' || idx.partial === 1) {
-        try {
-          const row = db
+    const indexes = db.prepare(`PRAGMA "${sch}".index_list("${table}")`).all() as IndexListRow[];
+    return indexes.map(idx => {
+      const columns = db
+        .prepare(`PRAGMA "${sch}".index_xinfo("${idx.name}")`)
+        .all() as IndexColumnRow[];
+      const stored = needsIndexSql(idx)
+        ? (db
             .prepare(`SELECT sql FROM "${sch}".sqlite_master WHERE type='index' AND name = ?`)
-            .get(idx.name) as { sql: string | null } | undefined;
-          if (row?.sql) parsed = parseCreateIndex(row.sql);
-        } catch {
-          /* fall back to PRAGMA data */
-        }
-      }
-
-      const columns = keyCols.map((c, i) =>
-        c.name === null ? (parsed?.columns[i] ?? `<expr ${i + 1}>`) : c.name
-      );
-      const descending = keyCols.map((c, i) => c.desc === 1 || (parsed?.descending[i] ?? false));
-      const expressions = keyCols.map(c => c.name === null);
-
-      result.push({
-        name: idx.name,
-        unique: idx.unique === 1,
-        columns,
-        type: 'BTREE',
-        descending: descending.some(Boolean) ? descending : undefined,
-        expressions: expressions.some(Boolean) ? expressions : undefined,
-        predicate: parsed?.predicate,
-        origin: idx.name.startsWith('sqlite_autoindex_')
-          ? 'auto'
-          : (idx.origin as IndexInfo['origin'])
-      });
-    }
-    return result;
+            .get(idx.name) as { sql: string | null } | undefined)
+        : undefined;
+      return readIndexInfo(idx, columns, stored?.sql);
+    });
   },
 
   async getForeignKeys(

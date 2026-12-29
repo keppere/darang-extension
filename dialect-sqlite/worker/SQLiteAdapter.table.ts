@@ -2,12 +2,13 @@
 // SQLiteAdapter — Table management: createTable, dropTable, editTable.
 // ──────────────────────────────────────────────
 
-import type { IndexDefinition, TableDefinition } from '@shared/types/query.types';
+import type { TableDefinition } from '@shared/types/query.types';
 import type { SQLiteAdapter } from './SQLiteAdapter';
 import {
   buildTableColumnLines,
   buildTableOptions
 } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
+import { buildIndexSql } from '@ext/dialect-sqlite/shared/family/sqliteIndexes';
 import { errorMessage } from '@shared/utils/errors';
 
 export interface SQLiteAdapterTableMixin {
@@ -19,24 +20,6 @@ export interface SQLiteAdapterTableMixin {
     definition: TableDefinition,
     schema?: string
   ): Promise<void>;
-}
-
-/**
- * `CREATE [UNIQUE] INDEX` for one non-primary {@link IndexDefinition},
- * including per-column `DESC` and a partial-index `WHERE` predicate. An entry marked in
- * `idx.expressions[i]` is emitted verbatim (an expression index); every other entry is quoted
- * as an identifier.
- */
-function buildIndexSql(tableName: string, idx: IndexDefinition): string {
-  const unique = idx.unique ? 'UNIQUE ' : '';
-  const cols = idx.columns
-    .map((c, i) => {
-      const name = idx.expressions?.[i] ? c : `"${c.replace(/"/g, '""')}"`;
-      return idx.descending?.[i] ? `${name} DESC` : name;
-    })
-    .join(', ');
-  const where = idx.predicate?.trim() ? ` WHERE ${idx.predicate.trim()}` : '';
-  return `CREATE ${unique}INDEX IF NOT EXISTS "${idx.name}" ON "${tableName}" (${cols})${where}`;
 }
 
 /** Builds the FOREIGN KEY / CHECK constraint DDL lines shared by createTable and editTable. */
@@ -85,7 +68,7 @@ export const sqliteAdapterTableMixin: SQLiteAdapterTableMixin = {
     // Create non-PK indexes
     for (const idx of definition.indexes ?? []) {
       if (idx.isPrimary) continue;
-      db.prepare(buildIndexSql(definition.name, idx)).run();
+      db.prepare(buildIndexSql(definition.name, idx, { ifNotExists: true })).run();
     }
   },
 
@@ -237,7 +220,7 @@ export const sqliteAdapterTableMixin: SQLiteAdapterTableMixin = {
       // 6. Re-create indexes
       for (const idx of definition.indexes ?? []) {
         if (idx.isPrimary) continue;
-        db.prepare(buildIndexSql(definition.name, idx)).run();
+        db.prepare(buildIndexSql(definition.name, idx, { ifNotExists: true })).run();
       }
 
       // 7. Replay triggers gathered before the transaction. Each `.body` is a complete, verbatim

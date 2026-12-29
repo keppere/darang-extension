@@ -6,7 +6,8 @@
   (its optional `pg-native` stays an unresolved lazy `require`), so the package is `any`-platform. It loads as a signed package
   (`rendererPackaged.ts`, `dialectsWorkerPackaged.ts`), not from the static lists.
 - `shared/` — `postgresqlCore` (`DialectCore`: caps, `sqlValue` with array columns, `previewBuilders`, `typeKeywords`, `isPrimaryIndex`
-  (`*_pkey`), `settingsPage`, `connectionInput.describeDetected`), `caps/*.ts`, `postgresSqlBuilder.ts` (table DDL preview),
+  (`*_pkey`), `settingsPage`, `connectionInput.describeDetected`), `caps/*.ts`, `postgresTableDdl.ts` and `postgresColumnDdl.ts` (the statements of a
+  table save), `postgresSqlBuilder.ts` (the SQL Code tab, which shows them),
   `postgresTypeParsing.ts` and `postgresDefaultValue.ts` (`format_type` parsing and default-cast stripping, used by the caps, the builder
   and the adapter), `postgresVersionGates.ts` (table-editor features by server version), `psqlConnect.ts` (psql `\c` / `\connect`).
 - `main/index.ts` — `postgresqlMain` (`DialectMain`: the export row reader that reads date/time columns as text, run-file database
@@ -28,6 +29,8 @@
 
 ## Rules
 
+- **The SQL Code tab and the save take their statements from one place**, `shared/postgresTableDdl.ts`: the adapter once had its own copy, which
+  left out the WHERE of a partial index. A new clause goes there, never into the adapter.
 - **Integration tests:** `PostgreSQLAdapter.*.integration.test.ts` here need `POSTGRES_TEST`. Tests that drive the adapter through core
   handlers or services stay in core (`electron/ipc/postgresql.integration.test.ts`, `electron/services/backup/BackupRunner.postgres*`) and import the
   adapter from `worker/`, which only `electron/**/*.integration.test.ts` may do.

@@ -1,17 +1,5 @@
-import type { TableDefinition, ColumnDefinition, IndexDefinition } from '@shared/types/query.types';
-
-/** `CREATE [UNIQUE] INDEX` preview line — mirrors the adapter's `buildIndexSql`. */
-function indexSql(tableName: string, idx: IndexDefinition): string {
-  const unique = idx.unique ? 'UNIQUE ' : '';
-  const cols = idx.columns
-    .map((c, i) => {
-      const name = idx.expressions?.[i] ? c : `"${c.replace(/"/g, '""')}"`;
-      return idx.descending?.[i] ? `${name} DESC` : name;
-    })
-    .join(', ');
-  const where = idx.predicate?.trim() ? ` WHERE ${idx.predicate.trim()}` : '';
-  return `CREATE ${unique}INDEX "${idx.name}" ON "${tableName}" (${cols})${where};`;
-}
+import type { TableDefinition, ColumnDefinition } from '@shared/types/query.types';
+import { buildIndexSql } from './sqliteIndexes';
 
 export function buildSQLitePreviewSQL(
   def: TableDefinition,
@@ -109,7 +97,7 @@ export function buildSQLitePreviewSQL(
     if (nonPkIndexes.length > 0) {
       sql += '\n';
       for (const idx of nonPkIndexes) {
-        sql += `\n${indexSql(def.name, idx)}`;
+        sql += `\n${buildIndexSql(def.name, idx)};`;
       }
     }
     return sql;
@@ -198,7 +186,7 @@ export function buildSQLitePreviewSQL(
     if (nonPkIndexes.length > 0) {
       sql += '\n-- 5. Re-create indexes.\n';
       for (const idx of nonPkIndexes) {
-        sql += `${indexSql(def.name, idx)}\n`;
+        sql += `${buildIndexSql(def.name, idx)};\n`;
       }
     }
 

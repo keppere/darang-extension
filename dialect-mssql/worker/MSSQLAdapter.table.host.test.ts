@@ -135,6 +135,20 @@ describe('MSSQLAdapter.table', () => {
       expect(addPropSql).toContain('Orders table');
     });
 
+    it('writes a quoted default and an identity seed as the preview does', async () => {
+      await adapter.createTable('db', {
+        name: 't',
+        columns: [
+          col('id', 'INT', { isAutoIncrement: true, identitySeed: '100', identityIncrement: '5' }),
+          col('note', 'NVARCHAR', { defaultValue: "'it''s'" })
+        ],
+        indexes: []
+      });
+      const sql = String(querySpy.mock.calls[0][0]);
+      expect(sql).toContain('IDENTITY(100,5)');
+      expect(sql).toContain("DEFAULT ('it''s')");
+    });
+
     it('forces NOT NULL on primary key columns even if nullable was true', async () => {
       const def: TableDefinition = {
         name: 'items',

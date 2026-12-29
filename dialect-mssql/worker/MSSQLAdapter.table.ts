@@ -13,7 +13,13 @@ import type {
 } from '@shared/types/query.types';
 import type { MSSQLAdapter } from './MSSQLAdapter';
 import { resolveSchema, resolvePhysicalDatabase } from './MSSQLAdapter.schema';
-import { bracketed, escapeStringLiteral, matchesColumn } from '@ext/dialect-mssql/shared/mssqlDdl';
+import {
+  bracketed,
+  buildColDefSQL,
+  escapeStringLiteral,
+  formatMssqlDefault,
+  matchesColumn
+} from '@ext/dialect-mssql/shared/mssqlDdl';
 
 export interface MSSQLAdapterTableMixin {
   createTable(database: string, definition: TableDefinition, schema?: string): Promise<void>;
@@ -54,28 +60,6 @@ function formatColumnType(col: ColumnDefinition | ColumnInfo): string {
     return `${baseType}(${len.toUpperCase()})`;
   }
   return baseType;
-}
-
-function formatMssqlDefault(val: string): string {
-  const trimmed = val.trim();
-  if (trimmed.startsWith('(') && trimmed.endsWith(')')) {
-    return trimmed;
-  }
-  const unquotedKeywords = [
-    'CURRENT_TIMESTAMP',
-    'GETDATE()',
-    'GETUTCDATE()',
-    'SYSDATETIME()',
-    'SYSUTCDATETIME()',
-    'SYSDATETIMEOFFSET()',
-    'NEWID()',
-    'NEWSEQUENTIALID()',
-    'NULL'
-  ];
-  if (unquotedKeywords.some(k => trimmed.toUpperCase() === k) || /^-?\d+(\.\d+)?$/.test(trimmed)) {
-    return `(${trimmed})`;
-  }
-  return `('${trimmed.replace(/'/g, "''")}')`;
 }
 
 const STRING_TYPES = new Set(['CHAR', 'VARCHAR', 'NCHAR', 'NVARCHAR', 'TEXT', 'NTEXT']);
@@ -206,33 +190,6 @@ function buildIndexDropSQL(
     : `DROP INDEX ${q(idx.name)} ON ${schemaAndTable};`;
 }
 
-function buildColDefSQL(
-  col: ColumnDefinition,
-  tableName: string,
-  q: (n: string) => string
-): string {
-  if (col.isGenerated && col.generationExpression) {
-    const persisted = col.generationType === 'STORED' ? ' PERSISTED' : '';
-    return `${q(col.name)} AS (${col.generationExpression})${persisted}`;
-  }
-
-  const colType = formatColumnType(col);
-
-  if (col.isAutoIncrement) {
-    return `${q(col.name)} ${colType} IDENTITY(1,1) NOT NULL`;
-  }
-
-  let line = `${q(col.name)} ${colType}${collateClause(col)}`;
-  line += col.nullable && !col.isPrimaryKey ? ' NULL' : ' NOT NULL';
-
-  if (col.defaultValue !== undefined && col.defaultValue !== null && col.defaultValue !== '') {
-    const dfConstraintName = col.defaultConstraintName || `DF_${tableName}_${col.name}`;
-    line += ` CONSTRAINT ${q(dfConstraintName)} DEFAULT ${formatMssqlDefault(col.defaultValue)}`;
-  }
-
-  return line;
-}
-
 function normFlags(arr?: boolean[]): boolean[] | undefined {
   return arr?.some(Boolean) ? arr : undefined;
 }
@@ -317,7 +274,7 @@ async function createTableSteps(
   const lines: string[] = [];
 
   for (const col of definition.columns) {
-    lines.push('  ' + buildColDefSQL(col, definition.name, q));
+    lines.push('  ' + buildColDefSQL(col, definition.name));
   }
 
   const pkCols = definition.columns.filter(c => c.isPrimaryKey);
@@ -655,7 +612,7 @@ async function editTableSteps(
   for (const col of definition.columns) {
     const origName = col.originalName ?? col.name;
     if (!oldColMap.has(origName) || recomputedCols.has(origName)) {
-      const colDef = buildColDefSQL(col, oldName, q);
+      const colDef = buildColDefSQL(col, oldName);
       await this.query(`ALTER TABLE ${schemaAndOldTable} ADD ${colDef};`, [], targetDb);
     }
   }
