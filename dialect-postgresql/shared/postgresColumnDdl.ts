@@ -96,6 +96,9 @@ const TYPE_SYNONYMS: Record<string, string> = {
 };
 
 const INTEGER_TYPES = new Set([
+  'INT2',
+  'INT4',
+  'INT8',
   'INT',
   'INTEGER',
   'SMALLINT',
@@ -106,6 +109,9 @@ const INTEGER_TYPES = new Set([
 ]);
 
 const SERIAL_OF: Record<string, string> = {
+  INT2: 'SMALLSERIAL',
+  INT4: 'SERIAL',
+  INT8: 'BIGSERIAL',
   INT: 'SERIAL',
   INTEGER: 'SERIAL',
   BIGINT: 'BIGSERIAL',
@@ -189,9 +195,10 @@ const ASSIGNABLE: { from: string[]; to: string[] }[] = [
  */
 function convertsAutomatically(from: ColumnType, to: ColumnType): boolean {
   const comparable = (t: ColumnType) => comparableType({ ...t, length: undefined, isArray: false });
-  if (!to.isArray && STRING_TYPES.includes(to.name)) return true;
+  const isToText = STRING_TYPES.includes(comparable(to));
+  if (!to.isArray && isToText) return true;
   if (from.isArray !== to.isArray) return false;
-  if (comparable(from) === comparable(to) || STRING_TYPES.includes(to.name)) return true;
+  if (comparable(from) === comparable(to) || isToText) return true;
   return ASSIGNABLE.some(
     group => group.from.includes(comparable(from)) && group.to.includes(comparable(to))
   );
@@ -215,7 +222,7 @@ export function columnTypeChange(
 /** `'text'`, or `'text'::type`: the user wrote the literal, quotes included. */
 const QUOTED_LITERAL = /^'(?:[^']|'')*'(?:::.+)?$/;
 const TIME_EXPRESSION =
-  /^(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIMESTAMP|LOCALTIME|NOW\()/i;
+  /^(?:(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIMESTAMP|LOCALTIME)\b|NOW\()/i;
 const NUMBER = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
 const FUNCTION_CALL = /^[a-z_][\w.]*\(.*\)(?:::.+)?$/i;
 
@@ -224,7 +231,9 @@ const FUNCTION_CALL = /^[a-z_][\w.]*\(.*\)(?:::.+)?$/i;
  * numbers, booleans and function calls as text: `DEFAULT 0` on a varchar is a type error, `DEFAULT '0'` is what was meant.
  */
 export function defaultSql(value: string, col: TypedColumn): string {
-  const isText = STRING_TYPES.includes(readColumnType(col).name) || /^citext$/i.test(col.type);
+  const type = readColumnType(col);
+  const name = TYPE_SYNONYMS[type.name] ?? type.name;
+  const isText = !type.isArray && (STRING_TYPES.includes(name) || /^citext$/i.test(col.type));
   const isExpression =
     /^NULL$/i.test(value) ||
     TIME_EXPRESSION.test(value) ||

@@ -1,7 +1,6 @@
 import type { Token } from './tokenizer';
 
 const isWord = (token: Token): boolean => token.type === 'keyword' || token.type === 'identifier';
-const OPENS_BLOCK = new Set(['begin', 'case']);
 const ROUTINES = new Set(['function', 'procedure']);
 
 /** Which of its own placeholders a statement defines, from the words it starts with. */
@@ -19,6 +18,7 @@ export function releaseStatementParameters(tokens: Token[]): void {
   let words: string[] = [];
   let own: RegExp | null = null;
   let blocks = 0;
+  let previousWord = '';
 
   for (const token of tokens) {
     if (token.type === 'whitespace' || token.type === 'comment') continue;
@@ -36,8 +36,10 @@ export function releaseStatementParameters(tokens: Token[]): void {
       if (own.test(token.value)) token.type = 'identifier';
     } else if (isWord(token) && words[0] === 'create') {
       const word = token.value.toLowerCase();
-      if (OPENS_BLOCK.has(word)) blocks++;
+      // `begin` alone can name an argument.
+      if (blocks === 0 ? previousWord === 'begin' && word === 'atomic' : word === 'case') blocks++;
       else if (word === 'end') blocks = Math.max(0, blocks - 1);
+      previousWord = word;
     }
   }
 }

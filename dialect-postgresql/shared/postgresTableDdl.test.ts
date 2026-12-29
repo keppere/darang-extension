@@ -48,6 +48,30 @@ describe('editTableStatements', () => {
     expect(editTableStatements(edited, old)).toEqual([]);
   });
 
+  it('keeps the primary key when its column is renamed', () => {
+    const key = { isPrimaryKey: true, nullable: false };
+    const edited = table({ columns: [column('id', { ...key, originalName: 'a' }), column('b')] });
+    expect(
+      editTableStatements(edited, table({ columns: [column('a', key), column('b')] }))
+    ).toEqual(['ALTER TABLE "public"."t" RENAME COLUMN "a" TO "id"']);
+  });
+
+  it('drops a primary key by the name it has', () => {
+    const id = column('id', { isPrimaryKey: true, nullable: false });
+    const pk: IndexDefinition = { ...live, name: 'pk_t', columns: ['id'], predicate: undefined };
+    const [sql] = editTableStatements(
+      table({ columns: [{ ...id, isPrimaryKey: false }], indexes: [pk] }),
+      table({ columns: [id], indexes: [pk] })
+    );
+    expect(sql).toContain('DROP CONSTRAINT "pk_t"');
+  });
+
+  it('leaves an index alone whose condition holds a parenthesis as text', () => {
+    const before = table({ indexes: [{ ...live, predicate: "(a = ')')" }] });
+    const after = table({ indexes: [{ ...live, predicate: "a = ')'" }] });
+    expect(editTableStatements(after, before)).toEqual([]);
+  });
+
   it('works in the schema of the table', () => {
     const statements = editTableStatements(
       table({ indexes: [{ ...live, name: 'live2' }] }),
@@ -96,6 +120,7 @@ describe('columnTypeChange', () => {
     ['text', 'VARCHAR', '10'],
     ['character varying(50)', 'VARCHAR', '10'],
     ['mood', 'TEXT', undefined],
+    ['text', 'BPCHAR', '5'],
     ['timestamp without time zone', 'TIMESTAMPTZ', undefined]
   ])(
     '%s to %s leaves it to PostgreSQL, which refuses a value that does not fit',
@@ -120,7 +145,10 @@ describe('defaultSql', () => {
     ['now()', 'TIMESTAMPTZ', 'now()'],
     ['gen_random_uuid()', 'UUID', 'gen_random_uuid()'],
     ['call(me)', 'TEXT', "'call(me)'"],
-    ['Nullable', 'TEXT', "'Nullable'"]
+    ['Nullable', 'TEXT', "'Nullable'"],
+    ['current_date_label', 'TEXT', "'current_date_label'"],
+    ["string_to_array('a,b', ',')", 'text[]', "string_to_array('a,b', ',')"],
+    ['0', 'BPCHAR', "'0'"]
   ])('%s for %s', (value, type, sql) => {
     expect(defaultSql(value, { type })).toBe(sql);
   });

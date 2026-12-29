@@ -35,7 +35,7 @@ export function mysqlIndexCols(
 export function columnsNeedingUniqueKey(def: TableDefinition): ColumnDefinition[] {
   const covered = new Set(
     def.indexes
-      .filter(i => !i.isPrimary && i.unique && i.columns.length === 1)
+      .filter(i => !i.isPrimary && i.unique && i.name.trim() && i.columns.length === 1)
       .map(i => i.columns[0])
   );
   return def.columns.filter(c => c.isUnique && !c.isPrimaryKey && !covered.has(c.name));
@@ -43,9 +43,10 @@ export function columnsNeedingUniqueKey(def: TableDefinition): ColumnDefinition[
 
 /** A default as SQL: an expression stays as typed, anything else is a value and is quoted. */
 export function mysqlDefaultSql(value: string): string {
-  // A keyword only counts when it is not the start of a longer word ('null_value').
+  // MySQL takes these two only as an expression.
+  if (/^CURRENT_(?:DATE|TIME)(?:\(\d*\))?$/i.test(value)) return `(${value})`;
   const isExpression =
-    /^(?:(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|NULL|TRUE|FALSE)(?![A-Za-z0-9_])|NOW\()/i.test(
+    /^(?:NULL|TRUE|FALSE|(?:CURRENT_TIMESTAMP(?:\(\d*\))?|NOW\(\d*\))(?:\s+ON\s+UPDATE\s.+)?)$/i.test(
       value
     ) ||
     value === "''" ||

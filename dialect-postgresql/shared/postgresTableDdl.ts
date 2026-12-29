@@ -78,7 +78,10 @@ function indexShape(idx: IndexDefinition): string {
 function withoutOuterParens(expression: string): string {
   if (!expression.startsWith('(')) return expression;
   let depth = 0;
+  let isInText = false;
   for (let i = 0; i < expression.length; i++) {
+    if (expression[i] === "'") isInText = !isInText;
+    if (isInText) continue;
     if (expression[i] === '(') depth++;
     if (expression[i] === ')' && --depth === 0) {
       return i === expression.length - 1 ? expression.slice(1, -1).trim() : expression;
@@ -159,8 +162,9 @@ function constraintClauses(
 ): { drop: string[]; add: string[] } {
   const oldPk = old.columns.filter(c => c.isPrimaryKey);
   const newPk = def.columns.filter(c => c.isPrimaryKey);
+  // A renamed column stays in its key. Making the key again would fail while another table refers to it.
   const columnNames = (columns: ColumnDefinition[]) =>
-    JSON.stringify(columns.map(c => c.name).sort());
+    JSON.stringify(columns.map(c => c.originalName ?? c.name).sort());
   const isPkChanged = columnNames(oldPk) !== columnNames(newPk);
 
   const foreignKeys = changesByName(usableForeignKeys(old), usableForeignKeys(def), fk =>
@@ -181,6 +185,14 @@ function constraintClauses(
       ...exclusions.added.map(exclusionSql)
     ].map(constraint => `ADD ${constraint}`)
   };
+}
+
+/** The index of the primary key, also where the table gave the constraint a name of its own. */
+function primaryKeyIndexName(def: TableDefinition): string | undefined {
+  const key = JSON.stringify(def.columns.flatMap(c => (c.isPrimaryKey ? [c.name] : [])).sort());
+  const isKey = (i: IndexDefinition) =>
+    i.unique && !i.predicate && JSON.stringify([...i.columns].sort()) === key;
+  return (def.indexes?.find(i => i.isPrimary) ?? def.indexes?.find(isKey))?.name;
 }
 
 export interface EditTableContext {
@@ -226,7 +238,7 @@ export function editTableStatements(
     old,
     def,
     schema,
-    primaryKeyName ?? old.indexes?.find(i => i.isPrimary)?.name ?? `${old.name}_pkey`
+    primaryKeyName ?? primaryKeyIndexName(old) ?? `${old.name}_pkey`
   );
   const clauses = [
     ...constraints.drop,

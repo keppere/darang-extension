@@ -50,6 +50,16 @@ describe('MySQLAdapter createTable runs what the preview shows', () => {
       "DEFAULT '2024-01-01'"
     ],
     [
+      'the date of today, which MySQL takes only as an expression',
+      { columns: [column('d', { type: 'DATE', length: undefined, defaultValue: 'CURRENT_DATE' })] },
+      'DEFAULT (CURRENT_DATE)'
+    ],
+    [
+      'a text that starts with a keyword',
+      { columns: [column('title', { defaultValue: 'True story' })] },
+      "DEFAULT 'True story'"
+    ],
+    [
       'a FULLTEXT index',
       { indexes: [index('ft', { indexType: 'FULLTEXT' })] },
       'FULLTEXT KEY `ft` (`title`)'
