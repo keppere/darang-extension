@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 
 vi.hoisted(() => {
   // The grid's stores read the bridge when they load; nothing here calls it.
@@ -286,10 +286,11 @@ describe('a sharded cluster', () => {
       'The first 30 of 900'
     );
     const measured = () => {
-      const request = callsOf('mongo.shardData').at(-1)?.[2] as { collections: unknown[] };
-      return request.collections.length;
+      const request = callsOf('mongo.shardData').at(-1)?.[2] as
+        { collections: unknown[] } | undefined;
+      return request?.collections.length;
     };
-    expect(measured()).toBe(20);
+    await waitFor(() => expect(measured()).toBe(20));
     fireEvent.click(screen.getByTestId('mongo-topology-measure-all'));
     expect(measured()).toBe(30);
     await act(async () => {});
