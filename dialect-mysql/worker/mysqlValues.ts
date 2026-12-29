@@ -8,13 +8,15 @@
 // ask for the exact text (`dateStrings`) and the session zone is reported next to it, so the
 // renderer can turn a TIMESTAMP into an instant without the adapter touching the user's session.
 //
-// `dateStrings` is passed per user query, never on the pool: catalog reads keep the driver's defaults.
+// JSON is asked for as text too (`jsonStrings`): parsed, 12345678901234567890 is rounded and an edit of another key saves that.
+//
+// Both are passed per user query, never on the pool: catalog reads keep the driver's defaults.
 // ──────────────────────────────────────────────
 
 import type { TemporalKind } from '@shared/types/query.types';
 
-/** mysql2 per-query options that make DATE/DATETIME/TIMESTAMP arrive as the server's own text. */
-export const MYSQL_USER_QUERY_OPTIONS = { dateStrings: true } as const;
+/** mysql2 per-query options that make DATE/DATETIME/TIMESTAMP and JSON arrive as the server's own text. */
+export const MYSQL_USER_QUERY_OPTIONS = { dateStrings: true, jsonStrings: true } as const;
 
 /** What a result column of this MySQL type name means for display, or undefined when it is not a date/time. */
 export function mysqlTemporalKind(typeName: string): TemporalKind | undefined {

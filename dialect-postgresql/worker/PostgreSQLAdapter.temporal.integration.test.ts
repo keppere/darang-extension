@@ -74,11 +74,13 @@ describe.skipIf(!runIntegration)('PostgreSQLAdapter — date/time delivery integ
     expect(res.rows[0].t).toBe('09:15:30');
   });
 
-  it('delivers timestamptz as the exact instant', async () => {
-    const res = await adapter.query(`SELECT tstz FROM "${TABLE}"`);
-    const v = res.rows[0].tstz as Date;
-    expect(v).toBeInstanceOf(Date);
-    expect(v.toISOString()).toBe('2026-10-17T02:00:00.500Z');
+  it('delivers timestamptz with its offset and every digit', async () => {
+    const res = await adapter.query(
+      `SELECT tstz, timestamptz '2025-03-15 14:25:36.123456+00' AS micros FROM "${TABLE}"`
+    );
+    const [{ tstz, micros }] = res.rows as Array<Record<string, string>>;
+    expect(new Date(tstz).toISOString()).toBe('2026-10-17T02:00:00.500Z');
+    expect(micros).toMatch(/36\.123456[+-]\d\d/);
   });
 
   it('delivers interval and interval[] as the server text, never a PostgresInterval object', async () => {
