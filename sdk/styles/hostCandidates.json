@@ -111,6 +111,7 @@
   "active:bg-error-active",
   "active:bg-warning-active",
   "active:opacity-70",
+  "active:scale-100",
   "active:scale-100!",
   "active:scale-90",
   "active:scale-95",

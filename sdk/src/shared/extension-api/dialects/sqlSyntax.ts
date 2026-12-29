@@ -134,6 +134,12 @@ export interface SqlSyntaxCapabilities {
   addForeignKeySyntax: 'alter-add' | 'alter-with-check-add' | 'unsupported';
   /** Whether `/*! … *\/` (and `/*M! … *\/`) comments run as SQL on servers with executable comments. */
   executableComments: boolean;
+  /** Whether `EXPLAIN ANALYZE UPDATE|DELETE|INSERT` actually executes the DML statement.
+   *  True by default, the strict choice; false where the server measures the read of such a statement and
+   *  changes nothing (a leading `ANALYZE UPDATE` still runs). */
+  explainAnalyzeRunsDml: boolean;
+  /** Whether a column of type TEXT can stand in ORDER BY (SQL Server refuses its own). */
+  textIsOrderable: boolean;
   /** Whether a BIT column reads as an integer rather than a bit string. */
   bitIsInteger: boolean;
   /** The sigil of a local variable (`@x` in T-SQL), or null when the dialect has none the editor completes. */

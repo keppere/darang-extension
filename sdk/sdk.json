@@ -1,5 +1,5 @@
 {
-  "version": "2.49.0",
+  "version": "2.50.0",
   "hostModules": [
     "@host/main/ai",
     "@host/main/aiTools",
@@ -163,6 +163,7 @@
     "core/dialects/sql-syntax/parameterForms.ts",
     "core/dialects/sql-syntax/registry.ts",
     "core/dialects/sql-syntax/types.ts",
+    "core/sql/blockComment.ts",
     "core/sql/cliHelpers.ts",
     "core/sql/columnType.ts",
     "core/sql/dialectReadGuard.ts",

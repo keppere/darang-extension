@@ -28,6 +28,8 @@ export const defaultSqlSyntaxCapabilities: SqlSyntaxCapabilities = {
   supportsRowValueComparison: false,
   addForeignKeySyntax: 'unsupported',
   executableComments: false,
+  explainAnalyzeRunsDml: true,
+  textIsOrderable: false,
   bitIsInteger: false,
   variableSigil: null,
   completionTriggerCharacters: [],

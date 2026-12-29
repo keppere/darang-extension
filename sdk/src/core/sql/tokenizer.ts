@@ -3,6 +3,7 @@ import { dialectRules } from '@host/shared/dialects/registry';
 import { getSqlSyntaxCapabilities } from '@core/dialects/sql-syntax/registry';
 import { getParameterForms, type ParameterMode } from '@core/dialects/sql-syntax/parameterForms';
 import { releaseStatementParameters } from './statementParameters';
+import { blockCommentOptions, skipBlockComment } from './blockComment';
 import { FALLBACK_DIALECT } from '@shared/utils/fallbackDialect';
 
 export interface Token {
@@ -103,6 +104,8 @@ const KEYWORDS = new Set([
 export interface TokenizeOptions {
   /** The editor's query mode. Only the placeholder grammar depends on it (ES|QL writes `?name`). */
   mode?: ParameterMode;
+  /** Reads an executable comment as a server does that leaves it out: a plain comment, which its first end mark closes. */
+  skipExecutableComments?: boolean;
 }
 
 /**
@@ -118,6 +121,9 @@ export function tokenize(
   let i = 0;
   const len = sql.length;
   const caps = getSqlSyntaxCapabilities(dialect);
+  const commentOpts = blockCommentOptions(
+    options.skipExecutableComments ? { ...caps, executableComments: false } : caps
+  );
   // What a person may type as a placeholder, per dialect and mode. See `parameterForms` in the
   // sql-syntax registry for why each dialect allows what it does (`@@x` is never a parameter).
   const forms = new Set(getParameterForms(dialect, options.mode));
@@ -163,20 +169,8 @@ export function tokenize(
     }
     if (char === '/' && next === '*') {
       const start = i;
-      i += 2;
-      let depth = 1;
-      while (i < len) {
-        if (sql[i] === '*' && sql[i + 1] === '/') {
-          i += 2;
-          depth--;
-          if (depth === 0) break;
-        } else if (caps.blockCommentsNest && sql[i] === '/' && sql[i + 1] === '*') {
-          i += 2;
-          depth++;
-        } else {
-          i++;
-        }
-      }
+      const end = skipBlockComment(sql, i, commentOpts);
+      i = end === -1 ? len : end;
       tokens.push({ type: 'comment', value: sql.substring(start, i), start, end: i });
       continue;
     }

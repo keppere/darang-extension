@@ -1,6 +1,12 @@
 import type { SqlSyntaxCapabilities } from '@shared/extension-api/dialects/sqlSyntax';
 import type { DialectId } from '@shared/types/connection.types';
 import { tokenize } from './tokenizer';
+import {
+  blockCommentOptions,
+  isExecutableComment,
+  skipBlockComment,
+  type BlockCommentOptions
+} from './blockComment';
 import { commentOutCliCommands } from './cliHelpers';
 import { getSqlSyntaxCapabilities } from '@core/dialects/sql-syntax/registry';
 import { FALLBACK_DIALECT } from '@shared/utils/fallbackDialect';
@@ -249,7 +255,7 @@ export function splitStatements(sql: string, dialect: DialectId = FALLBACK_DIALE
 
   // Delegate to the DELIMITER-aware scanner for scripts that use it
   if (caps.supportsDelimiterDirective && /^\s*DELIMITER\b/im.test(sql)) {
-    return splitWithDelimiterDirectives(sql);
+    return splitWithDelimiterDirectives(sql, blockCommentOptions(caps));
   }
 
   sql = commentOutCliCommands(sql, dialect);
@@ -257,6 +263,7 @@ export function splitStatements(sql: string, dialect: DialectId = FALLBACK_DIALE
   const tokens = tokenize(sql, dialect);
   const statements: string[] = [];
   let current = '';
+  let hasCode = false;
   // Track nesting depth of compound blocks (BEGIN, IF, WHILE, LOOP, CASE)
   // so we don't split on semicolons inside them.
   let compoundDepth = 0;
@@ -264,7 +271,10 @@ export function splitStatements(sql: string, dialect: DialectId = FALLBACK_DIALE
   let lastNonWsToken = '';
 
   for (const token of tokens) {
-    if (token.type !== 'whitespace' && token.type !== 'comment') {
+    const isExecComment =
+      caps.executableComments && token.type === 'comment' && isExecutableComment(token.value);
+    const isCode = token.type !== 'whitespace' && (token.type !== 'comment' || isExecComment);
+    if (isCode) {
       const word = token.value.toLowerCase();
       const step = compoundStep(word, lastNonWsToken, caps);
       if (step !== 0) {
@@ -276,17 +286,19 @@ export function splitStatements(sql: string, dialect: DialectId = FALLBACK_DIALE
 
     if (token.type === 'punctuation' && token.value === ';' && compoundDepth === 0) {
       const trimmed = current.trim();
-      if (trimmed) statements.push(trimmed);
+      if (hasCode && trimmed) statements.push(trimmed);
       current = '';
+      hasCode = false;
       lastNonWsToken = '';
       isCompound = undefined;
     } else {
+      if (isCode) hasCode = true;
       current += token.value;
     }
   }
 
   const tail = current.trim();
-  if (tail) statements.push(tail);
+  if (hasCode && tail) statements.push(tail);
   return statements;
 }
 
@@ -309,7 +321,7 @@ export function splitStatementsWithRanges(
 
   // For DELIMITER scripts, compute approximate ranges from the raw text
   if (caps.supportsDelimiterDirective && /^\s*DELIMITER\b/im.test(sql)) {
-    const stmts = splitWithDelimiterDirectives(sql);
+    const stmts = splitWithDelimiterDirectives(sql, blockCommentOptions(caps));
     const ranges: StatementRange[] = [];
     let searchFrom = 0;
     for (const stmt of stmts) {
@@ -334,7 +346,9 @@ export function splitStatementsWithRanges(
   let lastNonWsToken = '';
 
   for (const token of tokens) {
-    if (token.type !== 'whitespace' && token.type !== 'comment') {
+    const isExecComment =
+      caps.executableComments && token.type === 'comment' && isExecutableComment(token.value);
+    if (token.type !== 'whitespace' && (token.type !== 'comment' || isExecComment)) {
       const word = token.value.toLowerCase();
       const step = compoundStep(word, lastNonWsToken, caps);
       if (step !== 0) {
@@ -345,7 +359,7 @@ export function splitStatementsWithRanges(
     }
 
     if (token.type === 'whitespace' && currentText === '') continue;
-    if (token.type === 'comment' && currentText === '') continue;
+    if (token.type === 'comment' && !isExecComment && currentText === '') continue;
 
     if (startOffset === -1) startOffset = token.start;
 
@@ -377,7 +391,12 @@ export function splitStatementsWithRanges(
  * or SQL comment.  Returns the index of the first character of the
  * delimiter, or -1 if not found.
  */
-function findNextDelimiter(sql: string, from: number, delimiter: string): number {
+function findNextDelimiter(
+  sql: string,
+  from: number,
+  delimiter: string,
+  commentOpts: BlockCommentOptions
+): number {
   const dLen = delimiter.length;
   const len = sql.length;
   let i = from;
@@ -440,11 +459,11 @@ function findNextDelimiter(sql: string, from: number, delimiter: string): number
       continue;
     }
 
-    // Block comment /* */
+    // Block comment /* */ (including executable comments)
     if (ch === '/' && sql[i + 1] === '*') {
-      i += 2;
-      while (i < len && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
-      i += 2;
+      const end = skipBlockComment(sql, i, commentOpts);
+      if (end === -1) return -1;
+      i = end;
       continue;
     }
 
@@ -462,7 +481,7 @@ function findNextDelimiter(sql: string, from: number, delimiter: string): number
  * level and only splits on the *currently active* delimiter — so internal
  * semicolons inside a DELIMITER ;; block are never treated as separators.
  */
-function splitWithDelimiterDirectives(sql: string): string[] {
+function splitWithDelimiterDirectives(sql: string, commentOpts: BlockCommentOptions): string[] {
   const statements: string[] = [];
   let delimiter = ';';
   let pos = 0;
@@ -484,7 +503,7 @@ function splitWithDelimiterDirectives(sql: string): string[] {
     }
 
     // Find the next occurrence of the current delimiter in the raw text
-    const delimIdx = findNextDelimiter(sql, pos, delimiter);
+    const delimIdx = findNextDelimiter(sql, pos, delimiter, commentOpts);
 
     if (delimIdx === -1) {
       // No more delimiters — collect the rest as a final statement
