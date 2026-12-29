@@ -88,6 +88,18 @@ describe.skipIf(!url)('MySQL SSL modes against a live server', () => {
     await expect(connect({ mode: 'disable' })).resolves.toBeUndefined();
   });
 
+  it('a refused login names the error of the server', async () => {
+    const adapter = new MySQLAdapter();
+    await expect(
+      adapter.connect({ ...base, sslConfig: { mode: 'require' } }, 'not the password')
+    ).rejects.toMatchObject({
+      code: 'ER_ACCESS_DENIED_ERROR',
+      message: expect.stringMatching(
+        /Access denied.*\(ER_ACCESS_DENIED_ERROR, 1045, SQLSTATE 28000\)/
+      )
+    });
+  });
+
   it('require connects without checking the certificate', async () => {
     await expect(connect({ mode: 'require' })).resolves.toBeUndefined();
   });
@@ -102,7 +114,7 @@ describe.skipIf(!url)('MySQL SSL modes against a live server', () => {
 
   it('verify-full refuses a certificate that does not name the host', async () => {
     await expect(connect({ mode: 'verify-full', caCertPath: caPath })).rejects.toThrow(
-      /does not match|not in the cert/i
+      /127\.0\.0\.1 is not in the cert/i
     );
   });
 

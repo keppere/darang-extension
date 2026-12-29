@@ -28,9 +28,49 @@ describe('parseParamList', () => {
       { name: 'p2', type: 'TEXT' }
     ]);
   });
+  it('handles double-quoted names and doubled "" escapes (ANSI_QUOTES)', () => {
+    expect(parseParamList('"weird ""name""" VARCHAR(20), "p2" INT')).toEqual([
+      { name: 'weird "name"', type: 'VARCHAR(20)' },
+      { name: 'p2', type: 'INT' }
+    ]);
+  });
 });
 
 describe('parseMySQLFunction', () => {
+  it('parses a SHOW CREATE FUNCTION created under ANSI_QUOTES', () => {
+    const ddl = [
+      'CREATE DEFINER="root"@"localhost" FUNCTION "fn_tricky"("p" INT, "label" VARCHAR(20))',
+      'RETURNS VARCHAR(40)',
+      'NOT DETERMINISTIC',
+      'READS SQL DATA',
+      'SQL SECURITY INVOKER',
+      "COMMENT 'ansi quotes fn'",
+      'BEGIN',
+      '  RETURN CONCAT("label", \':\', "p");',
+      'END'
+    ].join('\n');
+
+    const f = parseMySQLFunction(ddl);
+    expect(f.name).toBe('fn_tricky');
+    expect(f.params).toEqual([
+      { name: 'p', type: 'INT' },
+      { name: 'label', type: 'VARCHAR(20)' }
+    ]);
+    expect(f.returns).toBe('VARCHAR(40)');
+    expect(f.deterministic).toBe(false);
+    expect(f.dataAccess).toBe('READS SQL DATA');
+    expect(f.sqlSecurity).toBe('INVOKER');
+    expect(f.comment).toBe('ansi quotes fn');
+    expect(f.body).toBe('BEGIN\n  RETURN CONCAT("label", \':\', "p");\nEND');
+  });
+
+  it('parses a db-qualified double-quoted function name with escaped quotes', () => {
+    const f = parseMySQLFunction(
+      'CREATE FUNCTION "my ""db"""."fn ""one"""("x" INT) RETURNS INT DETERMINISTIC RETURN "x"'
+    );
+    expect(f.name).toBe('fn "one"');
+    expect(f.params).toEqual([{ name: 'x', type: 'INT' }]);
+  });
   it('parses a SHOW CREATE FUNCTION result', () => {
     const ddl = [
       'CREATE DEFINER=`root`@`localhost` FUNCTION `add_tax`(amount DECIMAL(10,2), rate DECIMAL(4,2))',

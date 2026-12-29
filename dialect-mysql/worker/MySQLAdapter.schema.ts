@@ -18,6 +18,14 @@ import type { MySQLAdapter } from './MySQLAdapter';
 import { errorMessage } from '@shared/utils/errors';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
+import { parseMysqlColumnType, quoteText } from '../shared/mysqlColumnDdl';
+import {
+  readColumnAttributes,
+  readColumnDefault,
+  readFulltextParsers,
+  readMysqlExpression,
+  readOnUpdate
+} from './mysqlCatalog';
 
 const log = rootLog.child('mysql');
 
@@ -35,6 +43,44 @@ export interface MySQLAdapterSchemaMixin {
   getIndexes(database: string, table: string): Promise<IndexInfo[]>;
   getForeignKeys(database: string, table: string): Promise<ForeignKeyInfo[]>;
   getPrimaryKeys(database: string, table: string): Promise<string[]>;
+}
+
+interface IndexRow {
+  indexName: string;
+  /** NULL for an expression. */
+  columnName: string | null;
+  nonUnique: number;
+  indexType: string;
+  subPart: number | null;
+  COLLATION?: string | null;
+  EXPRESSION?: string | null;
+  IS_VISIBLE?: string;
+  IGNORED?: string;
+  INDEX_COMMENT?: string;
+}
+
+/** One index from its rows, a row per key part. What is the same for every part is left out. */
+function readIndex(rows: IndexRow[], parser?: string): IndexInfo {
+  const [first] = rows;
+  const prefixLengths = rows.map(r => (r.subPart != null ? Number(r.subPart) : null));
+  const descending = rows.map(r => r.COLLATION === 'D');
+  const expressions = rows.map(r => r.columnName === null);
+  const options = [
+    ...(parser ? [`WITH PARSER \`${parser}\``] : []),
+    ...(first.INDEX_COMMENT ? [`COMMENT ${quoteText(first.INDEX_COMMENT)}`] : []),
+    ...(first.IS_VISIBLE === 'NO' ? ['INVISIBLE'] : []),
+    ...(first.IGNORED === 'YES' ? ['IGNORED'] : [])
+  ];
+  return {
+    name: first.indexName,
+    columns: rows.map(r => r.columnName ?? readMysqlExpression(r.EXPRESSION ?? '')),
+    unique: first.nonUnique === 0,
+    type: first.indexType,
+    ...(prefixLengths.some(p => p != null) && { prefixLengths }),
+    ...(descending.some(Boolean) && { descending }),
+    ...(expressions.some(Boolean) && { expressions }),
+    ...(options.length > 0 && { createOptions: options.join(' ') })
+  };
 }
 
 export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
@@ -254,6 +300,7 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
         charset,
         rowFormat,
         autoIncrementStart,
+        tableOptions: r.type === 'SYSTEM VERSIONED' ? 'WITH SYSTEM VERSIONING' : undefined,
         size:
           r.sizeBytes !== null && r.sizeBytes !== undefined
             ? this.formatBytes(Number(r.sizeBytes))
@@ -296,23 +343,22 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
       srid?: number | null;
     }>;
 
-    const jsonColumns = new Set<string>();
+    // MariaDB keeps the CHECK of a column in the column's own definition.
+    const columnChecks = new Map<string, string>();
     if (this.isMariaDB) {
       try {
-        const checkResult = await this.query<{ checkClause: string }>(
-          `SELECT CHECK_CLAUSE as checkClause
-           FROM information_schema.CHECK_CONSTRAINTS
-           WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = ?`,
+        const checkResult = await this.query<{ name: string; checkClause: string; LEVEL?: string }>(
+          `SELECT cc.CONSTRAINT_NAME as name, cc.CHECK_CLAUSE as checkClause, cc.*
+           FROM information_schema.CHECK_CONSTRAINTS cc
+           WHERE cc.CONSTRAINT_SCHEMA = ? AND cc.TABLE_NAME = ?`,
           [database, table]
         );
         for (const row of checkResult.rows) {
-          const match = row.checkClause?.match(/json_valid\(`?([^`)]+)`?\)/i);
-          if (match) {
-            jsonColumns.add(match[1]);
-          }
+          // Named after its column; a server without LEVEL says no more than that.
+          if (row.LEVEL !== 'Table') columnChecks.set(row.name, row.checkClause);
         }
-      } catch {
-        // Fall back safely if CHECK_CONSTRAINTS query fails
+      } catch (err) {
+        log.warn('Could not read the CHECKs of the columns', { error: errorMessage(err) });
       }
     }
 
@@ -364,35 +410,34 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
           : 'VIRTUAL'
         : undefined;
 
-      let defaultValue = r.defaultValue ?? undefined;
-      if (
-        defaultValue !== undefined &&
-        defaultValue.startsWith("'") &&
-        defaultValue.endsWith("'")
-      ) {
-        // Strip outer quotes and handle escaped single quotes inside
-        defaultValue = defaultValue.slice(1, -1).replace(/\\'/g, "'").replace(/''/g, "'");
-      }
-
+      const extra = r.extra ?? '';
+      const columnCheck = columnChecks.get(r.name);
+      // MariaDB's JSON is a longtext with this collation and CHECK, which the type brings along.
       const isJson =
-        this.isMariaDB && r.type.toLowerCase().startsWith('longtext') && jsonColumns.has(r.name);
+        r.type.toLowerCase() === 'longtext' &&
+        r.collation === 'utf8mb4_bin' &&
+        columnCheck === `json_valid(${this.quoteIdentifier(r.name)})`;
       const colType = isJson ? 'json' : r.type;
+      const expression = r.generationExpression || undefined;
 
       return {
         name: r.name,
         type: colType,
         nullable: r.nullable === 'YES',
-        defaultValue,
+        defaultValue: readColumnDefault({ ...r, extra }, this.isMariaDB),
         isPrimaryKey: r.columnKey === 'PRI',
         isAutoIncrement: r.extra ? r.extra.toLowerCase().includes('auto_increment') : false,
         comment: r.comment || undefined,
         isUnique: r.columnKey === 'UNI',
-        unsigned: r.type ? r.type.toLowerCase().includes('unsigned') : false,
+        unsigned: parseMysqlColumnType(r.type).unsigned,
         isGenerated,
-        generationExpression: r.generationExpression || undefined,
+        generationExpression:
+          expression && !this.isMariaDB ? readMysqlExpression(expression) : expression,
         generationType,
         collation: r.collation || undefined,
-        srid: r.srid != null ? Number(r.srid) : undefined
+        srid: r.srid != null ? Number(r.srid) : undefined,
+        onUpdate: readOnUpdate(extra),
+        attributes: readColumnAttributes(extra, isJson ? undefined : columnCheck)
       };
     });
   },
@@ -403,35 +448,42 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
     table: string
   ): Promise<CheckConstraintDefinition[]> {
     try {
+      // MariaDB's constraint names are unique in a table, MySQL's in a database. `cc.*` and `tc.*` because not every version has
+      // LEVEL and ENFORCED.
       const sql = `
         SELECT
           tc.CONSTRAINT_NAME as name,
-          cc.CHECK_CLAUSE as expression
+          cc.CHECK_CLAUSE as expression,
+          ${this.isMariaDB ? 'cc.*' : 'tc.*'}
         FROM information_schema.TABLE_CONSTRAINTS tc
         JOIN information_schema.CHECK_CONSTRAINTS cc
           ON tc.CONSTRAINT_NAME = cc.CONSTRAINT_NAME
           AND tc.CONSTRAINT_SCHEMA = cc.CONSTRAINT_SCHEMA
+          ${this.isMariaDB ? 'AND tc.TABLE_NAME = cc.TABLE_NAME' : ''}
         WHERE tc.TABLE_SCHEMA = ?
           AND tc.TABLE_NAME = ?
           AND tc.CONSTRAINT_TYPE = 'CHECK'
       `;
-      const result = await this.query<{ name: string; expression: string }>(sql, [database, table]);
+      const result = await this.query<{
+        name: string;
+        expression: string;
+        LEVEL?: string;
+        ENFORCED?: string;
+      }>(sql, [database, table]);
       return (
         result.rows
-          // MariaDB's JSON is longtext plus an automatic CHECK named after the column; the
-          // column is reported as JSON, so listing the constraint too would make the editor
-          // write both and the server reject the duplicate.
+          // The CHECK of a column belongs to the column (`getColumns`), and so does the one of a JSON column.
           .filter(r => {
             if (!this.isMariaDB) return true;
             const m = String(r.expression)
               .trim()
               .match(/^json_valid\(\s*`?([^`()]+)`?\s*\)$/i);
-            return !(m && m[1] === r.name);
+            return r.LEVEL !== 'Column' && !(m && m[1] === r.name);
           })
           .map(r => ({
             name: r.name,
-            expression: r.expression,
-            enforced: true
+            expression: this.isMariaDB ? r.expression : readMysqlExpression(r.expression),
+            enforced: r.ENFORCED !== 'NO'
           }))
       );
     } catch {
@@ -440,45 +492,36 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
   },
 
   async getIndexes(this: MySQLAdapter, database: string, table: string): Promise<IndexInfo[]> {
+    // `s.*` because EXPRESSION, IS_VISIBLE (MySQL 8) and IGNORED (MariaDB) are not in every server.
     const sql = `
       SELECT
-        INDEX_NAME as indexName,
-        COLUMN_NAME as columnName,
-        NON_UNIQUE as nonUnique,
-        INDEX_TYPE as indexType,
-        SUB_PART as subPart
-      FROM information_schema.STATISTICS
-      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
-      ORDER BY INDEX_NAME, SEQ_IN_INDEX
+        s.INDEX_NAME as indexName,
+        s.COLUMN_NAME as columnName,
+        s.NON_UNIQUE as nonUnique,
+        s.INDEX_TYPE as indexType,
+        s.SUB_PART as subPart,
+        s.*
+      FROM information_schema.STATISTICS s
+      WHERE s.TABLE_SCHEMA = ? AND s.TABLE_NAME = ?
+      ORDER BY s.INDEX_NAME, s.SEQ_IN_INDEX
     `;
-    const result = await this.query<{
-      indexName: string;
-      columnName: string;
-      nonUnique: number;
-      indexType: string;
-      subPart: number | null;
-    }>(sql, [database, table]);
+    const result = await this.query<IndexRow>(sql, [database, table]);
 
-    // Group columns by index name
-    const indexMap = new Map<string, IndexInfo & { prefixLengths: (number | null)[] }>();
+    const rowsByIndex = new Map<string, IndexRow[]>();
     for (const row of result.rows) {
-      if (!indexMap.has(row.indexName)) {
-        indexMap.set(row.indexName, {
-          name: row.indexName,
-          columns: [],
-          unique: row.nonUnique === 0,
-          type: row.indexType,
-          prefixLengths: []
-        });
-      }
-      const entry = indexMap.get(row.indexName)!;
-      entry.columns.push(row.columnName);
-      entry.prefixLengths.push(row.subPart != null ? Number(row.subPart) : null);
+      const rows = rowsByIndex.get(row.indexName);
+      if (rows) rows.push(row);
+      else rowsByIndex.set(row.indexName, [row]);
     }
-    // Only surface prefixLengths when at least one column actually uses a prefix.
-    return [...indexMap.values()].map(({ prefixLengths, ...idx }) =>
-      prefixLengths.some(p => p != null) ? { ...idx, prefixLengths } : idx
-    );
+
+    let parsers = new Map<string, string>();
+    if (result.rows.some(row => row.indexType === 'FULLTEXT')) {
+      const created = await this.query<{ 'Create Table'?: string }>(
+        `SHOW CREATE TABLE ${this.quoteIdentifier(database)}.${this.quoteIdentifier(table)}`
+      );
+      parsers = readFulltextParsers(created.rows[0]?.['Create Table'] ?? '');
+    }
+    return [...rowsByIndex.values()].map(rows => readIndex(rows, parsers.get(rows[0].indexName)));
   },
 
   async getForeignKeys(
@@ -490,6 +533,7 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
       SELECT
         kcu.CONSTRAINT_NAME as name,
         kcu.COLUMN_NAME as column_name,
+        kcu.REFERENCED_TABLE_SCHEMA as referencedSchema,
         kcu.REFERENCED_TABLE_NAME as referencedTable,
         kcu.REFERENCED_COLUMN_NAME as referencedColumn,
         rc.UPDATE_RULE as onUpdate,
@@ -498,13 +542,16 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
       JOIN information_schema.REFERENTIAL_CONSTRAINTS rc
         ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME
         AND kcu.CONSTRAINT_SCHEMA = rc.CONSTRAINT_SCHEMA
+        AND kcu.TABLE_NAME = rc.TABLE_NAME
       WHERE kcu.TABLE_SCHEMA = ?
         AND kcu.TABLE_NAME = ?
         AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
+      ORDER BY kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION
     `;
     const result = await this.query<{
       name: string;
       column_name: string;
+      referencedSchema?: string;
       referencedTable: string;
       referencedColumn: string;
       onUpdate: string;
@@ -517,7 +564,9 @@ export const mysqlAdapterSchemaMixin: MySQLAdapterSchemaMixin = {
       referencedTable: r.referencedTable,
       referencedColumn: r.referencedColumn,
       onUpdate: r.onUpdate,
-      onDelete: r.onDelete
+      onDelete: r.onDelete,
+      ...(r.referencedSchema &&
+        r.referencedSchema !== database && { referencedSchema: r.referencedSchema })
     }));
   },
 

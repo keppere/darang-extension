@@ -1,6 +1,6 @@
 // How the connections that tabs keep (`TabSessions`) work with `mysql2`.
 import type { Socket } from 'net';
-import type { Pool, PoolConnection, ResultSetHeader } from 'mysql2/promise';
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { TabSessionDriver, TransactionState } from '@host/worker/tabSessions';
 import { bestEffort } from '@shared/utils/async';
 import { errorCode } from '@shared/utils/errors';
@@ -38,6 +38,12 @@ async function awaitState(connection: PoolConnection): Promise<boolean> {
     // A KILL QUERY that came after its statement had ended stops the next one.
     return errorCode(err) === 'ER_QUERY_INTERRUPTED' ? ask().catch(() => false) : false;
   });
+}
+
+/** The database that statements without a database name use on `connection`. */
+export async function currentDatabaseOf(connection: PoolConnection): Promise<string | undefined> {
+  const [rows] = await connection.query<RowDataPacket[]>('SELECT DATABASE() AS name');
+  return rows[0]?.name ?? undefined;
 }
 
 /** Gives `connection` back to its pool, or closes it when a statement left a transaction open on it. */

@@ -10,13 +10,34 @@
 //
 // JSON is asked for as text too (`jsonStrings`): parsed, 12345678901234567890 is rounded and an edit of another key saves that.
 //
-// Both are passed per user query, never on the pool: catalog reads keep the driver's defaults.
+// A geometry arrives as the server's text (`geometry.ts`).
+//
+// All are passed per user query, never on the pool: catalog reads keep the driver's defaults.
 // ──────────────────────────────────────────────
 
+import type { TypeCast } from 'mysql2';
 import type { TemporalKind } from '@shared/types/query.types';
+import { errorMessage } from '@shared/utils/errors';
+import { log as rootLog } from '@host/worker/log';
+import { geometryText } from './geometry';
 
-/** mysql2 per-query options that make DATE/DATETIME/TIMESTAMP and JSON arrive as the server's own text. */
-export const MYSQL_USER_QUERY_OPTIONS = { dateStrings: true, jsonStrings: true } as const;
+const log = rootLog.child('mysql-values');
+
+/** mysql2 per-query options that make dates, JSON and geometries arrive as the server's own text. */
+export function userQueryOptions(latLongSrids: ReadonlySet<number>) {
+  const typeCast: TypeCast = (field, next) => {
+    if (field.type !== 'GEOMETRY') return next();
+    const stored = field.buffer();
+    if (!stored) return stored;
+    try {
+      return geometryText(stored, latLongSrids);
+    } catch (err) {
+      log.warn('A geometry is shown as its bytes', { error: errorMessage(err) });
+      return stored;
+    }
+  };
+  return { dateStrings: true, jsonStrings: true, typeCast } as const;
+}
 
 /** What a result column of this MySQL type name means for display, or undefined when it is not a date/time. */
 export function mysqlTemporalKind(typeName: string): TemporalKind | undefined {

@@ -6,8 +6,13 @@
 // truth, parseMySQLFunction only seeds the fields from an existing routine's SHOW CREATE output.
 // ──────────────────────────────────────────────
 
-import { maskNonCode } from '@host/renderer/objectEditors';
 import { parseParamClause, splitParams, type RoutineParam } from './mysqlRoutineParams';
+import {
+  maskMysqlComments,
+  maskMysqlNonCode,
+  readQualifiedMysqlIdent,
+  skipWhitespace
+} from '../shared/mysqlIdent';
 
 export type DataAccess = 'CONTAINS SQL' | 'NO SQL' | 'READS SQL DATA' | 'MODIFIES SQL DATA';
 export type SqlSecurity = 'DEFINER' | 'INVOKER';
@@ -52,53 +57,25 @@ export function parseParamList(list: string): RoutineParam[] {
 function findFunctionClause(
   ddl: string
 ): { name: string; params: string; paramsEnd: number } | null {
-  const masked = maskNonCode(ddl);
+  const masked = maskMysqlNonCode(ddl);
+  const code = maskMysqlComments(ddl);
   const kw = /\bFUNCTION\s+/gi;
   let match: RegExpExecArray | null;
   while ((match = kw.exec(masked)) !== null) {
-    let i = match.index + match[0].length;
-    const readIdent = (): string => {
-      while (i < masked.length && /\s/.test(masked[i])) i++;
-      if (ddl[i] === '`') {
-        i++;
-        let n = '';
-        for (; i < ddl.length; i++) {
-          if (ddl[i] === '`') {
-            if (ddl[i + 1] === '`') {
-              n += '`';
-              i++;
-            } else {
-              i++;
-              break;
-            }
-          } else n += ddl[i];
-        }
-        return n;
-      }
-      const m = /^[\w$]+/.exec(ddl.slice(i));
-      if (!m) return '';
-      i += m[0].length;
-      return m[0];
-    };
+    const ident = readQualifiedMysqlIdent(code, match.index + match[0].length);
+    if (!ident) continue;
+    const openParen = skipWhitespace(masked, ident.end);
+    if (masked[openParen] !== '(') continue;
 
-    let name = readIdent();
-    while (i < masked.length && /\s/.test(masked[i])) i++;
-    if (masked[i] === '.') {
-      i++;
-      name = readIdent();
-    }
-    while (i < masked.length && /\s/.test(masked[i])) i++;
-    if (masked[i] !== '(') continue;
-
-    const paramStart = i + 1;
+    const paramStart = openParen + 1;
     let depth = 1;
-    i = paramStart;
+    let i = paramStart;
     for (; i < masked.length && depth > 0; i++) {
       if (masked[i] === '(') depth++;
       else if (masked[i] === ')') depth--;
     }
     if (depth !== 0) return null;
-    return { name, params: ddl.slice(paramStart, i - 1).trim(), paramsEnd: i };
+    return { name: ident.name, params: ddl.slice(paramStart, i - 1).trim(), paramsEnd: i };
   }
   return null;
 }
@@ -110,7 +87,7 @@ export function parseMySQLFunction(ddl: string): MySQLFunctionFields {
   const clause = findFunctionClause(ddl);
   if (!clause) return { ...defaults, body: ddl.trim() || defaults.body };
 
-  const masked = maskNonCode(ddl);
+  const masked = maskMysqlNonCode(ddl);
   const afterParams = masked.slice(clause.paramsEnd);
   const afterParamsRaw = ddl.slice(clause.paramsEnd);
 

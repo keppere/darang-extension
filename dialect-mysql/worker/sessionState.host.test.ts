@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leavesSessionState, mayOpenTransaction } from './sessionState';
+import { changesDatabase, leavesSessionState, mayOpenTransaction } from './sessionState';
 
 describe('leavesSessionState', () => {
   it.each([
@@ -52,4 +52,20 @@ describe('mayOpenTransaction', () => {
   it.each(['SELECT 1', 'COMMIT', "SELECT 'BEGIN'"])('does not ask after %j', sql =>
     expect(mayOpenTransaction(sql)).toBe(false)
   );
+});
+
+describe('changesDatabase', () => {
+  it.each([
+    'USE shop',
+    'use `my shop`;',
+    'SELECT 1; USE shop',
+    '/*!40000 USE shop */',
+    '-- x\nUSE shop'
+  ])('is true for %j', sql => expect(changesDatabase(sql)).toBe(true));
+  it.each([
+    'SELECT 1',
+    "SELECT 'USE shop'",
+    'SELECT * FROM t USE INDEX (i)',
+    '/* USE shop */ SELECT 1'
+  ])('is false for %j', sql => expect(changesDatabase(sql)).toBe(false));
 });

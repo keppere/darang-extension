@@ -118,27 +118,12 @@
       "count": 6
     }
   },
-  "dialect-mysql/shared/mysqlSqlBuilder.ts": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "dialect-mysql/worker/MySQLAdapter.core.ts": {
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
       "count": 2
-    }
-  },
-  "dialect-mysql/worker/MySQLAdapter.table.ts": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "dialect-mysql/worker/MySQLAdapter.trigger.ts": {
-    "no-useless-catch": {
-      "count": 1
     }
   },
   "dialect-postgresql/main/backup/pgObjects.ts": {

@@ -8,7 +8,7 @@
 import * as fs from 'fs';
 import * as crypto from 'crypto';
 import { connectTimeoutMs } from '@host/worker/dialect';
-import { connect as netConnect, type Socket } from 'net';
+import { connect as netConnect, isIP, type Socket } from 'net';
 import type { Connection as CallbackConnection } from 'mysql2';
 import mysql, {
   type Pool,
@@ -26,18 +26,19 @@ import type {
 } from '@host/worker/dialect';
 import {
   CHANGES_SESSION_TIME_ZONE,
-  MYSQL_USER_QUERY_OPTIONS,
   mysqlTemporalKind,
-  resolveMysqlSessionZone
+  resolveMysqlSessionZone,
+  userQueryOptions
 } from './mysqlValues';
 import { errorCode, errorMessage } from '@shared/utils/errors';
 import { bestEffort } from '@shared/utils/async';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import { log as rootLog } from '@host/worker/log';
 import { TabSessions, type LeftOnSession } from '@host/worker/tabSessions';
+import { readLatLongSrids } from './geometry';
 import { splitMysqlScript } from './mysqlScript';
-import { leavesSessionState, mayOpenTransaction } from './sessionState';
-import { mysqlSessionDriver, returnToPool } from './tabSessions';
+import { changesDatabase, leavesSessionState, mayOpenTransaction } from './sessionState';
+import { currentDatabaseOf, mysqlSessionDriver, returnToPool } from './tabSessions';
 
 const log = rootLog.child('mysql');
 
@@ -80,9 +81,18 @@ interface ServerTimeRow extends RowDataPacket {
   server_time?: string | number | Date;
 }
 
+/** The two servers share their error numbers below this one. */
+const FIRST_OWN_MARIADB_ERRNO = 1900;
+
+/** The server's own errors have a number. A failure of the network has none, or a negative one from the system. */
+const isServerError = (err: unknown): boolean => {
+  const { sqlState, errno } = (err ?? {}) as { sqlState?: string; errno?: unknown };
+  return !!sqlState || (typeof errno === 'number' && errno > 0);
+};
+
 /** Append MySQL's error code + SQLSTATE to a driver error's message so the
  *  results panel shows e.g. `Table 'x' doesn't exist (ER_NO_SUCH_TABLE 1146, SQLSTATE 42S02)`. */
-export function enrichMysqlError(err: unknown): Error {
+export function enrichMysqlError(err: unknown, isMariaDB = false): Error {
   const e = err as {
     message?: string;
     sqlMessage?: string;
@@ -91,9 +101,13 @@ export function enrichMysqlError(err: unknown): Error {
     sqlState?: string;
   };
   const base = e?.sqlMessage || e?.message || String(err);
-  const bits = [e?.code, e?.errno, e?.sqlState && `SQLSTATE ${e.sqlState}`].filter(Boolean);
+  // The driver names an error from MySQL's list, where MariaDB's own numbers mean something else.
+  const isNamed = !(isMariaDB && (e?.errno ?? 0) >= FIRST_OWN_MARIADB_ERRNO);
+  const bits = [isNamed && e?.code, e?.errno, e?.sqlState && `SQLSTATE ${e.sqlState}`].filter(
+    Boolean
+  );
   const out = new Error(bits.length ? `${base} (${bits.join(', ')})` : base);
-  if (e?.code) (out as { code?: string }).code = e.code;
+  if (isNamed && e?.code) (out as { code?: string }).code = e.code;
   return out;
 }
 
@@ -148,9 +162,9 @@ export function buildMysqlSslOptions(
  * and sends none at all for an IP. So a tunnelled connection names the real
  * server as `host` and hands mysql2 a socket to the tunnel instead.
  *
- * That needs a DNS name. A server known only by IP address gets no server name
- * from mysql2, so Node checks the certificate against the socket's own host —
- * 127.0.0.1 — and verify-full fails closed through a tunnel; verify-ca works.
+ * A server known by its IP address gets no server name from mysql2, and Node then
+ * checks the certificate against the host of the socket, or `localhost` when the socket
+ * has none, as one opened to an IP address. `namedSocket` gives it the address.
  */
 export function mysqlEndpoint(config: ConnectionConfig): {
   host: string;
@@ -158,21 +172,38 @@ export function mysqlEndpoint(config: ConnectionConfig): {
   stream?: () => Socket;
 } {
   const { host, port, tunnelSocketPath } = config;
+  const checksName = config.sslConfig?.mode === 'verify-full';
   // Through an SSH tunnel, always its socket — never the host directly.
   if (tunnelSocketPath && !config.tlsServername) {
     return { host, port, stream: () => netConnect({ path: tunnelSocketPath }) };
   }
-  if (!config.tlsServername) return { host, port };
+  if (!config.tlsServername) {
+    if (!checksName || !isIP(host)) return { host, port };
+    return {
+      host,
+      port,
+      stream: () => namedSocket(netConnect({ host, port, noDelay: true, keepAlive: true }), host)
+    };
+  }
+  const servername = config.tlsServername;
   return {
-    host: config.tlsServername,
+    host: servername,
     port,
     // Through an SSH tunnel: its private socket. mysql2 sets no-delay only on
     // sockets it opens itself.
     stream: () =>
-      tunnelSocketPath
-        ? netConnect({ path: tunnelSocketPath })
-        : netConnect({ host, port, noDelay: true })
+      namedSocket(
+        tunnelSocketPath
+          ? netConnect({ path: tunnelSocketPath })
+          : netConnect({ host, port, noDelay: true }),
+        servername
+      )
   };
+}
+
+/** Node's own field for the host of a socket: `tls.connect` checks the certificate against it when it is given no name. */
+function namedSocket(socket: Socket, host: string): Socket {
+  return Object.assign(socket, { _host: host });
 }
 
 export function commentOutMySQLCliCommands(sql: string): string {
@@ -270,6 +301,8 @@ interface ConnectionUse {
 export class MySQLAdapterCore {
   readonly dialect = 'mysql' as const;
   isMariaDB = false;
+  /** See `geometryText`. */
+  private latLongSrids: ReadonlySet<number> = new Set();
 
   pool: Pool | null = null;
   activeTransaction: PoolConnection | null = null;
@@ -308,9 +341,15 @@ export class MySQLAdapterCore {
       await conn.ping();
       conn.release();
       await this.getVersion();
+      if (!this.isMariaDB) {
+        const srids = await bestEffort(readLatLongSrids(this.pool), 'read the axis orders', log);
+        this.latLongSrids = srids ?? new Set();
+      }
     } catch (err) {
+      const { isMariaDB } = this;
       await this.disconnect();
-      throw err;
+      // A failure of the network says all in its message.
+      throw isServerError(err) ? enrichMysqlError(err, isMariaDB) : err;
     }
   }
 
@@ -685,9 +724,17 @@ export class MySQLAdapterCore {
     // A failed script may have run its first statements, so its text counts too.
     let left: LeftOnSession = leavesSessionState(sql) ? 'settings' : 'nothing';
     let openTransaction = false;
+    let sessionDatabase: string | undefined;
     let result: QueryResult<T>;
     try {
       result = await runOn(lease.client, queryRecord);
+      if (changesDatabase(sql)) {
+        sessionDatabase = await bestEffort(
+          currentDatabaseOf(lease.client),
+          'read the database a tab moved to',
+          log
+        );
+      }
       // LAST_INSERT_ID() in the next run is the id of this one on the same connection only.
       if (left === 'nothing' && result.insertId) left = 'trace';
     } catch (err) {
@@ -699,7 +746,7 @@ export class MySQLAdapterCore {
       this.runningInTabs.delete(tabId);
       openTransaction = await lease.finish(left);
     }
-    return { ...result, openTransaction };
+    return { ...result, openTransaction, ...(sessionDatabase ? { sessionDatabase } : {}) };
   }
 
   async releaseSession(sessionKey: string): Promise<void> {
@@ -818,7 +865,7 @@ export class MySQLAdapterCore {
         if (!rawConn || typeof rawConn.query !== 'function') {
           // Fallback if raw connection is not accessible
           conn
-            .query({ sql: cleanedSql, values: params, ...MYSQL_USER_QUERY_OPTIONS })
+            .query({ sql: cleanedSql, values: params, ...userQueryOptions(this.latLongSrids) })
             .then(([r, f]) => {
               if (queryRecord?.cancelled) {
                 if (onDestroyConnection) onDestroyConnection();
@@ -879,7 +926,7 @@ export class MySQLAdapterCore {
                 reject(cancelErr);
                 return;
               }
-              reject(enrichMysqlError(err));
+              reject(enrichMysqlError(err, this.isMariaDB));
             });
           return;
         }
@@ -888,7 +935,7 @@ export class MySQLAdapterCore {
         const query = rawConn.query({
           sql: cleanedSql,
           values: params,
-          ...MYSQL_USER_QUERY_OPTIONS,
+          ...userQueryOptions(this.latLongSrids),
           rowsAsArray: true
         });
 
@@ -950,7 +997,7 @@ export class MySQLAdapterCore {
             settleReject(cancelErr);
             return;
           }
-          settleReject(enrichMysqlError(err));
+          settleReject(enrichMysqlError(err, this.isMariaDB));
         };
 
         query.on('error', handleError);
@@ -1211,23 +1258,45 @@ export class MySQLAdapterCore {
   }
 
   async queryCompound(sql: string, database?: string): Promise<void> {
-    if (!this.config || !this.password) {
-      throw new Error('Database not connected');
-    }
-    const cleanedSql = commentOutMySQLCliCommands(sql);
-    const conn = await mysql.createConnection({
-      ...mysqlLogin(this.config, this.password),
-      database: database ?? this.config.database ?? undefined,
-      connectTimeout: connectTimeoutMs(this.config),
-      multipleStatements: true,
-      supportBigNumbers: true,
-      bigNumberStrings: false
-    });
+    const conn = await this.openOwnConnection(database, true);
     try {
-      await conn.query(cleanedSql);
+      await conn.query(commentOutMySQLCliCommands(sql));
     } finally {
       await conn.end();
     }
+  }
+
+  /**
+   * Runs each of `statements` alone, in order, on one connection that is closed afterwards, and returns the rows of the last.
+   * The server refuses an entry that holds a second statement, before it runs any of it.
+   */
+  async runOnOwnConnection(
+    statements: readonly string[],
+    database?: string
+  ): Promise<Record<string, unknown>[]> {
+    const conn = await this.openOwnConnection(database, false);
+    try {
+      let rows: unknown;
+      for (const statement of statements) [rows] = await conn.query(statement);
+      return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
+    } finally {
+      await conn.end();
+    }
+  }
+
+  private openOwnConnection(
+    database: string | undefined,
+    multipleStatements: boolean
+  ): Promise<mysql.Connection> {
+    if (!this.config) throw new Error('Database not connected');
+    return mysql.createConnection({
+      ...mysqlLogin(this.config, this.password),
+      database: database ?? this.config.database ?? undefined,
+      connectTimeout: connectTimeoutMs(this.config),
+      multipleStatements,
+      supportBigNumbers: true,
+      bigNumberStrings: false
+    });
   }
 
   // ── Transactions ──────────────────────────
@@ -1311,7 +1380,7 @@ export class MySQLAdapterCore {
       return { snapshotId, warnings, nonSnapshotTables };
     } catch (err) {
       await bestEffort(this.endReadSnapshot(snapshotId), 'end read snapshot', log);
-      throw enrichMysqlError(err);
+      throw enrichMysqlError(err, this.isMariaDB);
     }
   }
 
@@ -1387,7 +1456,7 @@ export class MySQLAdapterCore {
       return { sessionId };
     } catch (err) {
       await bestEffort(this.endWriteSession(sessionId), 'end write session', log);
-      throw enrichMysqlError(err);
+      throw enrichMysqlError(err, this.isMariaDB);
     }
   }
 

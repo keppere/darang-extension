@@ -30,7 +30,7 @@ export function isExecutableMysqlSql(sql: string): boolean {
   return tokenize(sql, 'mysql').some(
     t =>
       (t.type !== 'comment' && t.type !== 'whitespace' && t.type !== 'punctuation') ||
-      (t.type === 'comment' && t.value.startsWith('/*!'))
+      (t.type === 'comment' && /^\/\*M?!/.test(t.value))
   );
 }
 

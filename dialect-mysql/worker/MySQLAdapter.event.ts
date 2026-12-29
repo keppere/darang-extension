@@ -4,7 +4,8 @@
 
 import type { EventInfo, EventDefinition } from '@shared/types/query.types';
 import type { MySQLAdapter } from './MySQLAdapter';
-import { formatMysqlDefiner } from '@ext/dialect-mysql/shared/mysqlDump';
+import { maskMysqlNonCode } from '@ext/dialect-mysql/shared/mysqlIdent';
+import { definerClause, escapeMysqlString, saveMysqlObjectSafely } from './mysqlObjectSave';
 
 export interface MySQLAdapterEventMixin {
   getEvents(database: string): Promise<EventInfo[]>;
@@ -13,6 +14,60 @@ export interface MySQLAdapterEventMixin {
   dropEvent(database: string, eventName: string): Promise<void>;
   getEventSchedulerStatus(): Promise<'ON' | 'OFF' | 'DISABLED'>;
   setEventSchedulerStatus(status: 'ON' | 'OFF'): Promise<void>;
+}
+
+function buildEventSql(
+  q: (n: string) => string,
+  database: string,
+  eventName: string,
+  definition: EventDefinition,
+  opts: { definer?: string; sqlMode?: string; forceDisabled?: boolean }
+): string {
+  const noBackslash = (opts.sqlMode ?? '')
+    .toUpperCase()
+    .split(',')
+    .includes('NO_BACKSLASH_ESCAPES');
+  const esc = (s: string) => (noBackslash ? s.replace(/'/g, "''") : escapeMysqlString(s));
+
+  let schedule: string;
+  if (definition.type === 'ONE TIME' && definition.execute_at) {
+    schedule = `AT '${esc(definition.execute_at)}'`;
+  } else if (
+    definition.type === 'RECURRING' &&
+    definition.interval_value &&
+    definition.interval_field
+  ) {
+    schedule = `EVERY ${definition.interval_value} ${definition.interval_field}`;
+    if (definition.starts) {
+      schedule += ` STARTS '${esc(definition.starts)}'`;
+    }
+    if (definition.ends) {
+      schedule += ` ENDS '${esc(definition.ends)}'`;
+    }
+  } else {
+    throw new Error('Invalid event schedule: missing execute_at or interval');
+  }
+
+  // Keep a validation temp event disabled and preserved so it can never fire or disappear early.
+  const completion = opts.forceDisabled
+    ? 'ON COMPLETION PRESERVE'
+    : definition.onCompletion
+      ? `ON COMPLETION ${definition.onCompletion}`
+      : '';
+  const comment = definition.comment ? `COMMENT '${esc(definition.comment)}'` : '';
+  const status = opts.forceDisabled ? 'DISABLE' : definition.status || 'ENABLE';
+  const createStmt = `CREATE ${definerClause(opts.definer)}EVENT ${q(database)}.${q(eventName)}`;
+
+  return [
+    createStmt,
+    `ON SCHEDULE ${schedule}`,
+    completion,
+    status, // ENABLE|DISABLE|DISABLE ON SLAVE must come before COMMENT in MySQL syntax
+    comment,
+    `DO ${definition.body}`
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
@@ -88,16 +143,26 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
       `SHOW CREATE EVENT ${q(database)}.${q(eventName)}`
     );
     const raw = result.rows[0]?.['Create Event'] || '';
+    const masked = maskMysqlNonCode(raw);
 
-    // Extract body between DO keyword and end
-    const doMatch = raw.match(/\bDO\b\s*/i);
-    const body = doMatch ? raw.slice(raw.indexOf(doMatch[0]) + doMatch[0].length).trim() : raw;
+    // Extract body after the header's DO keyword (masked so quoted names/comments containing DO don't match).
+    const doMatch = /\bDO\b/i.exec(masked);
+    const body = doMatch ? raw.slice(doMatch.index + doMatch[0].length).trim() : raw;
+    const headerMasked = doMatch ? masked.slice(0, doMatch.index) : masked;
 
     const info = await this.getEvents(database);
     const found = info.find(e => e.name === eventName);
 
-    const completionMatch = raw.match(/ON COMPLETION\s+(NOT PRESERVE|PRESERVE)/i);
-    const commentMatch = raw.match(/COMMENT\s+'((?:[^']|'')*)'/i);
+    const completionMatch = headerMasked.match(/ON COMPLETION\s+(NOT PRESERVE|PRESERVE)/i);
+    const commentKw = /\bCOMMENT\s+'/i.exec(headerMasked);
+    let fallbackComment: string | undefined;
+    if (commentKw) {
+      const start = commentKw.index + commentKw[0].length;
+      const closeIdx = headerMasked.indexOf("'", start);
+      if (closeIdx !== -1) {
+        fallbackComment = raw.slice(start, closeIdx).replace(/''/g, "'").replace(/\\(.)/g, '$1');
+      }
+    }
 
     return {
       name: eventName,
@@ -116,12 +181,8 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
       timezone: found?.timezone,
       onCompletion:
         (completionMatch?.[1]?.toUpperCase() as EventDefinition['onCompletion']) || 'NOT PRESERVE',
-      // information_schema holds the exact text; the SHOW CREATE EVENT match is still SQL-escaped ('' and \\\\)
-      comment:
-        found?.comment ??
-        (commentMatch?.[1]
-          ? commentMatch[1].replace(/''/g, "'").replace(/\\(.)/g, '$1')
-          : undefined),
+      // information_schema holds the exact text; the SHOW CREATE EVENT match is still SQL-escaped ('' and \\)
+      comment: found?.comment ?? fallbackComment,
       definer: found?.definer,
       last_executed: found?.last_executed
     };
@@ -133,63 +194,30 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
     definition: EventDefinition
   ): Promise<void> {
     const q = (n: string) => this.quoteIdentifier(n);
-    // Drop existing event if it exists
-    try {
-      await this.dropEvent(database, definition.name);
-    } catch {
-      /* ignore */
-    }
+    // Validate schedule before hitting the database so an invalid definition never touches an existing event.
+    buildEventSql(q, database, definition.name, definition, { definer: definition.definer });
 
-    let schedule: string;
-    if (definition.type === 'ONE TIME' && definition.execute_at) {
-      schedule = `AT '${definition.execute_at}'`;
-    } else if (
-      definition.type === 'RECURRING' &&
-      definition.interval_value &&
-      definition.interval_field
-    ) {
-      schedule = `EVERY ${definition.interval_value} ${definition.interval_field}`;
-      if (definition.starts) {
-        schedule += ` STARTS '${definition.starts}'`;
-      }
-      if (definition.ends) {
-        schedule += ` ENDS '${definition.ends}'`;
-      }
-    } else {
-      throw new Error('Invalid event schedule: missing execute_at or interval');
-    }
-
-    const completion = definition.onCompletion ? `ON COMPLETION ${definition.onCompletion}` : '';
-    const comment = definition.comment
-      ? `COMMENT '${definition.comment.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`
-      : '';
-    const status = definition.status || 'ENABLE';
-    const definerPart = definition.definer
-      ? `DEFINER = ${formatMysqlDefiner(definition.definer)}`
-      : '';
-
-    const createStmt = definerPart
-      ? `CREATE ${definerPart} EVENT ${q(database)}.${q(definition.name)}`
-      : `CREATE EVENT ${q(database)}.${q(definition.name)}`;
-
-    const parts = [
-      createStmt,
-      `ON SCHEDULE ${schedule}`,
-      completion,
-      status, // ENABLE|DISABLE|DISABLE ON SLAVE must come before COMMENT in MySQL syntax
-      comment,
-      `DO ${definition.body}`
-    ].filter(Boolean);
-
-    // The statement runs on queryCompound's own short-lived connection, so a `SET time_zone` issued on the
-    // pooled/pinned connection never reaches it and the event was created in the SYSTEM zone (the schedule is a
-    // wall-clock time in the event's zone). Put the SET in the same multi-statement call; the connection is
-    // discarded afterwards, so nothing needs restoring.
-    const tz = definition.timezone
-      ? `SET time_zone = '${definition.timezone.replace(/\\/g, '\\\\').replace(/'/g, "''")}'; `
-      : '';
-    // queryCompound because the event body may contain semicolons (BEGIN...END)
-    await this.queryCompound(tz + parts.join(' '), database);
+    await saveMysqlObjectSafely(this, {
+      kind: 'EVENT',
+      database,
+      oldName: definition.name,
+      newName: definition.name,
+      overrideSettings: {
+        timeZone: definition.timezone,
+        definer: definition.definer
+      },
+      buildTempSql: (tempName, effective) =>
+        buildEventSql(q, database, tempName, definition, {
+          definer: effective.definer,
+          sqlMode: effective.sqlMode,
+          forceDisabled: true
+        }),
+      buildFinalSql: effective =>
+        buildEventSql(q, database, definition.name, definition, {
+          definer: effective.definer,
+          sqlMode: effective.sqlMode
+        })
+    });
   },
 
   async dropEvent(this: MySQLAdapter, database: string, eventName: string): Promise<void> {

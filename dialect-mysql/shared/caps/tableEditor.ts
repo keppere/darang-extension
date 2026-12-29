@@ -1,5 +1,6 @@
 import type { CapsInput } from '@host/shared/dialects/defineDialectCore';
 import type { ColumnTypeCatalog, TypeGroup } from '@host/shared/dialects/tableEditor';
+import { baseTypeName, parseMysqlColumnType } from '../mysqlColumnDdl';
 import { isMySQLFeatureSupported } from '../versionGates';
 
 const typeGroups: TypeGroup[] = [
@@ -79,7 +80,7 @@ const defaultLengths: Record<string, string | undefined> = {
 };
 
 function supportsLength(type: string): boolean {
-  return withLength.has(type.toUpperCase());
+  return withLength.has(baseTypeName(type));
 }
 
 function supportsUnsigned(type: string): boolean {
@@ -93,17 +94,17 @@ function supportsUnsigned(type: string): boolean {
     'DOUBLE',
     'DECIMAL',
     'NUMERIC'
-  ].includes(type.toUpperCase());
+  ].includes(baseTypeName(type));
 }
 
 function supportsAutoIncrement(type: string): boolean {
   return ['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INT', 'INTEGER', 'BIGINT'].includes(
-    type.toUpperCase()
+    baseTypeName(type)
   );
 }
 
 function validateLength(type: string, length?: string): string | null {
-  const t = type.toUpperCase();
+  const t = baseTypeName(type);
 
   if (!supportsLength(t)) return null;
 
@@ -164,7 +165,7 @@ function validateLength(type: string, length?: string): string | null {
   }
 
   if (['ENUM', 'SET'].includes(t)) {
-    if (!/^'[^']+'(?:\s*,\s*'[^']+')*$/.test(val)) {
+    if (!/^'(?:[^'\\]|''|\\.)*'(?:\s*,\s*'(?:[^'\\]|''|\\.)*')*$/s.test(val)) {
       return "Format must be single-quoted values, e.g. 'A','B','C'";
     }
   }
@@ -178,7 +179,8 @@ export const mysqlColumnTypeCatalog: ColumnTypeCatalog = {
   supportsUnsigned,
   supportsAutoIncrement,
   defaultLengths,
-  validateLength
+  validateLength,
+  parseLoadedType: parseMysqlColumnType
 };
 
 export const mysqlTableEditorCapabilities: CapsInput<'tableEditor'> = {

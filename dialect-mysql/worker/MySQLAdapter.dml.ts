@@ -4,6 +4,7 @@
 
 import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/types/query.types';
 import { mysqlLiteralColumnDefault, type ColumnDefault } from '@shared/utils/columnDefault';
+import { isMysqlSpatialType, mysqlGeometrySql } from '../shared/mysqlValues';
 import type { MySQLAdapter } from './MySQLAdapter';
 
 export interface MySQLAdapterDmlMixin {
@@ -72,24 +73,25 @@ export function coerceBitDmlValue(val: unknown): unknown {
   return val;
 }
 
-export async function getTableBitColumns(
+/** The lower-case type of each column whose values are not simply bound: BIT and the spatial ones. By lower-case column name. */
+async function getSpecialColumnTypes(
   adapter: MySQLAdapter,
   database: string,
   table: string
-): Promise<Set<string>> {
-  const bitCols = new Set<string>();
+): Promise<Map<string, string>> {
+  const special = (rows: { name: string; type: string }[]) =>
+    new Map(
+      rows
+        .filter(({ type }) => /^bit\b/i.test(type) || isMysqlSpatialType(type))
+        .map(({ name, type }) => [name.toLowerCase(), type.toLowerCase()])
+    );
   try {
     const res = await adapter.query<{ COLUMN_NAME: string; DATA_TYPE: string }>(
       'SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?',
       [database, table]
     );
     if (res.rows.length > 0) {
-      for (const r of res.rows) {
-        if (r.DATA_TYPE?.toLowerCase() === 'bit') {
-          bitCols.add(r.COLUMN_NAME.toLowerCase());
-        }
-      }
-      return bitCols;
+      return special(res.rows.map(r => ({ name: r.COLUMN_NAME, type: r.DATA_TYPE ?? '' })));
     }
   } catch {
     // Fall back to SHOW COLUMNS below
@@ -101,15 +103,25 @@ export async function getTableBitColumns(
     const res = await adapter.query<{ Field: string; Type: string }>(
       `SHOW COLUMNS FROM ${db}.${tbl}`
     );
-    for (const r of res.rows) {
-      if (/^bit(?:\(\d+\))?$/i.test(r.Type || '')) {
-        bitCols.add(r.Field.toLowerCase());
-      }
-    }
+    return special(res.rows.map(r => ({ name: r.Field, type: r.Type || '' })));
   } catch {
     // Table may not exist or cannot be inspected
+    return new Map();
   }
-  return bitCols;
+}
+
+const boundValue = (value: unknown, type: string | undefined): unknown =>
+  type?.startsWith('bit') ? coerceBitDmlValue(value) : value;
+
+/** How a value of a column is written: the SQL in its place, and what that SQL binds. */
+function writtenValue(
+  value: unknown,
+  type: string | undefined
+): { sql: string; params: unknown[] } {
+  const geometry =
+    typeof value === 'string' && isMysqlSpatialType(type) ? mysqlGeometrySql(value) : null;
+  if (geometry !== null) return { sql: geometry, params: [] };
+  return { sql: '?', params: [boundValue(value, type)] };
 }
 
 export const mysqlAdapterDmlMixin: MySQLAdapterDmlMixin = {
@@ -137,18 +149,21 @@ export const mysqlAdapterDmlMixin: MySQLAdapterDmlMixin = {
       return { affectedRows: 0 };
     }
 
-    const bitCols = await getTableBitColumns(this, database, table);
+    const types = await getSpecialColumnTypes(this, database, table);
 
     const db = this.quoteIdentifier(database);
     const tbl = this.quoteIdentifier(table);
 
-    const setClause = colEntries.map(([k]) => `${this.quoteIdentifier(k)} = ?`).join(', ');
+    const written = colEntries.map(([k, v]) => writtenValue(v, types.get(k.toLowerCase())));
+    const setClause = colEntries
+      .map(([k], i) => `${this.quoteIdentifier(k)} = ${written[i].sql}`)
+      .join(', ');
     const whereClause = pkEntries.map(([k]) => `${this.quoteIdentifier(k)} = ?`).join(' AND ');
 
     const sql = `UPDATE ${db}.${tbl} SET ${setClause} WHERE ${whereClause}`;
     const params: unknown[] = [
-      ...colEntries.map(([k, v]) => (bitCols.has(k.toLowerCase()) ? coerceBitDmlValue(v) : v)),
-      ...pkEntries.map(([k, v]) => (bitCols.has(k.toLowerCase()) ? coerceBitDmlValue(v) : v))
+      ...written.flatMap(w => w.params),
+      ...pkEntries.map(([k, v]) => boundValue(v, types.get(k.toLowerCase())))
     ];
 
     const result = await this.query(sql, params);
@@ -172,7 +187,7 @@ export const mysqlAdapterDmlMixin: MySQLAdapterDmlMixin = {
       throw new Error(`Cannot delete row: no primary key values provided for ${database}.${table}`);
     }
 
-    const bitCols = await getTableBitColumns(this, database, table);
+    const types = await getSpecialColumnTypes(this, database, table);
 
     const db = this.quoteIdentifier(database);
     const tbl = this.quoteIdentifier(table);
@@ -180,9 +195,7 @@ export const mysqlAdapterDmlMixin: MySQLAdapterDmlMixin = {
     const whereClause = pkEntries.map(([k]) => `${this.quoteIdentifier(k)} = ?`).join(' AND ');
 
     const sql = `DELETE FROM ${db}.${tbl} WHERE ${whereClause} LIMIT 1`;
-    const params: unknown[] = pkEntries.map(([k, v]) =>
-      bitCols.has(k.toLowerCase()) ? coerceBitDmlValue(v) : v
-    );
+    const params: unknown[] = pkEntries.map(([k, v]) => boundValue(v, types.get(k.toLowerCase())));
 
     const result = await this.query(sql, params);
     return { affectedRows: result.affectedRows ?? 0 };
@@ -215,15 +228,14 @@ export const mysqlAdapterDmlMixin: MySQLAdapterDmlMixin = {
       };
     }
 
-    const bitCols = await getTableBitColumns(this, database, table);
+    const types = await getSpecialColumnTypes(this, database, table);
 
     const db = this.quoteIdentifier(database);
     const tbl = this.quoteIdentifier(table);
     const cols = entries.map(([col]) => this.quoteIdentifier(col)).join(', ');
-    const placeholders = entries.map(() => '?').join(', ');
-    const params = entries.map(([col, v]) =>
-      bitCols.has(col.toLowerCase()) ? coerceBitDmlValue(v) : v
-    );
+    const written = entries.map(([col, v]) => writtenValue(v, types.get(col.toLowerCase())));
+    const placeholders = written.map(w => w.sql).join(', ');
+    const params = written.flatMap(w => w.params);
 
     const sql = `INSERT INTO ${db}.${tbl} (${cols}) VALUES (${placeholders})`;
     const result = await this.query(sql, params);

@@ -2,14 +2,15 @@
 // MySQLAdapter — Stored routine (function & procedure) management.
 //
 // MySQL/MariaDB routines are listed from information_schema.ROUTINES, their full DDL comes from
-// SHOW CREATE {FUNCTION|PROCEDURE}, and save is a drop-then-create (MySQL has no CREATE OR REPLACE
-// for routines) run through queryCompound so the BEGIN…;…END body survives. Save captures the
-// prior DDL first and best-effort restores it if the new definition fails to compile.
+// SHOW CREATE {FUNCTION|PROCEDURE}, and save validates a temporary copy under the prior routine's
+// session settings (sql_mode, character_set_client, collation_connection, DEFINER) before
+// dropping the old one, via the shared saveMysqlObjectSafely helper.
 // ──────────────────────────────────────────────
 
 import type { FunctionInfo, FunctionDefinition, QueryResult } from '@shared/types/query.types';
 import type { MySQLAdapter } from './MySQLAdapter';
-import { errorMessage } from '@shared/utils/errors';
+import { findMysqlRoutineHeader } from '@ext/dialect-mysql/shared/mysqlIdent';
+import { definerClause, saveMysqlObjectSafely } from './mysqlObjectSave';
 
 type RoutineKind = 'FUNCTION' | 'PROCEDURE';
 
@@ -25,24 +26,32 @@ export interface MySQLAdapterRoutineMixin {
 }
 
 /**
- * Best-effort read of the routine name from `CREATE [DEFINER = x] {FUNCTION|PROCEDURE} [`db`.]`name`(`.
- * Comments are stripped first so a `-- CREATE FUNCTION …` docstring can't derail it. Returns '' when
- * no clause is found (caller then skips the pre-drop and lets CREATE surface the parse error).
+ * Best-effort read of the routine name from `CREATE [OR REPLACE] [DEFINER = x] {FUNCTION|PROCEDURE} [<db>.]<name>(`.
+ * Handles backtick-quoted, double-quoted (ANSI_QUOTES) and bare identifiers; returns '' when no clause is found.
  */
 export function parseRoutineName(ddl: string): string {
-  const clean = ddl
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/--.*$/gm, '')
-    .replace(/#.*$/gm, '');
-  // The optional DEFINER clause takes many hand-written shapes — `` `user`@`host` ``,
-  // `'user name'@'localhost'`, `CURRENT_USER`, spaces around `=`/`@` — so match it lazily up to
-  // the FUNCTION/PROCEDURE keyword rather than trying to model every quoting variant. `.` never
-  // crosses a newline, and the DEFINER clause is always single-line.
-  const m = clean.match(
-    /\bCREATE\b(?:\s+OR\s+REPLACE)?(?:\s+DEFINER\s*=\s*.*?)?\s+(?:FUNCTION|PROCEDURE)\s+(?:`(?:[^`]|``)+`|[\w$]+)\s*\.\s*(`(?:[^`]|``)+`|[\w$]+)|\bCREATE\b(?:\s+OR\s+REPLACE)?(?:\s+DEFINER\s*=\s*.*?)?\s+(?:FUNCTION|PROCEDURE)\s+(`(?:[^`]|``)+`|[\w$]+)\s*\(/i
-  );
-  const raw = m?.[1] ?? m?.[2] ?? '';
-  return raw.replace(/^`|`$/g, '').replace(/``/g, '`');
+  return findMysqlRoutineHeader(ddl)?.name ?? '';
+}
+
+function rewriteRoutineDdl(
+  ddl: string,
+  kind: RoutineKind,
+  q: (n: string) => string,
+  definer?: string,
+  renameTo?: string
+): string {
+  const header = findMysqlRoutineHeader(ddl, kind);
+  if (!header) return ddl;
+  let out = ddl;
+  // Edit from right to left so definerInsertAt remains valid after name replacement.
+  if (renameTo) {
+    out = out.slice(0, header.nameStart) + q(renameTo) + out.slice(header.nameEnd);
+  }
+  if (!header.hasDefiner && definer) {
+    const clause = definerClause(definer).trimEnd();
+    out = out.slice(0, header.definerInsertAt) + ` ${clause}` + out.slice(header.definerInsertAt);
+  }
+  return out;
 }
 
 /** Groups information_schema.PARAMETERS rows into a `p1 INT, p2 VARCHAR(20)` style signature per
@@ -141,7 +150,6 @@ async function getRoutine(
   };
 }
 
-/** Drop-then-create with best-effort restore of the prior definition on failure. */
 async function saveRoutine(
   self: MySQLAdapter,
   database: string,
@@ -149,42 +157,17 @@ async function saveRoutine(
   ddl: string
 ): Promise<void> {
   const q = (n: string) => self.quoteIdentifier(n);
-  const name = parseRoutineName(ddl);
-  const ddlColumn = kind === 'FUNCTION' ? 'Create Function' : 'Create Procedure';
+  const header = findMysqlRoutineHeader(ddl, kind);
 
-  let priorDdl: string | null = null;
-  if (name) {
-    try {
-      const existing = (await self.query(
-        `SHOW CREATE ${kind} ${q(database)}.${q(name)}`
-      )) as QueryResult<Record<string, string>>;
-      priorDdl = existing.rows[0]?.[ddlColumn] ?? null;
-    } catch {
-      /* routine doesn't exist yet — nothing to restore */
-    }
-    await self.query(`DROP ${kind} IF EXISTS ${q(database)}.${q(name)}`);
-  }
-
-  try {
-    await self.queryCompound(ddl, database);
-  } catch (err) {
-    if (priorDdl) {
-      try {
-        await self.queryCompound(priorDdl, database);
-      } catch (restoreErr) {
-        // Both the new definition and the rollback failed — the routine is now gone. Surface
-        // that plainly rather than letting the caller assume only the save was rejected.
-        const oMsg = errorMessage(err);
-        const rMsg = errorMessage(restoreErr);
-        throw new Error(
-          `Failed to save ${kind.toLowerCase()} "${name}" (${oMsg}) and could not restore its ` +
-            `prior definition (${rMsg}). The ${kind.toLowerCase()} has been dropped and must be ` +
-            `recreated manually from: \n\n${priorDdl}`
-        );
-      }
-    }
-    throw err;
-  }
+  await saveMysqlObjectSafely(self, {
+    kind,
+    database: header?.schema ?? database,
+    oldName: header?.name,
+    newName: header?.name ?? '',
+    buildTempSql: (tempName, effective) =>
+      rewriteRoutineDdl(ddl, kind, q, effective.definer, tempName),
+    buildFinalSql: effective => rewriteRoutineDdl(ddl, kind, q, effective.definer)
+  });
 }
 
 export const mysqlAdapterRoutineMixin: MySQLAdapterRoutineMixin = {

@@ -8,6 +8,7 @@ import {
 } from '@host/renderer/explorerMenus';
 import { quoteBackticked } from '@host/shared/dialects/sqlSyntax';
 import { buildMysqlCall } from './mysqlRoutineParams';
+import { mysqlSequenceStatements } from './mysqlSequence';
 
 type RoutineTemplates = NonNullable<DialectUi['routineTemplates']>;
 
@@ -70,5 +71,5 @@ export const mysqlUi: DialectUi = {
   readUserEnums: noUserEnums,
   namedTimeZonesProbe: 'SELECT Name FROM mysql.time_zone_name LIMIT 1',
   functionEditor: MySQLFunctionEditor,
-  sequenceStatements: null
+  sequenceStatements: mysqlSequenceStatements
 };

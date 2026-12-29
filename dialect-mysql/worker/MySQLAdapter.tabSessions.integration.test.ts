@@ -114,6 +114,13 @@ describe.skipIf(!testUrl)('MySQL tab sessions (live)', { timeout: 30_000 }, () =
     expect(await names(outside)).toEqual(['one', 'saved']);
   });
 
+  it('says which database a USE moved the tab to', async () => {
+    expect((await run('tab-1', `USE ${OTHER_DB}`)).sessionDatabase).toBe(OTHER_DB);
+    const script = await run('tab-1', `USE ${OTHER_DB}; SELECT DATABASE() AS db`);
+    expect(script).toMatchObject({ sessionDatabase: OTHER_DB, rows: [{ db: OTHER_DB }] });
+    expect((await run('tab-1', 'SELECT 1')).sessionDatabase).toBeUndefined();
+  });
+
   it('a statement of a tab does not join a save that is under way', async () => {
     await adapter.beginTransaction(DB);
     await adapter.query("UPDATE notes SET name = 'saving' WHERE id = 1", [], DB);

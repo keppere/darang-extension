@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CHANGES_SESSION_TIME_ZONE,
   mysqlTemporalKind,
-  resolveMysqlSessionZone
+  resolveMysqlSessionZone,
+  userQueryOptions
 } from './mysqlValues';
 
 describe('mysqlTemporalKind', () => {
@@ -47,5 +48,14 @@ describe('CHANGES_SESSION_TIME_ZONE', () => {
 
   it.each(['SELECT * FROM time_zone_name', 'SELECT @@session.time_zone'])('ignores %s', sql => {
     expect(CHANGES_SESSION_TIME_ZONE.test(sql)).toBe(false);
+  });
+});
+
+describe('a geometry this cannot read', () => {
+  it('is its bytes, and the other rows of the result still come', () => {
+    const { typeCast } = userQueryOptions(new Set());
+    const cut = Buffer.from([0, 0, 0, 0, 1, 2]);
+    const field = { type: 'GEOMETRY', buffer: () => cut };
+    expect(typeCast(field as unknown as Parameters<typeof typeCast>[0], () => null)).toBe(cut);
   });
 });

@@ -1,4 +1,5 @@
 /** The parameter list of a routine. Apart from the DDL parser, which loads the object editors: the menus read this one. */
+import { readMysqlIdent } from '../shared/mysqlIdent';
 
 export interface RoutineParam {
   name: string;
@@ -41,34 +42,13 @@ export function splitParams(list: string): string[] {
 /** `p_id INT` / `` `weird name` VARCHAR(20) `` → `{ name, type }`. Function params have no
  *  IN/OUT mode, but tolerate a leading one if the text carries it. */
 export function parseParamClause(clause: string): RoutineParam {
-  let rest = clause.trim().replace(/^(IN|OUT|INOUT)\s+/i, '');
-  let name = '';
-  if (rest.startsWith('`')) {
-    // Step over the quoted name honouring `` escapes — a plain indexOf('`') would split a
-    // name like `` `col``name` `` at the first backtick of the escaped pair.
-    let i = 1;
-    let n = '';
-    for (; i < rest.length; i++) {
-      if (rest[i] === '`') {
-        if (rest[i + 1] === '`') {
-          n += '`';
-          i++;
-        } else {
-          i++;
-          break;
-        }
-      } else {
-        n += rest[i];
-      }
-    }
-    name = n;
-    rest = rest.slice(i);
-  } else {
-    const m = /^\S+/.exec(rest);
-    name = m ? m[0] : '';
-    rest = m ? rest.slice(m[0].length) : '';
+  const rest = clause.trim().replace(/^(IN|OUT|INOUT)\s+/i, '');
+  const ident = readMysqlIdent(rest, 0);
+  if (ident) {
+    return { name: ident.name, type: rest.slice(ident.end).trim() };
   }
-  return { name, type: rest.trim() };
+  const m = /^\S+/.exec(rest);
+  return { name: m ? m[0] : '', type: (m ? rest.slice(m[0].length) : '').trim() };
 }
 
 /**

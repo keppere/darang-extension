@@ -34,3 +34,8 @@ export function leavesSessionState(sql: string): boolean {
 export function mayOpenTransaction(sql: string): boolean {
   return bareStatements(sql).some(text => MAY_OPEN_TRANSACTION.test(text));
 }
+
+/** Whether `sql` moves its session to another database. */
+export function changesDatabase(sql: string): boolean {
+  return bareStatements(sql).some(text => /^use\b/i.test(text));
+}

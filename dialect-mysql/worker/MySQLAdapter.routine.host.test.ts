@@ -61,6 +61,17 @@ describe('parseRoutineName', () => {
     ).toBe('replace_proc');
   });
 
+  it('reads a double-quoted name under ANSI_QUOTES (bare and db-qualified)', () => {
+    expect(
+      parseRoutineName(
+        'CREATE DEFINER="root"@"localhost" FUNCTION "fn_tricky"("p" INT) RETURNS INT RETURN "p"'
+      )
+    ).toBe('fn_tricky');
+    expect(
+      parseRoutineName('CREATE PROCEDURE "my ""db"""."sp ""tricky"""() BEGIN SELECT 1; END')
+    ).toBe('sp "tricky"');
+  });
+
   it('returns empty string when no clause is present', () => {
     expect(parseRoutineName('SELECT 1')).toBe('');
   });
@@ -69,7 +80,7 @@ describe('parseRoutineName', () => {
 describe('MySQLAdapter routine mixin', () => {
   let adapter: MySQLAdapter;
   let querySpy: ReturnType<typeof vi.spyOn>;
-  let compoundSpy: ReturnType<typeof vi.spyOn>;
+  let runSpy: ReturnType<typeof vi.spyOn>;
 
   const fakeResult = (rows: Record<string, unknown>[]) => ({
     rows,
@@ -81,7 +92,7 @@ describe('MySQLAdapter routine mixin', () => {
   beforeEach(() => {
     adapter = new MySQLAdapter();
     querySpy = vi.spyOn(adapter, 'query').mockResolvedValue(fakeResult([]));
-    compoundSpy = vi.spyOn(adapter, 'queryCompound').mockResolvedValue(undefined);
+    runSpy = vi.spyOn(adapter, 'runOnOwnConnection').mockResolvedValue([]);
   });
 
   it('getFunctions lists routines with signatures from information_schema', async () => {
@@ -132,51 +143,13 @@ describe('MySQLAdapter routine mixin', () => {
     expect(paramsCall?.[1]).toEqual(['shop', 'PROCEDURE', 'p']);
   });
 
-  it('createOrReplaceFunction drops then re-creates via queryCompound', async () => {
-    querySpy
-      // SHOW CREATE (prior definition lookup)
-      .mockResolvedValueOnce(
-        fakeResult([{ 'Create Function': 'CREATE FUNCTION `f`() RETURNS INT RETURN 0' }])
-      )
-      // DROP FUNCTION IF EXISTS
-      .mockResolvedValueOnce(fakeResult([]));
+  it('createOrReplaceFunction makes a new function with one statement', async () => {
+    querySpy.mockResolvedValueOnce(fakeResult([])); // no function of that name
 
     const ddl = 'CREATE FUNCTION `f`() RETURNS INT DETERMINISTIC\nBEGIN\n RETURN 1;\nEND';
     await adapter.createOrReplaceFunction('shop', ddl);
 
-    expect(querySpy).toHaveBeenCalledWith('DROP FUNCTION IF EXISTS `shop`.`f`');
-    expect(compoundSpy).toHaveBeenCalledWith(ddl, 'shop');
-  });
-
-  it('createOrReplaceProcedure restores the prior definition when the new one fails', async () => {
-    const prior = 'CREATE PROCEDURE `p`()\nBEGIN\n SELECT 1;\nEND';
-    querySpy
-      .mockResolvedValueOnce(fakeResult([{ 'Create Procedure': prior }]))
-      .mockResolvedValueOnce(fakeResult([]));
-    compoundSpy
-      .mockRejectedValueOnce(new Error('You have an error in your SQL syntax'))
-      .mockResolvedValueOnce(undefined);
-
-    await expect(
-      adapter.createOrReplaceProcedure('shop', 'CREATE PROCEDURE `p`() BEGIN bad; END')
-    ).rejects.toThrow('SQL syntax');
-
-    // second queryCompound call is the restore of the prior definition
-    expect(compoundSpy).toHaveBeenNthCalledWith(2, prior, 'shop');
-  });
-
-  it('surfaces a combined error (with the lost DDL) when the restore also fails', async () => {
-    const prior = 'CREATE PROCEDURE `p`()\nBEGIN\n SELECT 1;\nEND';
-    querySpy
-      .mockResolvedValueOnce(fakeResult([{ 'Create Procedure': prior }]))
-      .mockResolvedValueOnce(fakeResult([]));
-    compoundSpy
-      .mockRejectedValueOnce(new Error('You have an error in your SQL syntax'))
-      .mockRejectedValueOnce(new Error('connection lost'));
-
-    await expect(
-      adapter.createOrReplaceProcedure('shop', 'CREATE PROCEDURE `p`() BEGIN bad; END')
-    ).rejects.toThrow(/could not restore.*connection lost[\s\S]*CREATE PROCEDURE `p`/);
+    expect(runSpy.mock.calls).toEqual([[[ddl], 'shop']]);
   });
 
   it('dropFunction / dropProcedure issue IF EXISTS drops', async () => {

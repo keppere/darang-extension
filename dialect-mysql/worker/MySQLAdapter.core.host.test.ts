@@ -182,6 +182,20 @@ describe('mysqlEndpoint', () => {
   });
 });
 
+describe('enrichMysqlError on MariaDB', () => {
+  it('leaves out the name the driver takes from the list of MySQL', () => {
+    const err = Object.assign(new Error('CONSTRAINT `c` failed'), {
+      code: 'ER_INNODB_AUTOEXTEND_SIZE_OUT_OF_RANGE',
+      errno: 4025,
+      sqlState: '23000'
+    });
+    expect(enrichMysqlError(err, true).message).toBe(
+      'CONSTRAINT `c` failed (4025, SQLSTATE 23000)'
+    );
+    expect(enrichMysqlError(err).message).toContain('ER_INNODB_AUTOEXTEND_SIZE_OUT_OF_RANGE');
+  });
+});
+
 describe('MySQLAdapter.resolveTypeName', () => {
   const a = new MySQLAdapter();
   it('maps the mysql2 type codes that used to fall through to UNKNOWN', () => {

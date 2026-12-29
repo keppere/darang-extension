@@ -13,8 +13,9 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
   beforeEach(() => {
     adapter = new MySQLAdapter();
     querySpy = vi.spyOn(adapter, 'query');
-    vi.spyOn(adapter, 'queryCompound').mockImplementation(async (sql: string) => {
-      await adapter.query(sql);
+    vi.spyOn(adapter, 'runOnOwnConnection').mockImplementation(async statements => {
+      for (const statement of statements) await adapter.query(statement);
+      return [];
     });
   });
 
@@ -61,6 +62,63 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
       expect(querySpy).toHaveBeenCalledWith(
         'CREATE OR REPLACE ALGORITHM = TEMPTABLE SQL SECURITY DEFINER VIEW `mydb`.`my_view` AS SELECT * FROM users WITH CASCADED CHECK OPTION'
+      );
+    });
+
+    it('getView reads WITH LOCAL CHECK OPTION, strips it from body, and keeps DEFINER', async () => {
+      querySpy.mockResolvedValueOnce(
+        fakeQueryResult([
+          {
+            View: 'v_tricky',
+            'Create View':
+              'CREATE ALGORITHM=MERGE DEFINER=`alice`@`%` SQL SECURITY INVOKER VIEW `mydb`.`v_tricky` AS select `t`.`id` AS `id` from `t` where (`t`.`id` > 0) WITH LOCAL CHECK OPTION',
+            character_set_client: 'utf8mb4',
+            collation_connection: 'utf8mb4_unicode_ci'
+          }
+        ])
+      );
+
+      const view = await adapter.getView('mydb', 'v_tricky');
+      expect(view.algorithm).toBe('MERGE');
+      expect(view.securityType).toBe('INVOKER');
+      expect(view.checkOption).toBe('LOCAL');
+      expect(view.definer).toBe('`alice`@`%`');
+      expect(view.body).toBe('select `t`.`id` AS `id` from `t` where (`t`.`id` > 0)');
+    });
+
+    it('getView parses ANSI_QUOTES view with AS in its name and WITH CASCADED CHECK OPTION', async () => {
+      querySpy.mockResolvedValueOnce(
+        fakeQueryResult([
+          {
+            View: 'my as view',
+            'Create View':
+              'CREATE ALGORITHM=TEMPTABLE DEFINER="root"@"localhost" SQL SECURITY DEFINER VIEW "mydb"."my as view" AS select "id" from "t" WITH CASCADED CHECK OPTION',
+            character_set_client: 'utf8mb4',
+            collation_connection: 'utf8mb4_0900_ai_ci'
+          }
+        ])
+      );
+
+      const view = await adapter.getView('mydb', 'my as view');
+      expect(view.algorithm).toBe('TEMPTABLE');
+      expect(view.securityType).toBe('DEFINER');
+      expect(view.checkOption).toBe('CASCADED');
+      expect(view.definer).toBe('"root"@"localhost"');
+      expect(view.body).toBe('select "id" from "t"');
+    });
+
+    it('createOrReplaceView preserves DEFINER when provided', async () => {
+      querySpy.mockResolvedValueOnce(fakeQueryResult([]));
+      await adapter.createOrReplaceView('mydb', {
+        name: 'v_tricky',
+        body: 'SELECT id FROM t',
+        algorithm: 'MERGE',
+        securityType: 'INVOKER',
+        checkOption: 'LOCAL',
+        definer: 'alice@%'
+      });
+      expect(querySpy).toHaveBeenCalledWith(
+        'CREATE OR REPLACE ALGORITHM = MERGE DEFINER = `alice`@`%` SQL SECURITY INVOKER VIEW `mydb`.`v_tricky` AS SELECT id FROM t WITH LOCAL CHECK OPTION'
       );
     });
 
@@ -216,11 +274,88 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
       expect(trigger.body).toBe('BEGIN SET NEW.val = 1; END');
     });
 
-    it('createTrigger drops existing trigger and runs CREATE TRIGGER with definer and ordering', async () => {
-      // Mock dropTrigger query and createTrigger query
+    it('getTrigger parses ANSI_QUOTES trigger with quoted DEFINER, table and FOLLOWS anchor', async () => {
       querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // dropTrigger
-        .mockResolvedValueOnce(fakeQueryResult([])); // createTrigger
+        .mockResolvedValueOnce(
+          fakeQueryResult([
+            {
+              Trigger: 'trg tricky',
+              sql_mode: 'ANSI_QUOTES,STRICT_TRANS_TABLES',
+              'SQL Original Statement':
+                'CREATE DEFINER="root"@"localhost" TRIGGER "trg tricky" AFTER UPDATE ON "my table" FOR EACH ROW FOLLOWS "other trg" BEGIN SET @x = 1; END',
+              character_set_client: 'utf8mb4',
+              collation_connection: 'utf8mb4_0900_ai_ci'
+            }
+          ])
+        )
+        .mockResolvedValueOnce(
+          fakeQueryResult([
+            {
+              name: 'trg tricky',
+              event: 'UPDATE',
+              timing: 'AFTER',
+              table: 'my table',
+              definer: 'root@localhost',
+              created: '2026-06-07T14:00:00Z',
+              actionOrder: 2,
+              sqlMode: 'ANSI_QUOTES,STRICT_TRANS_TABLES'
+            }
+          ])
+        );
+
+      const trigger = await adapter.getTrigger('mydb', 'trg tricky');
+      expect(trigger.timing).toBe('AFTER');
+      expect(trigger.event).toBe('UPDATE');
+      expect(trigger.table).toBe('my table');
+      expect(trigger.orderType).toBe('FOLLOWS');
+      expect(trigger.orderAnchor).toBe('other trg');
+      expect(trigger.body).toBe('BEGIN SET @x = 1; END');
+    });
+
+    it('getEvent parses ANSI_QUOTES event containing DO in name and comment', async () => {
+      querySpy
+        .mockResolvedValueOnce(
+          fakeQueryResult([
+            {
+              Event: 'do cleanup',
+              sql_mode: 'ANSI_QUOTES',
+              time_zone: 'UTC',
+              'Create Event':
+                'CREATE DEFINER="root"@"localhost" EVENT "do cleanup" ON SCHEDULE EVERY 1 DAY ON COMPLETION PRESERVE DISABLE COMMENT \'do something\' DO BEGIN DELETE FROM logs; END',
+              character_set_client: 'utf8mb4',
+              collation_connection: 'utf8mb4_0900_ai_ci'
+            }
+          ])
+        )
+        .mockResolvedValueOnce(
+          fakeQueryResult([
+            {
+              name: 'do cleanup',
+              status: 'DISABLED',
+              type: 'RECURRING',
+              execute_at: null,
+              interval_value: '1',
+              interval_field: 'DAY',
+              definer: 'root@localhost',
+              comment: 'do something',
+              created: '2026-06-07T14:00:00Z',
+              starts: null,
+              ends: null,
+              timezone: 'UTC',
+              last_executed: null
+            }
+          ])
+        );
+
+      const event = await adapter.getEvent('mydb', 'do cleanup');
+      expect(event.body).toBe('BEGIN DELETE FROM logs; END');
+      expect(event.comment).toBe('do something');
+    });
+
+    it('createTrigger runs CREATE TRIGGER with definer and ordering', async () => {
+      querySpy
+        .mockResolvedValueOnce(fakeQueryResult([])) // no trigger of that name
+        .mockResolvedValueOnce(fakeQueryResult([])); // CREATE TRIGGER
 
       const definition: TriggerDefinition = {
         name: 'after_user_delete',
@@ -235,12 +370,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
       await adapter.createTrigger('mydb', definition);
 
-      // Verify drop trigger attempt
-      expect(querySpy).toHaveBeenNthCalledWith(
-        1,
-        'DROP TRIGGER IF EXISTS `mydb`.`after_user_delete`'
-      );
-      // Verify create trigger execution with definer and PRECEDES order
+      expect(querySpy).toHaveBeenCalledTimes(2);
       expect(querySpy).toHaveBeenNthCalledWith(
         2,
         'CREATE DEFINER = `admin`@`localhost` TRIGGER `mydb`.`after_user_delete` AFTER DELETE ON `mydb`.`users` FOR EACH ROW PRECEDES `other_trigger` BEGIN INSERT INTO log VALUES(OLD.id); END'
@@ -253,82 +383,6 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
       await adapter.dropTrigger('mydb', 'my_trigger');
 
       expect(querySpy).toHaveBeenCalledWith('DROP TRIGGER IF EXISTS `mydb`.`my_trigger`');
-    });
-
-    it('updateTrigger successfully creates temp trigger, drops it, drops old trigger, and creates new trigger with ordering and definer', async () => {
-      querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // DROP TEMP trigger if exists
-        .mockResolvedValueOnce(fakeQueryResult([])) // CREATE TEMP trigger
-        .mockResolvedValueOnce(fakeQueryResult([])) // DROP TEMP trigger
-        .mockResolvedValueOnce(fakeQueryResult([])) // DROP OLD trigger
-        .mockResolvedValueOnce(fakeQueryResult([])); // CREATE NEW trigger
-
-      const definition: TriggerDefinition = {
-        name: 'after_user_delete_new',
-        table: 'users',
-        event: 'DELETE',
-        timing: 'AFTER',
-        body: 'BEGIN INSERT INTO log VALUES(OLD.id); END',
-        definer: 'admin@localhost',
-        orderType: 'FOLLOWS',
-        orderAnchor: 'some_other_trigger'
-      };
-
-      await adapter.updateTrigger('mydb', 'after_user_delete', definition);
-
-      // 1. DROP TEMP
-      expect(querySpy).toHaveBeenNthCalledWith(
-        1,
-        'DROP TRIGGER IF EXISTS `mydb`.`after_user_delete_new_drg_tmp`'
-      );
-      // 2. CREATE TEMP
-      expect(querySpy).toHaveBeenNthCalledWith(
-        2,
-        'CREATE DEFINER = `admin`@`localhost` TRIGGER `mydb`.`after_user_delete_new_drg_tmp` AFTER DELETE ON `mydb`.`users` FOR EACH ROW FOLLOWS `some_other_trigger` BEGIN INSERT INTO log VALUES(OLD.id); END'
-      );
-      // 3. DROP TEMP again
-      expect(querySpy).toHaveBeenNthCalledWith(
-        3,
-        'DROP TRIGGER IF EXISTS `mydb`.`after_user_delete_new_drg_tmp`'
-      );
-      // 4. DROP OLD
-      expect(querySpy).toHaveBeenNthCalledWith(
-        4,
-        'DROP TRIGGER IF EXISTS `mydb`.`after_user_delete`'
-      );
-      // 5. CREATE NEW
-      expect(querySpy).toHaveBeenNthCalledWith(
-        5,
-        'CREATE DEFINER = `admin`@`localhost` TRIGGER `mydb`.`after_user_delete_new` AFTER DELETE ON `mydb`.`users` FOR EACH ROW FOLLOWS `some_other_trigger` BEGIN INSERT INTO log VALUES(OLD.id); END'
-      );
-    });
-
-    it('updateTrigger fails on temp trigger creation and does not drop old trigger', async () => {
-      querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // DROP TEMP trigger if exists
-        .mockRejectedValueOnce(new Error('Syntax error in body')); // CREATE TEMP trigger fails
-
-      const definition: TriggerDefinition = {
-        name: 'after_user_delete_new',
-        table: 'users',
-        event: 'DELETE',
-        timing: 'AFTER',
-        body: 'WRONG BODY syntax'
-      };
-
-      await expect(adapter.updateTrigger('mydb', 'after_user_delete', definition)).rejects.toThrow(
-        'Syntax error in body'
-      );
-
-      // Check query list: Only DROP TEMP and failed CREATE TEMP should be called
-      expect(querySpy).toHaveBeenCalledTimes(2);
-      expect(querySpy).toHaveBeenNthCalledWith(
-        1,
-        'DROP TRIGGER IF EXISTS `mydb`.`after_user_delete_new_drg_tmp`'
-      );
-      expect(querySpy).not.toHaveBeenCalledWith(
-        'DROP TRIGGER IF EXISTS `mydb`.`after_user_delete`'
-      );
     });
   });
 
@@ -423,7 +477,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
     it('createEvent handles ONE TIME events correctly', async () => {
       querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // dropEvent
+        .mockResolvedValueOnce(fakeQueryResult([])) // readObjectSessionSettings (new event)
         .mockResolvedValueOnce(fakeQueryResult([])); // createEvent
 
       const definition: EventDefinition = {
@@ -438,7 +492,6 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
       await adapter.createEvent('mydb', definition);
 
-      expect(querySpy).toHaveBeenNthCalledWith(1, 'DROP EVENT IF EXISTS `mydb`.`one_time_alert`');
       expect(querySpy).toHaveBeenNthCalledWith(
         2,
         "CREATE EVENT `mydb`.`one_time_alert` ON SCHEDULE AT '2026-06-07 16:00:00' ON COMPLETION NOT PRESERVE ENABLE COMMENT 'Alert user''s task' DO INSERT INTO alerts VALUES(\"hello\")"
@@ -447,7 +500,7 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
     it('createEvent handles RECURRING events with starts/ends and definer correctly', async () => {
       querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // dropEvent
+        .mockResolvedValueOnce(fakeQueryResult([])) // readObjectSessionSettings (new event)
         .mockResolvedValueOnce(fakeQueryResult([])); // createEvent
 
       const definition: EventDefinition = {
@@ -465,17 +518,16 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
       await adapter.createEvent('mydb', definition);
 
-      expect(querySpy).toHaveBeenNthCalledWith(1, 'DROP EVENT IF EXISTS `mydb`.`daily_cleanup`');
       expect(querySpy).toHaveBeenNthCalledWith(
         2,
         "CREATE DEFINER = `root`@`localhost` EVENT `mydb`.`daily_cleanup` ON SCHEDULE EVERY 1 DAY STARTS '2026-06-07 14:00:00' ENDS '2027-06-07 14:00:00' ON COMPLETION PRESERVE DISABLE ON SLAVE DO DELETE FROM sessions"
       );
     });
 
-    it('createEvent puts the event time zone into the same compound call (its own connection never sees a SET on the pool)', async () => {
+    it('createEvent sets the event time zone in front of the CREATE', async () => {
       querySpy
-        .mockResolvedValueOnce(fakeQueryResult([])) // dropEvent
-        .mockResolvedValueOnce(fakeQueryResult([])); // SET time_zone + createEvent in one call
+        .mockResolvedValueOnce(fakeQueryResult([])) // readObjectSessionSettings (new event)
+        .mockResolvedValue(fakeQueryResult([]));
 
       const definition: EventDefinition = {
         name: 'daily_cleanup',
@@ -489,12 +541,12 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
 
       await adapter.createEvent('mydb', definition);
 
-      expect(querySpy).toHaveBeenCalledTimes(2);
-      expect(querySpy).toHaveBeenNthCalledWith(1, 'DROP EVENT IF EXISTS `mydb`.`daily_cleanup`');
-      expect(querySpy).toHaveBeenNthCalledWith(
-        2,
-        "SET time_zone = 'America/New_York'; CREATE EVENT `mydb`.`daily_cleanup` ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM sessions"
-      );
+      expect(querySpy.mock.calls.slice(1)).toEqual([
+        ["SET @@session.time_zone = 'America/New_York'"],
+        [
+          'CREATE EVENT `mydb`.`daily_cleanup` ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM sessions'
+        ]
+      ]);
     });
 
     it('dropEvent executes DROP EVENT IF EXISTS', async () => {
@@ -573,7 +625,9 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
   });
 
   describe('getColumns Default Value Normalization', () => {
-    it('should strip quotes from string defaults (MySQL 8.0 style)', async () => {
+    it('should strip quotes from string defaults (MariaDB style)', async () => {
+      adapter.isMariaDB = true;
+      querySpy.mockResolvedValueOnce(fakeQueryResult([]));
       const fakeColumnsResult = {
         rows: [
           {
@@ -771,6 +825,67 @@ describe('MySQLAdapter Schema CRUD (Views, Triggers, Events)', () => {
       const plain = indexes.find(i => i.name === 'idx_plain')!;
       expect(prefix.prefixLengths).toEqual([16, null]);
       expect(plain.prefixLengths).toBeUndefined();
+    });
+  });
+
+  describe('what the table editor has no field for', () => {
+    it('reads an index on an expression, its direction and its options', async () => {
+      const row = {
+        indexName: 'fn',
+        nonUnique: 1,
+        indexType: 'BTREE',
+        subPart: null,
+        IS_VISIBLE: 'YES'
+      };
+      querySpy.mockResolvedValueOnce(
+        fakeQueryResult([
+          { ...row, columnName: null, EXPRESSION: "concat(`a`,_utf8mb4\\'x\\')", COLLATION: 'D' },
+          { ...row, columnName: 'b', EXPRESSION: null, COLLATION: 'A' }
+        ])
+      );
+      expect(await adapter.getIndexes('mydb', 't')).toEqual([
+        {
+          name: 'fn',
+          columns: ["concat(`a`,_utf8mb4'x')", 'b'],
+          unique: false,
+          type: 'BTREE',
+          descending: [true, false],
+          expressions: [true, false]
+        }
+      ]);
+    });
+
+    it('gives a MariaDB column its CHECK, and does not list it as one of the table', async () => {
+      adapter.isMariaDB = true;
+      const age = {
+        name: 'age',
+        type: 'int(11)',
+        nullable: 'YES',
+        defaultValue: 'NULL',
+        columnKey: '',
+        extra: 'INVISIBLE',
+        comment: ''
+      };
+      querySpy
+        .mockResolvedValueOnce(
+          fakeQueryResult([{ name: 'age', checkClause: '`age` >= 0', LEVEL: 'Column' }])
+        )
+        .mockResolvedValueOnce(fakeQueryResult([age]))
+        .mockResolvedValueOnce(
+          fakeQueryResult([{ name: 'age', expression: '`age` >= 0', LEVEL: 'Column' }])
+        );
+      const [column] = await adapter.getColumns('mydb', 't');
+      expect(column.attributes).toBe('INVISIBLE CHECK (`age` >= 0)');
+      expect(await adapter.getCheckConstraints('mydb', 't')).toEqual([]);
+    });
+
+    it('reads that a MySQL CHECK is not enforced', async () => {
+      querySpy.mockResolvedValueOnce(
+        fakeQueryResult([{ name: 'c', expression: "(`a` <> _utf8mb4\\'x\\')", ENFORCED: 'NO' }])
+      );
+      expect(await adapter.getCheckConstraints('mydb', 't')).toEqual([
+        { name: 'c', expression: "(`a` <> _utf8mb4'x')", enforced: false }
+      ]);
     });
   });
 

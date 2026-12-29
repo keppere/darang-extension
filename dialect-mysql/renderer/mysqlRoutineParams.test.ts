@@ -13,7 +13,8 @@ describe('buildMysqlCall', () => {
     [
       'INOUT `from day` INT, OUT ARG1 INT',
       'SET @arg1 = :arg1;\nCALL `p`(@arg1, @arg2);\nSELECT @arg1, @arg2;'
-    ]
+    ],
+    ['"from day" INT, OUT "total" INT', 'CALL `p`(:arg1, @total);\nSELECT @total;']
   ])('writes the arguments %j', (argTypes, sql) => {
     expect(buildMysqlCall('`p`', argTypes)).toBe(sql);
   });

@@ -6,7 +6,7 @@
   package is `any`-platform.
 - `shared/` — `mysqlCore` (`DialectCore`: caps, `sqlValue`, `previewBuilders`, `typeKeywords`, `isPrimaryIndex` (`PRIMARY`),
   `settingsPage`, `connectionInput.describeDetected`, and `schemaForServer`, which gives MariaDB its own schema capabilities) and
-  `caps/*.ts`, the preview builder (`mysqlSqlBuilder.ts`) and its version gates (`versionGates.ts`), the value strategy (`mysqlValues.ts`) and
+  `caps/*.ts`, the table statements (`mysqlTableDdl.ts`, `mysqlColumnDdl.ts`; `mysqlSqlBuilder.ts` is their preview) and the version gates (`versionGates.ts`), the value strategy (`mysqlValues.ts`) and
   the dump helpers (`mysqlDump.ts`).
 - `main/index.ts` — `mysqlMain` (`DialectMain`: the export row reader with exact types, run-file database operations, the assistant's SQL
   profile, and `backup`: `mysqlDialect`). `main/export/` is the export strategy (`mysql.ts`, `mysqlDdl.ts`, `mysqlViewOrder.ts` for view ordering); MariaDB detection reads the connection's server version
@@ -38,6 +38,27 @@
 
 ## Rules
 
+- **One builder for the table editor** (`shared/mysqlTableDdl.ts`): the SQL Code tab shows its statements and `editTable` runs them, against the
+  live table read through the same functions. Never build a clause in the adapter. `worker/mysqlCatalog.ts` turns the catalog's spelling into what the
+  builder writes back: a default is a bare text, a quoted literal where the bare text would read as SQL (`'NULL'`, `''`), or an expression in
+  parentheses. What the editor has no field for travels as SQL: `ColumnInfo.attributes` (`INVISIBLE`, a MariaDB column's `CHECK`), `onUpdate`,
+  `IndexInfo.createOptions` (parser, comment, `INVISIBLE`, `IGNORED`), `TableInfo.tableOptions`; a definition without them keeps the live ones.
+  `MySQLAdapter.tableRoundTrip.integration.test.ts` proves it; run it on MySQL and MariaDB.
+
+- **Triggers, routines and events are saved by `worker/mysqlObjectSave.ts`** only. They keep the `sql_mode`, client character set, collation, time zone and
+  `DEFINER` they were made with, and the new `CREATE` is tried under a temporary name before the old object goes. A character set that would garble the
+  text (the driver sends UTF-8) gives way to the session's. Read names in DDL with `shared/mysqlIdent.ts`: under `ANSI_QUOTES` they stand in `"…"`.
+  `MySQLAdapter.objects.integration.test.ts` proves it; run it on MySQL and MariaDB.
+  Each statement goes to the server alone (`runOnOwnConnection`), never through `queryCompound`: with several allowed, the half of a body behind a `;`
+  runs at once and the first half becomes the object. The temporary name is random and nothing is dropped to make room for it; a rename makes the new one
+  before it drops the old.
+- **A geometry is text in the grid** (`worker/geometry.ts`, by the `typeCast` of `userQueryOptions`): `SRID=4326;POINT(10 20)`, the SRID left out when
+  0, in the axis order `ST_AsText` uses, which on MySQL 8 depends on the SRID (`readLatLongSrids`). `mysqlGeometrySql` turns that text into
+  `ST_GeomFromText(…)` for the save, the preview and the exports; any other text goes to the server as it is.
+- **`USE` moves the tab.** `worker/tabSessions.ts` reports `sessionDatabase`, and the rows of that result are edited in that database.
+- **An executable comment (`/*! … */`, MariaDB's `/*M! … */`) is a statement.** `unwrapExecutableComments` (`@core/sql/executableComments`) opens it for
+  the risk check, and Run SQL File sends it: a dump keeps its settings, views and triggers in them.
+- **An error above 1899 on MariaDB is shown by number only**: the driver names it from MySQL's list, where it means something else.
 - **Integration tests:** `MySQLAdapter.*.integration.test.ts` here need `MYSQL_TEST`. Tests that drive the adapter through core handlers
   stay in core (`electron/ipc/mysql*.integration.test.ts`, `electron/services/backup/BackupRunner*.integration.test.ts`).
 - **Unit tests:** `main/backup/*.test.ts` run in CI.
