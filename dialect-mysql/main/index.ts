@@ -68,6 +68,7 @@ export const mysqlMain: DialectMain = {
     },
     afterCreateDatabase: async () => {},
     sendsUse: true,
+    databaseStatementsCommit: true,
     sendsFileBytes: true,
     backslashRule: {
       setting: /sql_mode/i,

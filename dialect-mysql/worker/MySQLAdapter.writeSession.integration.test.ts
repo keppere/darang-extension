@@ -97,6 +97,19 @@ describe.skipIf(!MYSQL_TEST)('MySQLAdapter write sessions', () => {
     await adapter.endWriteSession(sessionId);
   });
 
+  it('leaves its settings on no connection that serves the user', async () => {
+    const settings =
+      'SELECT @@foreign_key_checks AS checks, @@time_zone AS zone, @@sql_mode AS mode';
+    const { sessionId } = await adapter.beginWriteSession(DB, {
+      sqlMode: 'NO_AUTO_VALUE_ON_ZERO',
+      timeZone: '+00:00',
+      foreignKeyChecks: false
+    });
+    await adapter.endWriteSession(sessionId);
+    const [untouched] = await admin.query(settings);
+    expect((await adapter.query(settings)).rows).toEqual(untouched);
+  });
+
   it('ends open sessions when the adapter disconnects', async () => {
     const other = new MySQLAdapter();
     const url = new URL(MYSQL_TEST!);

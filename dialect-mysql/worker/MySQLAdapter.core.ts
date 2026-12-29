@@ -1491,6 +1491,7 @@ export class MySQLAdapterCore {
     await bestEffort(this.killThread(threadId), 'cancel session query', log);
   }
 
+  /** The connection is closed, not given back: its settings (no foreign keys, another SQL mode) must not reach the grid. */
   async endWriteSession(sessionId: string): Promise<void> {
     const session = this.writeSessions.get(sessionId);
     if (!session) return;
@@ -1502,7 +1503,7 @@ export class MySQLAdapterCore {
     } catch {
       // Ignore rollback errors during release
     } finally {
-      session.conn.release();
+      session.conn.destroy();
     }
   }
 

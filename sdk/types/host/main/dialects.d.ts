@@ -286,6 +286,11 @@ interface RunFileDbOps {
      */
     sendsUse: boolean;
     /**
+     * The server ends an open transaction before `CREATE DATABASE` and `DROP DATABASE`. They run on another connection than the
+     * file, where they would wait for the locks of that transaction for ever, so the file's session ends it first.
+     */
+    databaseStatementsCommit?: boolean;
+    /**
      * The adapter sends a statement of a file with its own bytes (`QueryExecOptions.isFileText`). Without it, a file with bytes
      * that are no UTF-8 is refused before its first statement.
      */
