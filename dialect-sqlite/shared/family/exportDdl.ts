@@ -10,6 +10,13 @@ export interface SqliteMasterQueryable {
   ): Promise<{ rows: T[] }>;
 }
 
+/** A stored text can end in a `--` comment, which would take in a semicolon on the same line. */
+function terminated(sql: string): string {
+  const text = sql.trim();
+  if (/--[^\n]*$/.test(text)) return `${text}\n;`;
+  return text.endsWith(';') ? text : `${text};`;
+}
+
 async function storedSql(
   source: SqliteMasterQueryable,
   database: string,
@@ -21,7 +28,7 @@ async function storedSql(
     [name],
     database
   );
-  return rows.map(row => `${row.sql};`);
+  return rows.map(row => terminated(row.sql));
 }
 
 /** The `CREATE TABLE` text as stored in `sqlite_master`, and that of its indexes. A `UNIQUE` or key index has none. */
@@ -85,8 +92,7 @@ export async function sqliteAutoIncrementSql(
 export function resolveSqliteTriggerDdl(trgDef: TriggerDefinition): string {
   // Prefer the verbatim stored statement; `getTrigger` returns just the action body,
   // so fall back to rebuilding the full `CREATE TRIGGER …` from the structured fields.
-  const full = trgDef.rawSql?.trim() || resolveTriggerDdl(trgDef);
-  return full.trim().endsWith(';') ? full.trim() : full.trim() + ';';
+  return terminated(trgDef.rawSql?.trim() || resolveTriggerDdl(trgDef));
 }
 
 // The family reads backtick-quoted names too; its dumps have always written drops this way, and the export snapshots pin it.

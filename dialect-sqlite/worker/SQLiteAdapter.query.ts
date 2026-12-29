@@ -7,14 +7,10 @@ import { basename } from 'path';
 import { splitStatements, tokenize } from '@host/shared/sql';
 import { toNativeBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
 import type { QueryResult, FieldInfo } from '@shared/types/query.types';
-import { bestEffortSync } from '@shared/utils/async';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
-import { log as rootLog } from '@host/worker/log';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import type { SQLiteAdapter } from './SQLiteAdapter';
 import type { TabRun } from './tabSessions';
-
-const log = rootLog.child('sqlite');
 
 /**
  * Counts bind placeholders (`?`, `?NNN`, `:name`, `$name`, `@name`) in one statement, so the
@@ -122,10 +118,17 @@ async function runSingleQuery<T>(
   onRowBatch: ((rows: T[], set?: number) => void) | undefined,
   onFields: ((fields: FieldInfo[], set?: number) => void) | undefined,
   database: string | undefined,
-  opts: { maxRows?: number; throwIfStopped: () => void }
+  opts: {
+    maxRows?: number;
+    throwIfStopped: () => void;
+    beforePrepare: () => void;
+    beforeRun: (statement: Database.Statement) => void;
+  }
 ): Promise<SingleQueryResult<T>> {
   opts.throwIfStopped();
+  opts.beforePrepare();
   const stmt = db.prepare(sql);
+  opts.beforeRun(stmt);
   stmt.safeIntegers(true);
   const bindParams = toNativeBindValues(params);
 
@@ -252,20 +255,27 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
     const releaseMutex = isEphemeral ? await this.memoryMutex.acquire() : undefined;
     let queryOnlyActive = false;
     let prevQueryOnly = false;
-    let secondaryDb: Database.Database | undefined;
-    let shortenedBusyTimeout = false;
     let tabRun: TabRun | undefined;
     let runningDb: Database.Database | undefined;
+    let endUse: (() => void) | undefined;
     const throwIfStopped = () => {
       this.throwIfCancelled(queryId);
-      tabRun?.throwIfReleased();
+      if (tabRun?.isReleased() || (runningDb && this.handles.isInterrupted(runningDb))) {
+        throw new Error('Query execution was interrupted: its tab or connection was closed.');
+      }
+    };
+    /** Puts the handle back, once. Returns whether the tab has a transaction. */
+    const finishRun = (): boolean | undefined => {
+      const [end, run] = [endUse, tabRun];
+      endUse = undefined;
+      tabRun = undefined;
+      end?.();
+      return run?.finish();
     };
     /** The result as the tab gets it, once its handle is put back. */
     const finishTab = (result: QueryResult<T>): QueryResult<T> => {
-      if (!tabRun) return result;
-      const openTransaction = tabRun.finish();
-      tabRun = undefined;
-      return { ...result, openTransaction };
+      const openTransaction = finishRun();
+      return openTransaction === undefined ? result : { ...result, openTransaction };
     };
 
     try {
@@ -286,12 +296,10 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
         }
       } else if (isReadOnly) {
         targetDb = this.getReadOnlyDb();
-        secondaryDb = targetDb;
       } else if (isBackground && this.db?.inTransaction) {
         // Only while the user's transaction is open: outside one, the main handle keeps TEMP
         // objects visible and can't sit in a busy wait on a lock that this same thread holds.
         targetDb = this.getBackgroundDb();
-        secondaryDb = targetDb;
       } else {
         targetDb = this.requireDb();
       }
@@ -300,17 +308,14 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
         targetDb = tabRun.db;
       }
       runningDb = targetDb;
-
-      if (secondaryDb) {
-        // Avoid synchronously blocking the worker thread if the main handle holds an open
-        // transaction (e.g. BEGIN EXCLUSIVE or a spilled cache in rollback journal mode).
-        if (this.db?.inTransaction || this.tabSessions.hasTransaction()) {
-          secondaryDb.pragma('busy_timeout = 0');
-          shortenedBusyTimeout = true;
-        } else {
-          secondaryDb.pragma(`busy_timeout = ${this.configuredBusyTimeout()}`);
+      endUse = this.handles.use(targetDb);
+      const hooks = {
+        throwIfStopped,
+        beforePrepare: () => this.handles.settleWait(targetDb),
+        beforeRun: (statement: Database.Statement) => {
+          if (targetDb === this.db) this.tabSessions.enterShared(statement, options?.sessionKey);
         }
-      }
+      };
 
       if (statements.length === 0) {
         // Nothing but comments / whitespace.
@@ -356,7 +361,7 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
             isLast ? onRowBatch : undefined,
             isLast ? onFields : undefined,
             database,
-            { maxRows: applyMaxRows, throwIfStopped }
+            { maxRows: applyMaxRows, ...hooks }
           );
           totalAffected += result.affectedRows ?? 0;
           lastResult = result;
@@ -382,23 +387,13 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
         onRowBatch,
         onFields,
         database,
-        { maxRows: options?.maxRows, throwIfStopped }
+        { maxRows: options?.maxRows, ...hooks }
       );
       const { isReader: _isReader, ...finalResult } = singleResult;
       return finishTab(finalResult);
     } catch (err) {
       throw this.tabSessions.explain(err, runningDb);
     } finally {
-      tabRun?.finish();
-      if (shortenedBusyTimeout && secondaryDb) {
-        const dbToRestore = secondaryDb;
-        const timeout = this.configuredBusyTimeout();
-        bestEffortSync(
-          () => dbToRestore.pragma(`busy_timeout = ${timeout}`),
-          'restore SQLite secondary handle busy_timeout',
-          log
-        );
-      }
       if (queryOnlyActive) {
         try {
           this.requireDb().pragma(`query_only = ${prevQueryOnly ? 'ON' : 'OFF'}`);
@@ -406,6 +401,7 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
           /* ignore */
         }
       }
+      finishRun();
       if (releaseMutex) {
         releaseMutex();
       }

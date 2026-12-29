@@ -11,6 +11,7 @@ import type {
   CheckConstraintDefinition
 } from '@shared/types/query.types';
 import type { SQLiteAdapter } from './SQLiteAdapter';
+import { databaseList } from './handles';
 import {
   parseSQLiteDDLColumns,
   type ParsedColumn
@@ -43,7 +44,7 @@ export interface SQLiteAdapterSchemaMixin {
 export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
   async getDatabases(this: SQLiteAdapter): Promise<string[]> {
     // The connection's own file plus the attached databases, also those a typed ATTACH added.
-    const schemas = this.requireDb().pragma('database_list') as Array<{ name: string }>;
+    const schemas = databaseList(this.requireDb());
     const attached = schemas
       .map(({ name }) => name)
       .filter(name => !['main', 'temp'].includes(name));

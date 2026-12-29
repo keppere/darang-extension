@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { bestEffortSync } from '@shared/utils/async';
 import { errorCode } from '@shared/utils/errors';
 import { log as rootLog } from '@host/worker/log';
+import { databaseList, type Handles } from './handles';
 import { stateLeftBy } from './tabStatement';
 
 const log = rootLog.child('sqlite-tabs');
@@ -17,7 +18,6 @@ export interface TabSessionHost {
   shared(): Database.Database;
   /** A second handle to the same file. Undefined when the database is only in the shared one. */
   openSecond(): Database.Database | undefined;
-  busyTimeout(): number;
   /** The shared handle got other attached files. */
   onAttachedChange(): void;
 }
@@ -26,23 +26,33 @@ interface TabSession {
   db: Database.Database;
   /** It has a setting or a temporary object, so it stays open without a transaction. */
   isLasting: boolean;
-  runs: number;
+}
+
+/** A run of a tab on the shared handle. */
+interface SharedRun {
+  key: string;
   isReleased: boolean;
 }
 
 export interface TabRun {
   db: Database.Database;
-  /** Throws once the tab is closed. */
-  throwIfReleased(): void;
+  /** Whether the tab closed since. */
+  isReleased(): boolean;
   /** Puts the handle away when the tab has nothing on it. Returns whether the tab has a transaction. */
   finish(): boolean;
 }
 
 function attachedFiles(db: Database.Database): AttachedFile[] {
-  return (db.pragma('database_list') as AttachedFile[]).filter(
+  return databaseList(db).filter(
     ({ name, file }) => name !== 'main' && name !== 'temp' && file !== ''
   );
 }
+
+const isIn = (list: AttachedFile[], entry: AttachedFile) =>
+  list.some(other => other.name === entry.name && other.file === entry.file);
+
+const isSameList = (a: AttachedFile[], b: AttachedFile[]) =>
+  a.length === b.length && a.every(entry => isIn(b, entry));
 
 /** Does to `db` what turns the attached files `before` into `after`. Returns whether that was anything. */
 function applyAttached(
@@ -50,8 +60,6 @@ function applyAttached(
   before: AttachedFile[],
   after: AttachedFile[]
 ): boolean {
-  const isIn = (list: AttachedFile[], entry: AttachedFile) =>
-    list.some(other => other.name === entry.name && other.file === entry.file);
   const extra = before.filter(entry => !isIn(after, entry));
   const missing = after.filter(entry => !isIn(before, entry));
   const quoted = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -68,18 +76,26 @@ function applyAttached(
  */
 export class TabSessions {
   private readonly sessions = new Map<string, TabSession>();
-  /** The tab whose transaction is on the shared handle, for a database that has no second one. */
+  private readonly sharedRuns = new Set<SharedRun>();
+  /** The tab that began the transaction on the shared handle, for a database that has no second one. */
   private sharedOwner: string | undefined;
 
-  constructor(private readonly host: TabSessionHost) {}
+  constructor(
+    private readonly host: TabSessionHost,
+    private readonly handles: Handles
+  ) {}
 
   get size(): number {
     return this.sessions.size;
   }
 
+  private ownsShared(key: string): boolean {
+    return this.sharedOwner === key && this.host.shared().inTransaction;
+  }
+
   /** Whether a tab has a transaction, on any handle but `except`. */
-  hasTransaction(except?: Database.Database): boolean {
-    if (this.sharedOwner !== undefined && this.host.shared().inTransaction) return true;
+  private hasTransaction(except?: Database.Database): boolean {
+    if (this.isSharedOwned()) return true;
     return [...this.sessions.values()].some(({ db }) => db !== except && db.inTransaction);
   }
 
@@ -97,70 +113,86 @@ export class TabSessions {
     );
   }
 
-  /** Throws when a tab has a transaction on the shared handle, which a save would become part of. */
-  requireSharedFree(): void {
-    if (this.sharedOwner === undefined || !this.host.shared().inTransaction) return;
+  /** Throws when a change on the shared handle would become part of a transaction that `key` (or no tab) did not begin. */
+  requireSharedFree(key?: string): void {
+    // An owner whose transaction ended owns nothing that begins after it.
+    if (!this.host.shared().inTransaction) this.sharedOwner = undefined;
+    else if (this.sharedOwner !== key) this.refuseShared();
+  }
+
+  private refuseShared(): never {
     throw new Error(
-      'A query tab of this connection has an open transaction, and a database in memory has only one. Commit it or roll it back there, then try again.'
+      this.sharedOwner === undefined
+        ? 'Changes of this connection are being saved, and its database has only one transaction. Try again in a moment.'
+        : 'A query tab of this connection has an open transaction, and a database in memory has only one. Commit it or roll it back there, then try again.'
     );
+  }
+
+  /** Whether the transaction on the shared handle is that of a tab. */
+  isSharedOwned(): boolean {
+    return this.sharedOwner !== undefined && this.ownsShared(this.sharedOwner);
+  }
+
+  /** Right before `statement` runs on the shared handle, for the tab `key` or for none. */
+  enterShared(statement: Database.Statement, key?: string): void {
+    if (statement.reader && statement.readonly) return;
+    this.requireSharedFree(key);
+    if (this.host.shared().inTransaction) return;
+    if (stateLeftBy(statement.source) === 'transaction') this.sharedOwner = key;
   }
 
   /** The handle for one run of a tab. */
   start(key: string, statements: string[]): TabRun {
     const shared = this.host.shared();
+    if (this.ownsShared(key)) return this.startOnShared(key, shared);
     const states = statements.map(stateLeftBy);
-    // While the shared handle is in a transaction it is that of a grid save, which a run must not become part of.
-    const needsOwn =
-      states.some(state => state !== undefined) || (shared.inTransaction && !this.sharedOwner);
+    // Leaving WAL changes the file, for which no other handle may have it open.
+    const isLasting =
+      states.includes('lasting') ||
+      (states.includes('journal') && shared.pragma('journal_mode', { simple: true }) !== 'wal');
+    // While the shared handle is in a transaction, that is not of this tab.
+    const needsOwn = isLasting || states.includes('transaction') || shared.inTransaction;
     let session = this.sessions.get(key);
     if (!session && needsOwn) {
       const db = this.host.openSecond();
       if (db) {
-        session = { db, isLasting: false, runs: 0, isReleased: false };
+        session = { db, isLasting: false };
         this.sessions.set(key, session);
       }
     }
-    if (!session) return this.startOnShared(key, shared, states.includes('transaction'));
+    if (!session) return this.startOnShared(key, shared);
 
     const own = session;
-    if (states.includes('lasting')) own.isLasting = true;
-    bestEffortSync(
-      () => applyAttached(own.db, attachedFiles(own.db), attachedFiles(shared)),
-      'share the attached files',
-      log
-    );
+    if (isLasting) own.isLasting = true;
+    this.handles.settleWait(own.db);
+    this.followShared(own.db);
     const attachedBefore = attachedFiles(own.db);
-    own.runs++;
-    // All handles are on this thread: a wait for a lock of another tab would keep that tab from ever ending it.
-    const timeout = own.db.pragma('busy_timeout', { simple: true });
-    const mustNotWait = shared.inTransaction || this.hasTransaction(own.db);
-    if (mustNotWait) own.db.pragma('busy_timeout = 0');
+    const isReleased = () => this.sessions.get(key) !== own;
     return {
       db: own.db,
-      throwIfReleased: () => {
-        if (own.isReleased) throw new Error('Query execution was interrupted: its tab was closed.');
-      },
+      isReleased,
       finish: () => {
-        own.runs--;
-        if (own.db.open && mustNotWait) own.db.pragma(`busy_timeout = ${String(timeout)}`);
-        if (own.db.open) this.shareAttached(attachedBefore, attachedFiles(own.db));
-        const hasTransaction = !own.isReleased && own.db.inTransaction;
-        if (own.isReleased || (!hasTransaction && !own.isLasting)) this.close(key, own);
-        this.updateSharedTimeout();
-        return hasTransaction;
+        if (isReleased()) return false;
+        this.shareAttached(attachedBefore, attachedFiles(own.db));
+        this.closeUnused(key, own);
+        return own.db.open && own.db.inTransaction;
       }
     };
   }
 
-  private startOnShared(key: string, db: Database.Database, begins: boolean): TabRun {
-    const wasInTransaction = db.inTransaction;
+  private startOnShared(key: string, db: Database.Database): TabRun {
+    const run: SharedRun = { key, isReleased: false };
+    this.sharedRuns.add(run);
+    const attachedBefore = attachedFiles(db);
     return {
       db,
-      throwIfReleased: () => undefined,
+      isReleased: () => run.isReleased,
       finish: () => {
-        if (!db.open || !db.inTransaction) this.sharedOwner = undefined;
-        else if (begins && !wasInTransaction) this.sharedOwner = key;
-        return this.sharedOwner === key;
+        this.sharedRuns.delete(run);
+        if (!db.open || this.handles.isInterrupted(db)) return false;
+        if (run.isReleased) this.release(key);
+        if (!isSameList(attachedBefore, attachedFiles(db))) this.host.onAttachedChange();
+        return this.ownsShared(key);
       }
     };
   }
@@ -176,46 +208,60 @@ export class TabSessions {
     );
   }
 
-  private updateSharedTimeout(): void {
-    const timeout = this.hasTransaction() ? 0 : this.host.busyTimeout();
-    this.host.shared().pragma(`busy_timeout = ${timeout}`);
+  private followShared(db: Database.Database): void {
+    bestEffortSync(
+      () => applyAttached(db, attachedFiles(db), attachedFiles(this.host.shared())),
+      'share the attached files',
+      log
+    );
   }
 
-  private close(key: string, session: TabSession): void {
-    if (this.sessions.get(key) === session) this.sessions.delete(key);
-    // A handle whose rows are being read cannot close: the run that reads them does it.
-    if (session.runs > 0) return;
-    // Closing rolls back.
-    bestEffortSync(() => session.db.close(), 'close the handle of a tab', log);
+  /** The tabs that do nothing now get the attached files of the shared handle; the others do when they run again. */
+  updateAttached(): void {
+    for (const { db } of this.sessions.values()) {
+      if (db.inTransaction || this.handles.isInUse(db)) continue;
+      this.handles.settleWait(db);
+      this.followShared(db);
+    }
+  }
+
+  private closeUnused(key: string, session: TabSession): void {
+    const { db, isLasting } = session;
+    if (isLasting || db.inTransaction || this.handles.isInUse(db)) return;
+    this.sessions.delete(key);
+    this.handles.close(db);
   }
 
   /** Commits or rolls back what the tab has open. */
   resolve(key: string, commit: boolean): void {
-    const db =
-      this.sessions.get(key)?.db ?? (this.sharedOwner === key ? this.host.shared() : undefined);
-    if (db?.inTransaction) db.prepare(commit ? 'COMMIT' : 'ROLLBACK').run();
-    if (this.sharedOwner === key) this.sharedOwner = undefined;
-    else if (db) this.updateSharedTimeout();
+    const session = this.sessions.get(key);
+    const db = session?.db ?? (this.ownsShared(key) ? this.host.shared() : undefined);
+    if (!db?.inTransaction) return;
+    this.handles.settleWait(db);
+    try {
+      db.prepare(commit ? 'COMMIT' : 'ROLLBACK').run();
+    } catch (err) {
+      throw this.explain(err, db);
+    }
+    if (session) this.closeUnused(key, session);
   }
 
   /** The tab closed: what it left open is rolled back. */
   release(key: string): void {
     const session = this.sessions.get(key);
     if (session) {
-      session.isReleased = true;
-      this.close(key, session);
-      this.updateSharedTimeout();
-    } else if (this.sharedOwner === key) {
-      this.resolve(key, false);
+      this.sessions.delete(key);
+      this.handles.close(session.db, true);
     }
+    const running = [...this.sharedRuns].filter(run => run.key === key);
+    // Nothing can be rolled back while rows are read: the last run that reads them does it.
+    if (running.length > 0) for (const run of running) run.isReleased = true;
+    else if (this.sharedOwner === key) this.resolve(key, false);
   }
 
-  /** The connection closes. */
-  closeAll(): void {
+  /** The connection closed. */
+  clear(): void {
     this.sharedOwner = undefined;
-    for (const [key, session] of [...this.sessions]) {
-      session.isReleased = true;
-      this.close(key, session);
-    }
+    this.sessions.clear();
   }
 }

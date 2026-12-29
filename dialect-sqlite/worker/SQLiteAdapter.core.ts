@@ -11,6 +11,7 @@ import { bestEffortSync } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import type { SqliteOptions } from '../shared/sqliteConfig';
 import { AsyncMutex } from './asyncMutex';
+import { databaseList, Handles } from './handles';
 import { TabSessions } from './tabSessions';
 
 const log = rootLog.child('sqlite');
@@ -72,16 +73,21 @@ export class SQLiteAdapterCore {
    */
   cancelledQueryIds = new Set<string>();
 
-  readonly tabSessions = new TabSessions({
-    shared: () => this.requireDb(),
-    openSecond: () => (this.hasSecondHandle() ? this.openTabDb() : undefined),
-    busyTimeout: () => this.configuredBusyTimeout(),
-    onAttachedChange: () => this.closeSecondaryDbs()
-  });
+  readonly handles = new Handles();
+
+  readonly tabSessions = new TabSessions(
+    {
+      shared: () => this.requireDb(),
+      openSecond: () => (this.hasSecondHandle() ? this.openTabDb() : undefined),
+      onAttachedChange: () => this.onAttachedChange()
+    },
+    this.handles
+  );
 
   // ── Connection ────────────────────────────
 
   async connect(config: ConnectionConfig, _password: string): Promise<void> {
+    await this.disconnect();
     const path = config.filePath || ':memory:';
     this.filePath = path;
     this.showSystemObjects = config.showSystemObjects ?? false;
@@ -101,16 +107,15 @@ export class SQLiteAdapterCore {
       config.sqliteAllowExtensions && config.sqliteExtensions?.length
         ? [...config.sqliteExtensions]
         : [];
-    this.closeSecondaryDbs();
     this.isEphemeral = path === ':memory:';
-    this.attachedPaths.clear();
 
     try {
-      this.db = new Database(path, {
+      const db = new Database(path, {
         readonly: this.readOnly,
         fileMustExist: !!opts.fileMustExist && path !== ':memory:',
         timeout: this.configuredBusyTimeout()
       });
+      this.db = this.handles.add(db);
 
       // `foreign_keys` is a per-connection setting and safe on a read-only handle. Darang
       // defaults it ON (matching every other dialect); the option can turn it off.
@@ -133,16 +138,10 @@ export class SQLiteAdapterCore {
       // Verify it works
       this.db.prepare('SELECT 1').get();
 
-      const mainDbInfo = (
-        this.db.pragma('database_list') as Array<{ seq: number; name: string; file: string }>
-      ).find(d => d.name === 'main');
+      const mainDbInfo = databaseList(this.db).find(d => d.name === 'main');
       this.isEphemeral = !mainDbInfo?.file;
     } catch (err) {
-      try {
-        this.db?.close();
-      } catch {
-        /* ignore */
-      }
+      this.handles.closeAll();
       this.db = null;
       throw err;
     }
@@ -188,16 +187,11 @@ export class SQLiteAdapterCore {
   }
 
   async disconnect(): Promise<void> {
-    this.tabSessions.closeAll();
-    this.closeSecondaryDbs();
-    if (this.db) {
-      try {
-        this.db.close();
-      } catch {
-        /* ignore */
-      }
-      this.db = null;
-    }
+    this.tabSessions.clear();
+    this.handles.closeAll();
+    this.db = null;
+    this.readOnlyDb = null;
+    this.backgroundDb = null;
     this.isEphemeral = false;
     this.attachedPaths.clear();
     this.runningQueryIds.clear();
@@ -235,6 +229,8 @@ export class SQLiteAdapterCore {
   }
 
   async rollback(): Promise<void> {
+    // After a save that was refused because of the transaction of a tab, which stays as it is.
+    if (this.tabSessions.isSharedOwned()) return;
     try {
       this.requireDb().prepare('ROLLBACK').run();
     } catch {
@@ -252,8 +248,9 @@ export class SQLiteAdapterCore {
     this.tabSessions.release(sessionKey);
   }
 
-  /** Runs `work` on the shared handle; a lock that a query tab holds is named in the error. */
+  /** Runs a change on the shared handle, outside any transaction of a query tab; a lock that a tab holds is named in the error. */
   explainingLocks<T>(work: () => T): T {
+    this.tabSessions.requireSharedFree();
     try {
       return work();
     } catch (err) {
@@ -309,7 +306,7 @@ export class SQLiteAdapterCore {
     }
     this.requireDb().prepare(`ATTACH DATABASE ? AS "${alias}"`).run(filePath);
     this.attachedPaths.set(alias, filePath);
-    this.closeSecondaryDbs();
+    this.onAttachedChange();
   }
 
   async detachDatabase(alias: string): Promise<void> {
@@ -317,7 +314,13 @@ export class SQLiteAdapterCore {
       .prepare(`DETACH DATABASE ${this.quoteIdentifier(alias)}`)
       .run();
     this.attachedPaths.delete(alias);
+    this.onAttachedChange();
+  }
+
+  /** A detached file must not stay open, and so locked, on another handle. */
+  private onAttachedChange(): void {
     this.closeSecondaryDbs();
+    this.tabSessions.updateAttached();
   }
 
   // ── Secondary Handles (read-only & background) ─
@@ -328,19 +331,13 @@ export class SQLiteAdapterCore {
   }
 
   closeReadOnlyDb(): void {
-    if (this.readOnlyDb) {
-      const handle = this.readOnlyDb;
-      this.readOnlyDb = null;
-      bestEffortSync(() => handle.close(), 'close SQLite read-only handle', log);
-    }
+    if (this.readOnlyDb) this.handles.close(this.readOnlyDb);
+    this.readOnlyDb = null;
   }
 
   closeBackgroundDb(): void {
-    if (this.backgroundDb) {
-      const handle = this.backgroundDb;
-      this.backgroundDb = null;
-      bestEffortSync(() => handle.close(), 'close SQLite background handle', log);
-    }
+    if (this.backgroundDb) this.handles.close(this.backgroundDb);
+    this.backgroundDb = null;
   }
 
   closeSecondaryDbs(): void {
@@ -354,16 +351,8 @@ export class SQLiteAdapterCore {
   private isSecondaryDbInSync(secondary: Database.Database): boolean {
     if (!this.db) return false;
     try {
-      const mainDbs = (
-        this.db.pragma('database_list') as Array<{ seq: number; name: string; file: string }>
-      ).filter(d => d.name !== 'main' && d.name !== 'temp');
-      const secDbs = (
-        secondary.pragma('database_list') as Array<{
-          seq: number;
-          name: string;
-          file: string;
-        }>
-      ).filter(d => d.name !== 'main' && d.name !== 'temp');
+      const mainDbs = databaseList(this.db).filter(d => d.name !== 'main' && d.name !== 'temp');
+      const secDbs = databaseList(secondary).filter(d => d.name !== 'main' && d.name !== 'temp');
       if (mainDbs.length !== secDbs.length) return false;
       for (let i = 0; i < mainDbs.length; i++) {
         if (mainDbs[i].name !== secDbs[i].name) return false;
@@ -387,14 +376,13 @@ export class SQLiteAdapterCore {
     }
 
     const opts = this.sqliteOptions;
-    // When the main handle on this worker thread already holds a transaction, waiting on a lock
-    // owned by the same thread can never succeed; use 0 ms so a self-lock fails immediately.
-    const timeout = mainDb.inTransaction ? 0 : this.configuredBusyTimeout();
     const handle = new Database(this.filePath, {
       readonly,
       fileMustExist: true,
-      timeout
+      timeout: this.configuredBusyTimeout()
     });
+    this.handles.add(handle);
+    this.handles.settleWait(handle);
 
     try {
       handle.pragma(`foreign_keys = ${opts.foreignKeys === false ? 'OFF' : 'ON'}`);
@@ -406,9 +394,7 @@ export class SQLiteAdapterCore {
         handle.loadExtension(ext);
       }
 
-      const mainDbs = (
-        mainDb.pragma('database_list') as Array<{ seq: number; name: string; file: string }>
-      ).filter(d => d.name !== 'main' && d.name !== 'temp');
+      const mainDbs = databaseList(mainDb).filter(d => d.name !== 'main' && d.name !== 'temp');
 
       for (const entry of mainDbs) {
         const filePath = entry.file || this.attachedPaths.get(entry.name);
@@ -422,11 +408,7 @@ export class SQLiteAdapterCore {
 
       return handle;
     } catch (err) {
-      bestEffortSync(
-        () => handle.close(),
-        `close SQLite ${purpose} handle after init failure`,
-        log
-      );
+      this.handles.close(handle);
       throw err;
     }
   }
@@ -434,10 +416,7 @@ export class SQLiteAdapterCore {
   /** Whether a second handle would open the same databases: not when one of them is only in memory. */
   private hasSecondHandle(): boolean {
     if (this.isEphemeral || !this.filePath) return false;
-    const schemas = this.requireDb().pragma('database_list') as Array<{
-      name: string;
-      file: string;
-    }>;
+    const schemas = databaseList(this.requireDb());
     return schemas.every(({ name, file }) => name === 'temp' || file !== '');
   }
 
@@ -503,7 +482,7 @@ export class SQLiteAdapterCore {
   schemaFor(database: string | undefined): string {
     if (!database || database === 'main') return 'main';
     const isOwnFile = database === this.dbName || database === basename(this.filePath);
-    const schemas = this.requireDb().pragma('database_list') as Array<{ name: string }>;
+    const schemas = databaseList(this.requireDb());
     const attached = schemas.find(
       ({ name }) => name !== 'main' && name.toLowerCase() === database.toLowerCase()
     );
@@ -527,6 +506,7 @@ export class SQLiteAdapterCore {
 
   requireDb(): Database.Database {
     if (!this.db) throw new Error('SQLite: not connected. Call connect() first.');
+    this.handles.settleWait(this.db);
     return this.db;
   }
 }

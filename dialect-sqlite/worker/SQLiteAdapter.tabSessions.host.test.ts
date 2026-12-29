@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdtempSync, readdirSync, readlinkSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import Database from 'better-sqlite3';
+import type { SqliteOptions } from '../shared/sqliteConfig';
 import { SQLiteAdapter } from './SQLiteAdapter';
 
 let folder: string;
@@ -14,8 +15,26 @@ const inTab = (sessionKey: string, sql: string) =>
 const tabCount = async (sessionKey: string, table = 't') =>
   (await inTab(sessionKey, `SELECT count(*) AS n FROM ${table}`)).rows[0].n;
 
-async function connect(filePath: string): Promise<void> {
-  adapter = new SQLiteAdapter();
+const LONG =
+  'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 90000) SELECT x FROM c';
+
+/** How often this process has the file open. */
+function openFiles(name: string): number {
+  return readdirSync('/proc/self/fd').filter(fd => {
+    try {
+      return readlinkSync(`/proc/self/fd/${fd}`) === path(name);
+    } catch {
+      return false;
+    }
+  }).length;
+}
+
+async function connect(
+  filePath: string,
+  sqliteOptions: SqliteOptions = {},
+  on = new SQLiteAdapter()
+): Promise<void> {
+  adapter = on;
   await adapter.connect(
     {
       id: 'c',
@@ -25,7 +44,7 @@ async function connect(filePath: string): Promise<void> {
       port: 0,
       user: '',
       filePath,
-      sqliteOptions: { busyTimeout: 1500 }
+      sqliteOptions: { busyTimeout: 1500, ...sqliteOptions }
     },
     ''
   );
@@ -170,6 +189,135 @@ describe('tabs of a database file', () => {
     expect(await adapter.getDatabases()).toEqual(['own', 'again']);
   });
 
+  /** A run that hands over at least once before it goes on with `then`. */
+  const longRun = (sessionKey: string, then = '') => inTab(sessionKey, `${LONG}; ${then}`);
+  const timeoutOf = (db: Database.Database) => db.pragma('busy_timeout', { simple: true });
+
+  it('keeps the handle of a tab until its last run ends', async () => {
+    // The first run has the handle only for what it begins later, so the second one finds nothing on it.
+    const long = longRun('a', "BEGIN; INSERT INTO t VALUES (3, 'a')");
+    expect(await inTab('a', 'SELECT 1')).toMatchObject({ openTransaction: false });
+    await expect(inTab('a', 'DELETE FROM t')).rejects.toThrow(/busy/);
+    expect(await long).toMatchObject({ openTransaction: true });
+    expect(adapter.tabSessions.size).toBe(1);
+    await adapter.releaseSession('a');
+    expect(openFiles('own.db')).toBe(1);
+    await saveInGrid(() => adapter.insertRow('own', 't', { id: 4, n: 'x' }));
+    expect(committed()).toBe(2);
+  });
+
+  it('begins a transaction while another tab reads its rows', async () => {
+    const long = longRun('b');
+    await inTab('a', "BEGIN; INSERT INTO t VALUES (2, 'a')");
+    await inTab('a', 'COMMIT');
+    await long;
+    expect(committed()).toBe(2);
+  });
+
+  it('gives a tab its wait back after runs that overlap', async () => {
+    await inTab('a', 'PRAGMA busy_timeout = 1234');
+    await inTab('b', 'BEGIN');
+    const long = longRun('a');
+    const second = inTab('a', 'SELECT 1');
+    await Promise.all([long, second]);
+    await inTab('b', 'COMMIT');
+    expect((await inTab('a', 'PRAGMA busy_timeout')).rows[0].timeout).toBe(1234);
+  });
+
+  it('never waits for a tab, whatever holds the lock and whoever wants it', async () => {
+    const isQuick = async (work: () => Promise<unknown>) => {
+      const started = Date.now();
+      await expect(work()).rejects.toThrow(/query tab.*open transaction/i);
+      expect(Date.now() - started).toBeLessThan(700);
+    };
+    // A commit while another tab reads.
+    await inTab('a', 'BEGIN; SELECT * FROM t');
+    await inTab('b', "BEGIN; INSERT INTO t VALUES (2, 'b')");
+    await isQuick(() => adapter.resolveSessionTransaction('b', true));
+    await adapter.releaseSession('a');
+    await adapter.resolveSessionTransaction('b', true);
+    expect(adapter.tabSessions.size).toBe(0);
+
+    // A save while the run that has the lock is still going.
+    const long = inTab('a', `BEGIN IMMEDIATE; ${LONG}`);
+    await isQuick(() => saveInGrid(() => adapter.insertRow('own', 't', { id: 3, n: 'x' })));
+    await long;
+    await adapter.releaseSession('a');
+
+    // A run that started before the other tab took the lock.
+    await inTab('a', 'PRAGMA foreign_keys = ON');
+    const writer = longRun('a', "INSERT INTO t VALUES (4, 'a')");
+    const ended = isQuick(() => writer);
+    await inTab('b', 'BEGIN IMMEDIATE');
+    await ended;
+    await adapter.releaseSession('b');
+    expect(timeoutOf(adapter.requireDb())).toBe(1500);
+  });
+
+  it('opens the handle of a tab without a wait', async () => {
+    await adapter.disconnect();
+    await connect(path('modes.db'), { journalMode: 'truncate' });
+    await inTab('a', 'BEGIN EXCLUSIVE');
+    const started = Date.now();
+    await expect(inTab('b', 'BEGIN; SELECT 1')).rejects.toThrow(/open transaction/);
+    expect(Date.now() - started).toBeLessThan(700);
+  });
+
+  it('closes a detached file on every handle', async () => {
+    new Database(path('other.db')).exec('CREATE TABLE o (id)').close();
+    const attach = `ATTACH '${path('other.db')}' AS other`;
+    const readOnly = (sql: string) =>
+      adapter.query(sql, [], undefined, undefined, undefined, undefined, undefined, {
+        readOnly: true
+      });
+    await readOnly('SELECT 1');
+    await inTab('a', 'PRAGMA foreign_keys = ON');
+    await inTab('b', attach);
+    expect((await readOnly('SELECT count(*) AS n FROM other.o')).rows[0].n).toBe(0);
+    expect(await tabCount('a', 'other.o')).toBe(0);
+    await adapter.detachDatabase('other');
+    expect(openFiles('other.db')).toBe(0);
+
+    await inTab('b', attach);
+    await readOnly('SELECT count(*) AS n FROM other.o');
+    expect(openFiles('other.db')).toBeGreaterThan(1);
+    await inTab('b', 'DETACH other');
+    expect(openFiles('other.db')).toBe(0);
+  });
+
+  it('ends a run with its own error when the connection closes, and closes every handle', async () => {
+    await inTab('a', 'BEGIN');
+    const own = expect(longRun('a')).rejects.toThrow(/interrupted/);
+    const shared = expect(longRun('b')).rejects.toThrow(/interrupted/);
+    await adapter.disconnect();
+    await Promise.all([own, shared]);
+    expect(openFiles('own.db')).toBe(0);
+  });
+
+  it('leaves no handle behind when it connects again', async () => {
+    await inTab('a', "BEGIN; INSERT INTO t VALUES (2, 'a')");
+    await connect(path('again.db'), {}, adapter);
+    expect(openFiles('own.db')).toBe(0);
+    expect(adapter.tabSessions.size).toBe(0);
+  });
+
+  it.each(['PERSIST', 'MEMORY', 'truncate'])('keeps the journal mode %s in the tab', async mode => {
+    const modeOf = async (key: string) =>
+      (await inTab(key, 'PRAGMA journal_mode')).rows[0].journal_mode;
+    await inTab('a', `PRAGMA journal_mode = ${mode}`);
+    await inTab('a', 'BEGIN; DELETE FROM t; COMMIT');
+    expect([await modeOf('a'), await modeOf('b')]).toEqual([mode.toLowerCase(), 'delete']);
+  });
+
+  it('turns WAL on and off for the file', async () => {
+    await inTab('a', "PRAGMA journal_mode = 'WAL'");
+    expect(adapter.tabSessions.size).toBe(0);
+    expect(committed('PRAGMA journal_mode')).toBe('wal');
+    await inTab('b', 'SELECT * FROM t');
+    await inTab('a', 'PRAGMA journal_mode = DELETE');
+    expect(committed('PRAGMA journal_mode')).toBe('delete');
+  });
+
   it('leaves a run in a tab out of a save of the grid', async () => {
     await adapter.beginTransaction('own');
     expect(await inTab('a', "INSERT INTO t VALUES (2, 'a')")).toMatchObject({
@@ -181,8 +329,55 @@ describe('tabs of a database file', () => {
   });
 });
 
-describe('tabs of a database in memory', () => {
-  beforeEach(() => connect(':memory:'));
+describe.each(['in memory', 'with an attached one in memory'])('tabs of a database %s', kind => {
+  beforeEach(async () => {
+    if (kind === 'in memory') return connect(':memory:');
+    await connect(path('own.db'));
+    await adapter.query("ATTACH ':memory:' AS mem");
+  });
+
+  it('lets nobody write in the transaction of a tab, or end it', async () => {
+    await inTab('a', "BEGIN; INSERT INTO t VALUES (2, 'a')");
+    const refused = [
+      () => inTab('b', "INSERT INTO t VALUES (3, 'b')"),
+      () => inTab('b', 'COMMIT'),
+      () => inTab('b', 'ROLLBACK'),
+      () => inTab('b', 'SAVEPOINT s'),
+      () => adapter.query("INSERT INTO t VALUES (3, 'x')"),
+      () => adapter.insertRow('main', 't', { id: 3 }),
+      () => adapter.updateRow('main', 't', { id: 1 }, { n: 'x' }),
+      () => adapter.deleteRow('main', 't', { id: 1 }),
+      () => adapter.createOrReplaceView('main', { name: 'v', body: 'SELECT 1' }),
+      () => adapter.dropView('main', 'v'),
+      () => adapter.dropTrigger('main', 'tr'),
+      () => adapter.dropTable('main', 't')
+    ];
+    for (const work of refused) await expect(work()).rejects.toThrow(/open transaction/i);
+    await adapter.rollback();
+    expect(await tabCount('b')).toBe(2);
+    expect(await inTab('a', 'COMMIT')).toMatchObject({ openTransaction: false });
+    await inTab('b', "INSERT INTO t VALUES (3, 'b')");
+    expect(await tabCount('a')).toBe(3);
+  });
+
+  it('keeps a tab out of a save of the grid', async () => {
+    await adapter.beginTransaction();
+    await expect(inTab('a', "INSERT INTO t VALUES (3, 'a')")).rejects.toThrow(/being saved/);
+    await expect(inTab('a', 'ROLLBACK')).rejects.toThrow(/being saved/);
+    await adapter.insertRow('main', 't', { id: 2, n: 'grid' });
+    await adapter.commit();
+    expect(await tabCount('a')).toBe(2);
+  });
+
+  it('rolls back a tab that closes while its rows are read', async () => {
+    await inTab('a', "BEGIN; INSERT INTO t VALUES (2, 'a')");
+    const ended = expect(inTab('a', LONG)).rejects.toThrow(/interrupted/);
+    await new Promise(resolve => setImmediate(resolve));
+    await adapter.releaseSession('a');
+    await ended;
+    expect(await tabCount('b')).toBe(1);
+    await inTab('b', "INSERT INTO t VALUES (3, 'b')");
+  });
 
   it('refuses a save of the grid while a tab has a transaction', async () => {
     expect(await inTab('a', "BEGIN; INSERT INTO t VALUES (2, 'a')")).toMatchObject({

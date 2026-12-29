@@ -471,7 +471,9 @@ export const sqliteAdapterTableMixin: SQLiteAdapterTableMixin = {
     const stmts = createSqliteTableStatements(definition, {
       schema: sch === 'main' ? undefined : sch
     });
-    for (const sql of stmts) db.prepare(sql).run();
+    this.explainingLocks(() => {
+      for (const sql of stmts) db.prepare(sql).run();
+    });
   },
 
   async dropTable(

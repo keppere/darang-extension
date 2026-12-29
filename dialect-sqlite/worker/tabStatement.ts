@@ -10,7 +10,6 @@ const NOT_OF_THE_CONNECTION = new Set([
   'INDEX_LIST',
   'INDEX_XINFO',
   'INTEGRITY_CHECK',
-  'JOURNAL_MODE',
   'OPTIMIZE',
   'QUICK_CHECK',
   'TABLE_INFO',
@@ -22,9 +21,9 @@ const NOT_OF_THE_CONNECTION = new Set([
 
 /**
  * What a statement leaves behind on the handle it runs on: a transaction, or something that lasts until the handle closes
- * (a setting, a temporary object).
+ * (a setting, a temporary object). `journal`: a journal mode, which lasts like a setting unless the file is in WAL mode.
  */
-export function stateLeftBy(statement: string): 'transaction' | 'lasting' | undefined {
+export function stateLeftBy(statement: string): 'transaction' | 'lasting' | 'journal' | undefined {
   const words = tokenize(statement, 'sqlite')
     .filter(t => t.type !== 'whitespace' && t.type !== 'comment')
     .slice(0, 8)
@@ -36,6 +35,9 @@ export function stateLeftBy(statement: string): 'transaction' | 'lasting' | unde
     case 'PRAGMA': {
       const name = words[2] === '.' ? 3 : 1;
       const isSet = words[name + 1] === '=' || words[name + 1] === '(';
+      if (isSet && words[name] === 'JOURNAL_MODE') {
+        return /^["'`[]?WAL["'`\]]?$/.test(words[name + 2]) ? undefined : 'journal';
+      }
       return isSet && !NOT_OF_THE_CONNECTION.has(words[name]) ? 'lasting' : undefined;
     }
     case 'CREATE': {
