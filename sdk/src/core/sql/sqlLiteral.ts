@@ -1,15 +1,21 @@
 import type { DialectId } from '@shared/types/connection.types';
 import { getSqlSyntaxCapabilities } from '../dialects/sql-syntax/registry';
 
+const isByte = (item: unknown): item is number =>
+  Number.isInteger(item) && Number(item) >= 0 && Number(item) <= 255;
+
 /** Bytes as hex; a Node Buffer that crossed IPC as JSON is `{ type: 'Buffer', data }`. */
-function bytesToHex(value: object): string | null {
+export function bytesToHex(value: object): string | null {
   const { type, data } = value as { type?: unknown; data?: unknown };
   const bytes =
     value instanceof ArrayBuffer
       ? new Uint8Array(value)
       : value instanceof Uint8Array
         ? value
-        : type === 'Buffer' && Array.isArray(data)
+        : type === 'Buffer' &&
+            Array.isArray(data) &&
+            data.every(isByte) &&
+            Object.keys(value).length === 2
           ? Uint8Array.from(data)
           : null;
   return bytes && Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');

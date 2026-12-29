@@ -42,7 +42,7 @@ interface WidgetQueryResult {
 /** What a run came to, for callers that want more than "it happened". */
 interface RunSummary {
     ok: boolean;
-    /** Rows of the result now showing (the first result of the run). */
+    /** Rows of the result now showing (the first one of the run that has rows). */
     rowCount?: number;
     /** Rows changed, when the run was a write. */
     affectedRows?: number;
