@@ -11,6 +11,17 @@ import type {
   TriggerDefinition
 } from '@shared/types/query.types';
 import { tokenize } from '@host/shared/sqlTokenizer';
+import {
+  findMatchingParen,
+  kw,
+  quoteSqliteIdent,
+  scanSqliteTokens,
+  significantTokens,
+  splitTopLevelTokenRanges,
+  unquoteSqliteIdent
+} from './sqliteTokens';
+import { parseCreateTableDdl } from './sqliteTableDdlParser';
+import { buildFreshColumnDdl, buildFreshTableOptions } from './sqliteTableRebuildDdl';
 
 /**
  * Removes `-- line` and `/* block *​/` comments from a SQL fragment, leaving anything that
@@ -159,6 +170,8 @@ export interface ParsedColumn {
   /** The column's declaration carries the `AUTOINCREMENT` keyword (a true `AUTOINCREMENT`
    *  column, distinct from a plain `INTEGER PRIMARY KEY` rowid alias). */
   isAutoIncrement?: boolean;
+  isUnique?: boolean;
+  defaultValue?: string;
 }
 
 export interface ParsedTriggerPrefix {
@@ -415,6 +428,8 @@ export interface ParsedCreateIndex {
   descending: boolean[];
   /** The `WHERE` predicate of a partial index (bare, `WHERE` keyword + outer parens stripped). */
   predicate?: string;
+  /** The `COLLATE` name of each entry, as written. */
+  collations?: (string | undefined)[];
 }
 
 /**
@@ -426,128 +441,78 @@ export function parseCreateIndex(sql: string): ParsedCreateIndex {
   const empty: ParsedCreateIndex = { columns: [], descending: [] };
   if (!sql) return empty;
 
-  const body = extractCreateTableBody(sql); // first balanced parens = the key list
-  if (!body) return empty;
-  // Locate that first balanced-paren group by scanning (quote/paren aware) rather than
-  // `sql.indexOf(body)`, which can land on a `body`-shaped substring in the index/table name.
-  const openIdx = sql.indexOf('(');
-  let depth = 0;
-  let closeIdx = -1;
-  let inQ: string | null = null;
-  for (let i = openIdx; i < sql.length; i++) {
-    const ch = sql[i];
-    if (inQ) {
-      if (ch === inQ) inQ = ch === '"' && sql[i + 1] === '"' ? (i++, inQ) : null;
-    } else if (ch === '"' || ch === "'" || ch === '`') inQ = ch;
-    else if (ch === '(') depth++;
-    else if (ch === ')' && --depth === 0) {
-      closeIdx = i;
-      break;
-    }
-  }
+  const toks = significantTokens(scanSqliteTokens(sql));
+  const onIdx = toks.findIndex(t => kw(t) === 'ON');
+  const openIdx =
+    onIdx !== -1
+      ? toks.findIndex((t, idx) => idx > onIdx && t.kind === 'punct' && t.value === '(')
+      : toks.findIndex(t => t.kind === 'punct' && t.value === '(');
+  if (openIdx === -1) return empty;
+  const closeIdx = findMatchingParen(toks, openIdx);
+  if (closeIdx === -1) return empty;
 
   const columns: string[] = [];
   const descending: boolean[] = [];
-  for (const raw of splitSqlLines(body)) {
-    let item = raw.trim();
-    if (!item) continue;
-    // Strip a trailing `COLLATE x` and `ASC`/`DESC`, record the direction.
+  const collations: (string | undefined)[] = [];
+
+  for (const range of splitTopLevelTokenRanges(toks, openIdx + 1, closeIdx)) {
+    let end = range.endIdx;
     let desc = false;
-    const dirMatch = item.match(/\s+(ASC|DESC)\s*$/i);
-    if (dirMatch) {
-      desc = dirMatch[1].toUpperCase() === 'DESC';
-      item = item.slice(0, dirMatch.index).trim();
+    let collation: string | undefined;
+    if (end > range.startIdx && (kw(toks[end - 1]) === 'ASC' || kw(toks[end - 1]) === 'DESC')) {
+      desc = kw(toks[end - 1]) === 'DESC';
+      end--;
     }
-    item = item.replace(/\s+COLLATE\s+["`\[]?\w+["`\]]?\s*$/i, '').trim();
-    columns.push(item.replace(/^["`[]|["`\]]$/g, ''));
+    if (end - range.startIdx >= 2 && kw(toks[end - 2]) === 'COLLATE') {
+      collation = toks[end - 1].value;
+      end -= 2;
+    }
+    if (end <= range.startIdx) continue;
+    const item =
+      end - range.startIdx === 1
+        ? unquoteSqliteIdent(toks[range.startIdx].value)
+        : sql.slice(toks[range.startIdx].start, toks[end - 1].end).trim();
+    columns.push(item);
     descending.push(desc);
+    collations.push(collation);
   }
 
-  // Anything after the closing paren of the key list — look for a WHERE predicate.
-  const tail = closeIdx >= 0 ? sql.slice(closeIdx + 1) : '';
-  const whenMatch = tail.match(/^\s*WHERE\s+([\s\S]+?)\s*;?\s*$/i);
-  const predicate = whenMatch ? stripOuterParens(whenMatch[1]) : undefined;
+  let predicate: string | undefined;
+  const afterClose = closeIdx + 1;
+  if (kw(toks[afterClose]) === 'WHERE' && toks[afterClose + 1]) {
+    let endIdx = toks.length - 1;
+    while (endIdx > afterClose && toks[endIdx].kind === 'punct' && toks[endIdx].value === ';') {
+      endIdx--;
+    }
+    if (endIdx > afterClose) {
+      predicate = stripOuterParens(sql.slice(toks[afterClose + 1].start, toks[endIdx].end).trim());
+    }
+  }
 
-  return { columns, descending, predicate: predicate || undefined };
+  return {
+    columns,
+    descending,
+    predicate: predicate || undefined,
+    ...(collations.some(Boolean) ? { collations } : {})
+  };
 }
 
 export function parseSQLiteDDLColumns(sql: string): Record<string, ParsedColumn> {
   const result: Record<string, ParsedColumn> = {};
-  if (!sql) return result;
+  const parsed = parseCreateTableDdl(sql);
+  if (!parsed) return result;
 
-  const body = extractCreateTableBody(sql);
-  if (!body) return result;
-
-  const lines = splitSqlLines(body);
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-
-    if (/^(?:CONSTRAINT|PRIMARY\s+KEY|FOREIGN\s+KEY|CHECK|UNIQUE)\b/i.test(trimmed)) {
-      continue;
-    }
-
-    let colName = '';
-    let remaining = trimmed;
-
-    if (trimmed.startsWith('"')) {
-      const nextQuote = trimmed.indexOf('"', 1);
-      if (nextQuote !== -1) {
-        colName = trimmed.substring(1, nextQuote);
-        remaining = trimmed.substring(nextQuote + 1).trim();
-      }
-    } else if (trimmed.startsWith('[')) {
-      const nextBracket = trimmed.indexOf(']', 1);
-      if (nextBracket !== -1) {
-        colName = trimmed.substring(1, nextBracket);
-        remaining = trimmed.substring(nextBracket + 1).trim();
-      }
-    } else if (trimmed.startsWith('`')) {
-      const nextBacktick = trimmed.indexOf('`', 1);
-      if (nextBacktick !== -1) {
-        colName = trimmed.substring(1, nextBacktick);
-        remaining = trimmed.substring(nextBacktick + 1).trim();
-      }
-    } else {
-      const firstSpace = trimmed.indexOf(' ');
-      if (firstSpace !== -1) {
-        colName = trimmed.substring(0, firstSpace);
-        remaining = trimmed.substring(firstSpace + 1).trim();
-      } else {
-        colName = trimmed;
-        remaining = '';
-      }
-    }
-
-    if (!colName) continue;
-
-    const collationMatch = remaining.match(/COLLATE\s+["`\[]?(\w+)["`\]]?/i);
-    const collation = collationMatch ? collationMatch[1] : undefined;
-
-    const generatedMatch = remaining.match(
-      /(?:GENERATED\s+ALWAYS\s+)?AS\s*\(([\s\S]*)\)(?:\s*(VIRTUAL|STORED))?/i
-    );
-    const isGenerated = !!generatedMatch;
-    let generationExpression = undefined;
-    let generationType: 'VIRTUAL' | 'STORED' | undefined = undefined;
-
-    if (generatedMatch) {
-      generationExpression = generatedMatch[1].trim();
-      generationType = generatedMatch[2]?.toUpperCase() === 'STORED' ? 'STORED' : 'VIRTUAL';
-    }
-
-    const isAutoIncrement = /\bAUTOINCREMENT\b/i.test(remaining);
-
-    result[colName] = {
-      collation,
-      isGenerated,
-      generationExpression,
-      generationType,
-      isAutoIncrement
+  for (const col of parsed.columns) {
+    result[col.name] = {
+      collation: col.collation,
+      isGenerated: col.isGenerated,
+      generationExpression: col.generationExpression,
+      generationType: col.generationType,
+      isAutoIncrement: col.hasAutoIncrement,
+      isUnique: col.isUnique,
+      defaultValue: col.defaultValue
     };
   }
-
   return result;
 }
 
@@ -561,40 +526,7 @@ export interface BuildColumnDDLOptions {
 }
 
 export function buildColumnDDL(col: ColumnDefinition, opts?: BuildColumnDDLOptions): string {
-  const emitInlinePk = (opts?.inlinePrimaryKey ?? true) && col.isPrimaryKey;
-
-  // Preserve a documented length modifier (`VARCHAR(120)`), but never double it — the loaded
-  // type string often already carries `(…)` (from `PRAGMA table_xinfo`).
-  const typeStr = (col.type || 'TEXT').trim();
-  const typeWithLen = col.length && !typeStr.includes('(') ? `${typeStr}(${col.length})` : typeStr;
-
-  const parts: string[] = [`"${col.name}" ${typeWithLen}`];
-  if (col.collation) {
-    parts.push(`COLLATE ${col.collation}`);
-  }
-
-  if (col.isGenerated && col.generationExpression) {
-    parts.push(
-      `GENERATED ALWAYS AS (${col.generationExpression}) ${col.generationType || 'VIRTUAL'}`
-    );
-    if (!col.nullable) parts.push('NOT NULL');
-  } else {
-    if (emitInlinePk) {
-      parts.push('PRIMARY KEY');
-      if (col.isAutoIncrement && !opts?.withoutRowid) parts.push('AUTOINCREMENT');
-    }
-    // A table-level `PRIMARY KEY (…)` constraint does NOT imply NOT NULL in a rowid table,
-    // so a composite-PK column must still carry its own NOT NULL.
-    if (!col.nullable && !emitInlinePk) parts.push('NOT NULL');
-    if (col.defaultValue !== undefined && col.defaultValue !== null && col.defaultValue !== '') {
-      parts.push(`DEFAULT ${col.defaultValue}`);
-    }
-    // A member of a (single- or multi-column) PK is never separately UNIQUE — schema
-    // introspection marks composite-PK columns `isUnique: true` (from `pk > 0`), which would
-    // otherwise put a spurious per-column UNIQUE on each half of the composite key.
-    if (col.isUnique && !col.isPrimaryKey) parts.push('UNIQUE');
-  }
-  return parts.join(' ');
+  return buildFreshColumnDdl(col, opts);
 }
 
 /**
@@ -606,7 +538,7 @@ export function buildColumnDDL(col: ColumnDefinition, opts?: BuildColumnDDLOptio
 export function buildPrimaryKeyLine(definition: TableDefinition): string | null {
   const pkCols = definition.columns.filter(c => c.isPrimaryKey);
   if (pkCols.length < 2) return null;
-  return `PRIMARY KEY (${pkCols.map(c => `"${c.name}"`).join(', ')})`;
+  return `PRIMARY KEY (${pkCols.map(c => quoteSqliteIdent(c.name)).join(', ')})`;
 }
 
 /**
@@ -627,8 +559,5 @@ export function buildTableColumnLines(definition: TableDefinition): string[] {
  * and D1 adapters (D1 is SQLite under the hood).
  */
 export function buildTableOptions(definition: TableDefinition): string {
-  const opts: string[] = [];
-  if (definition.withoutRowid) opts.push('WITHOUT ROWID');
-  if (definition.strict) opts.push('STRICT');
-  return opts.length > 0 ? ` ${opts.join(', ')}` : '';
+  return buildFreshTableOptions(definition);
 }

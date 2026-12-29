@@ -60,13 +60,22 @@ function validateLength(): string | null {
   return null;
 }
 
+/** `UNSIGNED` is a word of the type here and no flag, so it stays: `INT UNSIGNED`, `UNSIGNED BIG INT`. */
+function parseLoadedType(rawType: string): { type: string; length?: string } {
+  const [, base, length] = /^([^(]*)\(([^)]+)\)\s*$/.exec(rawType) ?? [];
+  return length === undefined
+    ? { type: rawType.trim().toUpperCase() }
+    : { type: base.trim().toUpperCase(), length: length.trim() };
+}
+
 export const sqliteFamilyColumnTypeCatalog: ColumnTypeCatalog = {
   typeGroups,
   supportsLength,
   supportsUnsigned,
   supportsAutoIncrement,
   defaultLengths,
-  validateLength
+  validateLength,
+  parseLoadedType
 };
 
 /** The only column types a `STRICT` table accepts (SQLite ≥ 3.37). */

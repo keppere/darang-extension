@@ -67,9 +67,7 @@ describe('D1Adapter', () => {
       columns: [],
       indexes: [{ ...index, indexType: 'BTREE', isPrimary: false }]
     });
-    expect(execute.mock.calls.at(-1)?.[1]).toContain(
-      createIndex.replace('INDEX', 'INDEX IF NOT EXISTS')
-    );
+    expect(execute.mock.calls.at(-1)?.[1]).toContain(createIndex);
   });
 
   describe('connect', () => {

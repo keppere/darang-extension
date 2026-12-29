@@ -13,8 +13,7 @@ import type {
 import type { SQLiteAdapter } from './SQLiteAdapter';
 import {
   parseSQLiteDDLColumns,
-  extractCreateTableBody,
-  splitSqlLines
+  type ParsedColumn
 } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
 import {
   needsIndexSql,
@@ -22,7 +21,10 @@ import {
   type IndexColumnRow,
   type IndexListRow
 } from '@ext/dialect-sqlite/shared/family/sqliteIndexes';
-import type { ParsedColumn } from '@ext/dialect-sqlite/shared/family/sqliteDdlParsing';
+import { parseTableCheckConstraints } from '@ext/dialect-sqlite/shared/family/sqliteTableDdlParser';
+import { quoteSqliteIdent } from '@ext/dialect-sqlite/shared/family/sqliteTokens';
+
+const q = quoteSqliteIdent;
 
 export interface SQLiteAdapterSchemaMixin {
   getDatabases(): Promise<string[]>;
@@ -136,7 +138,8 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
           withoutRowid: isView ? undefined : flags?.wr,
           strict: isView ? undefined : flags?.strict,
           isVirtual: isVirtual || undefined,
-          virtualModule
+          virtualModule,
+          tableOptions: isView || isVirtual ? undefined : (r.sql ?? undefined)
         };
       });
   },
@@ -153,7 +156,7 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
     let ddlMap: Record<string, ParsedColumn> = {};
     try {
       const masterRow = db
-        .prepare(`SELECT sql FROM "${sch}".sqlite_master WHERE type='table' AND name = ?`)
+        .prepare(`SELECT sql FROM ${q(sch)}.sqlite_master WHERE type='table' AND name = ?`)
         .get(table) as { sql: string } | undefined;
       if (masterRow?.sql) {
         ddlMap = parseSQLiteDDLColumns(masterRow.sql);
@@ -162,7 +165,7 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
       // Ignore
     }
 
-    const rows = db.prepare(`PRAGMA "${sch}".table_xinfo("${table}")`).all() as Array<{
+    const rows = db.prepare(`PRAGMA ${q(sch)}.table_xinfo(${q(table)})`).all() as Array<{
       cid: number;
       name: string;
       type: string;
@@ -177,19 +180,15 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
     const isCompositePk = rows.filter(x => x.pk > 0).length > 1;
     return rows.map(r => {
       const parsed = ddlMap[r.name] || {};
-      // A plain `INTEGER PRIMARY KEY` is a rowid alias, not `AUTOINCREMENT` — the two differ
-      // (sequence reuse, `WITHOUT ROWID` compatibility). Only report AUTOINCREMENT when the
-      // stored DDL actually declares it; fall back to the loose heuristic if the DDL is
-      // unavailable/unparsed.
       const isIntegerPk = !isCompositePk && r.pk === 1 && /integer/i.test(r.type);
       return {
         name: r.name,
-        type: r.type || 'TEXT',
+        type: r.type,
         nullable: r.notnull === 0,
-        defaultValue: r.dflt_value ?? undefined,
+        defaultValue: parsed.defaultValue ?? r.dflt_value ?? undefined,
         isPrimaryKey: r.pk > 0,
         isAutoIncrement: isIntegerPk && (haveDdl ? !!parsed.isAutoIncrement : true),
-        isUnique: r.pk > 0,
+        isUnique: r.pk > 0 || !!parsed.isUnique,
         isGenerated: parsed.isGenerated || r.hidden > 0,
         generationExpression: parsed.generationExpression,
         generationType: parsed.generationType,
@@ -206,14 +205,14 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
   ): Promise<IndexInfo[]> {
     const db = this.requireDb();
     const sch = this.schemaFor(database);
-    const indexes = db.prepare(`PRAGMA "${sch}".index_list("${table}")`).all() as IndexListRow[];
+    const indexes = db.prepare(`PRAGMA ${q(sch)}.index_list(${q(table)})`).all() as IndexListRow[];
     return indexes.map(idx => {
       const columns = db
-        .prepare(`PRAGMA "${sch}".index_xinfo("${idx.name}")`)
+        .prepare(`PRAGMA ${q(sch)}.index_xinfo(${q(idx.name)})`)
         .all() as IndexColumnRow[];
       const stored = needsIndexSql(idx)
         ? (db
-            .prepare(`SELECT sql FROM "${sch}".sqlite_master WHERE type='index' AND name = ?`)
+            .prepare(`SELECT sql FROM ${q(sch)}.sqlite_master WHERE type='index' AND name = ?`)
             .get(idx.name) as { sql: string | null } | undefined)
         : undefined;
       return readIndexInfo(idx, columns, stored?.sql);
@@ -228,19 +227,41 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
   ): Promise<ForeignKeyInfo[]> {
     const db = this.requireDb();
     const sch = this.schemaFor(database);
-    const rows = db.prepare(`PRAGMA "${sch}".foreign_key_list("${table}")`).all() as Array<{
+    const rows = db.prepare(`PRAGMA ${q(sch)}.foreign_key_list(${q(table)})`).all() as Array<{
       id: number;
       seq: number;
       table: string;
       from: string;
-      to: string;
+      to: string | null;
       on_update: string;
       on_delete: string;
     }>;
 
+    // A bare `REFERENCES parent` omits the column list, so SQLite reports `to = null`, meaning
+    // the parent's primary key columns in key order.
+    const pkCache = new Map<string, string[]>();
+    const resolveParentCol = (parentTable: string, seq: number): string => {
+      let pks = pkCache.get(parentTable);
+      if (!pks) {
+        try {
+          const info = db.prepare(`PRAGMA ${q(sch)}.table_info(${q(parentTable)})`).all() as Array<{
+            name: string;
+            pk: number;
+          }>;
+          pks = info
+            .filter(r => r.pk > 0)
+            .sort((a, b) => a.pk - b.pk)
+            .map(r => r.name);
+        } catch {
+          pks = [];
+        }
+        pkCache.set(parentTable, pks);
+      }
+      return pks[seq] ?? '';
+    };
+
     // One entry per column, the way the other adapters report them: a composite key shares its
-    // name across its rows and consumers group by it. (Collapsing a key to its first column made
-    // a composite foreign key unusable for anything that rebuilds it.)
+    // name across its rows and consumers group by it.
     return rows
       .slice()
       .sort((a, b) => a.id - b.id || a.seq - b.seq)
@@ -248,7 +269,7 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
         name: `fk_${table}_${r.id}`,
         column: r.from,
         referencedTable: r.table,
-        referencedColumn: r.to,
+        referencedColumn: r.to ?? resolveParentCol(r.table, r.seq),
         onUpdate: r.on_update,
         onDelete: r.on_delete
       }));
@@ -261,38 +282,15 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
   ): Promise<CheckConstraintDefinition[]> {
     const db = this.requireDb();
     const sch = this.schemaFor(database);
-    const result: CheckConstraintDefinition[] = [];
 
     try {
       const masterRow = db
-        .prepare(`SELECT sql FROM "${sch}".sqlite_master WHERE type='table' AND name = ?`)
+        .prepare(`SELECT sql FROM ${q(sch)}.sqlite_master WHERE type='table' AND name = ?`)
         .get(table) as { sql: string } | undefined;
-      if (masterRow?.sql) {
-        const body = extractCreateTableBody(masterRow.sql);
-        if (body) {
-          const lines = splitSqlLines(body);
-          for (const line of lines) {
-            const trimmed = line.trim();
-            const checkMatch = trimmed.match(
-              /^(?:CONSTRAINT\s+["`\[]?([a-zA-Z0-9_]+)["`\]]?\s+)?CHECK\s*\(([\s\S]*)\)/i
-            );
-            if (checkMatch) {
-              result.push({
-                // An unnamed CHECK stays unnamed — a timestamped auto-name churns on every
-                // reload and gets re-emitted as a bogus `CONSTRAINT "chk_…"`.
-                name: checkMatch[1] || '',
-                expression: checkMatch[2].trim(),
-                enforced: true
-              });
-            }
-          }
-        }
-      }
+      return masterRow?.sql ? parseTableCheckConstraints(masterRow.sql) : [];
     } catch {
-      // Ignore
+      return [];
     }
-
-    return result;
   },
 
   async getPrimaryKeys(
@@ -303,7 +301,7 @@ export const sqliteAdapterSchemaMixin: SQLiteAdapterSchemaMixin = {
   ): Promise<string[]> {
     const db = this.requireDb();
     const sch = this.schemaFor(database);
-    const rows = db.prepare(`PRAGMA "${sch}".table_info("${table}")`).all() as Array<{
+    const rows = db.prepare(`PRAGMA ${q(sch)}.table_info(${q(table)})`).all() as Array<{
       name: string;
       pk: number;
     }>;

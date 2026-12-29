@@ -1,7 +1,8 @@
 import type { IndexDefinition, IndexInfo } from '@shared/types/query.types';
 import { parseCreateIndex } from './sqliteDdlParsing';
+import { quoteSqliteIdent } from './sqliteTokens';
 
-const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
+const q = quoteSqliteIdent;
 
 /**
  * `CREATE [UNIQUE] INDEX` for one non-primary index, for the preview and both adapters. An entry marked in
@@ -10,13 +11,29 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 export function buildIndexSql(
   tableName: string,
   idx: IndexDefinition,
-  { ifNotExists = false }: { ifNotExists?: boolean } = {}
+  {
+    ifNotExists = false,
+    schema,
+    liveSql
+  }: {
+    ifNotExists?: boolean;
+    schema?: string;
+    /** The stored statement of the index this one replaces: the editor does not show its collations, so they are kept. */
+    liveSql?: string;
+  } = {}
 ): string {
+  const live = liveSql ? parseCreateIndex(liveSql) : undefined;
+  const collate = (column: string) => {
+    const at = live?.columns.findIndex(c => c.toLowerCase() === column.toLowerCase()) ?? -1;
+    const collation = live?.collations?.[at];
+    return collation ? ` COLLATE ${collation}` : '';
+  };
   const columns = idx.columns.map(
-    (c, i) => `${idx.expressions?.[i] ? c : q(c)}${idx.descending?.[i] ? ' DESC' : ''}`
+    (c, i) => `${idx.expressions?.[i] ? c : q(c)}${collate(c)}${idx.descending?.[i] ? ' DESC' : ''}`
   );
   const where = idx.predicate?.trim() ? ` WHERE ${idx.predicate.trim()}` : '';
-  return `CREATE ${idx.unique ? 'UNIQUE ' : ''}INDEX ${ifNotExists ? 'IF NOT EXISTS ' : ''}${q(idx.name)} ON ${q(tableName)} (${columns.join(', ')})${where}`;
+  const idxTarget = schema && schema !== 'main' ? `${q(schema)}.${q(idx.name)}` : q(idx.name);
+  return `CREATE ${idx.unique ? 'UNIQUE ' : ''}INDEX ${ifNotExists ? 'IF NOT EXISTS ' : ''}${idxTarget} ON ${q(tableName)} (${columns.join(', ')})${where}`;
 }
 
 /** A row of `PRAGMA index_list`. */
@@ -55,6 +72,7 @@ export function readIndexInfo(
     descending: descending.some(Boolean) ? descending : undefined,
     expressions: expressions.some(Boolean) ? expressions : undefined,
     predicate: parsed?.predicate,
-    origin: idx.name.startsWith('sqlite_autoindex_') ? 'auto' : (idx.origin as IndexInfo['origin'])
+    origin: idx.name.startsWith('sqlite_autoindex_') ? 'auto' : (idx.origin as IndexInfo['origin']),
+    ...(idx.origin === 'c' && createSql ? { createOptions: createSql } : {})
   };
 }

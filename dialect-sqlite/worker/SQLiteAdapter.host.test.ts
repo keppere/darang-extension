@@ -1036,7 +1036,7 @@ describe('SQLiteAdapter Integration Tests', () => {
       await adapter.query('DROP TABLE fk_comp_parent', [], ':memory:');
     });
 
-    it('should reject renaming a table that another table references via foreign key', async () => {
+    it('renames a table referenced by another table via foreign key and updates the reference', async () => {
       const parentDef: TableDefinition = {
         name: 'fk_parent_2',
         columns: [
@@ -1086,19 +1086,24 @@ describe('SQLiteAdapter Integration Tests', () => {
         ]
       };
       await adapter.createTable(':memory:', childDef);
+      await adapter.insertRow(':memory:', 'fk_parent_2', { id: 1 });
+      await adapter.insertRow(':memory:', 'fk_child_2', { id: 10, parent_id: 1 });
 
       const renamedDef: TableDefinition = {
         ...parentDef,
         name: 'fk_parent_2_renamed'
       };
 
-      await expect(adapter.editTable(':memory:', 'fk_parent_2', renamedDef)).rejects.toThrow(
-        /foreign key/i
-      );
+      await adapter.editTable(':memory:', 'fk_parent_2', renamedDef);
 
       const tables = await adapter.getTables(':memory:');
-      expect(tables.find(t => t.name === 'fk_parent_2')).toBeDefined();
-      expect(tables.find(t => t.name === 'fk_parent_2_renamed')).toBeUndefined();
+      expect(tables.find(t => t.name === 'fk_parent_2')).toBeUndefined();
+      expect(tables.find(t => t.name === 'fk_parent_2_renamed')).toBeDefined();
+      const childFks = await adapter.getForeignKeys(':memory:', 'fk_child_2');
+      expect(childFks[0]?.referencedTable).toBe('fk_parent_2_renamed');
+      expect((await adapter.query('SELECT * FROM fk_child_2')).rows).toEqual([
+        { id: 10, parent_id: 1 }
+      ]);
     });
   });
 
@@ -1423,7 +1428,7 @@ describe('SQLiteAdapter Integration Tests', () => {
       expect(queryRes.rows[0].val).toBe('hooked_hello');
     });
 
-    it('should reject renaming a table that has triggers on it', async () => {
+    it('renames a table that has triggers and rewrites the trigger to the new name', async () => {
       const tableDef: TableDefinition = {
         name: 'trig_fail',
         columns: [
@@ -1459,20 +1464,20 @@ describe('SQLiteAdapter Integration Tests', () => {
       };
       await adapter.createTrigger(':memory:', triggerDef);
 
-      // Renaming the table (not just editing its columns) can't safely carry the trigger along:
-      // its captured SQL hardcodes "ON trig_fail", which would no longer exist by replay time.
       const renamedDef: TableDefinition = { ...tableDef, name: 'trig_fail_renamed' };
 
-      await expect(adapter.editTable(':memory:', 'trig_fail', renamedDef)).rejects.toThrow(
-        /trigger/i
-      );
+      await adapter.editTable(':memory:', 'trig_fail', renamedDef);
 
-      // Nothing changed: original table, its data-shape, and the trigger are all untouched.
       const tables = await adapter.getTables(':memory:');
-      expect(tables.find(t => t.name === 'trig_fail')).toBeDefined();
-      expect(tables.find(t => t.name === 'trig_fail_renamed')).toBeUndefined();
+      expect(tables.find(t => t.name === 'trig_fail')).toBeUndefined();
+      expect(tables.find(t => t.name === 'trig_fail_renamed')).toBeDefined();
       const triggers = await adapter.getTriggers(':memory:');
-      expect(triggers.find(t => t.name === 'trig_fail_ai')).toBeDefined();
+      expect(triggers.find(t => t.name === 'trig_fail_ai')?.table).toBe('trig_fail_renamed');
+
+      await adapter.insertRow(':memory:', 'trig_fail_renamed', { val: 'hello' });
+      expect((await adapter.query('SELECT val FROM trig_fail_renamed')).rows[0].val).toBe(
+        'hooked_hello'
+      );
     });
   });
 

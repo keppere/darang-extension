@@ -2,11 +2,17 @@
 // SQLiteAdapter — Row-level DML and editability metadata.
 // ──────────────────────────────────────────────
 
+import type Database from 'better-sqlite3';
 import { basename } from 'path';
 import { toSqliteBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
 import { normalizeInsertId } from './SQLiteAdapter.query';
 import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/types/query.types';
 import { literalColumnDefault, type ColumnDefault } from '@shared/utils/columnDefault';
+import { quoteSqliteIdent } from '@ext/dialect-sqlite/shared/family/sqliteTokens';
+import {
+  readsThroughUnclearView,
+  type StoredView
+} from '@ext/dialect-sqlite/shared/family/viewSources';
 import type { SQLiteAdapter } from './SQLiteAdapter';
 
 export interface SQLiteAdapterDmlMixin {
@@ -28,8 +34,21 @@ export interface SQLiteAdapterDmlMixin {
   ): Promise<{ affectedRows: number; insertId?: number | string }>;
   buildEditabilityContext(
     fields: FieldInfo[],
-    databaseContext?: string
+    databaseContext?: string,
+    sql?: string
   ): Promise<EditabilityContext>;
+}
+
+function storedViews(db: Database.Database): StoredView[] {
+  const schemas = db.pragma('database_list') as { name: string }[];
+  return schemas.flatMap(
+    ({ name }) =>
+      db
+        .prepare(
+          `SELECT name, sql FROM ${quoteSqliteIdent(name)}.sqlite_master WHERE type = 'view' AND sql IS NOT NULL`
+        )
+        .all() as StoredView[]
+  );
 }
 
 export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
@@ -104,7 +123,8 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
   async buildEditabilityContext(
     this: SQLiteAdapter,
     fields: FieldInfo[],
-    databaseContext?: string
+    databaseContext?: string,
+    sql?: string
   ): Promise<EditabilityContext> {
     const db = this.requireDb();
     const tableKeys = new Set<string>();
@@ -214,6 +234,15 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
       if (exactType) {
         field.type = exactType;
       }
+    }
+
+    if (sql && readsThroughUnclearView(sql, Object.keys(tables), storedViews(db))) {
+      for (const table of Object.values(tables)) {
+        table.pkInResult = false;
+        table.readOnlyReason ??=
+          'The query reads a view that puts several rows together, so a cell cannot be tied to one row.';
+      }
+      for (const field of fields) field.isEditable = false;
     }
 
     const canEdit = fields.some(f => f.isEditable === true);
