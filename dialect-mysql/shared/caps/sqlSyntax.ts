@@ -25,6 +25,7 @@ function preprocessLine(line: string): string {
 }
 
 export const mysqlSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
+  textIsOrderable: true,
   extraLineCommentPrefixes: ['#'],
   extraIdentifierQuotePairs: [{ open: '`', close: '`' }],
   editConflictCheck: { lockClause: ' FOR UPDATE' },
@@ -43,6 +44,7 @@ export const mysqlSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
   supportsRowValueComparison: true,
   addForeignKeySyntax: 'alter-add',
   executableComments: true,
+  explainAnalyzeRunsDml: false,
   bitIsInteger: true,
   valueEscape: {
     backslashEscapes: true,

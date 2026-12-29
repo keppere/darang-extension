@@ -22,7 +22,7 @@ const DATA_ACCESS_VALUES: DataAccess[] = [
 // `CHARACTER VARYING`, `NATIONAL VARCHAR`, `LONG VARBINARY`, …) — `[A-Za-z]+` alone would
 // capture only the first word and silently truncate the saved return type.
 const RETURNS =
-  /\bRETURNS\s+((?:NATIONAL\s+CHARACTER\s+VARYING|NATIONAL\s+CHAR\s+VARYING|NATIONAL\s+CHARACTER|NATIONAL\s+VARCHAR|NATIONAL\s+CHAR|CHARACTER\s+VARYING|CHAR\s+VARYING|NCHAR\s+VARYING|DOUBLE\s+PRECISION|LONG\s+VARBINARY|LONG\s+VARCHAR|[A-Za-z]+)(?:\s*\([^)]*\))?(?:\s+UNSIGNED)?(?:\s+ZEROFILL)?(?:\s+(?:CHARACTER SET|CHARSET)\s+\w+)?(?:\s+COLLATE\s+\w+)?)/i;
+  /^\s*RETURNS\s+((?:NATIONAL\s+CHARACTER\s+VARYING|NATIONAL\s+CHAR\s+VARYING|NATIONAL\s+CHARACTER|NATIONAL\s+VARCHAR|NATIONAL\s+CHAR|CHARACTER\s+VARYING|CHAR\s+VARYING|NCHAR\s+VARYING|DOUBLE\s+PRECISION|LONG\s+VARBINARY|LONG\s+VARCHAR|[A-Za-z]+)(?:\s*\([^)]*\))?(?:\s+UNSIGNED)?(?:\s+ZEROFILL)?(?:\s+(?:CHARACTER SET|CHARSET)\s+\w+)?(?:\s+COLLATE\s+\w+)?)/i;
 
 const CHARACTERISTIC =
   /\s*(?:(NOT\s+)?(DETERMINISTIC)\b|LANGUAGE\s+SQL\b|(CONTAINS\s+SQL|NO\s+SQL|READS\s+SQL\s+DATA|MODIFIES\s+SQL\s+DATA)\b|SQL\s+SECURITY\s+(DEFINER|INVOKER)\b|COMMENT\s+'((?:[^'\\]|''|\\[\s\S])*)')/iy;
@@ -51,7 +51,7 @@ export function endOfParams(masked: string, pos: number): number {
 
 /** The type after `RETURNS`, and where it ends. */
 export function readReturns(ddl: string, paramsEnd: number): { type: string; end: number } | null {
-  // Found in the masked copy, read from the raw one, which still has the values of an ENUM or SET.
+  // It stands right behind the parameters, or nowhere. Found in the masked copy, read from the raw one, which still has the values of an ENUM or SET.
   const match = RETURNS.exec(maskMysqlNonCode(ddl).slice(paramsEnd));
   if (!match) return null;
   const end = paramsEnd + match.index + match[0].length;

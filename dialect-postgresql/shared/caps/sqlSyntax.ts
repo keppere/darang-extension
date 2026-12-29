@@ -26,6 +26,7 @@ function preprocessLine(line: string): string {
 }
 
 export const postgresSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
+  textIsOrderable: true,
   blockCommentsNest: true,
   supportsDollarQuoting: true,
   supportsEscapeStrings: true,

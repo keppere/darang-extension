@@ -6,6 +6,7 @@ function timeGroupExpr(column: string, seconds: number): string {
 }
 
 export const sqliteFamilySqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
+  textIsOrderable: true,
   extraIdentifierQuotePairs: [{ open: '[', close: ']' }],
   parameterStyle: 'named-or-numbered',
   editConflictCheck: {},

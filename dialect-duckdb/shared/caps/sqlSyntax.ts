@@ -20,6 +20,7 @@ function timeGroupExpr(column: string, seconds: number): string {
 // Every fact below was checked against DuckDB 2.0.0: block comments nest, `$$…$$` and `$tag$…$tag$` strings work, `E'…'` strings work,
 // and `list[1:3]` is a slice (so a `:` inside `[…]` is never a bind).
 export const duckdbSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
+  textIsOrderable: true,
   blockCommentsNest: true,
   supportsDollarQuoting: true,
   supportsEscapeStrings: true,

@@ -48,6 +48,10 @@ function grantStatement(
   return `GRANT ${words.join(', ') || 'USAGE'} ON ${target} TO ${grantee(adapter, row)}${option}`;
 }
 
+/** The grant tables can have names in lower case where the server folds them. */
+const isName = (column: string): string =>
+  `IF(@@lower_case_table_names, LOWER(${column}) = LOWER(?), ${column} = ?)`;
+
 async function readGrants(what: string, read: () => Promise<string[]>): Promise<MysqlGrants> {
   try {
     return { statements: await read(), warnings: [] };
@@ -74,8 +78,8 @@ export function readRoutineGrants(
   return readGrants(`${kind.toLowerCase()} "${name}"`, async () => {
     const { rows } = await adapter.query<GrantRow>(
       `SELECT Host AS host, User AS user, CAST(Proc_priv AS CHAR) AS privileges
-       FROM mysql.procs_priv WHERE Db = ? AND Routine_name = ? AND Routine_type = ?`,
-      [database, name, kind]
+       FROM mysql.procs_priv WHERE ${isName('Db')} AND Routine_name = ? AND Routine_type = ?`,
+      [database, database, name, kind]
     );
     return rows.map(row => grantStatement(adapter, row, `${kind} ${q(database)}.${q(newName)}`));
   });
@@ -93,13 +97,13 @@ export function readViewGrants(
   return readGrants(`view "${name}"`, async () => {
     const onView = await adapter.query<GrantRow>(
       `SELECT Host AS host, User AS user, CAST(Table_priv AS CHAR) AS privileges
-       FROM mysql.tables_priv WHERE Db = ? AND Table_name = ? AND Table_priv <> ''`,
-      [database, name]
+       FROM mysql.tables_priv WHERE ${isName('Db')} AND ${isName('Table_name')} AND Table_priv <> ''`,
+      [database, database, name, name]
     );
     const onColumns = await adapter.query<GrantRow & { columnName: string }>(
       `SELECT Host AS host, User AS user, Column_name AS columnName, CAST(Column_priv AS CHAR) AS privileges
-       FROM mysql.columns_priv WHERE Db = ? AND Table_name = ?`,
-      [database, name]
+       FROM mysql.columns_priv WHERE ${isName('Db')} AND ${isName('Table_name')}`,
+      [database, database, name, name]
     );
     return [
       ...onView.rows.map(row => grantStatement(adapter, row, target)),

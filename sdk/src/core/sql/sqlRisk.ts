@@ -1,7 +1,7 @@
 import type { DialectId } from '@shared/types/connection.types';
 import { tokenize, type Token } from './tokenizer';
 import { splitStatements } from './statementSplitter';
-import { unwrapExecutableComments } from './executableComments';
+import { unwrapExecutableComments, sqlBehindSkippedComments } from './executableComments';
 import { getSqlSyntaxCapabilities } from '@core/dialects/sql-syntax/registry';
 import { FALLBACK_DIALECT } from '@shared/utils/fallbackDialect';
 
@@ -336,9 +336,10 @@ function changesAccessOrServer(tokens: string[], opts: SqlRiskOptions): boolean 
 }
 
 const EXPLAIN_LEADERS = new Set(['explain', 'describe', 'desc', 'analyze', 'analyse']);
+const EXPLAIN_ANALYZE_NOOP_DML = new Set(['update', 'delete', 'insert']);
 
 /** Where the statement starts that an `EXPLAIN ANALYZE` (or MariaDB's `ANALYZE`) runs; -1 for everything else. */
-function measuredStatementStart(tokens: string[]): number {
+function measuredStatementStart(tokens: string[], explainAnalyzeRunsDml: boolean): number {
   if (!EXPLAIN_LEADERS.has(tokens[0])) return -1;
   const start = tokens.findIndex(
     t =>
@@ -348,7 +349,18 @@ function measuredStatementStart(tokens: string[]): number {
   const options = start === -1 ? tokens : tokens.slice(0, start);
   const analyzeAt = Math.max(options.lastIndexOf('analyze'), options.lastIndexOf('analyse'));
   if (analyzeAt === -1) return -1;
-  if (start !== -1) return start;
+  if (start !== -1) {
+    // Where `EXPLAIN ANALYZE UPDATE|DELETE|INSERT` changes nothing, a leading `ANALYZE UPDATE|DELETE|INSERT` still does.
+    if (
+      !explainAnalyzeRunsDml &&
+      tokens[0] !== 'analyze' &&
+      tokens[0] !== 'analyse' &&
+      EXPLAIN_ANALYZE_NOOP_DML.has(tokens[start])
+    ) {
+      return -1;
+    }
+    return start;
+  }
   // A statement this does not know is judged from its first word, and so as a write. A bare `ANALYZE t` explains nothing.
   return analyzeAt > 0 && analyzeAt + 1 < tokens.length ? analyzeAt + 1 : -1;
 }
@@ -675,14 +687,22 @@ function classifyBatch(
 
 /**
  * Assess the worst thing a SQL script can do. Multi-statement scripts take the
- * highest risk of any statement in them.
+ * highest risk of any statement in them. A server may run an executable comment or leave it out, and the comment can end
+ * in another place for each, so both readings count and the worse one is the answer.
  */
 export function assessSqlRisk(
   sql: string,
   dialect: DialectId = FALLBACK_DIALECT,
   opts: SqlRiskOptions = {}
 ): SqlRiskAssessment {
-  sql = unwrapExecutableComments(sql, dialect);
+  const run = assessReading(unwrapExecutableComments(sql, dialect), dialect, opts);
+  const skippedSql = sqlBehindSkippedComments(sql, dialect);
+  if (skippedSql === undefined) return run;
+  const skipped = assessReading(skippedSql, dialect, opts);
+  return RISK_ORDER[skipped.risk] > RISK_ORDER[run.risk] ? skipped : run;
+}
+
+function assessReading(sql: string, dialect: DialectId, opts: SqlRiskOptions): SqlRiskAssessment {
   let risk: SqlRisk = 'read';
   let runsWriteToMeasureIt = false;
   const statements: string[] = [];
@@ -708,7 +728,7 @@ export function assessSqlRisk(
     // Tokenize each statement exactly once — classification and the leader-keyword
     // label both read from the same token list.
     const tokens = significantTokens(statement, dialect);
-    const measuredAt = measuredStatementStart(tokens);
+    const measuredAt = measuredStatementStart(tokens, caps.explainAnalyzeRunsDml);
     const isMeasured = measuredAt > 0;
     const statementRisk = classifyStatement(isMeasured ? tokens.slice(measuredAt) : tokens, opts);
     if (statementRisk === 'read') continue;

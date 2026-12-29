@@ -17,6 +17,12 @@ describe('commentForMode', () => {
     expect(forMode(ddl("it''s C:\\\\dir\\\\"), 'ANSI_QUOTES')).toBe(ddl("it''s C:\\\\dir\\\\"));
   });
 
+  it('does not take a name in the body of a procedure for its RETURNS', () => {
+    const ddl = (comment: string) =>
+      `CREATE PROCEDURE p() COMMENT '${comment}' BEGIN SELECT * FROM returns WHERE id = 1; END`;
+    expect(forMode(ddl('C:\\\\dir'), PLAIN)).toBe(ddl('C:\\dir'));
+  });
+
   it('leaves a COMMENT of the body alone', () => {
     const ddl = "CREATE PROCEDURE p() ALTER TABLE t COMMENT 'a\\\\b'";
     expect(forMode(ddl, PLAIN)).toBe(ddl);

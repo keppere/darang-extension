@@ -132,6 +132,8 @@ var defaultSqlSyntaxCapabilities = {
   supportsRowValueComparison: false,
   addForeignKeySyntax: "unsupported",
   executableComments: false,
+  explainAnalyzeRunsDml: true,
+  textIsOrderable: false,
   bitIsInteger: false,
   variableSigil: null,
   completionTriggerCharacters: [],
