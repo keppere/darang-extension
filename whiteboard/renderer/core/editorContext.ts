@@ -136,9 +136,11 @@ export interface EditorContext {
 
   /**
    * Apply a scene transformation as at most one undoable history entry.
-   * The session runs `reconcile` inside the same entry.
+   * The session runs `reconcile` inside the same entry. False when nothing changed or a limit refused the change.
    */
-  commit(mutator: (scene: WhiteboardScene) => WhiteboardScene, description?: string): void;
+  commit(mutator: (scene: WhiteboardScene) => WhiteboardScene, description?: string): boolean;
+  /** Tell the user why something was not done. */
+  showNotice?(message: string): void;
   canUndo(): boolean;
   canRedo(): boolean;
   undo(): void;

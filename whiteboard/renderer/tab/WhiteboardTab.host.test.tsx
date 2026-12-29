@@ -5,11 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { CloudDocument } from '@shared/types/document.types';
-import type { DocumentFlusher, HostDocumentTab } from '@host/renderer/cloudDocuments';
+import type {
+  DocumentFlusher,
+  HostDocumentTab,
+  UpdateCloudDocumentInput
+} from '@host/renderer/cloudDocuments';
 import { createEmptyScene, type WhiteboardScene } from '@ext/whiteboard/shared/format';
 import { serializeScene } from '@ext/whiteboard/shared/parse';
 
 const updateDocumentMock = vi.fn();
+const isSwitchingWorkspaceMock = vi.fn(() => false);
 const createDocumentMock = vi.fn();
 const listDocumentsMock = vi.fn();
 
@@ -95,14 +100,13 @@ vi.mock('@host/renderer/cloudDocuments', async () => {
         input.database,
         input.id
       ),
-    updateCloudDocumentRecord: (input: {
-      id: string;
-      name: string;
-      content: string;
-      connectionId?: string;
-      database?: string;
-    }) =>
-      updateDocumentMock(input.id, input.name, input.content, input.connectionId, input.database),
+    updateCloudDocumentRecord: async (input: UpdateCloudDocumentInput) => {
+      const { id, name, content, connectionId, database, baseContent } = input;
+      const stored = mockHostStore.getState().documents.find(d => d.id === id);
+      const doc = await updateDocumentMock(id, name, content, connectionId, database, baseContent);
+      return { ...doc, name: name ?? stored?.name ?? doc.name };
+    },
+    isHostSwitchingWorkspace: () => isSwitchingWorkspaceMock(),
     pushDocumentConflictNotice: vi.fn(),
     registerDocumentFlusher: flusher.registerDocumentFlusher
   };

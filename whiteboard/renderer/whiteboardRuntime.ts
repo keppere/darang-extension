@@ -9,6 +9,7 @@ import {
   loadCloudDocuments,
   pushDocumentConflictNotice,
   renameHostTab,
+  updateCloudDocumentRecord,
   upsertCloudDocument
 } from '@host/renderer/cloudDocuments';
 import { useWhiteboardStore } from '@ext/whiteboard/renderer/whiteboard.store';
@@ -236,18 +237,32 @@ async function reconcileLoadedCloudWhiteboard({
       cancelWhiteboardAutosave(tabId);
 
       const conflictName = formatConflictName(latestCloud.name || tabTitle, new Date());
-      const conflictContent = serializeScene(entry.session.getScene());
+      let keptContent = serializeScene(entry.session.getScene());
 
       try {
-        const conflictDoc = await createCloudDocumentRecord({
+        let conflictDoc = await createCloudDocumentRecord({
           name: conflictName,
           type: 'whiteboard',
-          content: conflictContent,
+          content: keptContent,
           connectionId: latestCloud.connectionId,
           database: latestCloud.database
         });
         if (!conflictDoc || isUnmounted() || !isOpenWhiteboardTab(tabId)) {
           return;
+        }
+
+        // The board can be edited while the copy is written, and those edits are only in the scene that is replaced below.
+        for (;;) {
+          if (isWhiteboardTextEditing(tabId)) await commitActiveWhiteboardTextEdit(tabId);
+          const newestContent = serializeScene(entry.session.getScene());
+          if (newestContent === keptContent) break;
+          conflictDoc = await updateCloudDocumentRecord({
+            id: conflictDoc.id,
+            content: newestContent,
+            baseContent: keptContent
+          });
+          keptContent = newestContent;
+          if (isUnmounted() || !isOpenWhiteboardTab(tabId)) return;
         }
 
         upsertCloudDocument(conflictDoc);
@@ -275,6 +290,7 @@ async function reconcileLoadedCloudWhiteboard({
         renameHostTab(tabId, latestCloud.name);
       } catch (err) {
         log.error('Failed to fork whiteboard conflict copy on remote update', err, { tabId });
+        scheduleWhiteboardAutosave(tabId);
       }
     });
   } finally {

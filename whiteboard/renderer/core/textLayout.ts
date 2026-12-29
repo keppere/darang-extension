@@ -327,6 +327,24 @@ export function createTextMeasureEnv(measureWidth: FontLineWidthMeasurer): Measu
   };
 }
 
+/** How wide a text gets before it wraps by itself: about 80 characters. */
+const AUTO_WRAP_EMS = 40;
+
+/**
+ * Measure a text that is as wide as its longest line. Past `AUTO_WRAP_EMS` it wraps there, and `wrapWidth` says so, unless
+ * the text was wider already.
+ */
+export function measureAutoWidthText(
+  input: Omit<TextMeasureInput, 'maxWidth'>,
+  currentWidth: number,
+  measureText: MeasureEnv['measureText']
+): { measured: MeasuredText; wrapWidth?: number } {
+  const measured = measureText(input);
+  const wrapWidth = input.fontSize * AUTO_WRAP_EMS;
+  if (measured.width <= wrapWidth || currentWidth > wrapWidth) return { measured };
+  return { measured: measureText({ ...input, maxWidth: wrapWidth }), wrapWidth };
+}
+
 /** Compute vertical start Y for content of `contentHeight` inside `box`. */
 export function computeVerticalAlignedY(
   box: Bounds,

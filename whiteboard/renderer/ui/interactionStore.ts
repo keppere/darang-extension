@@ -35,6 +35,7 @@ export interface InteractionDataState {
   cursor: string;
   spacePressed: boolean;
   isPanning: boolean;
+  notice: string | undefined;
 }
 
 export interface InteractionStoreActions {
@@ -59,6 +60,7 @@ export interface InteractionStoreActions {
   setCursor(cursor: string): void;
   setSpacePressed(pressed: boolean): void;
   setIsPanning(panning: boolean): void;
+  setNotice(notice: string | undefined): void;
   resetTransient(): void;
 }
 
@@ -100,6 +102,7 @@ export function createInteractionStore(
     cursor: initial.cursor ?? 'default',
     spacePressed: initial.spacePressed ?? false,
     isPanning: initial.isPanning ?? false,
+    notice: initial.notice,
 
     setActiveToolId(toolId) {
       if (get().activeToolId !== toolId) {
@@ -187,6 +190,11 @@ export function createInteractionStore(
     setIsPanning(panning) {
       if (get().isPanning !== panning) {
         set({ isPanning: panning });
+      }
+    },
+    setNotice(notice) {
+      if (get().notice !== notice) {
+        set({ notice });
       }
     },
     resetTransient() {

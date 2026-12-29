@@ -48,6 +48,7 @@ import { useWhiteboardCanvas, type ActiveGestureRecord } from './useWhiteboardCa
 import { getSceneContentBounds, hasVisibleSceneContent } from './viewportFit';
 import { WhiteboardBottomDock } from './WhiteboardBottomDock';
 import { WhiteboardContextMenu } from './WhiteboardContextMenu';
+import { WhiteboardNotice } from './WhiteboardNotice';
 import { WhiteboardStylePanel } from './WhiteboardStylePanel';
 
 export { fitViewportToScene, isDefaultViewport } from './viewportFit';
@@ -697,6 +698,8 @@ export function Whiteboard({
           onBackToContent={handleBackToContent}
           onCloseContextMenu={() => setContextMenuPos(null)}
         />
+
+        <WhiteboardNotice session={session} interactionStore={interactionStore} />
 
         {effectiveMode === 'edit' && isPlacingLinear && (
           <div

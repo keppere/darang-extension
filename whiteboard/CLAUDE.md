@@ -19,3 +19,9 @@ The saved format, parser, equivalence and size limits live in `extensions/whiteb
 - A resize of a rotated element goes through `pinResizedElementToFixedPoint` after `def.resize()`.
 - Saves and sync reconciliation for one board share a per-tab queue (`renderer/whiteboardAutosave.ts`).
   Claim the queue synchronously after the last check, or two waiters run at once.
+- A save passes `baseContent` (what the tab's scene was made from) and no `name`, so main merges it with a newer row
+  instead of writing over it. A page reload does not wait for the queue: `saveBeforeUnload` sends what is unsaved.
+- `session.commit` refuses a change past `WHITEBOARD_LIMITS` and returns `false`, because such a board would save but never open
+  again. Check the result before you select or report what was added, and tell the user why through `ctx.showNotice`.
+- Hatching is drawn by `renderer/elements/shared/hatching.ts` from the outline as it is drawn, not by roughjs, whose lines run
+  past curved edges.

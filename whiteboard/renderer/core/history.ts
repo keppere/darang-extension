@@ -38,10 +38,44 @@ export interface WhiteboardHistory {
 }
 
 export interface WhiteboardHistoryOptions {
-  maxEntries?: number;
+  /** Estimated bytes the undo steps may hold; the oldest ones go first. */
+  maxBytes?: number;
+  /** Steps that are kept however large they are. */
+  minEntries?: number;
 }
 
-const DEFAULT_MAX_HISTORY = 100;
+/**
+ * On a board of 2,000 elements a change to one of them holds about 1 KB and a change to all of them 0.5 MB (measured): room
+ * for thousands of ordinary steps, while steps that change everything come down to `DEFAULT_MIN_ENTRIES`.
+ */
+const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MIN_ENTRIES = 100;
+
+const BYTES_PER_ELEMENT = 300;
+const BYTES_PER_POINT = 60;
+const BYTES_PER_CHARACTER = 2;
+const BYTES_PER_ORDER_ID = 8;
+
+function elementBytes(element: WhiteboardElement, sharedWith?: WhiteboardElement): number {
+  let bytes = BYTES_PER_ELEMENT;
+  const points = 'points' in element ? element.points : undefined;
+  if (points && !(sharedWith && 'points' in sharedWith && sharedWith.points === points)) {
+    bytes += points.length * BYTES_PER_POINT;
+  }
+  const text = 'text' in element ? element.text : undefined;
+  if (text && !(sharedWith && 'text' in sharedWith && sharedWith.text === text)) {
+    bytes += text.length * BYTES_PER_CHARACTER;
+  }
+  return bytes;
+}
+
+function entryBytes(entry: HistoryEntry): number {
+  const orderIds = (entry.orderBefore?.length ?? 0) + (entry.orderAfter?.length ?? 0);
+  let bytes = BYTES_PER_ELEMENT + orderIds * BYTES_PER_ORDER_ID;
+  for (const element of [...entry.added, ...entry.removed]) bytes += elementBytes(element);
+  for (const { before, after } of entry.updated) bytes += elementBytes(before, after);
+  return bytes;
+}
 
 function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
@@ -258,17 +292,27 @@ function applyEntry(
 
 /** Bounded undo/redo stack storing element patches and layer order transitions. */
 export function createWhiteboardHistory(options: WhiteboardHistoryOptions = {}): WhiteboardHistory {
-  const maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_HISTORY);
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  const minEntries = Math.max(1, options.minEntries ?? DEFAULT_MIN_ENTRIES);
   const undoStack: HistoryEntry[] = [];
   const redoStack: HistoryEntry[] = [];
+  const bytesOf = new WeakMap<HistoryEntry, number>();
+  let undoBytes = 0;
+
+  const addUndoStep = (entry: HistoryEntry): void => {
+    undoStack.push(entry);
+    undoBytes += bytesOf.get(entry) ?? 0;
+  };
 
   return {
     push(before, after, description) {
       const entry = diffWhiteboardScenes(before, after, description);
       if (!entry) return false;
-      undoStack.push(entry);
-      if (undoStack.length > maxEntries) {
-        undoStack.shift();
+      bytesOf.set(entry, entryBytes(entry));
+      addUndoStep(entry);
+      while (undoBytes > maxBytes && undoStack.length > minEntries) {
+        const [oldest] = undoStack.splice(0, 1);
+        undoBytes -= bytesOf.get(oldest) ?? 0;
       }
       redoStack.length = 0;
       return true;
@@ -282,17 +326,19 @@ export function createWhiteboardHistory(options: WhiteboardHistoryOptions = {}):
     undo(current) {
       const entry = undoStack.pop();
       if (!entry) return undefined;
+      undoBytes -= bytesOf.get(entry) ?? 0;
       redoStack.push(entry);
       return applyEntry(current, entry, 'undo');
     },
     redo(current) {
       const entry = redoStack.pop();
       if (!entry) return undefined;
-      undoStack.push(entry);
+      addUndoStep(entry);
       return applyEntry(current, entry, 'redo');
     },
     clear() {
       undoStack.length = 0;
+      undoBytes = 0;
       redoStack.length = 0;
     },
     getUndoDepth() {

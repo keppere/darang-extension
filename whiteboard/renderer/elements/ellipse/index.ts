@@ -8,6 +8,7 @@ import {
   createBaseFields,
   getElementBoxBounds,
   insetCenteredTextBox,
+  pathCommandsToSvgPath,
   resizeSimpleBoxShape,
   worldToElementLocal
 } from '../shared/shapeHelpers';
@@ -98,12 +99,17 @@ export const ellipseElement: ElementDefinition<EllipseElement> = {
   textBox: el =>
     insetCenteredTextBox(el.width, el.height, el.width * Math.SQRT1_2, el.height * Math.SQRT1_2),
   resize: (el, change) => resizeSimpleBoxShape(el, change),
-  draw: el =>
-    drawClosedShape({
+  draw: el => {
+    const commands = buildEllipseCommands(el.width, el.height);
+    return drawClosedShape({
       el,
-      cleanCommands: buildEllipseCommands(el.width, el.height),
+      cleanCommands: commands,
       curveFitting: 1,
+      // roughjs draws its ellipse on past the start. Two solid passes hide that; one dashed or dotted line shows it as a tail.
       generateRough: (generator, options) =>
-        generator.ellipse(el.width / 2, el.height / 2, el.width, el.height, options)
-    })
+        options.disableMultiStroke
+          ? generator.path(pathCommandsToSvgPath(commands), { ...options, preserveVertices: true })
+          : generator.ellipse(el.width / 2, el.height / 2, el.width, el.height, options)
+    });
+  }
 };
