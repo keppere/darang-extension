@@ -16,6 +16,9 @@ import { TabSessions } from './tabSessions';
 
 const log = rootLog.child('sqlite');
 
+const attachedList = (db: Database.Database) =>
+  JSON.stringify(databaseList(db).filter(({ name }) => name !== 'main' && name !== 'temp'));
+
 export class SQLiteAdapterCore {
   readonly dialect = 'sqlite' as const;
 
@@ -74,6 +77,8 @@ export class SQLiteAdapterCore {
   cancelledQueryIds = new Set<string>();
 
   readonly handles = new Handles();
+  /** The attached files that the other handles were told of. */
+  private knownAttached = '';
 
   readonly tabSessions = new TabSessions(
     {
@@ -140,6 +145,7 @@ export class SQLiteAdapterCore {
 
       const mainDbInfo = databaseList(this.db).find(d => d.name === 'main');
       this.isEphemeral = !mainDbInfo?.file;
+      this.knownAttached = attachedList(this.db);
     } catch (err) {
       this.handles.closeAll();
       this.db = null;
@@ -317,8 +323,14 @@ export class SQLiteAdapterCore {
     this.onAttachedChange();
   }
 
+  /** After a run: an `ATTACH` or `DETACH` in it on the shared handle is for the other handles too. */
+  passOnAttached(): void {
+    if (this.db?.open && attachedList(this.db) !== this.knownAttached) this.onAttachedChange();
+  }
+
   /** A detached file must not stay open, and so locked, on another handle. */
   private onAttachedChange(): void {
+    this.knownAttached = attachedList(this.requireDb());
     this.closeSecondaryDbs();
     this.tabSessions.updateAttached();
   }

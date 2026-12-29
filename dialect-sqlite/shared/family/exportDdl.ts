@@ -1,5 +1,6 @@
 import type { TriggerDefinition } from '@shared/types/query.types';
 import { quoteBackticked } from '@host/shared/dialects/sqlSyntax';
+import { tokenize } from '@host/shared/sqlTokenizer';
 import { resolveTriggerDdl } from './sqliteDdlParsing';
 
 export interface SqliteMasterQueryable {
@@ -13,7 +14,7 @@ export interface SqliteMasterQueryable {
 /** A stored text can end in a `--` comment, which would take in a semicolon on the same line. */
 function terminated(sql: string): string {
   const text = sql.trim();
-  if (/--[^\n]*$/.test(text)) return `${text}\n;`;
+  if (tokenize(text, 'sqlite').at(-1)?.value.startsWith('--')) return `${text}\n;`;
   return text.endsWith(';') ? text : `${text};`;
 }
 

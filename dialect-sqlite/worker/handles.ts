@@ -13,7 +13,7 @@ interface HandleState {
 }
 
 /** Runs a PRAGMA that does not touch the rows being read, during which the driver would refuse it. */
-function pragmaWhileReading(db: Database.Database, pragma: string, simple = true): unknown {
+export function pragmaWhileReading(db: Database.Database, pragma: string, simple = true): unknown {
   db.unsafeMode(true);
   try {
     return db.pragma(pragma, { simple });
@@ -29,7 +29,7 @@ export const databaseList = (db: Database.Database) =>
 /**
  * Every open handle of a connection. A handle leaves only when it is closed, which it cannot be while its rows are read, so
  * the last run on it does that. All handles are on one thread: a wait for a lock that another of them holds in a transaction
- * would keep that one from ever ending it, so the wait is off as long as there is one.
+ * would keep that one from ever ending it, so the wait is off as long as there is one. A handle whose rows are read has a lock too.
  */
 export class Handles {
   private readonly states = new Map<Database.Database, HandleState>();
@@ -54,6 +54,11 @@ export class Handles {
     return (this.states.get(db)?.runs ?? 0) > 0;
   }
 
+  /** Whether something runs on any handle but `db`. */
+  isAnotherInUse(db?: Database.Database): boolean {
+    return [...this.states.keys()].some(other => other !== db && this.isInUse(other));
+  }
+
   /** Closes `db` as soon as nothing runs on it, which rolls back. `interrupts`: its runs are to stop. */
   close(db: Database.Database, interrupts = false): void {
     const state = this.states.get(db);
@@ -71,11 +76,18 @@ export class Handles {
     return this.states.get(db)?.isInterrupted ?? false;
   }
 
-  /** Turns the wait of `db` off or back on. For right before each use, since any handle can begin or end a transaction. */
-  settleWait(db: Database.Database): void {
+  /**
+   * Turns the wait of `db` off or back on. For right before each use, since any handle can begin or end a transaction.
+   * `asSet`: back on in any case, for a statement that reads or sets it.
+   */
+  settleWait(db: Database.Database, asSet = false): void {
     const state = this.states.get(db);
     if (!state) return;
-    const mustNotWait = [...this.states.keys()].some(other => other !== db && other.inTransaction);
+    const mustNotWait =
+      !asSet &&
+      [...this.states.keys()].some(
+        other => other !== db && (other.inTransaction || this.isInUse(other))
+      );
     if (!mustNotWait && state.heldTimeout === undefined) return;
     const timeout = Number(pragmaWhileReading(db, 'busy_timeout'));
     if (mustNotWait) {

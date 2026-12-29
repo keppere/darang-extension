@@ -2,8 +2,8 @@ import type Database from 'better-sqlite3';
 import { bestEffortSync } from '@shared/utils/async';
 import { errorCode } from '@shared/utils/errors';
 import { log as rootLog } from '@host/worker/log';
-import { databaseList, type Handles } from './handles';
-import { stateLeftBy } from './tabStatement';
+import { databaseList, pragmaWhileReading, type Handles } from './handles';
+import { journalSchema, stateLeftBy } from './tabStatement';
 
 const log = rootLog.child('sqlite-tabs');
 
@@ -50,9 +50,6 @@ function attachedFiles(db: Database.Database): AttachedFile[] {
 
 const isIn = (list: AttachedFile[], entry: AttachedFile) =>
   list.some(other => other.name === entry.name && other.file === entry.file);
-
-const isSameList = (a: AttachedFile[], b: AttachedFile[]) =>
-  a.length === b.length && a.every(entry => isIn(b, entry));
 
 /** Does to `db` what turns the attached files `before` into `after`. Returns whether that was anything. */
 function applyAttached(
@@ -103,14 +100,18 @@ export class TabSessions {
    * The error to show for `err`: "database is locked" gets the reason when a tab has it, since waiting does not help.
    */
   explain(err: unknown, running?: Database.Database): unknown {
-    if (!errorCode(err)?.startsWith('SQLITE_BUSY') || !this.hasTransaction(running)) return err;
-    return Object.assign(
-      new Error(
-        'The database is locked: a query tab of this connection has an open transaction. Commit it or roll it back there, then try again.',
-        { cause: err }
-      ),
-      { code: errorCode(err) }
-    );
+    if (!errorCode(err)?.startsWith('SQLITE_BUSY')) return err;
+    let reason: string;
+    if (this.hasTransaction(running)) {
+      reason =
+        'a query tab of this connection has an open transaction. Commit it or roll it back there, then try again.';
+    } else if (this.handles.isAnotherInUse(running)) {
+      reason =
+        'another query of this connection is still reading its rows. Try again when it has ended.';
+    } else return err;
+    return Object.assign(new Error(`The database is locked: ${reason}`, { cause: err }), {
+      code: errorCode(err)
+    });
   }
 
   /** Throws when a change on the shared handle would become part of a transaction that `key` (or no tab) did not begin. */
@@ -149,7 +150,7 @@ export class TabSessions {
     // Leaving WAL changes the file, for which no other handle may have it open.
     const isLasting =
       states.includes('lasting') ||
-      (states.includes('journal') && shared.pragma('journal_mode', { simple: true }) !== 'wal');
+      statements.some((sql, i) => states[i] === 'journal' && !this.isInWal(shared, sql));
     // While the shared handle is in a transaction, that is not of this tab.
     const needsOwn = isLasting || states.includes('transaction') || shared.inTransaction;
     let session = this.sessions.get(key);
@@ -174,16 +175,25 @@ export class TabSessions {
       finish: () => {
         if (isReleased()) return false;
         this.shareAttached(attachedBefore, attachedFiles(own.db));
-        this.closeUnused(key, own);
+        this.settle(key, own);
         return own.db.open && own.db.inTransaction;
       }
     };
   }
 
+  /** Whether a file whose journal mode `statement` sets is in WAL mode. Without a schema it sets that of every file. */
+  private isInWal(db: Database.Database, statement: string): boolean {
+    const schema = journalSchema(statement);
+    return databaseList(db).some(
+      ({ name }) =>
+        (schema === undefined || name.toLowerCase() === schema.toLowerCase()) &&
+        pragmaWhileReading(db, `"${name.replace(/"/g, '""')}".journal_mode`) === 'wal'
+    );
+  }
+
   private startOnShared(key: string, db: Database.Database): TabRun {
     const run: SharedRun = { key, isReleased: false };
     this.sharedRuns.add(run);
-    const attachedBefore = attachedFiles(db);
     return {
       db,
       isReleased: () => run.isReleased,
@@ -191,7 +201,6 @@ export class TabSessions {
         this.sharedRuns.delete(run);
         if (!db.open || this.handles.isInterrupted(db)) return false;
         if (run.isReleased) this.release(key);
-        if (!isSameList(attachedBefore, attachedFiles(db))) this.host.onAttachedChange();
         return this.ownsShared(key);
       }
     };
@@ -225,9 +234,14 @@ export class TabSessions {
     }
   }
 
-  private closeUnused(key: string, session: TabSession): void {
+  /** Once nothing runs on the handle of a tab and it has no transaction: closes it, or brings one that stays up to date. */
+  private settle(key: string, session: TabSession): void {
     const { db, isLasting } = session;
-    if (isLasting || db.inTransaction || this.handles.isInUse(db)) return;
+    if (db.inTransaction || this.handles.isInUse(db)) return;
+    if (isLasting) {
+      this.followShared(db);
+      return;
+    }
     this.sessions.delete(key);
     this.handles.close(db);
   }
@@ -243,7 +257,7 @@ export class TabSessions {
     } catch (err) {
       throw this.explain(err, db);
     }
-    if (session) this.closeUnused(key, session);
+    if (session) this.settle(key, session);
   }
 
   /** The tab closed: what it left open is rolled back. */
@@ -262,6 +276,7 @@ export class TabSessions {
   /** The connection closed. */
   clear(): void {
     this.sharedOwner = undefined;
+    this.sharedRuns.clear();
     this.sessions.clear();
   }
 }

@@ -285,6 +285,78 @@ describe('tabs of a database file', () => {
     expect(openFiles('other.db')).toBe(0);
   });
 
+  it('does not wait for a run that only reads, and says so', async () => {
+    const reading = inTab('b', LONG.replace(/FROM c$/, 'FROM c, t'));
+    const started = Date.now();
+    await inTab('a', "BEGIN; INSERT INTO t VALUES (2, 'a')");
+    await expect(adapter.resolveSessionTransaction('a', true)).rejects.toThrow(/still reading/i);
+    expect(Date.now() - started).toBeLessThan(1000);
+    await reading;
+    await adapter.resolveSessionTransaction('a', true);
+    expect(committed()).toBe(2);
+  });
+
+  it('closes a file detached while a tab was busy, once the tab is not', async () => {
+    new Database(path('other.db')).exec('CREATE TABLE o (id)').close();
+    const attach = () => adapter.attachDatabase('other', path('other.db'));
+    await inTab('a', 'PRAGMA foreign_keys = ON');
+
+    await attach();
+    await inTab('a', 'BEGIN');
+    await adapter.detachDatabase('other');
+    await adapter.resolveSessionTransaction('a', true);
+    expect(openFiles('other.db')).toBe(0);
+
+    await attach();
+    await inTab('a', 'BEGIN');
+    await adapter.detachDatabase('other');
+    await inTab('a', 'COMMIT');
+    expect(openFiles('other.db')).toBe(0);
+
+    await attach();
+    const long = longRun('a', 'SELECT 1');
+    await adapter.detachDatabase('other');
+    await long;
+    expect(openFiles('other.db')).toBe(0);
+  });
+
+  it('closes a file on every handle that a run of no tab detached', async () => {
+    new Database(path('other.db')).exec('CREATE TABLE o (id)').close();
+    await adapter.query(`ATTACH '${path('other.db')}' AS other`);
+    await inTab('a', 'PRAGMA foreign_keys = ON');
+    expect(await tabCount('a', 'other.o')).toBe(0);
+    await adapter.query('DETACH other');
+    expect(openFiles('other.db')).toBe(0);
+  });
+
+  it('shows and keeps the wait that a tab set, also while another has a transaction', async () => {
+    const timeout = async () => (await inTab('a', 'PRAGMA busy_timeout')).rows[0].timeout;
+    await inTab('a', 'PRAGMA busy_timeout = 1234');
+    await inTab('b', 'BEGIN');
+    await inTab('a', 'SELECT 1');
+    expect(await timeout()).toBe(1234);
+    await inTab('a', 'PRAGMA busy_timeout = 0');
+    await inTab('b', 'COMMIT');
+    await inTab('a', 'SELECT 1');
+    expect(await timeout()).toBe(0);
+  });
+
+  it('sets a journal mode while another tab reads its rows', async () => {
+    const long = longRun('b');
+    await inTab('a', 'PRAGMA journal_mode = PERSIST');
+    await long;
+    expect((await inTab('a', 'PRAGMA journal_mode')).rows[0].journal_mode).toBe('persist');
+  });
+
+  it('keeps the journal mode of an attached file in the tab, also beside a file in WAL', async () => {
+    await inTab('a', 'PRAGMA journal_mode = WAL');
+    await adapter.attachDatabase('other', path('other.db'));
+    const modeOf = async (key: string) =>
+      (await inTab(key, 'PRAGMA other.journal_mode')).rows[0].journal_mode;
+    await inTab('a', 'PRAGMA other.journal_mode = MEMORY');
+    expect([await modeOf('a'), await modeOf('b')]).toEqual(['memory', 'delete']);
+  });
+
   it('ends a run with its own error when the connection closes, and closes every handle', async () => {
     await inTab('a', 'BEGIN');
     const own = expect(longRun('a')).rejects.toThrow(/interrupted/);
@@ -377,6 +449,17 @@ describe.each(['in memory', 'with an attached one in memory'])('tabs of a databa
     await ended;
     expect(await tabCount('b')).toBe(1);
     await inTab('b', "INSERT INTO t VALUES (3, 'b')");
+  });
+
+  it('rolls back a tab of the new connection while a run of the old one still ends', async () => {
+    const ended = expect(inTab('a', LONG)).rejects.toThrow(/interrupted/);
+    await new Promise(resolve => setImmediate(resolve));
+    await adapter.disconnect();
+    await connect(':memory:', {}, adapter);
+    await inTab('a', "BEGIN; INSERT INTO t VALUES (2, 'a')");
+    await adapter.releaseSession('a');
+    await ended;
+    expect(await tabCount('b')).toBe(1);
   });
 
   it('refuses a save of the grid while a tab has a transaction', async () => {

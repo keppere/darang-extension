@@ -11,6 +11,7 @@ import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import type { SQLiteAdapter } from './SQLiteAdapter';
 import type { TabRun } from './tabSessions';
+import { isAboutWait } from './tabStatement';
 
 /**
  * Counts bind placeholders (`?`, `?NNN`, `:name`, `$name`, `@name`) in one statement, so the
@@ -121,12 +122,12 @@ async function runSingleQuery<T>(
   opts: {
     maxRows?: number;
     throwIfStopped: () => void;
-    beforePrepare: () => void;
+    beforePrepare: (sql: string) => void;
     beforeRun: (statement: Database.Statement) => void;
   }
 ): Promise<SingleQueryResult<T>> {
   opts.throwIfStopped();
-  opts.beforePrepare();
+  opts.beforePrepare(sql);
   const stmt = db.prepare(sql);
   opts.beforeRun(stmt);
   stmt.safeIntegers(true);
@@ -270,7 +271,9 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
       endUse = undefined;
       tabRun = undefined;
       end?.();
-      return run?.finish();
+      const hasTransaction = run?.finish();
+      this.passOnAttached();
+      return hasTransaction;
     };
     /** The result as the tab gets it, once its handle is put back. */
     const finishTab = (result: QueryResult<T>): QueryResult<T> => {
@@ -290,6 +293,7 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
       if (isEphemeral) {
         targetDb = this.requireDb();
         if (isReadOnly) {
+          runningDb = targetDb;
           prevQueryOnly = !!targetDb.pragma('query_only', { simple: true });
           targetDb.pragma('query_only = ON');
           queryOnlyActive = true;
@@ -311,7 +315,8 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
       endUse = this.handles.use(targetDb);
       const hooks = {
         throwIfStopped,
-        beforePrepare: () => this.handles.settleWait(targetDb),
+        beforePrepare: (statement: string) =>
+          this.handles.settleWait(targetDb, isAboutWait(statement)),
         beforeRun: (statement: Database.Statement) => {
           if (targetDb === this.db) this.tabSessions.enterShared(statement, options?.sessionKey);
         }
@@ -396,7 +401,7 @@ export const sqliteAdapterQueryMixin: SQLiteAdapterQueryMixin = {
     } finally {
       if (queryOnlyActive) {
         try {
-          this.requireDb().pragma(`query_only = ${prevQueryOnly ? 'ON' : 'OFF'}`);
+          runningDb?.pragma(`query_only = ${prevQueryOnly ? 'ON' : 'OFF'}`);
         } catch {
           /* ignore */
         }
