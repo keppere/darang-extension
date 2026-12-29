@@ -431,7 +431,7 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
       expect(querySpy).toHaveBeenNthCalledWith(
         1,
         expect.any(String),
-        ['public', 'trg_audit_users'],
+        ['public', 'trg_audit_users', null],
         'darang_test_db'
       );
       expect(querySpy).toHaveBeenNthCalledWith(
@@ -487,7 +487,7 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
       expect(beginSpy).toHaveBeenCalled();
       expect(querySpy).toHaveBeenCalledWith(
         expect.any(String),
-        ['public', 'trg_audit_users'],
+        ['public', 'trg_audit_users', null],
         'darang_test_db'
       );
       expect(querySpy).toHaveBeenCalledWith(

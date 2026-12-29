@@ -140,5 +140,18 @@ export const mssqlStrategy: ExportDialectStrategy = {
   viewDdl: (source, database, view) => buildMssqlViewDdl(source, database, view.name, view.schema),
   liveObjectsUseDdl: true,
   triggerDdl: (source, database, trigger) =>
-    buildMssqlTriggerDdl(source, database, trigger.name, trigger.schema)
+    buildMssqlTriggerDdl(source, database, trigger.name, trigger.schema),
+  async triggerStateSql(source, database, trigger) {
+    const { isDisabled, table } = await source.getTrigger(database, trigger.name, trigger.schema);
+    if (!isDisabled) return undefined;
+    return `DISABLE TRIGGER ${qualified(trigger)} ON ${qualified({ ...trigger, name: table })};`;
+  },
+  suspendForeignKey(table, fk) {
+    if (fk.isDisabled) return undefined;
+    const key = `${quoteBracket(table.schema || 'dbo')}.${quoteBracket(fk.name)}`;
+    const alter = (change: string) =>
+      `IF OBJECT_ID(N'${key.replace(/'/g, "''")}', N'F') IS NOT NULL ` +
+      `ALTER TABLE ${qualified(table)} ${change} CONSTRAINT ${quoteBracket(fk.name)};`;
+    return { suspend: alter('NOCHECK'), resume: alter('WITH CHECK CHECK') };
+  }
 };

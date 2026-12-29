@@ -9,6 +9,8 @@ export const mssqlExportCapabilities: CapsInput<'export'> = {
   maxRowsPerInsert: 1000,
   ddlTargetDialects: ['mssql'],
   supportsDatabaseCreate: true,
+  // `sqlcmd` has them off, and then refuses filtered indexes, indexed views and computed columns.
+  sessionPreamble: { pre: ['SET ANSI_NULLS ON;', 'SET QUOTED_IDENTIFIER ON;'], post: [] },
   identityStrategy: 'identity-insert',
   supportsSchemaExport: true
 };

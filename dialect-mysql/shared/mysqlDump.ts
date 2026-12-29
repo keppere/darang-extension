@@ -1,3 +1,5 @@
+import { hasPlainBackslash, quoteMysqlText } from './mysqlIdent';
+
 /**
  * Removes `DEFINER = ...` clauses and `/*!50017 DEFINER = ... * /` comments from
  * MySQL DDL statements (views, triggers, procedures, functions, events).
@@ -71,6 +73,38 @@ export function formatMysqlDefiner(definer?: string | null): string {
   return `${quote(user)}@${quote(host)}`;
 }
 
+/** The modes that MySQL and MariaDB both know in every version that a dump is loaded into. */
+const SHARED_SQL_MODES = new Set(
+  (
+    'ALLOW_INVALID_DATES ANSI ANSI_QUOTES ERROR_FOR_DIVISION_BY_ZERO HIGH_NOT_PRECEDENCE IGNORE_SPACE ' +
+    'NO_AUTO_VALUE_ON_ZERO NO_BACKSLASH_ESCAPES NO_DIR_IN_CREATE NO_ENGINE_SUBSTITUTION NO_UNSIGNED_SUBTRACTION ' +
+    'NO_ZERO_DATE NO_ZERO_IN_DATE ONLY_FULL_GROUP_BY PAD_CHAR_TO_FULL_LENGTH PIPES_AS_CONCAT REAL_AS_FLOAT ' +
+    'STRICT_ALL_TABLES STRICT_TRANS_TABLES TRADITIONAL'
+  ).split(' ')
+);
+
+/**
+ * `create` under the `sql_mode` its body has to run under, which the server keeps with it: the one of the dump would change
+ * what a routine does. A mode that one of MySQL and MariaDB does not know is in a comment that only the other reads, or the
+ * server would refuse all of them.
+ */
+export function underSqlMode(create: string, sqlMode: string | undefined): string {
+  if (sqlMode === undefined) return create;
+  const modes = sqlMode.split(',').filter(Boolean);
+  const shared = modes.filter(mode => SHARED_SQL_MODES.has(mode));
+  const others = modes
+    .filter(mode => !SHARED_SQL_MODES.has(mode))
+    .map(mode => `/*${mode === 'TIME_TRUNCATE_FRACTIONAL' ? '!80000' : 'M!'} , ',${mode}' */`);
+  const value =
+    others.length > 0
+      ? `CONCAT('${shared.join(',')}' ${others.join(' ')})`
+      : `'${shared.join(',')}'`;
+  return (
+    `SET @darang_dump_mode = @@sql_mode;\nSET sql_mode = ${value};\n` +
+    `${create.trimEnd()}\nSET sql_mode = @darang_dump_mode;\n`
+  );
+}
+
 export interface MysqlEventDumpDefinition {
   name: string;
   body: string;
@@ -85,6 +119,7 @@ export interface MysqlEventDumpDefinition {
   onCompletion?: string;
   comment?: string;
   definer?: string;
+  sqlMode?: string;
 }
 
 const SQL_STRING_CONTROL: Record<string, string> = {
@@ -93,12 +128,14 @@ const SQL_STRING_CONTROL: Record<string, string> = {
   '\r': '\\r',
   '\x1a': '\\Z'
 };
-const sqlString = (v: string) =>
-  `'${v
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, "''")
-    // eslint-disable-next-line no-control-regex -- the control characters are exactly what is being escaped
-    .replace(/[\0\n\r\x1a]/g, c => SQL_STRING_CONTROL[c])}'`;
+const sqlString = (v: string, sqlMode?: string) =>
+  hasPlainBackslash(sqlMode)
+    ? quoteMysqlText(v, sqlMode)
+    : `'${v
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "''")
+        // eslint-disable-next-line no-control-regex -- the control characters are exactly what is being escaped
+        .replace(/[\0\n\r\x1a]/g, c => SQL_STRING_CONTROL[c])}'`;
 
 /**
  * `CREATE EVENT` for a dump. Unqualified name (the dump loads into whichever database is selected), the full
@@ -118,13 +155,14 @@ export function buildMysqlEventDdl(ev: MysqlEventDumpDefinition): string {
   const status = ev.status === 'ENABLE' ? 'ENABLE' : 'DISABLE';
   const completion =
     ev.onCompletion === 'PRESERVE' ? 'ON COMPLETION PRESERVE' : 'ON COMPLETION NOT PRESERVE';
-  const comment = ev.comment ? ` COMMENT ${sqlString(ev.comment)}` : '';
+  const comment = ev.comment ? ` COMMENT ${sqlString(ev.comment, ev.sqlMode)}` : '';
   const body = ev.body.trim().endsWith(';') ? ev.body.trim().slice(0, -1) : ev.body.trim();
   const definer = ev.definer ? `DEFINER = ${formatMysqlDefiner(ev.definer)} ` : '';
-  const create = `DELIMITER ;;
+  const event = `DELIMITER ;;
 CREATE ${definer}EVENT \`${ev.name.replace(/`/g, '``')}\` ON SCHEDULE ${schedule} ${completion} ${status}${comment} DO ${body};;
 DELIMITER ;
 `;
+  const create = underSqlMode(event, ev.sqlMode);
   if (!ev.timezone) return create;
   return (
     `SET @darang_dump_tz = @@time_zone;\nSET time_zone = ${sqlString(ev.timezone)};\n` +

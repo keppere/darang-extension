@@ -20,6 +20,19 @@ import {
 
 const qualified = (schema: string, name: string) => `${quoteDouble(schema)}.${quoteDouble(name)}`;
 
+const dropForeignKeySql: NonNullable<ExportDialectStrategy['dropForeignKeySql']> = (table, fk) =>
+  `ALTER TABLE ${qualified(table.schema, table.name)} DROP CONSTRAINT IF EXISTS ${quoteDouble(fk.name)};`;
+
+const PG_TRIGGER = `FROM pg_trigger t
+         JOIN pg_class c ON c.oid = t.tgrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND t.tgname = $2 AND ($3::text IS NULL OR c.relname = $3) AND NOT t.tgisinternal`;
+const TRIGGER_STATES: Record<string, string> = {
+  D: 'DISABLE',
+  R: 'ENABLE REPLICA',
+  A: 'ENABLE ALWAYS'
+};
+
 export const postgresqlStrategy: ExportDialectStrategy = {
   ...commonStrategy,
   stepIsolation: 'savepoint',
@@ -111,7 +124,7 @@ export const postgresqlStrategy: ExportDialectStrategy = {
 
   async dropTriggerSql(source, database, trigger) {
     try {
-      const trgDef = await source.getTrigger(database, trigger.name, trigger.schema);
+      const trgDef = await source.getTrigger(database, trigger.name, trigger.schema, trigger.table);
       return `DROP TRIGGER IF EXISTS ${quoteDouble(trigger.name)} ON ${qualified(trigger.schema, trgDef.table)} CASCADE;`;
     } catch {
       // Ignore: best-effort introspection
@@ -124,8 +137,7 @@ export const postgresqlStrategy: ExportDialectStrategy = {
     `${view.kind === 'materialized_view' ? 'DROP MATERIALIZED VIEW' : 'DROP VIEW'} IF EXISTS ${quote(view.schema)}.${quote(view.name)} CASCADE`,
   dropTableSql: (quote, table) =>
     `DROP TABLE IF EXISTS ${quoteDouble(table.schema)}.${quote(table.name)} CASCADE;`,
-  dropForeignKeySql: (table, fk) =>
-    `ALTER TABLE ${qualified(table.schema, table.name)} DROP CONSTRAINT IF EXISTS ${quoteDouble(fk.name)};`,
+  dropForeignKeySql,
 
   async extensionsSql(adapter, database) {
     const res = await adapter.query(
@@ -158,7 +170,11 @@ export const postgresqlStrategy: ExportDialectStrategy = {
   materializedViewIndexSql: (adapter, database, view) =>
     getMaterializedViewIndexDefs(adapter, database, view.schema, view.name),
   sequenceDdl: postgresSequenceDdl,
+  insertOverride: columns =>
+    columns.some(column => column.identity === 'ALWAYS') ? 'OVERRIDING SYSTEM VALUE ' : '',
   deferredForeignKeys: true,
+  // Without a superuser there is no other way: a key can only wait for the end of a transaction if it was made to.
+  suspendForeignKey: (table, fk) => ({ suspend: dropForeignKeySql(table, fk) }),
   identityResetSql: (source, database, table) =>
     buildIdentityResetSQL(source, database, table.schema, table.name),
   tableDdl: {
@@ -199,12 +215,45 @@ export const postgresqlStrategy: ExportDialectStrategy = {
     }
   },
 
+  liveObjectsUseDdl: true,
   async viewDdl(source, database, view) {
-    const viewDef = await source.getView(database, view.name, view.schema);
-    return `CREATE OR REPLACE VIEW ${qualified(view.schema, viewDef.name)} AS ${viewDef.body};`;
+    const { rows } = await source.query<{
+      body: string;
+      options: string | null;
+      comment: string | null;
+    }>(
+      `SELECT pg_get_viewdef(c.oid, true) AS body, array_to_string(c.reloptions, ', ') AS options,
+              obj_description(c.oid, 'pg_class') AS comment
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'v'`,
+      [view.schema, view.name],
+      database
+    );
+    if (!rows[0]) throw new Error('The view is not there any more.');
+    const { body, options, comment } = rows[0];
+    const name = qualified(view.schema, view.name);
+    const ddl = `CREATE OR REPLACE VIEW ${name}${options ? ` WITH (${options})` : ''} AS ${body.trim().replace(/;$/, '')};`;
+    return comment ? `${ddl}\nCOMMENT ON VIEW ${name} IS '${comment.replace(/'/g, "''")}';` : ddl;
   },
   async triggerDdl(source, database, trigger) {
-    const trgDef = await source.getTrigger(database, trigger.name, trigger.schema);
-    return `CREATE TRIGGER ${quoteDouble(trgDef.name)} ${trgDef.timing} ${trgDef.event} ON ${qualified(trigger.schema, trgDef.table)} FOR EACH ROW ${trgDef.body};`;
+    const { rows } = await source.query<{ definition: string }>(
+      // The trigger of a partitioned table has one more of itself on each partition, which comes with it. Through
+      // jsonb, since the column is not there before PostgreSQL 13.
+      `SELECT pg_get_triggerdef(t.oid) AS definition ${PG_TRIGGER}
+          AND coalesce(to_jsonb(t) ->> 'tgparentid', '0') = '0'`,
+      [trigger.schema, trigger.name, trigger.table ?? null],
+      database
+    );
+    return rows[0] && `${rows[0].definition};`;
+  },
+  async triggerStateSql(source, database, trigger) {
+    const { rows } = await source.query<{ state: string; table: string }>(
+      `SELECT t.tgenabled AS state, c.relname AS table ${PG_TRIGGER} AND t.tgenabled <> 'O'`,
+      [trigger.schema, trigger.name, trigger.table ?? null],
+      database
+    );
+    const change = rows[0] && TRIGGER_STATES[rows[0].state];
+    if (!change) return undefined;
+    return `ALTER TABLE ${qualified(trigger.schema, rows[0].table)} ${change} TRIGGER ${quoteDouble(trigger.name)};`;
   }
 };

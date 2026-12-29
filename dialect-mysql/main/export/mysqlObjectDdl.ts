@@ -6,7 +6,8 @@ import {
 import {
   buildMysqlEventDdl,
   formatMysqlDefiner,
-  stripDefinerClause
+  stripDefinerClause,
+  underSqlMode
 } from '@ext/dialect-mysql/shared/mysqlDump';
 
 /** Backtick-quoted view DDL with the view's algorithm, definer, security and check option. */
@@ -47,11 +48,12 @@ export async function mysqlTriggerDdl(
     ? trgDef.body.trim().slice(0, -1)
     : trgDef.body.trim();
   const definerPart = trgDef.definer ? `DEFINER = ${formatMysqlDefiner(trgDef.definer)} ` : '';
-  return `DELIMITER ;;
+  const create = `DELIMITER ;;
 CREATE ${definerPart}TRIGGER ${quoteBacktick(trgDef.name)} ${trgDef.timing} ${trgDef.event} ON ${quoteBacktick(trgDef.table)} FOR EACH ROW
 ${cleanBody};;
 DELIMITER ;
 `;
+  return underSqlMode(create, trgDef.sqlMode);
 }
 
 /** The strategy fields for views, triggers and events: backtick names, definers, `DELIMITER ;;` bodies. */
