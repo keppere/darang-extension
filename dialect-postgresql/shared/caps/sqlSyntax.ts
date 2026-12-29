@@ -33,6 +33,9 @@ export const postgresSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
   editConflictCheck: { lockClause: ' FOR UPDATE' },
   parameterForms: ['dollar-numbered', 'colon-named'],
   arraySubscripts: true,
+  // Only `BEGIN ATOMIC` puts statements outside a quoted body.
+  compoundBlockKeywords: ['case'],
+  compoundStatementStarter: /^\s*create\s+(or\s+replace\s+)?(function|procedure)\b/i,
   supportsSqlFileExecution: true,
   formatterLanguage: 'postgresql',
   stripCliMetaCommands,

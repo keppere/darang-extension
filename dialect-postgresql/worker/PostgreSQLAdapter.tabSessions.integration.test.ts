@@ -120,6 +120,24 @@ describe.skipIf(!testUrl)('PostgreSQL tab sessions (live)', { timeout: 30_000 },
     expect(await names(outside)).toEqual(['one', 'two']);
   });
 
+  it('a prepared statement keeps its own $1 and stays with its tab', async () => {
+    await run('tab-1', 'PREPARE by_id (int) AS SELECT name FROM notes WHERE id = $1');
+    expect((await run('tab-1', 'EXECUTE by_id (2)')).rows).toEqual([{ name: 'two' }]);
+  });
+
+  it('a function whose body is statements is created as typed', async () => {
+    await run(
+      'tab-1',
+      `CREATE OR REPLACE FUNCTION rename_note(int, text) RETURNS text LANGUAGE sql BEGIN ATOMIC
+         UPDATE notes SET name = CASE WHEN $2 = '' THEN name ELSE $2 END WHERE id = $1;
+         SELECT name FROM notes WHERE id = $1;
+       END`
+    );
+    expect((await run('tab-1', "SELECT rename_note(1, 'uno') AS name")).rows).toEqual([
+      { name: 'uno' }
+    ]);
+  });
+
   it('a failed transaction can be rolled back by its tab', async () => {
     await run('tab-1', 'BEGIN');
     await expect(run('tab-1', 'SELECT nope')).rejects.toThrow(/nope/);
