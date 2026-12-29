@@ -18,6 +18,7 @@ export interface Lane {
 
 export interface TabSession extends Lane {
   hasTransaction: boolean;
+  isClosed: boolean;
 }
 
 /** Words that may begin or end a transaction. */
@@ -41,6 +42,7 @@ async function isInTransaction(conn: DuckDBConnection): Promise<boolean> {
  */
 export class TabSessions {
   private readonly tabs = new Map<string, Promise<TabSession>>();
+  private readonly closing = new Set<Promise<void>>();
 
   constructor(private readonly connect: () => Promise<DuckDBConnection>) {}
 
@@ -51,7 +53,8 @@ export class TabSessions {
       conn,
       lock: new ConnectionLock(),
       place: {},
-      hasTransaction: false
+      hasTransaction: false,
+      isClosed: false
     }));
     this.tabs.set(key, opening);
     opening.catch(() => this.tabs.delete(key));
@@ -72,9 +75,9 @@ export class TabSessions {
     if (!tab) return;
     const release = await tab.lock.acquire();
     try {
-      if (tab.hasTransaction) await tab.conn.run(commit ? 'COMMIT' : 'ROLLBACK');
+      if (tab.hasTransaction && !tab.isClosed) await tab.conn.run(commit ? 'COMMIT' : 'ROLLBACK');
     } finally {
-      await this.settle(tab, '');
+      if (!tab.isClosed) await this.settle(tab, '');
       release();
     }
   }
@@ -84,15 +87,31 @@ export class TabSessions {
     const opening = this.tabs.get(key);
     if (!opening) return;
     this.tabs.delete(key);
+    const closed = this.close(opening);
+    this.closing.add(closed);
+    try {
+      await closed;
+    } finally {
+      this.closing.delete(closed);
+    }
+  }
+
+  private async close(opening: Promise<TabSession>): Promise<void> {
     const tab = await opening;
+    // A run that waits for its turn must not start on the closed connection.
+    tab.isClosed = true;
     tab.conn.interrupt();
     const release = await tab.lock.acquire();
-    tab.conn.closeSync();
-    release();
+    try {
+      tab.conn.closeSync();
+    } finally {
+      release();
+    }
   }
 
   /** The connection closed. */
   async clear(): Promise<void> {
-    await Promise.allSettled([...this.tabs.keys()].map(key => this.release(key)));
+    const open = [...this.tabs.keys()].map(key => this.release(key));
+    await Promise.allSettled([...open, ...this.closing]);
   }
 }

@@ -42,7 +42,8 @@
   Grid saves, the editors and the tree use `main`. An invalid statement aborts an open transaction, and only `ROLLBACK` ends that:
   run nothing else before it.
 - **MAP and UNION go through JSON both ways** (`shared/duckdbNestedValue.ts`): a MAP is an object, a UNION is `{tag, value}` in the grid
-  and `{<tag>: value}` in the JSON the engine casts. Their text form cannot be cast back.
+  and `{<tag>: value}` in the JSON the engine casts. Their text form cannot be cast back. The engine reads no MAP with
+  nested keys (`MAP(INTEGER[], …)`) from JSON: saving one fails, and nothing is written.
 - **A rebuild carries what the editor does not show:** collations, index comments, whole type text of nested lists. A renamed column is
   put into checks, generated columns and index expressions by `shared/renamedColumns.ts`. A foreign key of the table to itself only
   sees rows of earlier statements, so those rows are copied back level by level.

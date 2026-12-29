@@ -142,7 +142,7 @@ async function copySelfReferencing(
 }
 
 /** Runs the statements as one transaction, or refuses if one is open. */
-async function runInTransaction(
+export async function runInTransaction(
   adapter: DuckDBAdapter,
   database: string,
   statements: string[],

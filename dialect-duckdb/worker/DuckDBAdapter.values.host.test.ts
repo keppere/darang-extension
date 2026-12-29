@@ -40,6 +40,7 @@ describe('values that are saved in the form the grid has them', () => {
     ['UNION(num INTEGER, str VARCHAR)', `union_value(num := 7)`],
     ['UNION(num INTEGER, str VARCHAR)', `union_value(str := '{"num":1}')`],
     ['UNION(a INTEGER, m MAP(VARCHAR, INTEGER))', `union_value(m := MAP {'k': 1})`],
+    ['UNION(a INTEGER[], b VARCHAR)', `union_value(a := [1, 2])`],
     [
       'STRUCT(u UNION(num INTEGER, str VARCHAR), n INTEGER)',
       `{'u': union_value(num := 7), 'n': 1}`
@@ -123,6 +124,16 @@ describe('numbers of a JSON file', () => {
     });
   });
 
+  it.each([
+    ['[{"n":1},{"n":1.5}]', 'DOUBLE'],
+    ['[{"n":1},{"n":200000000000000000000000000000000000000}]', 'DOUBLE'],
+    ['[{"n":100000000000000000000},{"n":null},{}]', 'HUGEINT']
+  ])('%s gives a column of %s', async (json, type) => {
+    writeFileSync(join(dir, 'n.json'), json);
+    await load('create');
+    expect(await one('SELECT typeof(any_value(n)) AS type FROM t')).toEqual({ type });
+  });
+
   it('are exact in the types of an existing table', async () => {
     await run('CREATE TABLE t(id INTEGER, big HUGEINT, price DECIMAL(10,2), ratio DOUBLE)');
     await load('append');
@@ -161,6 +172,16 @@ describe('saving a view', () => {
     await expect(save('t', 'SELECT 1, 2')).rejects.toThrow();
     await expect(save('w', 'SELECT nope')).rejects.toThrow(/nope/);
     expect(await view()).toEqual(before);
+  });
+
+  it('does not join a transaction that is open on the connection', async () => {
+    await db.beginTransaction('memory::main');
+    await db.insertRow('memory::main', 't', { a: 2 });
+    await expect(
+      db.createOrReplaceView('memory', { name: 'v', body: 'SELECT nope' }, 'main', 'v')
+    ).rejects.toThrow(/transaction is open/);
+    await db.commit();
+    expect((await run('SELECT * FROM t')).rows).toHaveLength(2);
   });
 
   it('refuses a second statement in the body', async () => {

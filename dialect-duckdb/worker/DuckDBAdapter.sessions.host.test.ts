@@ -58,6 +58,23 @@ describe('a query tab has a session of its own', () => {
     expect((await inTab('one', 'SELECT 1 AS one')).rows).toEqual([{ one: 1 }]);
   });
 
+  it('ends an aborted transaction also with a comment before ROLLBACK', async () => {
+    await run('CREATE SCHEMA s2');
+    await inTab('one', 'BEGIN');
+    await expect(inTab('one', 'SELECT nope')).rejects.toThrow(/nope/);
+    const ended = await inTab('one', '-- undo\nROLLBACK', 'w::s2');
+    expect(ended.openTransaction).toBe(false);
+  });
+
+  it('does not start a waiting run of a tab that closed', async () => {
+    const slow = inTab('one', 'SELECT count(*) AS n FROM range(3000000000) a, range(100) b');
+    const outcomes = Promise.allSettled([slow, inTab('one', `DELETE FROM t`)]);
+    await new Promise(resolve => setImmediate(resolve));
+    await db.releaseSession('one');
+    expect((await outcomes).map(o => o.status)).toEqual(['rejected', 'rejected']);
+    expect(await names()).toEqual(['a', 'b']);
+  });
+
   it('commits or rolls back what a closing tab leaves open', async () => {
     await inTab('one', 'BEGIN');
     await inTab('one', `UPDATE t SET name = 'kept' WHERE id = 1`);
@@ -94,6 +111,8 @@ describe('a query tab has a session of its own', () => {
     await inTab('three', `ATTACH '${join(dir, 'other.duckdb')}' AS other`);
     const moved = await inTab('three', 'USE other');
     expect(moved.sessionDatabase).toBe('other');
+    const back = await inTab('three', 'USE w; USE w.main', 'other');
+    expect(back.sessionDatabase).toBe('w');
     await inTab('three', 'CREATE TABLE there(a INTEGER)', 'other');
     expect((await db.getTables('other')).map(t => t.name)).toEqual(['there']);
   });

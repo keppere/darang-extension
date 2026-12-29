@@ -999,6 +999,23 @@ describe('SQLiteAdapter.editTable — lossless schema preservation & findings', 
     );
   });
 
+  it('gives a check the old name of the column that is renamed with it', async () => {
+    adapter.db!.exec('CREATE TABLE rc (id INTEGER PRIMARY KEY, age INTEGER, CHECK (age > 0))');
+    const def = await loadTableDef(adapter, 'main', 'rc');
+    await adapter.editTable('main', 'rc', {
+      ...def,
+      columns: def.columns.map(c => ({
+        ...c,
+        originalName: c.name,
+        name: c.name === 'age' ? 'years' : c.name
+      })),
+      checks: def.checks?.map(c => ({ ...c, name: 'age' }))
+    });
+    const saved = await loadTableDef(adapter, 'main', 'rc');
+    expect(saved.checks?.map(c => c.name)).toEqual(['age']);
+    expect(() => adapter.db!.exec('INSERT INTO rc (years) VALUES (0)')).toThrow(/age/);
+  });
+
   it('uses native ALTER TABLE (not rebuild) for ADD COLUMN, RENAME COLUMN, DROP COLUMN, RENAME TO', async () => {
     const db = adapter.requireDb();
     db.exec(`

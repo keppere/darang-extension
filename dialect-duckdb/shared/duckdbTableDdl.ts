@@ -214,7 +214,7 @@ export function planDuckdbEdit(
   initial: TableDefinition,
   target: DuckdbTableTarget = {}
 ): DuckdbEditPlan {
-  const def = withRenamedReferences(edited, initial);
+  const def = withRenamedReferences(edited, initial, target.schema);
   const oldByName = new Map(initial.columns.map(c => [c.name, c]));
   const survivors = def.columns.filter(c => c.originalName && oldByName.has(c.originalName));
   const added = def.columns.filter(c => !(c.originalName && oldByName.has(c.originalName)));
@@ -393,7 +393,8 @@ function rebuildPlan(
     out.push(copyBack, `DROP TABLE ${tmp}`);
     const selfKeys = (def.foreignKeys ?? []).filter(
       fk =>
-        fk.referencedTable === def.name && (fk.referencedSchema ?? target.schema) === target.schema
+        fk.referencedTable.toLowerCase() === def.name.toLowerCase() &&
+        (fk.referencedSchema ?? target.schema) === target.schema
     );
     if (selfKeys.length > 0) {
       return {

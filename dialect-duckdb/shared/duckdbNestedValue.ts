@@ -14,6 +14,11 @@ function unionMember(parsed: object): object {
   return isTagged ? { [String(parsed.tag)]: parsed.value } : parsed;
 }
 
+/** Whether the type itself is a UNION, and not a list of them: its parentheses close at the end. */
+function isUnion(type: string): boolean {
+  return /^\s*UNION\s*\(/i.test(type) && /\)\s*$/.test(type);
+}
+
 /**
  * The JSON a MAP or UNION column (also one inside a list or struct) is written from, or null when `text` is not JSON or the type
  * needs none. The engine reads these only from a JSON value: a cast from text refuses it, or stores the text itself in the
@@ -23,7 +28,7 @@ export function nestedValueJson(text: string, type: string): string | null {
   if (!/\b(?:MAP|UNION)\s*\(/i.test(type)) return null;
   const parsed = parsedJson(text);
   if (typeof parsed !== 'object' || parsed === null) return null;
-  return /^\s*UNION\b[^[\]]*$/i.test(type) ? JSON.stringify(unionMember(parsed)) : text;
+  return isUnion(type) ? JSON.stringify(unionMember(parsed)) : text;
 }
 
 export const duckdbValueStrategy: SqlValueStrategy = {

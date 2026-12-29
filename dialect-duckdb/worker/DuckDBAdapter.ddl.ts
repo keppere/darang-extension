@@ -10,6 +10,7 @@ import type { DuckDBAdapter } from './DuckDBAdapter';
 import { isExecutableSql } from './DuckDBAdapter.query';
 import { parseStoredView } from './duckdbDdl';
 import { splitStatements } from '@host/shared/sql';
+import { runInTransaction } from './DuckDBAdapter.table';
 import { resolveCatalog, resolveSchemaName } from './DuckDBAdapter.schema';
 import { duckdbError } from '@ext/dialect-duckdb/shared';
 
@@ -85,14 +86,7 @@ export const duckdbAdapterDdlMixin: DuckDBAdapterDdlMixin = {
       // The engine drops the comment of a view it replaces.
       ...(comment ? [`COMMENT ON VIEW ${saved} IS '${comment.replaceAll("'", "''")}'`] : [])
     ];
-    await this.beginTransaction();
-    try {
-      for (const statement of statements) await this.query(statement);
-      await this.commit();
-    } catch (err) {
-      await this.rollback();
-      throw err;
-    }
+    await runInTransaction(this, database, statements);
     return { warnings: [], isRenamed };
   },
 

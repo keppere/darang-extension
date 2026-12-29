@@ -62,7 +62,7 @@ export function isExecutableSql(sql: string): boolean {
 /** A statement that may move the connection to another database. */
 const CHANGES_CURRENT_DATABASE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:use|attach|detach)\b/i;
 
-const ENDS_TRANSACTION = /^(?:rollback|abort)\b/i;
+const ENDS_TRANSACTION = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:rollback|abort)\b/i;
 
 /** Matches statements whose leading command is INSTALL or FORCE INSTALL. */
 function isInstallStatement(sql: string): boolean {
@@ -228,6 +228,7 @@ export const duckdbAdapterQueryMixin: DuckDBAdapterQueryMixin = {
         release = await lane.lock.acquire();
         this.queued.delete(queryId);
         this.throwIfCancelled(queryId);
+        if (tab?.isClosed) throw cancelledError();
         conn = lane.conn;
       }
       this.running.set(queryId, conn);
@@ -291,7 +292,7 @@ export const duckdbAdapterQueryMixin: DuckDBAdapterQueryMixin = {
         );
         totalAffected += last.affectedRows;
         if (lane && CHANGES_CURRENT_DATABASE.test(stmt)) {
-          sessionDatabase = await this.followUse(conn, lane.place);
+          sessionDatabase = (await this.followUse(conn, lane.place)) ?? sessionDatabase;
         }
       }
 
@@ -309,7 +310,7 @@ export const duckdbAdapterQueryMixin: DuckDBAdapterQueryMixin = {
         ...(tab ? { openTransaction: await this.tabs.settle(tab, trimmed) } : {})
       };
     } catch (err) {
-      if (tab) await this.tabs.settle(tab, trimmed);
+      if (tab && !tab.isClosed) await this.tabs.settle(tab, trimmed);
       if (this.cancelledQueryIds.has(queryId)) throw cancelledError();
       throw toDuckdbError(err);
     } finally {

@@ -53,10 +53,11 @@ export const describeJsonStatement = (path: string) => `DESCRIBE SELECT * FROM $
 
 /** Whether each column has only whole numbers that a HUGEINT holds, in one row of booleans. */
 export function wholeNumbersStatement(path: string, columns: string[]): string {
-  const checks = columns.map(
-    name =>
-      `bool_and(TRY_CAST(${q(name)}::VARCHAR AS HUGEINT)::VARCHAR = ${q(name)}::VARCHAR) AS ${q(name)}`
-  );
+  const checks = columns.map(name => {
+    const text = `${q(name)}::VARCHAR`;
+    // A value that is no HUGEINT casts to NULL, which `bool_and` would pass over.
+    return `bool_and(coalesce(TRY_CAST(${text} AS HUGEINT)::VARCHAR = ${text}, ${text} IS NULL)) AS ${q(name)}`;
+  });
   const types = Object.fromEntries(columns.map(name => [name, 'JSON']));
   return `SELECT ${checks.join(', ')} FROM ${jsonReader(path, types)}`;
 }
