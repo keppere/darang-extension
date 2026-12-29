@@ -39,3 +39,5 @@
 - **A save keeps what the editor does not show.** `worker/mssqlModule.ts` reads the stored text of a view or trigger (comment before `CREATE`, column
   names, `WITH` options, `NOT FOR REPLICATION`). The server drops the indexes of an altered view, so the save makes them again. A rename, the new text
   and what follows run in one transaction (`runAtomically`). Default constraints keep their names.
+- **An export writes the collation of every text column**, also the default one: a `VARCHAR` column holds only the characters of its code page, and
+  the server turns the others into `?` without an error. In a copied INSERT the exact number types are text in every row (`insertScript.ts`).

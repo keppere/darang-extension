@@ -15,7 +15,8 @@ import type {
 import {
   buildDuckdbCreateStatements,
   duckdbError,
-  planDuckdbEdit
+  planDuckdbEdit,
+  type SelfReferencingCopy
 } from '@ext/dialect-duckdb/shared';
 import type { DuckDBAdapter } from './DuckDBAdapter';
 import { resolveCatalog, resolveSchemaName } from './DuckDBAdapter.schema';
@@ -116,11 +117,36 @@ export async function readTableDefinition(
   };
 }
 
-/** Runs the statements as one transaction on the user's connection, or refuses if they already hold one open. */
-async function runInTransaction(
+/** Brings back the rows of a table that refers to itself, the referenced ones first. */
+async function copySelfReferencing(
   adapter: DuckDBAdapter,
   database: string,
-  statements: string[]
+  copy: SelfReferencingCopy
+): Promise<void> {
+  const countRemaining = async () => {
+    const { rows } = await adapter.query<{ count: number }>(copy.remaining, [], database);
+    return rows[0].count;
+  };
+  let remaining = await countRemaining();
+  while (remaining > 0) {
+    for (const statement of copy.step) await adapter.query(statement, [], database);
+    const left = await countRemaining();
+    if (left === remaining) {
+      throw duckdbError(
+        'DUCKDB_DEPENDENCY',
+        `${left} rows of this table refer to each other in a circle, and DuckDB cannot write them back into a new table. Nothing was changed.`
+      );
+    }
+    remaining = left;
+  }
+}
+
+/** Runs the statements as one transaction, or refuses if one is open. */
+export async function runInTransaction(
+  adapter: DuckDBAdapter,
+  database: string,
+  statements: string[],
+  selfReferencingCopy?: SelfReferencingCopy
 ): Promise<void> {
   if (adapter.inTransaction) {
     throw duckdbError(
@@ -130,12 +156,37 @@ async function runInTransaction(
   }
   await adapter.beginTransaction(database);
   try {
-    for (const statement of statements) await adapter.query(statement, [], database);
+    for (const statement of statements) {
+      if (statement === selfReferencingCopy?.statement) {
+        await copySelfReferencing(adapter, database, selfReferencingCopy);
+      } else await adapter.query(statement, [], database);
+    }
     await adapter.commit();
   } catch (err) {
     await bestEffort(adapter.rollback(), 'rollback after failed table change', log);
     throw err;
   }
+}
+
+/** The comments of the indexes that stay. The editor has no field for them, and an index that is made again has none. */
+async function indexComments(
+  adapter: DuckDBAdapter,
+  { catalog, schema }: { catalog: string; schema: string },
+  table: string,
+  definition: TableDefinition
+): Promise<string[]> {
+  const rows = await adapter.metaRows<{ name: string; comment: string }>(
+    `SELECT index_name AS name, comment FROM duckdb_indexes()
+      WHERE database_name = ? AND schema_name = ? AND table_name = ? AND comment IS NOT NULL`,
+    [catalog, schema, table]
+  );
+  const path = [catalog, schema].map(n => adapter.quoteIdentifier(n)).join('.');
+  return rows
+    .filter(row => definition.indexes.some(i => i.name === row.name))
+    .map(
+      row =>
+        `COMMENT ON INDEX ${path}.${adapter.quoteIdentifier(row.name)} IS '${row.comment.replaceAll("'", "''")}'`
+    );
 }
 
 function target(adapter: DuckDBAdapter, database: string, schema?: string) {
@@ -162,7 +213,13 @@ export const duckdbAdapterTableMixin: DuckDBAdapterTableMixin = {
     const plan = planDuckdbEdit(definition, initial, where);
     if (plan.strategy === 'none') return;
     try {
-      await runInTransaction(this, database, plan.statements);
+      const keptComments = await indexComments(this, where, oldName, definition);
+      await runInTransaction(
+        this,
+        database,
+        [...plan.statements, ...keptComments],
+        plan.selfReferencingCopy
+      );
     } catch (err) {
       // DROP TABLE is refused while another table's foreign key points at this one.
       const message = (err as Error).message ?? '';

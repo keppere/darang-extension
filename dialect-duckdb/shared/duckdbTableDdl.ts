@@ -19,6 +19,7 @@ import type {
   TableDefinition
 } from '@shared/types/query.types';
 import { duckdbColumnTypeCatalog } from './caps/tableEditor';
+import { withRenamedReferences } from './renamedColumns';
 
 export interface DuckdbTableTarget {
   catalog?: string;
@@ -31,6 +32,21 @@ export interface DuckdbEditPlan {
   strategy: DuckdbEditStrategy;
   /** In run order. For a rebuild, wrap them in one transaction (`BEGIN`/`COMMIT` are not included). */
   statements: string[];
+  /** The statement of a rebuild that brings the rows back, for a table with a foreign key to itself. */
+  selfReferencingCopy?: SelfReferencingCopy;
+}
+
+/**
+ * The engine looks for a referenced row among those that were there before the statement, so rows that refer to rows of the same
+ * table go back in several steps: first those that refer to nothing, then those that refer to them, and so on.
+ */
+export interface SelfReferencingCopy {
+  /** The entry of `statements` it stands for. */
+  statement: string;
+  /** Moves the rows whose references are there. Run until it changes nothing. */
+  step: string[];
+  /** The rows that are left. */
+  remaining: string;
 }
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -55,8 +71,12 @@ function normalizedType(c: ColumnDefinition): string {
   return (parsed ? duckdbTypeText(parsed) : duckdbTypeText(c)).replace(/\s+/g, '').toUpperCase();
 }
 
+/** `nocase` and `nocase.noaccent` as they are; any other name quoted. */
+const collationName = (name: string) => (/^[\w.]+$/.test(name) ? name : q(name));
+
 function columnLine(c: ColumnDefinition): string {
   const parts = [q(c.name), duckdbTypeText(c)];
+  if (c.collation) parts.push(`COLLATE ${collationName(c.collation)}`);
   if (c.isGenerated && c.generationExpression) {
     parts.push(`GENERATED ALWAYS AS (${c.generationExpression}) VIRTUAL`);
     return parts.join(' ');
@@ -190,10 +210,11 @@ const indexId = (i: IndexDefinition) =>
  * a column in `def` is the same column when its `originalName` is one of them.
  */
 export function planDuckdbEdit(
-  def: TableDefinition,
+  edited: TableDefinition,
   initial: TableDefinition,
   target: DuckdbTableTarget = {}
 ): DuckdbEditPlan {
+  const def = withRenamedReferences(edited, initial, target.schema);
   const oldByName = new Map(initial.columns.map(c => [c.name, c]));
   const survivors = def.columns.filter(c => c.originalName && oldByName.has(c.originalName));
   const added = def.columns.filter(c => !(c.originalName && oldByName.has(c.originalName)));
@@ -222,6 +243,7 @@ export function planDuckdbEdit(
   for (const c of survivors) {
     const old = oldByName.get(c.originalName!)!;
     if (c.name !== old.name || normalizedType(c) !== normalizedType(old)) alterable = false;
+    if (!same(c.collation?.toLowerCase(), old.collation?.toLowerCase())) alterable = false;
     if (!!c.isGenerated !== !!old.isGenerated) alterable = false;
     if (c.isGenerated && !same(c.generationExpression, old.generationExpression)) alterable = false;
     if (!!c.isPrimaryKey !== !!old.isPrimaryKey) alterable = false;
@@ -297,16 +319,41 @@ export function planDuckdbEdit(
     return { strategy: statements.length ? 'alter' : 'none', statements };
   }
 
-  return { strategy: 'rebuild', statements: rebuildStatements(def, initial, target, survivors) };
+  return { strategy: 'rebuild', ...rebuildPlan(def, initial, target) };
 }
 
-function rebuildStatements(
+function selfReferencingCopy(
+  statement: string,
+  keys: ForeignKeyDefinition[],
+  table: string,
+  { table: copy, ready }: { table: string; ready: string }
+): SelfReferencingCopy {
+  const isThere = keys.map(fk => {
+    const isEmpty = fk.columns.map(c => `${copy}.${q(c)} IS NULL`);
+    const matches = fk.columns.map(
+      (c, i) => `parent.${q(fk.referencedColumns[i])} = ${copy}.${q(c)}`
+    );
+    return `(${isEmpty.join(' OR ')} OR EXISTS (SELECT 1 FROM ${table} AS parent WHERE ${matches.join(' AND ')}))`;
+  });
+  return {
+    statement,
+    step: [
+      `CREATE TABLE ${ready} AS SELECT rowid AS id FROM ${copy} WHERE ${isThere.join(' AND ')}`,
+      `${statement} WHERE rowid IN (SELECT id FROM ${ready})`,
+      `DELETE FROM ${copy} WHERE rowid IN (SELECT id FROM ${ready})`,
+      `DROP TABLE ${ready}`
+    ],
+    remaining: `SELECT count(*) AS count FROM ${copy}`
+  };
+}
+
+function rebuildPlan(
   def: TableDefinition,
   initial: TableDefinition,
-  target: DuckdbTableTarget,
-  survivors: ColumnDefinition[]
-): string[] {
+  target: DuckdbTableTarget
+): Omit<DuckdbEditPlan, 'strategy'> {
   const oldByName = new Map(initial.columns.map(c => [c.name, c]));
+  const survivors = def.columns.filter(c => c.originalName && oldByName.has(c.originalName));
   const tmpName = `__darang_tmp_${initial.name}`;
   const tmp = qualify(target, tmpName);
   // Generated columns hold no data; everything else that survives is copied across.
@@ -341,10 +388,25 @@ function rebuildStatements(
   out.push(...buildDuckdbCreateStatements(def, target));
   if (copied.length) {
     const names = copied.map(c => q(c.name)).join(', ');
-    out.push(`INSERT INTO ${qualify(target, def.name)} (${names}) SELECT ${names} FROM ${tmp}`);
-    out.push(`DROP TABLE ${tmp}`);
+    const table = qualify(target, def.name);
+    const copyBack = `INSERT INTO ${table} (${names}) SELECT ${names} FROM ${tmp}`;
+    out.push(copyBack, `DROP TABLE ${tmp}`);
+    const selfKeys = (def.foreignKeys ?? []).filter(
+      fk =>
+        fk.referencedTable.toLowerCase() === def.name.toLowerCase() &&
+        (fk.referencedSchema ?? target.schema) === target.schema
+    );
+    if (selfKeys.length > 0) {
+      return {
+        statements: out,
+        selfReferencingCopy: selfReferencingCopy(copyBack, selfKeys, table, {
+          table: tmp,
+          ready: qualify(target, `${tmpName}_ready`)
+        })
+      };
+    }
   }
-  return out;
+  return { statements: out };
 }
 
 /** The SQL the editor shows: one script, a rebuild wrapped in its transaction. */
@@ -361,6 +423,10 @@ export function buildDuckdbPreviewSql(
   if (plan.strategy === 'none') return '-- No changes detected.';
   const body = plan.statements.join(';\n\n') + ';';
   return plan.strategy === 'rebuild'
-    ? `-- DuckDB cannot alter this table in place, so it is rebuilt in one transaction.\nBEGIN TRANSACTION;\n\n${body}\n\nCOMMIT;`
+    ? `-- DuckDB cannot alter this table in place, so it is rebuilt in one transaction.\n${
+        plan.selfReferencingCopy
+          ? '-- The table refers to itself: its rows go back in several steps, a referenced row before those that refer to it.\n'
+          : ''
+      }BEGIN TRANSACTION;\n\n${body}\n\nCOMMIT;`
     : body;
 }

@@ -1,7 +1,8 @@
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
 import { DialectJobTable } from '@host/shared/dialects';
-import { D as DatabaseAdapter } from '../../chunks/types-spcSVdUP.js';
-import { EventDefinition, QueryResult } from '@shared/types/query.types';
+import { D as DatabaseAdapter } from '../../chunks/types-DlgNuZ6y.js';
+import { ExportCapabilities } from '@host/shared/dialects/export';
+import { ColumnInfo, EventDefinition, QueryResult } from '@shared/types/query.types';
 import { BackupDialect } from './backup.js';
 import '@host/shared/dialects/queryExecution';
 import '@shared/types/export.types';
@@ -16,6 +17,9 @@ interface GroupedForeignKey {
     refColumns: string[];
     onUpdate: string;
     onDelete: string;
+    isDisabled?: boolean;
+    isMatchFull?: boolean;
+    attributes?: string;
 }
 /** Stable map key for a (schema, table) pair — schema is '' on dialects without schemas. */
 declare function fkKey(schema: string, table: string): string;
@@ -45,6 +49,8 @@ declare function stripGo(sql: string): string;
 interface ExportObjectRef {
     schema: string;
     name: string;
+    /** Of a trigger: the table it is on, since in PostgreSQL its name says it only together with that. */
+    table?: string;
 }
 interface ExportView extends ExportObjectRef {
     kind: 'view' | 'materialized_view';
@@ -54,11 +60,14 @@ interface ExportRoutine extends ExportObjectRef {
     returnType: string;
     argTypes: string;
     definition?: string;
+    /** MySQL: the mode the routine was made under. */
+    sqlMode?: string;
 }
 interface ExportSequence extends ExportObjectRef {
     dataType?: string;
 }
 
+type ForeignKeyLoadGuard = NonNullable<ExportCapabilities['foreignKeyLoadGuard']>;
 type WarnFn = (context: string, err: unknown) => void;
 /**
  * Builds `CREATE TABLE` (plus indexes and comments) for one table, read from the source.
@@ -113,6 +122,11 @@ interface ExportDialectStrategy {
     }[]>;
     /** SQL Server: Azure SQL Database has no CREATE/DROP DATABASE from a user database. */
     isAzureSqlDatabase?(adapter: DatabaseAdapter): Promise<boolean>;
+    /**
+     * The `foreignKeyLoadGuard` of a live transfer that has to be outside its transaction, or null when the target needs
+     * none. A dialect without this has its guard inside.
+     */
+    liveForeignKeyGuard?(target: DatabaseAdapter, database: string): Promise<ForeignKeyLoadGuard | null | undefined>;
     /** Run the live transfer inside one target transaction (unless the target's transaction buffer does not cover query()). */
     liveTransaction: boolean;
     /** How each fallible live step is isolated inside that transaction. */
@@ -193,6 +207,14 @@ interface ExportDialectStrategy {
     sequencePosition(source: DatabaseAdapter, database: string, sequence: ExportSequence): Promise<SequencePositionStatement | undefined>;
     /** FKs are left out of `CREATE TABLE` and added after every table and its rows. */
     deferredForeignKeys: boolean;
+    /**
+     * Rows without their tables: turns off a key of a target that has it already, and on again, for keys whose rows cannot
+     * come after the ones they point at. Left out by a dialect whose `foreignKeyLoadGuard` does that for all of them.
+     */
+    suspendForeignKey?(table: ExportObjectRef, fk: GroupedForeignKey): {
+        suspend: string;
+        /** Without one the key was dropped, and is added again. */ resume?: string;
+    } | undefined;
     /** `setval` statements that move identity sequences past the loaded rows. */
     identityResetSql?(source: DatabaseAdapter, database: string, table: ExportObjectRef): Promise<string[]>;
     tableDdl: Partial<Record<DialectId, TableDdlBuilder>>;
@@ -201,15 +223,20 @@ interface ExportDialectStrategy {
     fileInserts: FileInsertStyle;
     /** SQL Server: live INSERTs carry literal values in batches (bound parameters elsewhere). */
     liveInsertsAsLiterals: boolean;
+    /** What an INSERT has between its columns and `VALUES`, so that these columns take the values of the source. */
+    insertOverride?(columns: ColumnInfo[]): string;
     sortRoutines?(source: DatabaseAdapter, database: string, routines: ExportRoutine[]): Promise<ExportRoutine[]>;
     /** A routine definition (trimmed, definer already stripped) as dump text. */
-    routineFileText(definition: string): string;
+    routineFileText(definition: string, routine: ExportRoutine): string;
     createRoutineLive(target: DatabaseAdapter, database: string, routine: ExportRoutine, definition: string): Promise<void>;
     sortViews?(source: DatabaseAdapter, database: string, views: ExportView[], warn: WarnFn, isMariaDB: boolean): Promise<ExportView[]>;
     viewDdl(source: DatabaseAdapter, database: string, view: ExportObjectRef): Promise<string>;
-    /** SQL Server: a live transfer runs the generated view/trigger DDL instead of the adapter methods. */
+    /** A live transfer runs the generated view/trigger DDL instead of the adapter methods. */
     liveObjectsUseDdl: boolean;
-    triggerDdl(source: DatabaseAdapter, database: string, trigger: ExportObjectRef): Promise<string>;
+    /** Undefined for a trigger that comes with another object. */
+    triggerDdl(source: DatabaseAdapter, database: string, trigger: ExportObjectRef): Promise<string | undefined>;
+    /** The statement after `triggerDdl` for a trigger that does not fire as a new one does, such as a disabled one. */
+    triggerStateSql?(source: DatabaseAdapter, database: string, trigger: ExportObjectRef): Promise<string | undefined>;
     /** `CREATE EVENT` text for a dump, for dialects with scheduled events (`schemaCaps.entities.events`). */
     eventDdl?(event: EventDefinition): string;
     /**

@@ -20,13 +20,14 @@ import {
   type DuckdbOpenPlan
 } from '@ext/dialect-duckdb/shared';
 import { ConnectionLock } from './connectionLock';
+import { TabSessions, type ConnectionPlace } from './duckdbTabSessions';
 import { bindParameters, convertChunkRows, rowsToObjects } from './duckdbValues';
 
 export class DuckDBAdapterCore {
   readonly dialect = 'duckdb' as const;
 
   instance: DuckDBInstance | null = null;
-  /** The user's session: temp tables, an open transaction and `USE` live here. Queries run on it. */
+  /** What has no session of its own: grid saves, the editors, menu commands. A query tab has its own ({@link tabs}). */
   main: DuckDBConnection | null = null;
   /** Catalog introspection. A separate connection, so it never waits behind (or joins) the user's query or transaction. */
   meta: DuckDBConnection | null = null;
@@ -38,8 +39,9 @@ export class DuckDBAdapterCore {
   readOnly = false;
   allowExtensionInstall = false;
 
-  /** `USE` target last applied on {@link main} by Darang, so an unchanged target costs no round trip. */
-  currentUse: string | undefined;
+  readonly tabs = new TabSessions(() => this.newConnection());
+  /** Where {@link main} stands. */
+  mainPlace: ConnectionPlace = {};
   /** True between BEGIN and COMMIT/ROLLBACK issued through {@link beginTransaction}. */
   inTransaction = false;
 
@@ -81,7 +83,7 @@ export class DuckDBAdapterCore {
       this.meta = await this.newConnection();
       const row = await this.metaRows<{ name: string }>('SELECT current_database() AS name');
       this.dbName = row[0]?.name || this.defaultCatalogName(plan.path);
-      this.currentUse = undefined;
+      this.mainPlace = {};
     } catch (err) {
       await this.disconnect();
       throw toDuckdbError(err);
@@ -117,6 +119,7 @@ export class DuckDBAdapterCore {
         /* ignore */
       }
     }
+    await this.tabs.clear();
     this.running.clear();
     this.queued.clear();
     this.cancelledQueryIds.clear();
@@ -141,7 +144,7 @@ export class DuckDBAdapterCore {
     }
     this.plan = null;
     this.inTransaction = false;
-    this.currentUse = undefined;
+    this.mainPlace = {};
     this.allowExtensionInstall = false;
   }
 
@@ -182,12 +185,12 @@ export class DuckDBAdapterCore {
 
   /**
    * Cancels the one query started with `opts.queryId === queryId`. `interrupt()` stops whatever runs on that
-   * connection, which is the one query: a background query has a connection of its own, and the user's tab runs
-   * one statement at a time on {@link main}.
+   * connection, which is the one query: a tab and a background query have a connection of their own, which runs one
+   * statement at a time.
    */
   async cancelQuery(queryId: string): Promise<boolean> {
     if (this.queued.has(queryId)) {
-      // Still waiting for the user's connection: it will see this when its turn comes and not start.
+      // Still waiting for its connection: it will see this when its turn comes and not start.
       this.cancelledQueryIds.add(queryId);
       return true;
     }
@@ -205,6 +208,20 @@ export class DuckDBAdapterCore {
   /** Throws ECANCEL if this query was cancelled between two of its statements. */
   throwIfCancelled(queryId?: string): void {
     if (queryId && this.cancelledQueryIds.has(queryId)) throw cancelledError();
+  }
+
+  // ── Query tabs ────────────────────────────
+
+  async releaseSession(sessionKey: string): Promise<void> {
+    await this.tabs.release(sessionKey);
+  }
+
+  async resolveSessionTransaction(sessionKey: string, commit: boolean): Promise<void> {
+    try {
+      await this.tabs.resolve(sessionKey, commit);
+    } catch (err) {
+      throw toDuckdbError(err);
+    }
   }
 
   // ── Transactions ──────────────────────────
@@ -245,28 +262,29 @@ export class DuckDBAdapterCore {
 
   /**
    * Points a connection at the catalog (and schema) a query was asked to run in. `database` is `catalog` or
-   * `catalog::schema`, the convention every schema-having adapter uses. The user's connection remembers what was
-   * applied, so an unchanged target costs no round trip; a connection made for one query is never cached.
+   * `catalog::schema`, the convention every schema-having adapter uses. A connection that lasts has a `place`: the same
+   * request again changes nothing, so that a `USE` or `SET schema` of the user stays.
    */
   async applyUse(
     conn: DuckDBConnection,
     database: string | undefined,
-    isolated: boolean
+    place?: ConnectionPlace
   ): Promise<void> {
-    if (!database) return;
-    const [catalog, schema] = database.split('::');
-    if (!catalog) return;
+    const [catalog, schema] = (database ?? '').split('::');
+    if (!catalog || place?.request === database) return;
     const target = schema
       ? `${this.quoteIdentifier(catalog)}.${this.quoteIdentifier(schema)}`
       : this.quoteIdentifier(catalog);
-    if (!isolated && this.currentUse === target) return;
-    try {
-      await conn.run(`USE ${target}`);
-      if (!isolated) this.currentUse = target;
-    } catch (err) {
-      if (!isolated) this.currentUse = undefined;
-      throw err;
-    }
+    await conn.run(`USE ${target}`);
+    if (place) Object.assign(place, { request: database, catalog });
+  }
+
+  /** After a statement that may have moved the connection: the catalog it is in now, when that is another one. */
+  async followUse(conn: DuckDBConnection, place: ConnectionPlace): Promise<string | undefined> {
+    const [[catalog]] = (await conn.runAndReadAll('SELECT current_database()')).getRowsJson();
+    if (typeof catalog !== 'string' || catalog === place.catalog) return undefined;
+    Object.assign(place, { request: catalog, catalog });
+    return catalog;
   }
 
   // ── Catalog queries ───────────────────────

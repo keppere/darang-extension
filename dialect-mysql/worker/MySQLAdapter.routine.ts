@@ -29,7 +29,8 @@ export interface MySQLAdapterRoutineMixin {
     database: string,
     definition: string,
     schema?: string,
-    originalName?: string
+    originalName?: string,
+    settings?: { sqlMode?: string }
   ): Promise<ObjectSaveResult>;
   dropFunction(database: string, funcName: string): Promise<void>;
   getProcedures(database: string): Promise<FunctionInfo[]>;
@@ -38,7 +39,8 @@ export interface MySQLAdapterRoutineMixin {
     database: string,
     definition: string,
     schema?: string,
-    originalName?: string
+    originalName?: string,
+    settings?: { sqlMode?: string }
   ): Promise<ObjectSaveResult>;
   dropProcedure(database: string, procName: string): Promise<void>;
 }
@@ -164,7 +166,8 @@ async function getRoutine(
     argTypes: info?.argTypes ?? '',
     returnType: info?.returnType ?? (kind === 'FUNCTION' ? '' : 'void'),
     language: 'sql',
-    definition
+    definition,
+    sqlMode: result.rows[0]?.sql_mode
   };
 }
 
@@ -173,7 +176,8 @@ async function saveRoutine(
   database: string,
   kind: RoutineKind,
   ddl: string,
-  originalName?: string
+  originalName?: string,
+  settings?: { sqlMode?: string }
 ): Promise<ObjectSaveResult> {
   const header = findMysqlRoutineHeader(ddl, kind);
   if (!header || maskMysqlComments(ddl.slice(0, header.createStart)).trim() !== '') {
@@ -190,6 +194,7 @@ async function saveRoutine(
     database: header.schema ?? database,
     originalName,
     newName: header.name,
+    overrideSettings: settings,
     buildSql: (name, verb, { definer, sqlMode }) =>
       rewriteRoutineDdl(
         // Behind the header, so its offsets hold.
@@ -216,9 +221,10 @@ export const mysqlAdapterRoutineMixin: MySQLAdapterRoutineMixin = {
     database: string,
     definition: string,
     _schema?: string,
-    originalName?: string
+    originalName?: string,
+    settings?: { sqlMode?: string }
   ): Promise<ObjectSaveResult> {
-    return saveRoutine(this, database, 'FUNCTION', definition, originalName);
+    return saveRoutine(this, database, 'FUNCTION', definition, originalName, settings);
   },
 
   async dropFunction(this: MySQLAdapter, database: string, funcName: string): Promise<void> {
@@ -243,9 +249,10 @@ export const mysqlAdapterRoutineMixin: MySQLAdapterRoutineMixin = {
     database: string,
     definition: string,
     _schema?: string,
-    originalName?: string
+    originalName?: string,
+    settings?: { sqlMode?: string }
   ): Promise<ObjectSaveResult> {
-    return saveRoutine(this, database, 'PROCEDURE', definition, originalName);
+    return saveRoutine(this, database, 'PROCEDURE', definition, originalName, settings);
   },
 
   async dropProcedure(this: MySQLAdapter, database: string, procName: string): Promise<void> {

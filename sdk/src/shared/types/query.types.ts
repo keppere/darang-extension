@@ -315,6 +315,12 @@ export interface ForeignKeyInfo {
   referencedSchema?: string;
   /** SQL Server only: whether foreign key constraint is disabled */
   isDisabled?: boolean;
+  /** PostgreSQL: a partition has the key from its parent table. */
+  isInherited?: boolean;
+  /** PostgreSQL: `MATCH FULL`. */
+  isMatchFull?: boolean;
+  /** PostgreSQL: what follows the actions, as it is written (`DEFERRABLE INITIALLY DEFERRED NOT VALID`). */
+  attributes?: string;
 }
 
 // ── Table management types ────────────────────────────────────
@@ -556,6 +562,8 @@ export interface EventInfo {
   timezone?: string;
   comment?: string;
   last_executed?: string;
+  /** MySQL: the `sql_mode` the event was made under. */
+  sqlMode?: string;
 }
 
 export interface EventDefinition {
@@ -575,6 +583,8 @@ export interface EventDefinition {
   comment?: string;
   definer?: string;
   last_executed?: string;
+  /** MySQL: the `sql_mode` the event was made under, which is the one its body runs under. */
+  sqlMode?: string;
 }
 
 export type DashboardWidgetType =
@@ -1098,6 +1108,8 @@ export interface FunctionDefinition {
   language: string;
   /** Full CREATE OR REPLACE FUNCTION DDL */
   definition: string;
+  /** MySQL: the `sql_mode` the routine was made under, which is the one it runs under. */
+  sqlMode?: string;
 }
 
 /** What the save of a routine or view that went through still has to tell the user. */

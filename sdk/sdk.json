@@ -1,5 +1,5 @@
 {
-  "version": "2.52.0",
+  "version": "2.53.0",
   "hostModules": [
     "@host/main/ai",
     "@host/main/aiTools",
@@ -93,6 +93,7 @@
     "@host/shared/dialects/connectionDefaults",
     "@host/shared/dialects/core",
     "@host/shared/dialects/defineDialectCore",
+    "@host/shared/dialects/export",
     "@host/shared/dialects/introspectionLog",
     "@host/shared/dialects/ops",
     "@host/shared/dialects/queryExecution",

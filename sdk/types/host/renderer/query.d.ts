@@ -2,9 +2,9 @@ import { QueryResult, FieldInfo } from '@shared/types/query.types';
 import { QueryMode } from '@host/shared/dialects/queryExecution';
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
 import { TunnelConfigKey } from '@host/renderer/tunnelSources';
-import '../../chunks/core-BwIVrcuv.js';
+import '../../chunks/core-Dzq6MAjG.js';
 import { D as DisplayedTemporal } from '../../chunks/temporalDisplay-CBDMHVcW.js';
-import '../../chunks/tabs.types-CqFPpc5S.js';
+import '../../chunks/tabs.types-BwuLQEuk.js';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';
 import '@host/renderer/tabKinds';
@@ -84,6 +84,8 @@ interface ExportOptions {
     tableName?: string;
     dialect?: DialectId;
     utf8Bom?: boolean;
+    /** Put a `'` before a text cell that a spreadsheet would run as a formula (CSV and delimited text). On when left out. */
+    guardsFormulas?: boolean;
     /**
      * Write date/time cells (and epoch-marked integers) the way the grid shows them, in the display zone.
      * Left out, they are written as the database holds them, which is what a re-import needs.

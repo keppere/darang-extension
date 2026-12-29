@@ -1,5 +1,6 @@
 import { defineMainExtension } from '@host/main/define';
 import { sqliteCore } from '@ext/dialect-sqlite/shared';
+import { sqliteForeignKeyGuard } from '@ext/dialect-sqlite/shared/caps/export';
 import { commonExportStrategy, defaultRunFileDbOps, type DialectMain } from '@host/main/dialects';
 import {
   resolveSqliteTriggerDdl,
@@ -14,6 +15,11 @@ import { sqliteExportRows } from '@ext/dialect-sqlite/shared/family/exportRows';
 export const sqliteMain: DialectMain = {
   exportDialect: {
     ...commonExportStrategy,
+    // Inside a transaction the setting does nothing, and it stays on the connection after the transfer.
+    async liveForeignKeyGuard(target, database) {
+      const { rows } = await target.query('PRAGMA foreign_keys', [], database);
+      return Number(rows[0]?.foreign_keys) === 1 ? sqliteForeignKeyGuard : null;
+    },
     tableDdl: { sqlite: sqliteMasterTableDdl, d1: sqliteMasterTableDdl },
     dropTriggerSql: async (_source, _database, trigger) => sqliteDropTriggerSql(trigger.name),
     dropViewSql: view => sqliteDropViewSql(view.name),

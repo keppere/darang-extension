@@ -1,18 +1,17 @@
 // ──────────────────────────────────────────────
 // DuckDBAdapter — row-level DML from the grid, and the editability metadata that lets the grid offer it.
 //
-// DuckDB reports no column origin, so editability is worked out from the SELECT (duckdbEditSource.ts). A table
+// DuckDB reports no column origin, so a run works it out from its SELECT (duckdbRowOrigin.ts). A table
 // is addressed as `catalog::schema` in `database`, the same string `USE` takes, so a write lands where the
 // result came from. Values from the grid are mostly text: they are cast to the column's declared type in SQL,
-// because DuckDB will not compare a VARCHAR parameter with an INTEGER column.
+// because a VARCHAR parameter does not fit every column (a BIT, a MAP, a nested value).
 // ──────────────────────────────────────────────
 
 import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/types/query.types';
 import type { ColumnInfo } from '@shared/types/query.types';
 import type { DuckDBAdapter } from './DuckDBAdapter';
 import { resolveCatalog, resolveSchemaName } from './DuckDBAdapter.schema';
-import { mapResultColumns, parseEditSource } from './duckdbEditSource';
-import { duckdbError } from '@ext/dialect-duckdb/shared';
+import { duckdbError, nestedValueJson } from '@ext/dialect-duckdb/shared';
 import { literalColumnDefault } from '@shared/utils/columnDefault';
 
 export interface DuckDBAdapterDmlMixin {
@@ -32,11 +31,7 @@ export interface DuckDBAdapterDmlMixin {
     table: string,
     columnValues: Record<string, unknown>
   ): Promise<{ affectedRows: number; insertId?: number | string }>;
-  buildEditabilityContext(
-    fields: FieldInfo[],
-    databaseContext?: string,
-    sql?: string
-  ): Promise<EditabilityContext>;
+  buildEditabilityContext(fields: FieldInfo[]): Promise<EditabilityContext>;
 }
 
 /** Column types a text value needs no cast for. */
@@ -65,13 +60,34 @@ async function resolveTarget(
   };
 }
 
-/** `?` for a value the driver binds as it is, `CAST(? AS type)` for text headed for a non-text column. */
-function placeholder(column: ColumnInfo | undefined, value: unknown): string {
-  if (typeof value !== 'string' || !column || TEXT_TYPE.test(column.type)) return '?';
-  if (/^MAP\s*\(/i.test(column.type.trim())) {
-    return `CAST(CAST(? AS JSON) AS ${column.type})`;
-  }
-  return `CAST(? AS ${column.type})`;
+/** A value as it is bound, and the SQL around it. */
+interface BoundValue {
+  sql: string;
+  value: unknown;
+}
+
+/** Text headed for a non-text column goes through a cast to its type; every other value is bound as it is. */
+function bound(column: ColumnInfo, value: unknown): BoundValue {
+  const isNested =
+    typeof value === 'object' &&
+    value !== null &&
+    !(value instanceof Uint8Array) &&
+    !(value instanceof Date);
+  const text = isNested ? JSON.stringify(value) : value;
+  if (typeof text !== 'string' || TEXT_TYPE.test(column.type)) return { sql: '?', value: text };
+  const { type } = column;
+  const json = nestedValueJson(text, type);
+  if (json !== null) return { sql: `CAST(CAST(? AS JSON) AS ${type})`, value: json };
+  return { sql: `CAST(? AS ${type})`, value: text };
+}
+
+/** `name = value` for each entry, or an error for a column the table does not have. */
+function boundColumns(target: Target, table: string, values: Record<string, unknown>) {
+  return Object.entries(values).map(([name, value]) => {
+    const column = target.columns.get(name);
+    if (!column) throw unknownColumn(table, name);
+    return { name, ...bound(column, value) };
+  });
 }
 
 function unknownColumn(table: string, name: string) {
@@ -80,43 +96,35 @@ function unknownColumn(table: string, name: string) {
 
 export const duckdbAdapterDmlMixin: DuckDBAdapterDmlMixin = {
   async updateRow(this: DuckDBAdapter, database, table, pkValues, columnValues) {
-    const pks = Object.entries(pkValues);
-    if (pks.length === 0) {
+    if (Object.keys(pkValues).length === 0) {
       throw new Error(`Cannot update row: no primary key values provided for ${table}`);
     }
-    const sets = Object.entries(columnValues);
-    if (sets.length === 0) return { affectedRows: 0 };
+    if (Object.keys(columnValues).length === 0) return { affectedRows: 0 };
 
     const target = await resolveTarget(this, database, table);
-    const q = (name: string) => this.quoteIdentifier(name);
-    const part = ([name, value]: [string, unknown]) => {
-      const column = target.columns.get(name);
-      if (!column) throw unknownColumn(table, name);
-      return `${q(name)} = ${placeholder(column, value)}`;
-    };
-    const sql = `UPDATE ${target.qualified} SET ${sets.map(part).join(', ')} WHERE ${pks.map(part).join(' AND ')}`;
+    const sets = boundColumns(target, table, columnValues);
+    const keys = boundColumns(target, table, pkValues);
+    const [set, where] = [sets, keys].map(columns =>
+      columns.map(c => `${this.quoteIdentifier(c.name)} = ${c.sql}`)
+    );
     const result = await this.query(
-      sql,
-      [...sets, ...pks].map(([, v]) => v) as unknown[],
+      `UPDATE ${target.qualified} SET ${set.join(', ')} WHERE ${where.join(' AND ')}`,
+      [...sets, ...keys].map(c => c.value),
       database
     );
     return { affectedRows: result.affectedRows ?? 0 };
   },
 
   async deleteRow(this: DuckDBAdapter, database, table, pkValues) {
-    const pks = Object.entries(pkValues);
-    if (pks.length === 0) {
+    if (Object.keys(pkValues).length === 0) {
       throw new Error(`Cannot delete row: no primary key values provided for ${table}`);
     }
     const target = await resolveTarget(this, database, table);
-    const where = pks.map(([name, value]) => {
-      const column = target.columns.get(name);
-      if (!column) throw unknownColumn(table, name);
-      return `${this.quoteIdentifier(name)} = ${placeholder(column, value)}`;
-    });
+    const keys = boundColumns(target, table, pkValues);
+    const where = keys.map(c => `${this.quoteIdentifier(c.name)} = ${c.sql}`);
     const result = await this.query(
       `DELETE FROM ${target.qualified} WHERE ${where.join(' AND ')}`,
-      pks.map(([, v]) => v),
+      keys.map(c => c.value),
       database
     );
     return { affectedRows: result.affectedRows ?? 0 };
@@ -124,22 +132,19 @@ export const duckdbAdapterDmlMixin: DuckDBAdapterDmlMixin = {
 
   async insertRow(this: DuckDBAdapter, database, table, columnValues) {
     const target = await resolveTarget(this, database, table);
-    const entries = Object.entries(columnValues);
-    for (const [name] of entries) {
-      if (!target.columns.has(name)) throw unknownColumn(table, name);
-    }
+    const entries = boundColumns(target, table, columnValues);
     // A single sequence-backed key is handed back so the grid can show the new row's id.
     const keys = [...target.columns.values()].filter(c => c.isPrimaryKey);
     const idColumn = keys.length === 1 && keys[0].isAutoIncrement ? keys[0].name : undefined;
     const returning = idColumn ? ` RETURNING ${this.quoteIdentifier(idColumn)}` : '';
 
     const sql = entries.length
-      ? `INSERT INTO ${target.qualified} (${entries.map(([n]) => this.quoteIdentifier(n)).join(', ')}) ` +
-        `VALUES (${entries.map(([n, v]) => placeholder(target.columns.get(n), v)).join(', ')})${returning}`
+      ? `INSERT INTO ${target.qualified} (${entries.map(c => this.quoteIdentifier(c.name)).join(', ')}) ` +
+        `VALUES (${entries.map(c => c.sql).join(', ')})${returning}`
       : `INSERT INTO ${target.qualified} DEFAULT VALUES${returning}`;
     const result = await this.query(
       sql,
-      entries.map(([, v]) => v),
+      entries.map(c => c.value),
       database
     );
     const insertId = idColumn
@@ -150,49 +155,24 @@ export const duckdbAdapterDmlMixin: DuckDBAdapterDmlMixin = {
 
   async buildEditabilityContext(
     this: DuckDBAdapter,
-    fields: FieldInfo[],
-    databaseContext?: string,
-    sql?: string
+    fields: FieldInfo[]
   ): Promise<EditabilityContext> {
-    const readOnly: EditabilityContext = {
-      canEdit: false,
-      canInsert: false,
-      isJoinQuery: false,
-      tables: {}
-    };
-    const lock = () => {
+    const lock = (): EditabilityContext => {
       for (const f of fields) f.isEditable = false;
-      return readOnly;
+      return { canEdit: false, canInsert: false, isJoinQuery: false, tables: {} };
     };
 
-    const source = sql ? parseEditSource(sql) : null;
-    if (!source) return lock();
-
-    // Where the table lives: what the statement spells out, else the tab's catalog and schema.
-    const [ctxCatalog, ctxSchema] = (databaseContext ?? '').split('::');
-    const parts = [...source.parts];
-    const table = parts.pop()!;
-    const schema = parts.pop() || ctxSchema || 'main';
-    const catalog = parts.pop() || ctxCatalog || this.dbName;
-
-    // A view or a table function has no key to write back through.
-    const found = await this.metaRows(
-      `SELECT 1 FROM duckdb_tables() WHERE database_name = ? AND schema_name = ? AND table_name = ?`,
-      [catalog, schema, table]
-    );
-    if (found.length === 0) return lock();
-
+    // The run wrote on the fields which table and columns they show (duckdbRowOrigin.ts).
+    const table = fields[0]?.orgTable;
+    const [catalog, schema] = (fields[0]?.database ?? '').split('::');
+    if (!table || !schema) return lock();
     const columns = await this.getColumns(catalog, table, schema);
-    const origin = mapResultColumns(
-      source,
-      fields.map(f => f.name),
-      columns.map(c => c.name)
-    );
-    if (!origin) return lock();
+    if (columns.length === 0) return lock();
+    const origin = fields.map(f => f.orgName);
 
     const byName = new Map(columns.map(c => [c.name, c]));
     const pkColumns = columns.filter(c => c.isPrimaryKey).map(c => c.name);
-    const mapped = new Set(origin.filter((o): o is string => o !== null));
+    const mapped = new Set(origin.filter(o => o !== undefined));
     const pkInResult = pkColumns.length > 0 && pkColumns.every(pk => mapped.has(pk));
 
     const context: TableEditContext = {
@@ -211,16 +191,12 @@ export const duckdbAdapterDmlMixin: DuckDBAdapterDmlMixin = {
         field.isEditable = false;
         return;
       }
-      field.orgName = name;
-      field.orgTable = table;
-      field.database = context.database;
       field.isPrimaryKey = column.isPrimaryKey;
       field.isAutoIncrement = column.isAutoIncrement;
       field.hasDefault = column.defaultValue !== undefined;
       const literal = literalColumnDefault(column.defaultValue);
       if (literal !== undefined) field.defaultValue = literal;
       field.isGenerated = column.isGenerated;
-      field.type = column.type;
       field.isEditable = pkInResult && !column.isGenerated;
     });
 

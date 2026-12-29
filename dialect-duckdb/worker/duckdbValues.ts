@@ -9,10 +9,12 @@
 //     bigint here, at any nesting depth;
 //   - a top-level BLOB column is the raw bytes (a Buffer). The converter's text form leaves a backslash
 //     unescaped, so it cannot be turned back into bytes;
+//   - a MAP with plain keys is an object and a nested UNION is `{ tag: value }`, the JSON forms DuckDB itself reads back;
 //   - an INTERVAL is text, the way DuckDB prints it, not a `{months, days, micros}` object.
 // ──────────────────────────────────────────────
 
 import {
+  DuckDBMapType,
   DuckDBTypeId,
   JsonDuckDBValueConverter,
   type DuckDBDataChunk,
@@ -55,9 +57,12 @@ export function formatInterval(months: number, days: number, micros: bigint): st
 
 const jsonConverter = JsonDuckDBValueConverter as unknown as DuckDBValueConverter<unknown>;
 
+/** The years a JS `Date` can hold; DuckDB goes further. */
+const MAX_DATE_MS = 8.64e15;
+
 /**
- * An instant as DuckDB prints a TIMESTAMPTZ in a UTC session (`2024-02-29 10:34:56.123456+00`), or null when it
- * is outside the years 1 to 9999 (infinity included). The driver's own text uses the process's time zone offset
+ * An instant as DuckDB prints a TIMESTAMPTZ in a UTC session (`2024-02-29 10:34:56.123456+00`,
+ * `0044-03-15 (BC) 01:02:03+00`), or null when a `Date` cannot hold it (infinity included). The driver's own text uses the process's time zone offset
  * (`+07` on a machine in Phnom Penh) whatever `SET TimeZone` says, so a value would read differently per machine.
  */
 export function formatInstantUtc(total: bigint, unitsPerSecond: bigint): string | null {
@@ -68,25 +73,59 @@ export function formatInstantUtc(total: bigint, unitsPerSecond: bigint): string 
     seconds -= 1n;
   }
   const ms = Number(seconds) * 1000;
+  if (Math.abs(ms) > MAX_DATE_MS) return null;
   const date = new Date(ms);
-  const year = date.getUTCFullYear();
-  if (!(year >= 1 && year <= 9999)) return null;
+  const fullYear = date.getUTCFullYear();
+  // JS has a year 0, which is 1 BC.
+  const [year, era] = fullYear > 0 ? [fullYear, ''] : [1 - fullYear, ' (BC)'];
   const digits = String(unitsPerSecond).length - 1;
   const frac =
     fraction === 0n ? '' : `.${String(fraction).padStart(digits, '0').replace(/0+$/, '')}`;
   return (
-    `${pad(year, 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
+    `${pad(year, 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}${era} ` +
     `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}${frac}+00`
   );
 }
 
-/** The converter every result goes through. Recursion (`converter`) reaches nested list/struct/map members. */
-export const duckdbValueConverter: DuckDBValueConverter<unknown> = (value, type, converter) => {
+const TEMPORAL_TYPES = new Set<DuckDBTypeId>([
+  DuckDBTypeId.DATE,
+  DuckDBTypeId.TIMESTAMP,
+  DuckDBTypeId.TIMESTAMP_S,
+  DuckDBTypeId.TIMESTAMP_MS,
+  DuckDBTypeId.TIMESTAMP_NS,
+  DuckDBTypeId.TIMESTAMP_TZ,
+  DuckDBTypeId.TIMESTAMP_TZ_NS
+]);
+
+/** The smallest and largest value of these types are the infinities; the driver's converter prints some of them as a date. */
+function infinityText(value: object): string | undefined {
+  const [amount] = Object.values(value) as (number | bigint)[];
+  const largest = typeof amount === 'bigint' ? 2n ** 63n - 1n : 2 ** 31 - 1;
+  if (amount === largest) return 'infinity';
+  return amount === -largest ? '-infinity' : undefined;
+}
+
+/** Key types whose value is plain text or a number, so a MAP over them can be a JSON object. */
+const NESTED_KEYS = new Set<DuckDBTypeId>([
+  DuckDBTypeId.LIST,
+  DuckDBTypeId.ARRAY,
+  DuckDBTypeId.STRUCT,
+  DuckDBTypeId.MAP,
+  DuckDBTypeId.UNION,
+  DuckDBTypeId.BLOB
+]);
+
+/** The converter of the values inside a list, struct, map or union, and of every other value that is no union itself. */
+const convertNested: DuckDBValueConverter<unknown> = (value, type) => {
   if (value === null || value === undefined) return null;
   if (typeof value === 'bigint') return normalizeBigint(value);
   if (type.typeId === DuckDBTypeId.INTERVAL) {
     const iv = value as unknown as { months: number; days: number; micros: bigint };
     return formatInterval(iv.months, iv.days, iv.micros);
+  }
+  if (TEMPORAL_TYPES.has(type.typeId)) {
+    const infinity = infinityText(value as object);
+    if (infinity) return infinity;
   }
   if (type.typeId === DuckDBTypeId.TIMESTAMP_TZ) {
     const micros = (value as unknown as { micros: bigint }).micros;
@@ -98,8 +137,23 @@ export const duckdbValueConverter: DuckDBValueConverter<unknown> = (value, type,
     const text = formatInstantUtc(nanos, 1_000_000_000n);
     if (text !== null) return text;
   }
-  return jsonConverter(value, type, converter);
+  const converted = jsonConverter(value, type, convertNested);
+  if (type instanceof DuckDBMapType && !NESTED_KEYS.has(type.keyType.typeId)) {
+    const entries = converted as { key: unknown; value: unknown }[];
+    return Object.fromEntries(entries.map(entry => [String(entry.key), entry.value]));
+  }
+  if (type.typeId === DuckDBTypeId.UNION) {
+    const member = converted as { tag: string; value: unknown };
+    return { [member.tag]: member.value };
+  }
+  return converted;
 };
+
+/** The converter every result goes through. The grid knows the `{ tag, value }` of a UNION column and shows its value. */
+export const duckdbValueConverter: DuckDBValueConverter<unknown> = (value, type) =>
+  type.typeId === DuckDBTypeId.UNION && value !== null && value !== undefined
+    ? jsonConverter(value, type, convertNested)
+    : convertNested(value, type, convertNested);
 
 /** Indexes of the columns that are a plain BLOB (not a list or struct of them). */
 export function blobColumns(types: readonly DuckDBType[]): number[] {
@@ -140,6 +194,8 @@ export function rowsToObjects<T>(rows: unknown[][], names: readonly string[]): T
 
 /** The type name shown in the grid header and used by the type catalog: `DECIMAL(10,2)`, `BIGINT[]`, `JSON`. */
 export function fieldTypeName(type: DuckDBType): string {
+  // BIT is a string of bits here; under that name the grid takes it for a flag and shows a checkbox.
+  if (type.typeId === DuckDBTypeId.BIT) return 'BITSTRING';
   return type.alias ?? type.toString();
 }
 

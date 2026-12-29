@@ -124,7 +124,7 @@ export interface SqlSyntaxCapabilities {
   alwaysAppendsDelimiter: boolean;
   /** How a row-limited SELECT is written: `LIMIT n OFFSET m`, or T-SQL's `SELECT TOP (n)` /
    *  `ORDER BY … OFFSET m ROWS FETCH NEXT n ROWS ONLY`. */
-  rowLimitStyle: 'limit-offset' | 'limit' | 'top-offset-fetch';
+  rowLimitStyle: 'limit-offset' | 'top-offset-fetch';
   /** Whether `(a, b) > (?, ?)` row-value comparison is valid (false on T-SQL, where a keyset predicate is
    *  expanded into `a > x OR (a = x AND b > y)`). */
   supportsRowValueComparison: boolean;

@@ -6,7 +6,7 @@ import type { TriggerInfo, TriggerDefinition } from '@shared/types/query.types';
 import type { MSSQLAdapter } from './MSSQLAdapter';
 import { resolvePhysicalDatabase, resolveSchema } from './MSSQLAdapter.schema';
 import { bracketed, renameObjectSql } from '@ext/dialect-mssql/shared/mssqlDdl';
-import { readModule, type StoredModule } from './mssqlModule';
+import { readModule, type StoredModule } from '@ext/dialect-mssql/shared/mssqlModule';
 import { runAtomically } from './mssqlTransaction';
 import { wallClockToIso } from './mssqlValues';
 

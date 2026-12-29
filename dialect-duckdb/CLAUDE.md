@@ -35,15 +35,28 @@
   `shared/duckdbTableDdl.ts`, shared with the editor's SQL preview; change it there, never in the adapter alone.
 - **DuckDB discards the name of a FOREIGN KEY or CHECK.** Don't compare or promise constraint names.
 - **Grid editability is parsed from the SELECT** (`worker/duckdbEditSource.ts`), because the driver reports no column origin. Only one
-  table with plain columns qualifies; widening it risks writing to the wrong row. Values from the grid are cast to the column's type
-  in SQL.
+  table with plain columns qualifies; widening it risks writing to the wrong row. Which table a name means depends on the connection
+  (`USE`, the search path, temporary tables), so `worker/duckdbRowOrigin.ts` asks the connection that ran the query and puts the
+  answer on the fields. `buildEditabilityContext` reads only that. Values from the grid are cast to the column's type in SQL.
+- **A query tab has a connection of its own** (`worker/duckdbTabSessions.ts`) with its own transaction, `USE` and temporary tables.
+  Grid saves, the editors and the tree use `main`. An invalid statement aborts an open transaction, and only `ROLLBACK` ends that:
+  run nothing else before it.
+- **MAP and UNION go through JSON both ways** (`shared/duckdbNestedValue.ts`): a MAP is an object, a UNION is `{tag, value}` in the grid
+  and `{<tag>: value}` in the JSON the engine casts. Their text form cannot be cast back. The engine reads no MAP with
+  nested keys (`MAP(INTEGER[], …)`) from JSON: saving one fails, and nothing is written.
+- **A rebuild carries what the editor does not show:** collations, index comments, whole type text of nested lists. A renamed column is
+  put into checks, generated columns and index expressions by `shared/renamedColumns.ts`. A foreign key of the table to itself only
+  sees rows of earlier statements, so those rows are copied back level by level.
+- **`CREATE OR REPLACE VIEW` drops the comment.** A view is saved in one transaction from its stored text, with `ALTER VIEW … RENAME` for
+  a new name.
 - **Native file export is `exportNative`** (`worker/duckdbNativeExport.ts`, channel `export:native`): `COPY … TO` for a table, view or one
   query, `EXPORT DATABASE` for a folder. A request's paths and names are escaped in the builder, never concatenated; a table or query
   runs read-only. `COPY` reports its rows as `affectedRows`. The SQL dump and live transfer are not wired (`supportsSchemaExport`
   is false) until the sequence capability exists, because a DuckDB table's `nextval('seq')` default needs its sequence in the dump.
 - **Native file import is `importNative`** (`worker/duckdbNativeImport.ts`, channel `import:native`): `CREATE TABLE … AS SELECT * FROM
 read_csv|read_parquet|read_json(path)` or `INSERT … BY NAME SELECT …`, one statement, so a bad row leaves the table as it was. The
-  format comes from the extension and an unknown one is refused. This is the user naming a file in a native dialog; the AI and
+  format comes from the extension and an unknown one is refused. `read_json` takes a whole number beyond 64 bits for a DOUBLE, so such
+  columns are named with their type. This is the user naming a file in a native dialog; the AI and
   dashboard guard still refuses the same readers (`fileAccess`). `data:import-file` is SQLite's text importer, not this.
 - **Sessions run in UTC** (`SET TimeZone`), extensions never auto-install unless the connection asks, and community
   extensions never load. When extension installs are off, explicit `INSTALL` and `FORCE INSTALL` statements are refused

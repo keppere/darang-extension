@@ -73,8 +73,9 @@ function parseLoadedType(rawType: string): {
 } {
   let raw = rawType.trim();
   // A fixed-size ARRAY (`INTEGER[3]`, `INTEGER[3][2]`) cannot be told apart from a LIST by an `isArray` flag, which has no
-  // size: keep the whole text as the type, or a rebuild would silently turn it into `INTEGER[]`.
-  if (/\[\d+\]/.test(raw)) return { type: raw };
+  // size: keep the whole text as the type, or a rebuild would silently turn it into `INTEGER[]`. The same goes for a list of
+  // lists, where one flag stands for one `[]`.
+  if (/\[\d+\]|\]\s*\[/.test(raw)) return { type: raw };
   const isArray = /\[\d*\]$/.test(raw);
   if (isArray) raw = raw.replace(/\[\d*\]$/, '');
   const paren = /^([^(]+)\((.*)\)$/.exec(raw);
@@ -120,7 +121,7 @@ export const duckdbTableEditorCapabilities: CapsInput<'tableEditor'> = {
     defaultPrimaryKeyType: { type: 'INTEGER' },
     comment: true,
     settingsButton: true,
-    collationPlaceholder: 'e.g. utf8mb4_unicode_ci',
+    collationPlaceholder: 'e.g. nocase',
     // DuckDB generated columns are always virtual (computed on read).
     generatedColumnTypes: ['VIRTUAL'],
     // Enum names are identifiers and keep their case; uppercasing a loaded `mood` would no longer match it in the editor.

@@ -5,6 +5,7 @@ import type {
   TableDefinition
 } from '@shared/types/query.types';
 import { buildMssqlPreviewSQL } from '@ext/dialect-mssql/shared/mssqlDdl';
+import { readModule, type StoredModule } from '@ext/dialect-mssql/shared/mssqlModule';
 import { fkKey, quoteBracket, topoSortTables, type DatabaseAdapter } from '@host/main/dialects';
 
 /** SQL Server `CREATE TABLE` (and its indexes) built from the catalog, ending in `GO`. FKs are added later. */
@@ -69,8 +70,13 @@ export async function buildMssqlTableDdl(
       type: c.type,
       nullable: c.nullable,
       defaultValue: c.defaultValue,
+      defaultConstraintName: c.defaultConstraintName,
+      // Always written: in a database with another default the text would turn into question marks.
+      collation: c.collation,
       isPrimaryKey: c.isPrimaryKey,
       isAutoIncrement: c.isAutoIncrement,
+      identitySeed: c.identitySeed,
+      identityIncrement: c.identityIncrement,
       isUnique: c.isUnique ?? false,
       comment: c.comment,
       isGenerated: c.isGenerated,
@@ -84,8 +90,15 @@ export async function buildMssqlTableDdl(
     enforced: true
   }));
 
+  const { rows } = await source.query<{ comment: string | null }>(
+    `SELECT CAST(value AS NVARCHAR(MAX)) AS comment FROM sys.extended_properties
+      WHERE class = 1 AND minor_id = 0 AND name = N'MS_Description' AND major_id = OBJECT_ID(@__p1)`,
+    [`${quoteBracket(schema || 'dbo')}.${quoteBracket(table)}`],
+    database
+  );
   const tableDef: TableDefinition = {
     name: table,
+    comment: rows[0]?.comment ?? undefined,
     schema: schema || 'dbo',
     columns: colDefs,
     indexes: [...pkIndexDef, ...nonPkIndexes],
@@ -191,6 +204,29 @@ export async function sortMssqlObjectsByDependency<T extends { schema: string; n
   }
 }
 
+/** The view or trigger as its author wrote it: the definitions of the editors leave out what they do not show. */
+async function storedModule(
+  source: DatabaseAdapter,
+  database: string,
+  qualifiedName: string,
+  kind: 'view' | 'trigger'
+): Promise<StoredModule> {
+  const { rows } = await source.query<{ definition: string | null }>(
+    'SELECT definition FROM sys.sql_modules WHERE object_id = OBJECT_ID(@__p1)',
+    [qualifiedName],
+    database
+  );
+  const definition = rows[0]?.definition;
+  if (!definition) throw new Error('Its definition is encrypted, or this login may not read it.');
+  return readModule(definition, kind);
+}
+
+const withOptions = ({ options }: StoredModule): string =>
+  options.length > 0 ? ` WITH ${options.join(', ')}` : '';
+
+/** The body and the end of its batch. No `;` of ours: the last line may be a comment. */
+const bodyBatch = ({ body }: StoredModule): string => `AS\n${body}\nGO`;
+
 /** `CREATE OR ALTER VIEW … GO` for a dump (and for a live SQL Server target, after `stripGo`). */
 export async function buildMssqlViewDdl(
   source: DatabaseAdapter,
@@ -198,34 +234,25 @@ export async function buildMssqlViewDdl(
   viewName: string,
   schema: string
 ): Promise<string> {
-  const viewDef = await source.getView(database, viewName, schema);
-  const q = quoteBracket;
-  const qView = `${q(schema || 'dbo')}.${q(viewDef.name)}`;
-  const binding = viewDef.schemaBinding ? ' WITH SCHEMABINDING' : '';
-  // T-SQL has a single CHECK OPTION (no CASCADED/LOCAL).
-  const check = viewDef.checkOption && viewDef.checkOption !== 'NONE' ? ' WITH CHECK OPTION' : '';
-  return `CREATE OR ALTER VIEW ${qView}${binding} AS\n${viewDef.body}${check};\nGO`;
+  const view = `${quoteBracket(schema || 'dbo')}.${quoteBracket(viewName)}`;
+  const stored = await storedModule(source, database, view, 'view');
+  const columns = stored.columns ? ` ${stored.columns}` : '';
+  return `${stored.before}CREATE OR ALTER VIEW ${view}${columns}${withOptions(stored)} ${bodyBatch(stored)}`;
 }
 
-/** `CREATE OR ALTER TRIGGER … GO`: the stored text when there is one, else rebuilt from the fields. */
+/** `CREATE OR ALTER TRIGGER … GO`. The name and the table are today's: a rename leaves the old ones in the text. */
 export async function buildMssqlTriggerDdl(
   source: DatabaseAdapter,
   database: string,
   triggerName: string,
   schema: string
 ): Promise<string> {
-  const trgDef = await source.getTrigger(database, triggerName, schema);
-  if (trgDef.rawSql) {
-    const trimmed = trgDef.rawSql.trim();
-    const altered = trimmed.replace(
-      /^((?:\s*(?:--[^\n]*\n|\/\*[\s\S]*?\*\/))*\s*CREATE)\s+TRIGGER\b/i,
-      '$1 OR ALTER TRIGGER'
-    );
-    return altered.endsWith(';') ? altered + '\nGO' : altered + ';\nGO';
-  }
-  const q = quoteBracket;
-  const qTrg = `${q(schema || 'dbo')}.${q(trgDef.name)}`;
-  const qTbl = `${q(schema || 'dbo')}.${q(trgDef.table)}`;
-  const eventsStr = (trgDef.events || [trgDef.event]).join(', ');
-  return `CREATE OR ALTER TRIGGER ${qTrg} ON ${qTbl} ${trgDef.timing} ${eventsStr}\nAS\n${trgDef.body};\nGO`;
+  const { table, timing, event, events } = await source.getTrigger(database, triggerName, schema);
+  const q = (name: string) => `${quoteBracket(schema || 'dbo')}.${quoteBracket(name)}`;
+  const stored = await storedModule(source, database, q(triggerName), 'trigger');
+  const replication = stored.isNotForReplication ? '\nNOT FOR REPLICATION' : '';
+  return (
+    `${stored.before}CREATE OR ALTER TRIGGER ${q(triggerName)} ON ${q(table)}${withOptions(stored)} ` +
+    `${timing} ${(events ?? [event]).join(', ')}${replication}\n${bodyBatch(stored)}`
+  );
 }

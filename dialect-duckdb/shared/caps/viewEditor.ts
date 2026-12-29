@@ -10,8 +10,7 @@ function buildPreviewSql(args: ViewPreviewArgs): string {
   const name = qualify(viewName || 'view_name');
   const create = `CREATE ${mode === 'edit' ? 'OR REPLACE ' : ''}VIEW ${name} AS\n${body};`;
   if (mode === 'edit' && originalName && originalName !== viewName) {
-    // A rename can't be a replace: drop the old name, then create the new one.
-    return `DROP VIEW IF EXISTS ${qualify(originalName)};\nCREATE VIEW ${name} AS\n${body};`;
+    return `ALTER VIEW ${qualify(originalName)} RENAME TO ${q(viewName)};\n${create}`;
   }
   return create;
 }

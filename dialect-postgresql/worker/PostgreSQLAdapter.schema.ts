@@ -452,28 +452,41 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
     table: string,
     schema: string = 'public'
   ): Promise<ForeignKeyInfo[]> {
+    // From pg_constraint: information_schema pairs every column of a composite key with every other, mixes up two
+    // tables whose keys have one name, and leaves out a key that points at a unique index.
+    const action = (column: string) =>
+      `CASE ${column} WHEN 'r' THEN 'RESTRICT' WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' ` +
+      `WHEN 'd' THEN 'SET DEFAULT' ELSE 'NO ACTION' END`;
     const sql = `
       SELECT
-        tc.constraint_name AS name,
-        kcu.column_name AS column,
-        ccu.table_schema AS "referencedSchema",
-        ccu.table_name AS "referencedTable",
-        ccu.column_name AS "referencedColumn",
-        rc.update_rule AS "onUpdate",
-        rc.delete_rule AS "onDelete"
-      FROM information_schema.table_constraints tc
-      JOIN information_schema.key_column_usage kcu
-        ON tc.constraint_name = kcu.constraint_name
-        AND tc.constraint_schema = kcu.constraint_schema
-      JOIN information_schema.referential_constraints rc
-        ON tc.constraint_name = rc.constraint_name
-        AND tc.constraint_schema = rc.constraint_schema
-      JOIN information_schema.constraint_column_usage ccu
-        ON rc.unique_constraint_name = ccu.constraint_name
-        AND rc.unique_constraint_schema = ccu.constraint_schema
-      WHERE tc.constraint_type = 'FOREIGN KEY'
-        AND tc.table_schema = $1
-        AND tc.table_name = $2
+        con.conname AS name,
+        a.attname AS "column",
+        rn.nspname AS "referencedSchema",
+        rc.relname AS "referencedTable",
+        ra.attname AS "referencedColumn",
+        ${action('con.confupdtype')} AS "onUpdate",
+        ${action('con.confdeltype')} AS "onDelete",
+        con.confmatchtype = 'f' AS "isMatchFull",
+        con.condeferrable AS "isDeferrable",
+        con.condeferred AS "isDeferred",
+        con.convalidated AS "isValidated",
+        parent.oid IS NOT NULL AS "isInherited"
+      FROM pg_constraint con
+      JOIN pg_class c ON c.oid = con.conrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_class rc ON rc.oid = con.confrelid
+      JOIN pg_namespace rn ON rn.oid = rc.relnamespace
+      CROSS JOIN LATERAL generate_subscripts(con.conkey, 1) AS pos
+      JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[pos]
+      JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = con.confkey[pos]
+      -- Through jsonb, since the column is not there before PostgreSQL 11.
+      LEFT JOIN pg_constraint parent ON parent.oid = (to_jsonb(con) ->> 'conparentid')::oid
+      WHERE con.contype = 'f'
+        AND n.nspname = $1
+        AND c.relname = $2
+        -- A key to a partitioned table has one more of itself for each partition.
+        AND parent.conrelid IS DISTINCT FROM con.conrelid
+      ORDER BY con.conname, pos
     `;
     const result = await this.query<{
       name: string;
@@ -483,6 +496,11 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
       referencedColumn: string;
       onUpdate: string;
       onDelete: string;
+      isMatchFull: boolean;
+      isDeferrable: boolean;
+      isDeferred: boolean;
+      isValidated: boolean;
+      isInherited: boolean;
     }>(sql, [schema, table], database);
 
     return result.rows.map(r => ({
@@ -492,7 +510,17 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
       referencedColumn: r.referencedColumn,
       onUpdate: r.onUpdate,
       onDelete: r.onDelete,
-      referencedSchema: r.referencedSchema
+      referencedSchema: r.referencedSchema,
+      isMatchFull: r.isMatchFull || undefined,
+      isInherited: r.isInherited || undefined,
+      attributes:
+        [
+          r.isDeferrable && 'DEFERRABLE',
+          r.isDeferred && 'INITIALLY DEFERRED',
+          !r.isValidated && 'NOT VALID'
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined
     }));
   },
 

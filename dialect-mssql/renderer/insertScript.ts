@@ -9,6 +9,16 @@ function isMssqlGeneratedField(f: FieldInfo): boolean {
   return f.isGenerated === true || /^(?:ROWVERSION|TIMESTAMP)$/i.test((f.type ?? '').trim());
 }
 
+/** Without an exponent, which SQL Server does not read as a decimal. */
+function exactNumberText(value: number): string {
+  const [digits, exponent] = String(value).split('e');
+  if (exponent === undefined) return digits;
+  const [whole, fraction = ''] = digits.split('.');
+  // By its digits: `BigInt(1e23)` is 99999999999999991611392.
+  if (Number(exponent) > 0) return whole + fraction.padEnd(Number(exponent), '0');
+  return value.toFixed(fraction.length - Number(exponent));
+}
+
 /**
  * A T-SQL literal for an INSERT script: `N'…'` for text (a plain `'…'` is read in the database's code page
  * and turns characters outside it into `?`), bare `0x…` for binary, 1/0 for bit.
@@ -17,8 +27,13 @@ function mssqlInsertLiteral(val: unknown, typeStr: string | undefined, text: () 
   val = resolveBitValue(val, typeStr);
   if (val === null || val === undefined) return 'NULL';
   if (typeof val === 'boolean') return val ? '1' : '0';
-  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : 'NULL';
   const type = (typeStr ?? '').toUpperCase();
+  // As text in every row: the grid holds some of a column's values as numbers and others as text, and a VALUES list of both
+  // converts the text to the type of the numbers in it, which can be too small.
+  if (typeof val === 'number' && /^(?:DECIMAL|NUMERIC|MONEY|SMALLMONEY)/.test(type)) {
+    return `N'${exactNumberText(val)}'`;
+  }
+  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : 'NULL';
   if (
     typeof val === 'string' &&
     /^BINARY|^VARBINARY|^IMAGE|^GEOGRAPHY|^GEOMETRY|^HIERARCHYID/.test(type) &&

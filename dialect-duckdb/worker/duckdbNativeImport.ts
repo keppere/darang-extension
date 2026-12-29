@@ -39,7 +39,33 @@ export function buildRecordCountStatement(path: string, delimiter?: string): str
   return `SELECT count(*) AS c FROM read_csv(${lit(path)}, auto_detect=false, columns={'c': 'VARCHAR'}, delim=${delim}, null_padding=true, strict_mode=false, parallel=false)`;
 }
 
-export function buildNativeImportStatement(req: NativeImportRequest): NativeImportStatement {
+/** The columns of a JSON file with their types, for a file that must not be read with the types DuckDB guesses. */
+export type JsonColumnTypes = Record<string, string>;
+
+function jsonReader(path: string, columns?: JsonColumnTypes): string {
+  if (!columns) return `read_json(${lit(path)})`;
+  const types = Object.entries(columns).map(([name, type]) => `${q(name)}: ${lit(type)}`);
+  return `read_json(${lit(path)}, columns = {${types.join(', ')}})`;
+}
+
+/** The column names and guessed types of a JSON file. */
+export const describeJsonStatement = (path: string) => `DESCRIBE SELECT * FROM ${jsonReader(path)}`;
+
+/** Whether each column has only whole numbers that a HUGEINT holds, in one row of booleans. */
+export function wholeNumbersStatement(path: string, columns: string[]): string {
+  const checks = columns.map(name => {
+    const text = `${q(name)}::VARCHAR`;
+    // A value that is no HUGEINT casts to NULL, which `bool_and` would pass over.
+    return `bool_and(coalesce(TRY_CAST(${text} AS HUGEINT)::VARCHAR = ${text}, ${text} IS NULL)) AS ${q(name)}`;
+  });
+  const types = Object.fromEntries(columns.map(name => [name, 'JSON']));
+  return `SELECT ${checks.join(', ')} FROM ${jsonReader(path, types)}`;
+}
+
+export function buildNativeImportStatement(
+  req: NativeImportRequest,
+  jsonColumns?: JsonColumnTypes
+): NativeImportStatement {
   if (
     typeof req.path !== 'string' ||
     !req.path ||
@@ -66,7 +92,7 @@ export function buildNativeImportStatement(req: NativeImportRequest): NativeImpo
   if (format === 'parquet') {
     reader = `read_parquet(${lit(req.path)})`;
   } else if (format === 'json') {
-    reader = `read_json(${lit(req.path)})`;
+    reader = jsonReader(req.path, jsonColumns);
   } else {
     const delimiter = req.delimiter ?? (/\.tsv$/i.test(req.path) ? '\t' : undefined);
     if (delimiter !== undefined && [...delimiter].length !== 1) {

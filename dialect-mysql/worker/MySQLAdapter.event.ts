@@ -91,6 +91,7 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
         CAST(STARTS AS CHAR) as starts,
         CAST(ENDS AS CHAR) as ends,
         TIME_ZONE as timezone,
+        SQL_MODE as sql_mode,
         CAST(LAST_EXECUTED AS CHAR) as last_executed
       FROM information_schema.EVENTS
       WHERE EVENT_SCHEMA = ?
@@ -112,6 +113,7 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
       starts: string | Date | null;
       ends: string | Date | null;
       timezone: string | null;
+      sql_mode: string | null;
       last_executed: string | Date | null;
     }>(sql, [database]);
 
@@ -134,6 +136,7 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
       starts: formatDate(r.starts),
       ends: formatDate(r.ends),
       timezone: r.timezone || undefined,
+      sqlMode: r.sql_mode ?? undefined,
       last_executed: formatDate(r.last_executed)
     }));
   },
@@ -184,6 +187,7 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
       starts: found?.starts,
       ends: found?.ends,
       timezone: found?.timezone,
+      sqlMode: found?.sqlMode,
       onCompletion:
         (completionMatch?.[1]?.toUpperCase() as EventDefinition['onCompletion']) || 'NOT PRESERVE',
       // information_schema holds the exact text; the SHOW CREATE EVENT match is still SQL-escaped ('' and \\)
@@ -203,7 +207,11 @@ export const mysqlAdapterEventMixin: MySQLAdapterEventMixin = {
       ? await readObjectSessionSettings(this, 'EVENT', database, originalName)
       : null;
     const settings = effectiveSettings(
-      { timeZone: definition.timezone, definer: definition.definer },
+      {
+        timeZone: definition.timezone,
+        definer: definition.definer,
+        sqlMode: definition.sqlMode
+      },
       prior
     );
     const sql = buildEventSql(n => this.quoteIdentifier(n), database, definition, {

@@ -73,6 +73,10 @@ interface QueryExecOptions {
      */
     isFileText?: boolean;
 }
+/** What a server keeps with a routine beside its text (MySQL). */
+interface RoutineSettings {
+    sqlMode?: string;
+}
 interface DatabaseAdapter {
     readonly dialect: DialectId;
     /** Establish a connection using the provided config + password */
@@ -128,9 +132,10 @@ interface DatabaseAdapter {
     dropMaterializedView?(database: string, viewName: string, schema?: string): Promise<void>;
     renameMaterializedView?(database: string, oldName: string, newName: string, schema?: string): Promise<void>;
     getTriggers(database: string, schema?: string): Promise<TriggerInfo[]>;
-    getTrigger(database: string, triggerName: string, schema?: string): Promise<TriggerDefinition>;
+    /** `table`: which one of several of that name, where a name is a trigger's only on its table (PostgreSQL). */
+    getTrigger(database: string, triggerName: string, schema?: string, table?: string): Promise<TriggerDefinition>;
     createTrigger(database: string, definition: TriggerDefinition, schema?: string): Promise<void>;
-    dropTrigger(database: string, triggerName: string, schema?: string): Promise<void>;
+    dropTrigger(database: string, triggerName: string, schema?: string, table?: string): Promise<void>;
     /** SQL Server: ENABLE / DISABLE TRIGGER. Optional: only dialects with a disabled-trigger state implement it. */
     setTriggerEnabled?(database: string, triggerName: string, enabled: boolean, schema?: string): Promise<void>;
     updateTrigger(database: string, oldName: string, definition: TriggerDefinition, schema?: string): Promise<void>;
@@ -145,7 +150,7 @@ interface DatabaseAdapter {
     getFunction?(database: string, funcName: string, schema?: string, argTypes?: string): Promise<FunctionDefinition>;
     /** `originalName` is the function this save edits, left out for a new one. A dialect with overloads ignores it: there another
      *  name in the DDL is another function. */
-    createOrReplaceFunction?(database: string, definition: string, schema?: string, originalName?: string): Promise<ObjectSaveResult | void>;
+    createOrReplaceFunction?(database: string, definition: string, schema?: string, originalName?: string, settings?: RoutineSettings): Promise<ObjectSaveResult | void>;
     /** Drop a single function. Non-overloadable routines need no signature;
      *  Postgres drops routines from the tree via a raw regprocedure query instead. */
     dropFunction?(database: string, funcName: string, schema?: string): Promise<void>;
@@ -158,7 +163,7 @@ interface DatabaseAdapter {
     getProcedure?(database: string, procName: string, schema?: string, argTypes?: string): Promise<FunctionDefinition>;
     /** Save a stored procedure from its full DDL, `originalName` as for a function. Server dialects with mutable procedures only —
      *  Postgres procedures go through the generic query path in ProcedureEditor. */
-    createOrReplaceProcedure?(database: string, definition: string, schema?: string, originalName?: string): Promise<ObjectSaveResult | void>;
+    createOrReplaceProcedure?(database: string, definition: string, schema?: string, originalName?: string, settings?: RoutineSettings): Promise<ObjectSaveResult | void>;
     dropProcedure?(database: string, procName: string, schema?: string): Promise<void>;
     getEnumTypes?(database: string, schema?: string): Promise<EnumTypeInfo[]>;
     createEnumType?(database: string, name: string, values: string[], schema?: string): Promise<void>;
@@ -219,16 +224,11 @@ interface DatabaseAdapter {
      * @param pkValues  - map of PK column name → current value for the WHERE clause
      * @param columnValues - map of column name → new value to set
      */
-    updateRow(database: string, table: string, pkValues: Record<string, unknown>, columnValues: Record<string, unknown>, 
-    /** For a document engine: the version the document was read at, and what the changed columns held then. */
-    options?: {
+    updateRow(database: string, table: string, pkValues: Record<string, unknown>, columnValues: Record<string, unknown>, options?: {
         seqNo?: number;
         primaryTerm?: number;
-        originalValues?: Record<string, unknown>;
     }): Promise<{
         affectedRows: number;
-        seqNo?: number;
-        primaryTerm?: number;
     }>;
     /**
      * Execute a single-row DELETE by primary key.

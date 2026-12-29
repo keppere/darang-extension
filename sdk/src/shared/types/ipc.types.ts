@@ -876,8 +876,6 @@ export interface IpcChannels {
       insertId?: number | string;
       seqNo?: number;
       primaryTerm?: number;
-      /** What the server stored that the request did not say, by column name. */
-      row?: Record<string, unknown>;
     };
   };
 

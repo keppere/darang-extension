@@ -240,7 +240,7 @@ export const mysqlAdapterTriggerMixin: MySQLAdapterTriggerMixin = {
       kind: 'TRIGGER',
       database,
       newName: definition.name,
-      overrideSettings: { definer: definition.definer },
+      overrideSettings: { definer: definition.definer, sqlMode: definition.sqlMode },
       buildSql: (name, verb, { definer }) =>
         buildCreateTriggerSql(
           verb,

@@ -6,7 +6,7 @@ import type { IndexDefinition, ObjectSaveResult, ViewDefinition } from '@shared/
 import type { MSSQLAdapter } from './MSSQLAdapter';
 import { resolvePhysicalDatabase, resolveSchema } from './MSSQLAdapter.schema';
 import { runAtomically } from './mssqlTransaction';
-import { readModule, type StoredModule } from './mssqlModule';
+import { readModule, type StoredModule } from '@ext/dialect-mssql/shared/mssqlModule';
 import { buildIndexCreateSQL, renameObjectSql } from '@ext/dialect-mssql/shared/mssqlDdl';
 
 export interface MSSQLAdapterViewMixin {

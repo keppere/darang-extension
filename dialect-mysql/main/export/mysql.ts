@@ -16,6 +16,7 @@ import {
 } from './mysqlDdl';
 import { adaptMariaDbDdlForMysql } from './MariaDbToMysqlDdl';
 import { mysqlObjectStrategy } from './mysqlObjectDdl';
+import { underSqlMode } from '@ext/dialect-mysql/shared/mysqlDump';
 
 /** MySQL has no `CREATE OR ALTER`: a routine is a procedure when it says so or returns nothing. */
 const isProcedure = (routine: ExportRoutine, definition: string) =>
@@ -74,15 +75,16 @@ export const mysqlStrategy: ExportDialectStrategy = {
     postgresql: buildMysqlToPostgresTableDdl
   },
 
-  routineFileText(definition) {
+  routineFileText(definition, { sqlMode }) {
     const cleanDef = definition.replace(/;+\s*$/, '');
-    return `DELIMITER ;;\n${cleanDef};;\nDELIMITER ;\n\n`;
+    return `${underSqlMode(`DELIMITER ;;\n${cleanDef};;\nDELIMITER ;`, sqlMode)}\n`;
   },
   async createRoutineLive(target, database, routine, definition) {
+    const settings = { sqlMode: routine.sqlMode };
     if (isProcedure(routine, definition) && target.createOrReplaceProcedure) {
-      await target.createOrReplaceProcedure(database, definition);
+      await target.createOrReplaceProcedure(database, definition, undefined, undefined, settings);
     } else if (target.createOrReplaceFunction) {
-      await target.createOrReplaceFunction(database, definition);
+      await target.createOrReplaceFunction(database, definition, undefined, undefined, settings);
     }
   },
   sortViews: sortMysqlViews

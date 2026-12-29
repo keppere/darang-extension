@@ -10,9 +10,19 @@ type PgTriggerDefinition = TriggerDefinition & { level?: 'ROW' | 'STATEMENT' };
 
 export interface PostgreSQLAdapterTriggerMixin {
   getTriggers(database: string, schema?: string): Promise<TriggerInfo[]>;
-  getTrigger(database: string, triggerName: string, schema?: string): Promise<PgTriggerDefinition>;
+  getTrigger(
+    database: string,
+    triggerName: string,
+    schema?: string,
+    table?: string
+  ): Promise<PgTriggerDefinition>;
   createTrigger(database: string, definition: PgTriggerDefinition, schema?: string): Promise<void>;
-  dropTrigger(database: string, triggerName: string, schema?: string): Promise<void>;
+  dropTrigger(
+    database: string,
+    triggerName: string,
+    schema?: string,
+    table?: string
+  ): Promise<void>;
   updateTrigger(
     database: string,
     oldName: string,
@@ -82,7 +92,8 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
     this: PostgreSQLAdapter,
     database: string,
     triggerName: string,
-    schema: string = 'public'
+    schema: string = 'public',
+    table?: string
   ): Promise<PgTriggerDefinition> {
     const sql = `
       SELECT
@@ -99,7 +110,7 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
       FROM pg_trigger trg
       JOIN pg_class tbl ON trg.tgrelid = tbl.oid
       JOIN pg_namespace ns ON tbl.relnamespace = ns.oid
-      WHERE ns.nspname = $1 AND trg.tgname = $2
+      WHERE ns.nspname = $1 AND trg.tgname = $2 AND ($3::text IS NULL OR tbl.relname = $3)
     `;
     const result = await this.query<{
       name: string;
@@ -107,7 +118,7 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
       table: string;
       definition: string;
       update_of_columns: string[] | null;
-    }>(sql, [schema, triggerName], database);
+    }>(sql, [schema, triggerName, table ?? null], database);
     const row = result.rows[0];
     if (!row) throw new Error(`Trigger ${triggerName} not found`);
 
@@ -180,27 +191,26 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
     this: PostgreSQLAdapter,
     database: string,
     triggerName: string,
-    schema: string = 'public'
+    schema: string = 'public',
+    table?: string
   ): Promise<void> {
     const q = (n: string) => this.quoteIdentifier(n);
-
-    // Resolve the table name first because PG requires: DROP TRIGGER name ON table
-    const findTableSql = `
-      SELECT tbl.relname AS table
-      FROM pg_trigger trg
-      JOIN pg_class tbl ON trg.tgrelid = tbl.oid
-      JOIN pg_namespace ns ON tbl.relnamespace = ns.oid
-      WHERE ns.nspname = $1 AND trg.tgname = $2 LIMIT 1
-    `;
-    const res = await this.query<{ table: string }>(findTableSql, [schema, triggerName], database);
-    if (res.rows[0]) {
-      const tableName = res.rows[0].table;
-      await this.query(
-        `DROP TRIGGER IF EXISTS ${q(triggerName)} ON ${q(schema)}.${q(tableName)}`,
-        [],
-        database
-      );
-    }
+    const { rows } = await this.query<{ table: string }>(
+      `SELECT tbl.relname AS table
+         FROM pg_trigger trg
+         JOIN pg_class tbl ON trg.tgrelid = tbl.oid
+         JOIN pg_namespace ns ON tbl.relnamespace = ns.oid
+        WHERE ns.nspname = $1 AND trg.tgname = $2 AND ($3::text IS NULL OR tbl.relname = $3)
+        LIMIT 1`,
+      [schema, triggerName, table ?? null],
+      database
+    );
+    if (!rows[0]) return;
+    await this.query(
+      `DROP TRIGGER IF EXISTS ${q(triggerName)} ON ${q(schema)}.${q(rows[0].table)}`,
+      [],
+      database
+    );
   },
 
   async updateTrigger(

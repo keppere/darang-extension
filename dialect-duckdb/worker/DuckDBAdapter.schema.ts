@@ -15,7 +15,13 @@ import type {
 } from '@shared/types/query.types';
 import type { DuckDBAdapter } from './DuckDBAdapter';
 import { duckdbError } from '@ext/dialect-duckdb/shared';
-import { extractViewBody, parseIndexColumns, parseReferencedTable } from './duckdbDdl';
+import {
+  parseCollations,
+  parseIndexColumns,
+  parseReferencedTable,
+  parseStoredView,
+  withoutOwnCast
+} from './duckdbDdl';
 
 const SYSTEM_SCHEMAS = new Set(['information_schema', 'pg_catalog']);
 
@@ -170,7 +176,7 @@ export const duckdbAdapterSchemaMixin: DuckDBAdapterSchemaMixin = {
   ): Promise<ColumnInfo[]> {
     const catalog = resolveCatalog(this, database);
     const sch = resolveSchemaName(database, schema);
-    const [columns, keys] = await Promise.all([
+    const [columns, keys, tables] = await Promise.all([
       this.metaRows<{
         column_name: string;
         data_type: string;
@@ -186,8 +192,13 @@ export const duckdbAdapterSchemaMixin: DuckDBAdapterSchemaMixin = {
           ORDER BY column_index`,
         [catalog, sch, table]
       ),
-      constraintsOf(this, catalog, sch, table, ['PRIMARY KEY', 'UNIQUE'])
+      constraintsOf(this, catalog, sch, table, ['PRIMARY KEY', 'UNIQUE']),
+      this.metaRows<{ sql: string | null }>(
+        `SELECT sql FROM duckdb_tables() WHERE database_name = ? AND schema_name = ? AND table_name = ?`,
+        [catalog, sch, table]
+      )
     ]);
+    const collations = parseCollations(tables[0]?.sql);
     const primary = new Set(
       keys
         .filter(k => k.constraint_type === 'PRIMARY KEY')
@@ -214,11 +225,14 @@ export const duckdbAdapterSchemaMixin: DuckDBAdapterSchemaMixin = {
         // DuckDB's idiom for a surrogate key is DEFAULT nextval('sequence'): the grid leaves such a column out of an INSERT.
         isAutoIncrement: !!defaultValue && /^\s*nextval\s*\(/i.test(defaultValue),
         comment: orUndefined(c.comment),
+        collation: collations.get(c.column_name),
         isUnique: unique.has(c.column_name) || undefined,
         ...(generated
           ? {
               isGenerated: true,
-              generationExpression: orUndefined(c.generation_expression),
+              generationExpression: c.generation_expression
+                ? withoutOwnCast(c.generation_expression, c.data_type)
+                : undefined,
               generationType: 'VIRTUAL' as const
             }
           : {})
@@ -348,6 +362,6 @@ export const duckdbAdapterSchemaMixin: DuckDBAdapterSchemaMixin = {
     if (rows.length === 0) {
       throw duckdbError('DUCKDB_CATALOG', `View "${sch}"."${viewName}" does not exist.`);
     }
-    return { name: viewName, body: extractViewBody(rows[0].sql) };
+    return { name: viewName, body: parseStoredView(rows[0].sql).body };
   }
 };

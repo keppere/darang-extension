@@ -37,6 +37,8 @@ export interface TriggerEditorCapabilities {
   /** Whether the dialect supports FOLLOWS/PRECEDES relative ordering against a sibling trigger on the same
    *  table/timing/event. */
   supportsOrdering: boolean;
+  /** Whether a trigger can fire before the change. */
+  supportsBeforeTiming: boolean;
   /** Extra BEFORE/AFTER timing options beyond the universal two (e.g. Postgres's or file engines'
    *  INSTEAD OF, valid on updatable views). */
   extraTimingOptions: string[];

@@ -971,6 +971,51 @@ describe('SQLiteAdapter.editTable — lossless schema preservation & findings', 
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
+  it('names an unnamed check and renames the column it reads in one save', async () => {
+    adapter.db!.exec(
+      `CREATE TABLE rn (id INTEGER PRIMARY KEY, n TEXT, g TEXT AS (n || '!') STORED, CHECK (n <> ''));
+       INSERT INTO rn (id, n) VALUES (1, 'a')`
+    );
+    const def = await loadTableDef(adapter, 'main', 'rn');
+    await adapter.editTable('main', 'rn', {
+      ...def,
+      columns: def.columns.map(c => ({
+        ...c,
+        originalName: c.name,
+        name: c.name === 'n' ? 'nn' : c.name
+      })),
+      checks: def.checks?.map(c => ({ ...c, name: 'ck1' }))
+    });
+    expect(adapter.db!.prepare('SELECT id, nn, g FROM rn').all()).toEqual([
+      { id: 1, nn: 'a', g: 'a!' }
+    ]);
+    expect(() => adapter.db!.exec("INSERT INTO rn (nn) VALUES ('')")).toThrow(/ck1/);
+
+    adapter.db!.exec('INSERT INTO rn (id) VALUES (2)');
+    const loaded = await loadTableDef(adapter, 'main', 'rn');
+    const columns = loaded.columns.map(c => (c.name === 'nn' ? { ...c, nullable: false } : c));
+    await expect(adapter.editTable('main', 'rn', { ...loaded, columns })).rejects.toThrow(
+      'NOT NULL constraint failed: rn.nn'
+    );
+  });
+
+  it('gives a check the old name of the column that is renamed with it', async () => {
+    adapter.db!.exec('CREATE TABLE rc (id INTEGER PRIMARY KEY, age INTEGER, CHECK (age > 0))');
+    const def = await loadTableDef(adapter, 'main', 'rc');
+    await adapter.editTable('main', 'rc', {
+      ...def,
+      columns: def.columns.map(c => ({
+        ...c,
+        originalName: c.name,
+        name: c.name === 'age' ? 'years' : c.name
+      })),
+      checks: def.checks?.map(c => ({ ...c, name: 'age' }))
+    });
+    const saved = await loadTableDef(adapter, 'main', 'rc');
+    expect(saved.checks?.map(c => c.name)).toEqual(['age']);
+    expect(() => adapter.db!.exec('INSERT INTO rc (years) VALUES (0)')).toThrow(/age/);
+  });
+
   it('uses native ALTER TABLE (not rebuild) for ADD COLUMN, RENAME COLUMN, DROP COLUMN, RENAME TO', async () => {
     const db = adapter.requireDb();
     db.exec(`

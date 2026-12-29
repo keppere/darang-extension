@@ -253,7 +253,7 @@ describe('query values', () => {
     expect(row).toEqual({
       l: [1, '9007199254740993'],
       s: { a: 1, b: [2] },
-      m: [{ key: 'k', value: 1 }],
+      m: { k: 1 },
       n: null,
       withnull: [null, 1]
     });
@@ -875,7 +875,7 @@ describe('view and table DDL from the explorer', () => {
 describe('row edits from the grid', () => {
   async function editability(db: DuckDBAdapter, sql: string, database?: string) {
     const result = await db.query(sql, [], database);
-    const context = await db.buildEditabilityContext(result.fields, database, sql);
+    const context = await db.buildEditabilityContext(result.fields);
     return { fields: result.fields, context };
   }
 
