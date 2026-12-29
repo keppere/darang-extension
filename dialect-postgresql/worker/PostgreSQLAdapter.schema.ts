@@ -46,6 +46,11 @@ async function closeOwnPool(
   if (!pool) return;
   const deadline = Date.now() + OWN_QUERIES_TIMEOUT_MS;
   while (pool.waitingCount > 0 || pool.totalCount > pool.idleCount) {
+    if (!adapter.tabSessions.endIdleIn(pool)) {
+      throw new Error(
+        `Cannot ${action} "${name}": a query tab has an open transaction in it. Commit it or roll it back first.`
+      );
+    }
     if (Date.now() >= deadline) {
       throw new Error(
         `Cannot ${action} "${name}": Darang is still running a query or a transaction in it. ` +

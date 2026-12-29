@@ -124,7 +124,7 @@ export class PostgreSQLProvider implements DialectProvider {
               pid, 
               datname as database, 
               application_name as application, 
-              COALESCE(client_addr::text, 'local') || ':' || COALESCE(client_port::text, '') as client_ip, 
+              COALESCE(host(client_addr) || ':' || client_port, 'local') as client_ip, 
               query, 
               state,
               round(extract(epoch from (clock_timestamp() - query_start)) * 1000) as duration_ms

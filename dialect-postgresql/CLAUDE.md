@@ -35,3 +35,9 @@
   package test (`electron/extension-host/packages/postgresqlPackage.integration.test.ts`) installs the built package and queries
   the lab server through its worker. A new adapter method called from a handler still needs its
   `WorkerProxyAdapter` wrapper (`electron/CLAUDE.md`).
+- **A transaction or a setting stays with its tab** (`worker/tabSessions.ts`). A statement with a `sessionKey` runs on any pooled client; when it
+  leaves a transaction open, or something `leavesSessionState` knows (`SET`, a temporary table, an advisory lock), its tab keeps that client
+  until the transaction ends or the tab closes. A client never goes back to the pool in a transaction: a save in another tab once committed the
+  open transaction of a query tab. `tabSessions.integration.test.ts` checks it live.
+- **Read `getTransactionStatus()` only after the server is done.** `pg` rejects a failed statement before the "ready" message that carries the new
+  status, so right after an error the status is the old one, and a `COMMIT` sent then is a silent rollback. `awaitStatus` waits for it.

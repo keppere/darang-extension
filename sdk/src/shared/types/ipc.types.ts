@@ -805,6 +805,30 @@ export interface IpcChannels {
     };
   };
 
+  // Data editing — everything pending in a relational grid, in one transaction. Refused as a whole when one change fails.
+  'data:save-rows': {
+    req: {
+      connectionId: string;
+      updates?: Array<{
+        database: string;
+        table: string;
+        pkValues: Record<string, unknown>;
+        columnValues: Record<string, unknown>;
+        /** What the changed columns held when they were read: the save is refused if the database holds something else now. */
+        originalValues?: Record<string, unknown>;
+      }>;
+      deletes?: Array<{ database: string; table: string; pkValues: Record<string, unknown> }>;
+      inserts?: Array<{ database: string; table: string; columnValues: Record<string, unknown> }>;
+    };
+    res: {
+      updatedRows: number;
+      /** Fewer than asked for when a row was gone already. */
+      deletedRows: number;
+      /** One per new row, in the order of `inserts`: the row as stored, or its generated key, as far as the engine reports them. */
+      insertedRows: Array<{ insertId?: number | string; row?: Record<string, unknown> }>;
+    };
+  };
+
   // Data editing — insert a new row with the given column values
   'data:insert-row': {
     req: {

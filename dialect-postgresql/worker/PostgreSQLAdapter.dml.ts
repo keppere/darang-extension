@@ -31,7 +31,7 @@ export interface PostgreSQLAdapterDmlMixin {
     database: string,
     table: string,
     columnValues: Record<string, unknown>
-  ): Promise<{ affectedRows: number; insertId?: number }>;
+  ): Promise<{ affectedRows: number; row?: Record<string, unknown> }>;
   buildEditabilityContext(
     fields: FieldInfo[],
     databaseContext?: string
@@ -116,44 +116,20 @@ export const postgresqlAdapterDmlMixin: PostgreSQLAdapterDmlMixin = {
     database: string,
     table: string,
     columnValues: Record<string, unknown>
-  ): Promise<{ affectedRows: number; insertId?: number }> {
+  ): Promise<{ affectedRows: number; row?: Record<string, unknown> }> {
     const entries = Object.entries(columnValues).filter(([, v]) => v !== undefined);
     const tbl = this.quoteIdentifier(table);
     const schema = resolveSchema.call(this, database);
     const schemaAndTable = schema ? `${this.quoteIdentifier(schema)}.${tbl}` : tbl;
-
-    if (entries.length === 0) {
-      const sql = `INSERT INTO ${schemaAndTable} DEFAULT VALUES RETURNING *`;
-      const result = await this.query(sql, [], database);
-      const insertId = result.rows[0] ? Number(Object.values(result.rows[0])[0]) : undefined;
-      return {
-        affectedRows: result.affectedRows ?? 0,
-        insertId: isNaN(Number(insertId)) ? undefined : insertId
-      };
-    }
-
     const cols = entries.map(([col]) => this.quoteIdentifier(col)).join(', ');
     const placeholders = entries.map((_, idx) => `$${idx + 1}`).join(', ');
-    const params = entries.map(([, v]) => v);
-
-    const sql = `INSERT INTO ${schemaAndTable} (${cols}) VALUES (${placeholders}) RETURNING *`;
-    const result = await this.query(sql, params, database);
-
-    let insertId: number | undefined;
-    if (result.rows[0]) {
-      const row = result.rows[0];
-      if (row.id !== undefined && !isNaN(Number(row.id))) {
-        insertId = Number(row.id);
-      } else {
-        const firstVal = Number(Object.values(row)[0]);
-        if (!isNaN(firstVal)) insertId = firstVal;
-      }
-    }
-
-    return {
-      affectedRows: result.affectedRows ?? 0,
-      insertId
-    };
+    const values = entries.length > 0 ? `(${cols}) VALUES (${placeholders})` : 'DEFAULT VALUES';
+    const result = await this.query<Record<string, unknown>>(
+      `INSERT INTO ${schemaAndTable} ${values} RETURNING *`,
+      entries.map(([, v]) => v),
+      database
+    );
+    return { affectedRows: result.affectedRows ?? 0, row: result.rows[0] };
   },
 
   async buildEditabilityContext(

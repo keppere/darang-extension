@@ -32,7 +32,7 @@ interface ReadSnapshotOptions {
 }
 /** Per-call options of `DatabaseAdapter.query`. */
 interface QueryExecOptions {
-    /** Pin the statement to a per-tab session (SQL Server). */
+    /** The tab the statement belongs to: its transaction and session settings stay with that tab (`pinnedSessionTransactions`). */
     sessionKey?: string;
     paramTypes?: (string | undefined)[];
     /**
@@ -196,9 +196,9 @@ interface DatabaseAdapter {
      * an error whose `code` is `'ECANCEL'`.
      */
     cancelQuery?(queryId: string): Promise<boolean>;
-    /** Release a pinned tab session (SQL Server) and roll back any open transaction. */
+    /** End the session of a tab and roll back its open transaction. */
     releaseSession?(sessionKey: string): Promise<void>;
-    /** Commit or roll back an open transaction on a pinned tab session (SQL Server). */
+    /** Commit or roll back the open transaction of a tab. Rejects when it could not be committed. */
     resolveSessionTransaction?(sessionKey: string, commit: boolean): Promise<void>;
     /** Retrieve estimated or actual query execution plan (SQL Server). */
     getQueryPlan?(sql: string, params: unknown[] | undefined, database: string | undefined, mode: 'estimated' | 'actual', sessionKey: string, paramTypes?: (string | undefined)[]): Promise<QueryResult>;
@@ -237,7 +237,10 @@ interface DatabaseAdapter {
      */
     insertRow(database: string, table: string, columnValues: Record<string, unknown>): Promise<{
         affectedRows: number;
+        /** The key the server generated. Never a guess: the grid edits and deletes the new row by it. */
         insertId?: number | string;
+        /** The row as the server stored it, by column name, when the insert returns it. */
+        row?: Record<string, unknown>;
     }>;
     /**
      * Opens a transaction. `database` pins the transaction's connection to that physical

@@ -22,6 +22,7 @@ import type { QueryResult, FieldInfo } from '@shared/types/query.types';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import { splitStatements } from '@host/shared/sql';
 import { pgTemporalKind, pgUserQueryTypes } from './pgValues';
+import { isInTransaction, returnToPool, TabSessions } from './tabSessions';
 import { errorMessage } from '@shared/utils/errors';
 import { bestEffort } from '@shared/utils/async';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
@@ -269,6 +270,7 @@ export class PostgreSQLAdapterCore {
   /** Dedicated connections of a database backup (see PostgreSQLAdapter.session.ts); never pooled again. */
   snapshotSessions = new Map<string, BackupSession>();
   writeSessions = new Map<string, BackupSession>();
+  readonly tabSessions = new TabSessions();
   activePids = new Set<number>();
   activeQueries = new Map<
     string,
@@ -324,6 +326,7 @@ export class PostgreSQLAdapterCore {
         session.client.release(true);
       }
     }
+    this.tabSessions.closeAll();
     if (this.activeTransaction) {
       try {
         await this.activeTransaction.query('ROLLBACK');
@@ -918,7 +921,9 @@ export class PostgreSQLAdapterCore {
       }
     };
 
-    if (this.activeTransaction && !opts?.background && !opts?.readOnly) {
+    let openTransaction: boolean | undefined;
+    const tabId = opts?.background ? undefined : opts?.sessionKey;
+    if (this.activeTransaction && !tabId && !opts?.background && !opts?.readOnly) {
       const pid = backendPid(this.activeTransaction);
       if (pid) {
         this.activePids.add(pid);
@@ -984,7 +989,19 @@ export class PostgreSQLAdapterCore {
       }
     } else {
       const pool = this.getPoolForDatabase(database);
-      const client = await pool.connect();
+      // Limits the user's statement only: reset before the client goes back to
+      // the pool, where the explorer's catalog reads would inherit it.
+      const timeoutMs = statementTimeoutMs(this.config);
+      const searchPath = schemaName ? `${this.quoteIdentifier(schemaName)}, public` : 'DEFAULT';
+      const searchPathSql = `SET search_path TO ${searchPath}`;
+      const lease = tabId
+        ? await this.tabSessions.lease(
+            tabId,
+            { pool, database, schemaName, searchPathSql },
+            { sql: cleanedSql, hasTimeout: timeoutMs > 0 }
+          )
+        : undefined;
+      const client = lease?.client ?? (await pool.connect());
       const pid = backendPid(client);
       if (pid) {
         this.activePids.add(pid);
@@ -993,19 +1010,14 @@ export class PostgreSQLAdapterCore {
         queryRecord = { pid: pid ?? 0, client, cancelled: false };
         this.activeQueries.set(queryId, queryRecord);
       }
-      // Limits the user's statement only: reset before the client goes back to
-      // the pool, where the explorer's catalog reads would inherit it.
-      const timeoutMs = statementTimeoutMs(this.config);
-      const timeoutSql = timeoutMs ? `; SET statement_timeout = ${timeoutMs}` : '';
       try {
-        if (schemaName) {
-          await client.query(
-            `SET search_path TO ${this.quoteIdentifier(schemaName)}, public${timeoutSql}`
-          );
-        } else {
-          await client.query(`SET search_path TO DEFAULT${timeoutSql}`);
+        if (!lease?.isHeld) {
+          const timeoutSql = timeoutMs ? `; SET statement_timeout = ${timeoutMs}` : '';
+          await client.query(`${searchPathSql}${timeoutSql}`);
         }
-        const handled = isCapped && isCursorSupported(cleanedSql) && (await runCursor(client));
+        // The cursor runs in a transaction of its own, and ending that would end the user's.
+        const canUseCursor = isCapped && !isInTransaction(client) && isCursorSupported(cleanedSql);
+        const handled = canUseCursor && (await runCursor(client));
         if (!handled) {
           await runStreamed(client);
         }
@@ -1016,14 +1028,8 @@ export class PostgreSQLAdapterCore {
         if (pid) {
           this.activePids.delete(pid);
         }
-        let broken: Error | undefined;
-        if (timeoutMs) {
-          await client.query('RESET statement_timeout').catch((err: Error) => {
-            broken = err;
-          });
-        }
-        // A client that couldn't be reset is dropped rather than pooled with the limit on.
-        client.release(broken);
+        if (lease) openTransaction = await lease.finish();
+        else await returnToPool(client, timeoutMs > 0);
       }
     }
 
@@ -1041,8 +1047,17 @@ export class PostgreSQLAdapterCore {
       executionTimeMs: Date.now() - start,
       sql: cleanedSql,
       messages: messages.length ? messages : undefined,
-      truncated: truncated ? true : undefined
+      truncated: truncated ? true : undefined,
+      openTransaction
     };
+  }
+
+  async releaseSession(sessionKey: string): Promise<void> {
+    this.tabSessions.close(sessionKey);
+  }
+
+  async resolveSessionTransaction(sessionKey: string, commit: boolean): Promise<void> {
+    await this.tabSessions.resolve(sessionKey, commit, statementTimeoutMs(this.config) > 0);
   }
 
   // ── Transactions ──────────────────────────

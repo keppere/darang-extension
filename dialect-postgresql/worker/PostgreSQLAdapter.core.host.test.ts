@@ -186,6 +186,7 @@ describe('PostgreSQLAdapterCore per-query cancel and row cap', () => {
     return {
       processID: pid,
       release: vi.fn(),
+      getTransactionStatus: () => 'I',
       on: vi.fn((event: string, fn: (...args: unknown[]) => void) => {
         listeners[event] = listeners[event] || [];
         listeners[event].push(fn);
@@ -805,6 +806,7 @@ describe('PostgreSQLAdapterCore readOnly execution', () => {
     return {
       processID: pid,
       release: vi.fn(),
+      getTransactionStatus: () => 'I',
       on: vi.fn((event: string, fn: (...args: unknown[]) => void) => {
         listeners[event] = listeners[event] || [];
         listeners[event].push(fn);

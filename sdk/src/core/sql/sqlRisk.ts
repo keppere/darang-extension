@@ -18,6 +18,8 @@ export interface SqlRiskAssessment {
   risk: SqlRisk;
   /** Uppercased leading keywords of the statements that set the risk level. */
   statements: string[];
+  /** Set when an EXPLAIN ANALYZE changes something: it runs the statement to measure it. */
+  runsWriteToMeasureIt?: true;
 }
 
 const READ_LEADERS = new Set([
@@ -330,6 +332,24 @@ function changesAccessOrServer(tokens: string[], opts: SqlRiskOptions): boolean 
     default:
       return false;
   }
+}
+
+const EXPLAIN_LEADERS = new Set(['explain', 'describe', 'desc', 'analyze', 'analyse']);
+
+/** Where the statement starts that an `EXPLAIN ANALYZE` (or MariaDB's `ANALYZE`) runs; -1 for everything else. */
+function measuredStatementStart(tokens: string[]): number {
+  if (!EXPLAIN_LEADERS.has(tokens[0])) return -1;
+  const start = tokens.findIndex(
+    t =>
+      !EXPLAIN_LEADERS.has(t) &&
+      (t === 'with' || READ_LEADERS.has(t) || WRITE_LEADERS.has(t) || DESTRUCTIVE_LEADERS.has(t))
+  );
+  const options = start === -1 ? tokens : tokens.slice(0, start);
+  const analyzeAt = Math.max(options.lastIndexOf('analyze'), options.lastIndexOf('analyse'));
+  if (analyzeAt === -1) return -1;
+  if (start !== -1) return start;
+  // A statement this does not know is judged from its first word, and so as a write. A bare `ANALYZE t` explains nothing.
+  return analyzeAt > 0 && analyzeAt + 1 < tokens.length ? analyzeAt + 1 : -1;
 }
 
 function classifyStatement(tokens: string[], opts: SqlRiskOptions): SqlRisk {
@@ -677,6 +697,7 @@ export function assessSqlRisk(
 ): SqlRiskAssessment {
   sql = unwrapExecutableComments(sql, dialect);
   let risk: SqlRisk = 'read';
+  let runsWriteToMeasureIt = false;
   const statements: string[] = [];
   const caps = getSqlSyntaxCapabilities(dialect);
 
@@ -700,14 +721,19 @@ export function assessSqlRisk(
     // Tokenize each statement exactly once — classification and the leader-keyword
     // label both read from the same token list.
     const tokens = significantTokens(statement, dialect);
-    const statementRisk = classifyStatement(tokens, opts);
+    const measuredAt = measuredStatementStart(tokens);
+    const isMeasured = measuredAt > 0;
+    const statementRisk = classifyStatement(isMeasured ? tokens.slice(measuredAt) : tokens, opts);
     if (statementRisk === 'read') continue;
 
-    const leader = tokens[0]?.toUpperCase();
+    if (isMeasured) runsWriteToMeasureIt = true;
+    const leader = isMeasured
+      ? `EXPLAIN ANALYZE ${tokens[measuredAt].toUpperCase()}`
+      : tokens[0]?.toUpperCase();
     if (leader && !statements.includes(leader)) statements.push(leader);
 
     if (RISK_ORDER[statementRisk] > RISK_ORDER[risk]) risk = statementRisk;
   }
 
-  return { risk, statements };
+  return { risk, statements, ...(runsWriteToMeasureIt ? { runsWriteToMeasureIt } : {}) };
 }

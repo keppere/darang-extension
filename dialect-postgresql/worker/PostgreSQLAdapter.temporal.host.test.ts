@@ -39,6 +39,7 @@ describe('PostgreSQLAdapter date/time delivery', () => {
     const client = {
       processID: 1,
       release: vi.fn(),
+      getTransactionStatus: () => 'I',
       on: vi.fn(),
       removeListener: vi.fn(),
       query: vi.fn((q: string | StreamedQuery) => {
