@@ -771,6 +771,8 @@ export interface IpcChannels {
       mode: 'estimated' | 'actual';
       tabId: string;
       paramTypes?: (string | undefined)[];
+      /** Unique per run, for `query:cancel`. */
+      queryId?: string;
     };
     res: QueryResult;
   };

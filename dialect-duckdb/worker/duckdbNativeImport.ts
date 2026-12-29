@@ -39,17 +39,39 @@ export function buildRecordCountStatement(path: string, delimiter?: string): str
   return `SELECT count(*) AS c FROM read_csv(${lit(path)}, auto_detect=false, columns={'c': 'VARCHAR'}, delim=${delim}, null_padding=true, strict_mode=false, parallel=false)`;
 }
 
-/** The columns of a JSON file with their types, for a file that must not be read with the types DuckDB guesses. */
-export type JsonColumnTypes = Record<string, string>;
+/** Types for the columns of a file, where the ones DuckDB guesses would change a value. */
+export type ColumnTypes = Record<string, string>;
 
-function jsonReader(path: string, columns?: JsonColumnTypes): string {
-  if (!columns) return `read_json(${lit(path)})`;
-  const types = Object.entries(columns).map(([name, type]) => `${q(name)}: ${lit(type)}`);
-  return `read_json(${lit(path)}, columns = {${types.join(', ')}})`;
+function typeList(types: ColumnTypes): string {
+  return Object.entries(types)
+    .map(([name, type]) => `${q(name)}: ${lit(type)}`)
+    .join(', ');
 }
 
-/** The column names and guessed types of a JSON file. */
-export const describeJsonStatement = (path: string) => `DESCRIBE SELECT * FROM ${jsonReader(path)}`;
+/** With `types` it names every column of the file: a column left out is not read. */
+function jsonReader(path: string, types?: ColumnTypes): string {
+  return types
+    ? `read_json(${lit(path)}, columns = {${typeList(types)}})`
+    : `read_json(${lit(path)})`;
+}
+
+/** With `types` it names some columns; DuckDB guesses the rest. */
+function csvReader({ path, delimiter }: NativeImportRequest, types?: ColumnTypes): string {
+  const delim = delimiter ?? (/\.tsv$/i.test(path) ? '\t' : undefined);
+  if (delim !== undefined && [...delim].length !== 1) {
+    throw duckdbError('DUCKDB_BAD_OPTION', 'The delimiter must be a single character.');
+  }
+  const options = [
+    ...(delim === undefined ? [] : [`delim = ${lit(delim)}`]),
+    ...(types ? [`types = {${typeList(types)}}`] : [])
+  ];
+  return `read_csv(${[lit(path), ...options].join(', ')})`;
+}
+
+/** The column names and guessed types of a JSON or CSV file. */
+export function describeStatement(req: NativeImportRequest, format: 'json' | 'csv'): string {
+  return `DESCRIBE SELECT * FROM ${format === 'json' ? jsonReader(req.path) : csvReader(req)}`;
+}
 
 /** Whether each column has only whole numbers that a HUGEINT holds, in one row of booleans. */
 export function wholeNumbersStatement(path: string, columns: string[]): string {
@@ -62,9 +84,40 @@ export function wholeNumbersStatement(path: string, columns: string[]): string {
   return `SELECT ${checks.join(', ')} FROM ${jsonReader(path, types)}`;
 }
 
+/** The digits a DOUBLE holds of any decimal number. */
+const DOUBLE_DIGITS = 15;
+
+/** How many numbers of each column a DOUBLE did not hold in full, in one row. */
+export function roundedNumbersStatement(path: string, columns: string[]): string {
+  const counts = columns.map(name => {
+    const digits = `regexp_replace(split_part(${q(name)}::VARCHAR, 'e', 1), '[^0-9]', '', 'g')`;
+    return `count(*) FILTER (length(ltrim(${digits}, '0')) > ${DOUBLE_DIGITS}) AS ${q(name)}`;
+  });
+  const types = Object.fromEntries(columns.map(name => [name, 'DOUBLE']));
+  return `SELECT ${counts.join(', ')} FROM ${jsonReader(path, types)}`;
+}
+
+/** For each column of a CSV file the scale of a DECIMAL that keeps digits a DOUBLE would lose, or null when none are lost or no DECIMAL holds them. */
+export function decimalScalesStatement(req: NativeImportRequest, columns: string[]): string {
+  const scales = columns.map(name => {
+    const text = q(name);
+    const whole = `max(length(ltrim(split_part(${text}, '.', 1), '-')))`;
+    const scale = `max(length(split_part(${text}, '.', 2)))`;
+    const isLost =
+      `length(ltrim(replace(${text}, '.', ''), '-0')) > ${DOUBLE_DIGITS} ` +
+      `AND TRY_CAST(${text} AS DOUBLE)::VARCHAR <> ${text}`;
+    return (
+      `CASE WHEN bool_and(regexp_full_match(${text}, '-?[0-9]+(\\.[0-9]+)?')) AND bool_or(${isLost}) ` +
+      `AND ${whole} + ${scale} <= 38 THEN ${scale} END AS ${text}`
+    );
+  });
+  const types = Object.fromEntries(columns.map(name => [name, 'VARCHAR']));
+  return `SELECT ${scales.join(', ')} FROM ${csvReader(req, types)}`;
+}
+
 export function buildNativeImportStatement(
   req: NativeImportRequest,
-  jsonColumns?: JsonColumnTypes
+  types?: ColumnTypes
 ): NativeImportStatement {
   if (
     typeof req.path !== 'string' ||
@@ -92,13 +145,9 @@ export function buildNativeImportStatement(
   if (format === 'parquet') {
     reader = `read_parquet(${lit(req.path)})`;
   } else if (format === 'json') {
-    reader = jsonReader(req.path, jsonColumns);
+    reader = jsonReader(req.path, types);
   } else {
-    const delimiter = req.delimiter ?? (/\.tsv$/i.test(req.path) ? '\t' : undefined);
-    if (delimiter !== undefined && [...delimiter].length !== 1) {
-      throw duckdbError('DUCKDB_BAD_OPTION', 'The delimiter must be a single character.');
-    }
-    reader = `read_csv(${lit(req.path)}${delimiter === undefined ? '' : `, delim = ${lit(delimiter)}`})`;
+    reader = csvReader(req, types);
   }
 
   const target = `${q(req.database)}.${q(req.schema)}.${q(req.table)}`;

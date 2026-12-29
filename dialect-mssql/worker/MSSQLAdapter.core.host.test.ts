@@ -618,10 +618,14 @@ describe('MSSQLAdapterCore — Session & Lifecycle', () => {
         [],
         'testdb',
         'estimated',
-        'tab-1'
+        'tab-1',
+        undefined,
+        'run-1'
       );
 
       expect(executedQueries).toHaveLength(3);
+      // Stop finds the statement of the plan by it.
+      expect(executedQueries.map(q => q.opts?.queryId)).toEqual([undefined, 'run-1', undefined]);
       // 1. SET SHOWPLAN_XML ON
       expect(executedQueries[0].sql).toBe('SET SHOWPLAN_XML ON;');
       const throwawayKey = executedQueries[0].opts?.sessionKey;

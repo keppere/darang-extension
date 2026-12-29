@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ConnectionConfig } from '@shared/types/connection.types';
-import { duckdbCore } from '@ext/dialect-duckdb/shared';
+import { duckdbCore, nestedValueLiteral } from '@ext/dialect-duckdb/shared';
 import { DuckDBAdapter } from './DuckDBAdapter';
 
 let dir: string;
@@ -36,6 +36,8 @@ describe('values that are saved in the form the grid has them', () => {
   it.each([
     ['MAP(VARCHAR, INTEGER)', `MAP {'a': 1, 'b': 2}`],
     ['MAP(INTEGER, VARCHAR)', `MAP {1: 'x'}`],
+    ['MAP(INTEGER[], VARCHAR)', `MAP {[1, 2]: 'x', [3]: NULL}`],
+    ['MAP(STRUCT(a INTEGER, b DECIMAL(4,1)), VARCHAR)', `MAP {{'a': 1, 'b': 2.5}: 'x'}`],
     ['MAP(VARCHAR, INTEGER)[]', `[MAP {'a': 1}]`],
     ['UNION(num INTEGER, str VARCHAR)', `union_value(num := 7)`],
     ['UNION(num INTEGER, str VARCHAR)', `union_value(str := '{"num":1}')`],
@@ -94,6 +96,83 @@ describe('values that are saved in the form the grid has them', () => {
       u: { tag: 'num', value: 7 }
     });
     expect(literal('text', 'VARCHAR')).toBeNull();
+  });
+});
+
+describe('a script of the grid', () => {
+  it('has maps and unions, as values or as JSON text, that load as they were', async () => {
+    const values = [
+      nestedValueLiteral([{ key: [1, 2], value: "it's" }], 'MAP(INTEGER[], VARCHAR)'),
+      nestedValueLiteral('{"k":[7,null]}', 'MAP(VARCHAR, INTEGER[])'),
+      nestedValueLiteral({ tag: 'li', value: [9, null] }, 'UNION(str VARCHAR, li INTEGER[])')
+    ];
+    expect(await one(`SELECT ${values[0]} AS m, ${values[1]} AS k, ${values[2]} AS u`)).toEqual({
+      m: [{ key: [1, 2], value: "it's" }],
+      k: { k: [7, null] },
+      u: { tag: 'li', value: [9, null] }
+    });
+    expect(nestedValueLiteral('text', 'VARCHAR')).toBeNull();
+  });
+});
+
+describe('what a file import keeps', () => {
+  const load = (file: string, mode: 'create' | 'append', table = 't2') =>
+    db.importNative({ path: join(dir, file), database: 'memory', schema: 'main', table, mode });
+
+  const COLUMNS =
+    'id INTEGER, m MAP(VARCHAR, INTEGER), u UNION(n INTEGER, s VARCHAR), lu UNION(n INTEGER, s VARCHAR)[], day VARCHAR, code VARCHAR';
+
+  it('appends the JSON of a table with maps, unions and text that looks like a date', async () => {
+    await run(`CREATE TABLE t(${COLUMNS})`);
+    await run(`INSERT INTO t SELECT 1, MAP {'k': NULL}, '{"s":"5"}'::JSON::UNION(n INTEGER, s VARCHAR),
+      '[{"n":1},{"s":"x"}]'::JSON::UNION(n INTEGER, s VARCHAR)[], '2024-01-05T10:00:00Z', '007'`);
+    await run(`COPY t TO '${join(dir, 't.json')}'`);
+    await run('CREATE TABLE t2 AS FROM t LIMIT 0');
+    expect((await load('t.json', 'append')).rows).toBe(1);
+    expect((await run('FROM t2')).rows).toEqual((await run('FROM t')).rows);
+  });
+
+  it('says that a JSON file lost digits of a decimal, and only then', async () => {
+    await run('CREATE TABLE t2(d DECIMAL(38,10), short DECIMAL(38,10), f DOUBLE)');
+    writeFileSync(
+      join(dir, 'd.json'),
+      '[{"d":1234567890123456789.5,"short":1234.5678,"f":0.30000000000000004}]'
+    );
+    expect((await load('d.json', 'append')).warning).toMatch(/longer ones in d were rounded/);
+    writeFileSync(join(dir, 'd.json'), '[{"d":12.5,"short":0.1,"f":0.30000000000000004}]');
+    expect((await load('d.json', 'append')).warning).toBeUndefined();
+  });
+
+  it.each([
+    ['1234567890123456789.0123456789\n-0.5', 'DECIMAL(38,10)', '1234567890123456789.0123456789'],
+    ['0.30000000000000004\n1.10', 'DOUBLE', 0.30000000000000004],
+    ['1234567890123456789.5\n1e30', 'DOUBLE', 1234567890123456800],
+    ['1234567890123456789012345678901234567.05\n1', 'DOUBLE', 1.2345678901234568e36]
+  ])(
+    'gives a new table the type that keeps the numbers %j of a CSV',
+    async (lines, type, first) => {
+      writeFileSync(join(dir, 'd.csv'), `d,x\n${lines.split('\n').join(',a\n')},b\n`);
+      await load('d.csv', 'create');
+      expect(await one(`SELECT d, typeof(d) AS type FROM t2 WHERE x = 'a'`)).toEqual({
+        d: first,
+        type
+      });
+    }
+  );
+
+  it('appends a CSV with the types of the table, whatever the order of its columns', async () => {
+    await run('CREATE TABLE t2(d DECIMAL(38,10), code VARCHAR, day VARCHAR, big HUGEINT)');
+    writeFileSync(
+      join(dir, 'd.csv'),
+      'big,day,code,d\n170141183460469231731687303715884105727,2024-1-5,007,1234567890123456789.0123456789\n'
+    );
+    await load('d.csv', 'append');
+    expect(await one('FROM t2')).toEqual({
+      d: '1234567890123456789.0123456789',
+      code: '007',
+      day: '2024-1-5',
+      big: '170141183460469231731687303715884105727'
+    });
   });
 });
 

@@ -43,7 +43,8 @@
   run nothing else before it.
 - **MAP and UNION go through JSON both ways** (`shared/duckdbNestedValue.ts`): a MAP is an object, a UNION is `{tag, value}` in the grid
   and `{<tag>: value}` in the JSON the engine casts. Their text form cannot be cast back. The engine reads no MAP with
-  nested keys (`MAP(INTEGER[], …)`) from JSON: saving one fails, and nothing is written.
+  nested keys (`MAP(INTEGER[], …)`) from JSON, so that one is a list of `{key, value}`, written with `map_from_entries`. Saves and the
+  grid's INSERT script both take their SQL from `nestedValueCast`.
 - **A rebuild carries what the editor does not show:** collations, index comments, whole type text of nested lists. A renamed column is
   put into checks, generated columns and index expressions by `shared/renamedColumns.ts`. A foreign key of the table to itself only
   sees rows of earlier statements, so those rows are copied back level by level.
@@ -55,8 +56,9 @@
   is false) until the sequence capability exists, because a DuckDB table's `nextval('seq')` default needs its sequence in the dump.
 - **Native file import is `importNative`** (`worker/duckdbNativeImport.ts`, channel `import:native`): `CREATE TABLE … AS SELECT * FROM
 read_csv|read_parquet|read_json(path)` or `INSERT … BY NAME SELECT …`, one statement, so a bad row leaves the table as it was. The
-  format comes from the extension and an unknown one is refused. `read_json` takes a whole number beyond 64 bits for a DOUBLE, so such
-  columns are named with their type. This is the user naming a file in a native dialog; the AI and
+  format comes from the extension and an unknown one is refused. The types DuckDB guesses can change a value, so
+  `DuckDBAdapter.import.ts` names some: whole numbers beyond 64 bits (JSON), decimals of more than 15 digits (a new table from CSV), and
+  text, MAP and UNION columns of the table a JSON file is appended to. A fraction in JSON always goes through a DOUBLE: a warning says so. This is the user naming a file in a native dialog; the AI and
   dashboard guard still refuses the same readers (`fileAccess`). `data:import-file` is SQLite's text importer, not this.
 - **Sessions run in UTC** (`SET TimeZone`), extensions never auto-install unless the connection asks, and community
   extensions never load. When extension installs are off, explicit `INSTALL` and `FORCE INSTALL` statements are refused
