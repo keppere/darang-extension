@@ -3,8 +3,8 @@ import { QueryMode } from '@host/shared/dialects/queryExecution';
 import { M as MenuItem } from './ContextMenu-DW4G4bQB.js';
 import React__default from 'react';
 import * as zustand from 'zustand';
-import { b as TabsStore, E as EditorTab } from './tabs.types-BwuLQEuk.js';
-import './core-Dzq6MAjG.js';
+import { b as TabsStore, E as EditorTab } from './tabs.types-CqFPpc5S.js';
+import './core-BwIVrcuv.js';
 import { ConnectionConfig as ConnectionConfig$1, ConnectionState } from '@shared/types/connection.types';
 import { MasterKeyStatus } from '@shared/types/ipc.types';
 import { CloudDocument, FolderTreeData, DocumentKind } from '@shared/types/document.types';
@@ -274,6 +274,13 @@ interface TableMenuContext {
     statementSchema: string;
     tableInfo: TableInfo | undefined;
 }
+interface TableDropDescription {
+    /** The title of the question: `Delete Alias`. */
+    label: string;
+    /** What it is, in lower case: `alias`. */
+    kind: string;
+    consequence: string;
+}
 interface TableMenuStrategy {
     /** Items right after Open (for a search engine: the index mapping and settings). */
     inspectActions(context: TableMenuContext): QueryAction[];
@@ -283,6 +290,8 @@ interface TableMenuStrategy {
     hasViewDdl: boolean;
     /** How the confirmation to drop a table names it. `database` is the schema where the table has one. */
     qualifiedName(database: string, itemName: string): string;
+    /** What dropping this one does, when the list of tables also has objects of another kind (an alias). */
+    describeDrop?(table: TableInfo): TableDropDescription | undefined;
     /** The pack's own items for a table or view it manages itself (`managesOwnTables`). */
     ownItems?(context: OwnItemsContext): OwnMenuItems;
 }

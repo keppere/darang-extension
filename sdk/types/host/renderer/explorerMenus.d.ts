@@ -1,15 +1,15 @@
-export { D as DatabaseMenuContext, N as NO_ACTIONS, O as OwnItemsContext, a as OwnMenuItems, Q as QueryAction, c as callWithPlaceholders, d as databaseQualified } from '../../chunks/dialectMenuTypes--PqPRCfi.js';
+export { D as DatabaseMenuContext, N as NO_ACTIONS, O as OwnItemsContext, a as OwnMenuItems, Q as QueryAction, c as callWithPlaceholders, d as databaseQualified } from '../../chunks/dialectMenuTypes-B7c_2xqr.js';
 import '@shared/types/query.types';
 import '@host/shared/dialects/queryExecution';
 import '../../chunks/ContextMenu-DW4G4bQB.js';
 import 'react';
 import 'zustand';
-import '../../chunks/tabs.types-BwuLQEuk.js';
+import '../../chunks/tabs.types-CqFPpc5S.js';
 import '@shared/types/connection.types';
 import '@shared/types/document.types';
 import '@shared/types/planDiff.types';
 import '@host/renderer/tabKinds';
-import '../../chunks/core-Dzq6MAjG.js';
+import '../../chunks/core-BwIVrcuv.js';
 import '@shared/types/ipc.types';
 import '../../chunks/dialog.store-DGLxmLPr.js';
 

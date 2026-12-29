@@ -115,23 +115,6 @@ interface EditorTab {
     pendingDeletes: RowDelete[];
     /** Unsaved row insertions */
     pendingInserts: PendingInsert[];
-    /**
-     * Statements from an earlier Save that partly failed and already reached the
-     * database. A retry has to skip them: INSERTs are not idempotent, and a DELETE
-     * re-run would report 0 affected rows and warn about nothing.
-     *
-     * Deliberately keyed to the pending entries it came from — an entry only counts
-     * while its insert id / delete rowKey is still queued — so a record left behind
-     * by a later reset can never suppress a fresh statement.
-     */
-    appliedSave?: {
-        inserts: {
-            insertId: string;
-            row: Record<string, unknown>;
-            index: number;
-        }[];
-        deleteRowKeys: string[];
-    };
     /** Persisted parameter bind values for this tab */
     parameterValues?: Record<string, ParameterInput>;
     /** Current sort configuration */
@@ -293,7 +276,6 @@ interface TabsStore {
     removePendingInsert: (id: string, insertId: string) => void;
     /** Clear all pending insert rows */
     clearPendingInserts: (id: string) => void;
-    setAppliedSave: (id: string, applied: EditorTab['appliedSave']) => void;
     /** Update a bind parameter's details for the specified tab */
     updateTabParameterValues: (id: string, name: string, input: ParameterInput) => void;
     /** Replace all bind parameter values for the specified tab */
@@ -302,12 +284,15 @@ interface TabsStore {
     removeResultRows: (id: string, rowIndices: number[]) => void;
     /**
      * Apply pending edits to result rows, remove deleted rows, insert new rows, and clear pending state.
-     * `savedEdits` are the ones the save sent: an edit made since stays pending.
+     * `savedEdits` are the ones the save wrote: any other edit stays pending. So do the deletes and new rows in `refused`.
      */
     commitPendingChanges: (id: string, deletedRowIndices: number[], newRows?: {
         row: Record<string, unknown>;
         index: number;
-    }[], savedEdits?: CellEdit[]) => void;
+    }[], savedEdits?: CellEdit[], refused?: {
+        deleteRowKeys: string[];
+        insertIds: string[];
+    }) => void;
     updateSchemaTabState: (id: string, mode: 'create' | 'edit', definition: TableDefinition) => void;
     updateTableEditorDraft: (id: string, draft: TableEditorDraft | undefined) => void;
     updateTriggerTabState: (id: string, mode: 'create' | 'edit', definition: TriggerDefinition) => void;
