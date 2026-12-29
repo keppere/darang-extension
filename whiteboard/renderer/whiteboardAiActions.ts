@@ -9,7 +9,7 @@ import {
   type HostDocumentTab
 } from '@host/renderer/cloudDocuments';
 import type { WhiteboardAction } from '@ext/whiteboard/shared/ai';
-import { createEmptyScene } from '@ext/whiteboard/shared/format';
+import { createEmptyScene, type WhiteboardScene } from '@ext/whiteboard/shared/format';
 import { serializeScene } from '@ext/whiteboard/shared/parse';
 import { reloadWhiteboardTab } from '@ext/whiteboard/renderer/useWhiteboardInitializer';
 import {
@@ -108,6 +108,24 @@ function opsDepsFor(entry: ManagedWhiteboardEntry): WhiteboardAiOpsDeps {
   };
 }
 
+/** A change the board has no room for must not be reported as done. */
+function commitOrThrow(
+  entry: ManagedWhiteboardEntry,
+  mutator: (scene: WhiteboardScene) => WhiteboardScene,
+  description: string
+): void {
+  let problem: string | undefined;
+  const unsubscribe = entry.session.subscribeRefused(reason => {
+    problem = reason;
+  });
+  try {
+    entry.session.commit(mutator, description);
+  } finally {
+    unsubscribe();
+  }
+  if (problem) throw new Error(problem);
+}
+
 function fitIfMounted(entry: ManagedWhiteboardEntry, tabId: string): void {
   const size = getWhiteboardCanvasAreaSize(tabId);
   if (size) {
@@ -126,11 +144,15 @@ export async function runWhiteboardAiAction(
       const entry = await ensureEditableSession(tabId);
       let elementIds: string[] = [];
       if (action.elements && action.elements.length > 0) {
-        entry.session.commit(scene => {
-          const result = addElementsToScene(scene, action.elements!, opsDepsFor(entry));
-          elementIds = result.elementIds;
-          return result.scene;
-        }, 'AI add whiteboard elements');
+        commitOrThrow(
+          entry,
+          scene => {
+            const result = addElementsToScene(scene, action.elements!, opsDepsFor(entry));
+            elementIds = result.elementIds;
+            return result.scene;
+          },
+          'AI add whiteboard elements'
+        );
         scheduleWhiteboardAutosave(tabId);
         fitIfMounted(entry, tabId);
       }
@@ -145,11 +167,15 @@ export async function runWhiteboardAiAction(
       const entry = await ensureEditableSession(tabId);
       const wasEmpty = entry.session.getElements().length === 0;
       let elementIds: string[] = [];
-      entry.session.commit(scene => {
-        const result = addElementsToScene(scene, action.elements, opsDepsFor(entry));
-        elementIds = result.elementIds;
-        return result.scene;
-      }, 'AI add whiteboard elements');
+      commitOrThrow(
+        entry,
+        scene => {
+          const result = addElementsToScene(scene, action.elements, opsDepsFor(entry));
+          elementIds = result.elementIds;
+          return result.scene;
+        },
+        'AI add whiteboard elements'
+      );
       scheduleWhiteboardAutosave(tabId);
       if (wasEmpty) {
         fitIfMounted(entry, tabId);
@@ -168,11 +194,15 @@ export async function runWhiteboardAiAction(
       }
       const entry = await ensureEditableSession(tabId);
       let updatedIds: string[] = [];
-      entry.session.commit(scene => {
-        const result = updateElementsInScene(scene, action.updates, opsDepsFor(entry));
-        updatedIds = result.updatedIds;
-        return result.scene;
-      }, 'AI update whiteboard elements');
+      commitOrThrow(
+        entry,
+        scene => {
+          const result = updateElementsInScene(scene, action.updates, opsDepsFor(entry));
+          updatedIds = result.updatedIds;
+          return result.scene;
+        },
+        'AI update whiteboard elements'
+      );
       scheduleWhiteboardAutosave(tabId);
       return { tabId, updatedIds };
     }
@@ -188,11 +218,15 @@ export async function runWhiteboardAiAction(
       }
       const entry = await ensureEditableSession(tabId);
       let deletedCount = 0;
-      entry.session.commit(scene => {
-        const result = deleteElementsFromScene(scene, action.elementIds);
-        deletedCount = result.deletedCount;
-        return result.scene;
-      }, 'AI delete whiteboard elements');
+      commitOrThrow(
+        entry,
+        scene => {
+          const result = deleteElementsFromScene(scene, action.elementIds);
+          deletedCount = result.deletedCount;
+          return result.scene;
+        },
+        'AI delete whiteboard elements'
+      );
       scheduleWhiteboardAutosave(tabId);
       return { tabId, deletedCount };
     }
@@ -208,16 +242,20 @@ export async function runWhiteboardAiAction(
       }
       const entry = await ensureEditableSession(tabId);
       let groupId: string | undefined;
-      entry.session.commit(scene => {
-        const result = groupElementsInScene(
-          scene,
-          action.elementIds,
-          action.action,
-          opsDepsFor(entry)
-        );
-        groupId = result.groupId;
-        return result.scene;
-      }, `AI ${action.action} whiteboard elements`);
+      commitOrThrow(
+        entry,
+        scene => {
+          const result = groupElementsInScene(
+            scene,
+            action.elementIds,
+            action.action,
+            opsDepsFor(entry)
+          );
+          groupId = result.groupId;
+          return result.scene;
+        },
+        `AI ${action.action} whiteboard elements`
+      );
       scheduleWhiteboardAutosave(tabId);
       return { tabId, ...(groupId ? { groupId } : {}) };
     }
@@ -233,11 +271,15 @@ export async function runWhiteboardAiAction(
       }
       const entry = await ensureEditableSession(tabId);
       let clearedCount = 0;
-      entry.session.commit(scene => {
-        const result = clearWhiteboardScene(scene);
-        clearedCount = result.clearedCount;
-        return result.scene;
-      }, 'AI clear whiteboard');
+      commitOrThrow(
+        entry,
+        scene => {
+          const result = clearWhiteboardScene(scene);
+          clearedCount = result.clearedCount;
+          return result.scene;
+        },
+        'AI clear whiteboard'
+      );
       if (clearedCount > 0) {
         scheduleWhiteboardAutosave(tabId);
       }

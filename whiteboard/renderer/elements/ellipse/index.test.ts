@@ -88,4 +88,30 @@ describe('ellipseElement behaviour', () => {
     expect(roughOps).toHaveLength(1);
     expect(roughOps[0].kind).toBe('rough');
   });
+
+  it.each(['dashed', 'dotted'] as const)(
+    'draws a %s outline once around, without a tail',
+    stroke => {
+      for (let seed = 1; seed <= 20; seed += 1) {
+        const el = ellipseElement.createDefault({
+          id: 'e-tail',
+          x: 0,
+          y: 0,
+          width: 180,
+          height: 110,
+          seed,
+          style: { roughness: 2, strokeStyle: stroke }
+        });
+        const [op] = ellipseElement.draw(el, env);
+        const line = op.kind === 'rough' ? op.drawable.sets.flatMap(set => set.ops) : [];
+        const ends = line
+          .filter(({ op: kind }) => kind !== 'move')
+          .map(({ data }) => data.slice(-2));
+        expect(line[0]).toEqual({ op: 'move', data: ends.at(-1) });
+        const angles = ends.map(([x, y]) => Math.atan2(y - 55, x - 90));
+        const turned = angles.slice(1).map((a, i) => (a - angles[i] + Math.PI * 2) % (Math.PI * 2));
+        expect(turned.reduce((sum, a) => sum + a, 0)).toBeLessThan(Math.PI * 2);
+      }
+    }
+  );
 });

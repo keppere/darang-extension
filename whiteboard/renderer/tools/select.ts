@@ -53,6 +53,7 @@ import {
   beginStandaloneTextEdit,
   beginTextEditForElement
 } from '@ext/whiteboard/renderer/core/textEditing';
+import { findTextTarget } from '@ext/whiteboard/renderer/core/textTarget';
 import { elementRegistry, type ElementRegistry } from '@ext/whiteboard/renderer/elements/registry';
 import { computeBoxResize } from '@ext/whiteboard/renderer/elements/shared/shapeHelpers';
 import type {
@@ -658,12 +659,8 @@ export function createSelectTool(options: SelectToolOptions = {}): ToolDefinitio
 
     onDoubleClick(event: ScenePointerEvent, ctx: EditorContext) {
       if (ctx.mode === 'view' || event.button !== 'primary') return;
-      const hit = findTopmostHitElement(
-        ctx,
-        event.point,
-        fallbackElements,
-        SELECT_HIT_TOLERANCE_PX
-      );
+      const tolerance = SELECT_HIT_TOLERANCE_PX / ctx.getViewport().zoom;
+      const hit = findTextTarget(ctx, event.point, tolerance, fallbackElements);
       if (hit) {
         const entered = enterGroup(ctx.getElements(), hit.id, ctx.getEditingGroupId());
         if (entered.entered) {

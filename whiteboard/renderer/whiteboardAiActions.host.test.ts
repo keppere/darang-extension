@@ -135,6 +135,22 @@ describe('whiteboard AI renderer actions & context', () => {
     ).rejects.toThrow(/read-only/i);
   });
 
+  it('fails when the board has no room for the elements', async () => {
+    const tabId = openHostExtensionTab('whiteboard', { docId: '' }, { title: 'Full' });
+    openedTabIds.push(tabId);
+    const add = () =>
+      runWhiteboardAiAction(
+        { type: 'add_whiteboard_elements', tabId, elements: [{ type: 'rectangle', x: 0, y: 0 }] },
+        { connId: '', db: '' }
+      );
+    await add();
+    const { session } = getManagedWhiteboard(tabId)!;
+    const [element] = session.getElements();
+    const elements = Array.from({ length: 10_000 }, (_, i) => ({ ...element, id: `r${i}` }));
+    session.replaceScene({ ...session.getScene(), elements });
+    await expect(add()).rejects.toThrow('10,001 elements');
+  });
+
   it('assigns exact risk tiers and approval reasons for all whiteboard actions', () => {
     const ctx = { connId: '', db: '' };
     expect(assessActionRisk({ type: 'create_whiteboard', title: 'W' }, ctx, 'postgresql')).toBe(

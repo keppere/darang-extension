@@ -1,3 +1,4 @@
+import { errorMessage } from '@shared/utils/errors';
 import { pasteClipboardText } from '@ext/whiteboard/renderer/actions/clipboard';
 import { deleteSelectionFromContext } from '@ext/whiteboard/renderer/actions/delete';
 import { serializeClipboardSelection } from '@ext/whiteboard/renderer/core/clipboardData';
@@ -114,11 +115,13 @@ export function createWhiteboardEditorContext(options: CreateEditorContextOption
     setEditingGroupId: groupId => interactionStore.getState().setEditingGroupId(groupId),
 
     commit: (mutator, description) => {
-      if (mode === 'view' || session.isReadOnly()) return;
-      if (session.commit(mutator, description)) {
-        pruneSelectionToScene(session, interactionStore);
-      }
+      if (mode === 'view' || session.isReadOnly()) return false;
+      if (!session.commit(mutator, description)) return false;
+      interactionStore.getState().setNotice(undefined);
+      pruneSelectionToScene(session, interactionStore);
+      return true;
     },
+    showNotice: message => interactionStore.getState().setNotice(message),
     canUndo: () => mode === 'edit' && session.canUndo(),
     canRedo: () => mode === 'edit' && session.canRedo(),
     undo: () => {
@@ -160,7 +163,9 @@ export function createWhiteboardEditorContext(options: CreateEditorContextOption
       const payload = serializeClipboardSelection(session.getElements(), selection);
       interactionStore.getState().setClipboardFallbackText(payload);
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(payload).catch(() => {});
+        void navigator.clipboard.writeText(payload).catch(err => {
+          ctx.showNotice?.(`The clipboard could not be written: ${errorMessage(err)}`);
+        });
       }
     },
     cutSelection: () => {
@@ -187,9 +192,10 @@ export function createWhiteboardEditorContext(options: CreateEditorContextOption
               if (fallback) applyText(fallback);
             }
           })
-          .catch(() => {
+          .catch(err => {
             const fallback = interactionStore.getState().clipboardFallbackText;
             if (fallback) applyText(fallback);
+            else ctx.showNotice?.(`The clipboard could not be read: ${errorMessage(err)}`);
           });
         return;
       }

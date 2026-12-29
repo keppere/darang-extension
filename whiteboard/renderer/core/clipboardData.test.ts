@@ -244,6 +244,26 @@ describe('clipboardData serialization and untrusted parsing', () => {
     expect(input.y).toBe(75);
   });
 
+  it('wraps a long pasted line', () => {
+    const input = createTextInputFromPlainText('word '.repeat(200), {
+      id: 'txt-1',
+      centerAt: { x: 0, y: 0 },
+      fontSize: 20,
+      lineHeight: 1.25,
+      env: createMockMeasureEnv({ charWidthFactor: 0.5 })
+    });
+    expect(input).toMatchObject({ width: 800, autoResize: false, x: -400 });
+  });
+
+  it('refuses a text over the limit with both numbers, and takes one at the limit', () => {
+    expect(parseClipboardText('x'.repeat(200_000))).toEqual({
+      kind: 'error',
+      error: 'The text has 200,000 characters. A text on a whiteboard can have up to 100,000.'
+    });
+    expect(parseClipboardText('x'.repeat(100_000)).kind).toBe('text');
+    expect(parseClipboardText('\r\n'.repeat(60_000)).kind).toBe('text');
+  });
+
   it('strips groupIds when remapping a single member of a group without siblings', () => {
     const r1 = makeRect('r1', 10, 20, ['g-solo']);
     const lbl = {

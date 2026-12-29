@@ -2,12 +2,14 @@ import {
   createCloudDocumentRecord,
   getHostDocumentTab,
   isHostExtensionTabOpen,
+  isHostSwitchingWorkspace,
   listHostExtensionTabs,
   registerDocumentFlusher,
   setHostTabCloudDocumentId,
   updateCloudDocumentRecord,
   upsertCloudDocument
 } from '@host/renderer/cloudDocuments';
+import { savedSizeProblem } from '@ext/whiteboard/renderer/core/boardLimits';
 import { utf8ByteLength } from '@shared/utils/utf8Size';
 import { errorMessage } from '@shared/utils/errors';
 import { serializeScene } from '@ext/whiteboard/shared/parse';
@@ -33,6 +35,8 @@ const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const maxWaitTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const inFlightFlushes = new Map<string, Promise<void>>();
 const requeuedAfterFlight = new Set<string>();
+/** The content of a save main has not answered yet: a save sent after it was made from this one, not from the last saved. */
+const contentInFlight = new Map<string, string>();
 
 let suppressDepth = 0;
 
@@ -90,11 +94,16 @@ async function performSave(tabId: string): Promise<void> {
   useWhiteboardStore.getState().setSaving(tabId, true);
 
   try {
+    const problem = savedSizeProblem(serialized.length);
+    if (problem) throw new Error(problem);
+    const baseContent =
+      contentInFlight.get(tabId) ?? useWhiteboardStore.getState().entries[tabId]?.savedContent;
+    contentInFlight.set(tabId, serialized);
     const savedDoc = tab.cloudDocumentId
       ? await updateCloudDocumentRecord({
           id: tab.cloudDocumentId,
-          name: title,
           content: serialized,
+          baseContent,
           connectionId: tab.connectionId || undefined,
           database: tab.database || undefined
         })
@@ -107,7 +116,10 @@ async function performSave(tabId: string): Promise<void> {
         });
 
     const liveEntry = getManagedWhiteboard(tabId);
-    if (!isHostExtensionTabOpen(tabId, 'whiteboard') || !liveEntry) return;
+    if (!isHostExtensionTabOpen(tabId, 'whiteboard') || !liveEntry) {
+      upsertCloudDocument(savedDoc);
+      return;
+    }
 
     if (
       !tab.cloudDocumentId ||
@@ -146,6 +158,8 @@ async function performSave(tabId: string): Promise<void> {
       });
     }
     throw err;
+  } finally {
+    if (contentInFlight.get(tabId) === serialized) contentInFlight.delete(tabId);
   }
 }
 
@@ -390,6 +404,23 @@ export function suppressWhiteboardAutosaveCallbacks<T>(fn: () => T): T {
     suppressDepth -= 1;
   }
 }
+
+/**
+ * A reload does not wait, unlike closing the window, for which the host asks `flushAll` first. So everything unsaved is sent
+ * to main before this returns, past the queue; main writes it although the page is gone.
+ */
+function saveBeforeUnload(): void {
+  if (isHostSwitchingWorkspace()) return;
+  for (const { id: tabId } of listHostExtensionTabs('whiteboard')) {
+    if (isWhiteboardTextEditing(tabId)) void commitActiveWhiteboardTextEdit(tabId);
+    if (!isDirtyOrErrored(tabId)) continue;
+    void performSave(tabId).catch(err => {
+      log.error('Saving a whiteboard before the page unloads failed', err, { tabId });
+    });
+  }
+}
+
+window.addEventListener('beforeunload', saveBeforeUnload);
 
 registerWhiteboardSessionMutationHandler(tabId => {
   scheduleWhiteboardAutosave(tabId);
