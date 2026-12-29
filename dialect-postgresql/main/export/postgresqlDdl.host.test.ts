@@ -348,6 +348,7 @@ describe('buildPostgresTableDdl constraints', () => {
     definition,
     index_name: null,
     is_inherited: false,
+    is_not_valid: false,
     ...more
   });
   const ddlWith = (
@@ -391,6 +392,15 @@ describe('buildPostgresTableDdl constraints', () => {
     expect(ddl.match(/CREATE .*INDEX.*/g)).toEqual([
       'CREATE INDEX "old_pkey" ON "public"."orders" ("a");'
     ]);
+  });
+
+  it('leaves a check that is not valid for after the rows', async () => {
+    const ddl = await ddlWith([
+      constraint('orders_pk', 'PRIMARY KEY (id)'),
+      constraint('positive', 'CHECK ((id > 0)) NOT VALID', { is_not_valid: true })
+    ]);
+    expect(ddl).toContain('"orders_pk"');
+    expect(ddl).not.toContain('"positive"');
   });
 
   it('adds to a partition what it does not have from its parent', async () => {

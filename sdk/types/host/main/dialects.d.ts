@@ -215,6 +215,8 @@ interface ExportDialectStrategy {
         suspend: string;
         /** Without one the key was dropped, and is added again. */ resume?: string;
     } | undefined;
+    /** Constraints that `tableDdl` leaves out since the rows of the table may break them (a check that is `NOT VALID`). */
+    constraintsAfterRowsSql?(source: DatabaseAdapter, database: string, table: ExportObjectRef): Promise<string[]>;
     /** `setval` statements that move identity sequences past the loaded rows. */
     identityResetSql?(source: DatabaseAdapter, database: string, table: ExportObjectRef): Promise<string[]>;
     tableDdl: Partial<Record<DialectId, TableDdlBuilder>>;

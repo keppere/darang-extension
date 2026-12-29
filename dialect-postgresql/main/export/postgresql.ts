@@ -8,6 +8,7 @@ import { buildCreateTypeDDL, buildDropTypeDDL, getPostgresCustomTypes } from './
 import { postgresSequenceDdl } from './postgresqlSequences';
 import {
   buildIdentityResetSQL,
+  buildNotValidChecksSql,
   buildPostgresTableDdl,
   buildPostgresToMysqlTableDdl,
   getMaterializedViewDDL,
@@ -27,7 +28,11 @@ const PG_TRIGGER = `FROM pg_trigger t
          JOIN pg_class c ON c.oid = t.tgrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = $1 AND t.tgname = $2 AND ($3::text IS NULL OR c.relname = $3) AND NOT t.tgisinternal`;
+// The trigger of a partitioned table has one more of itself on each partition, which comes with it. Through jsonb, since the
+// column is not there before PostgreSQL 13.
+const IS_OWN_TRIGGER = `coalesce(to_jsonb(t) ->> 'tgparentid', '0') = '0'`;
 const TRIGGER_STATES: Record<string, string> = {
+  O: 'ENABLE',
   D: 'DISABLE',
   R: 'ENABLE REPLICA',
   A: 'ENABLE ALWAYS'
@@ -175,6 +180,8 @@ export const postgresqlStrategy: ExportDialectStrategy = {
   deferredForeignKeys: true,
   // Without a superuser there is no other way: a key can only wait for the end of a transaction if it was made to.
   suspendForeignKey: (table, fk) => ({ suspend: dropForeignKeySql(table, fk) }),
+  constraintsAfterRowsSql: (source, database, { schema, name }) =>
+    buildNotValidChecksSql(source, database, name, schema),
   identityResetSql: (source, database, table) =>
     buildIdentityResetSQL(source, database, table.schema, table.name),
   tableDdl: {
@@ -237,23 +244,36 @@ export const postgresqlStrategy: ExportDialectStrategy = {
   },
   async triggerDdl(source, database, trigger) {
     const { rows } = await source.query<{ definition: string }>(
-      // The trigger of a partitioned table has one more of itself on each partition, which comes with it. Through
-      // jsonb, since the column is not there before PostgreSQL 13.
       `SELECT pg_get_triggerdef(t.oid) AS definition ${PG_TRIGGER}
-          AND coalesce(to_jsonb(t) ->> 'tgparentid', '0') = '0'`,
+          AND ${IS_OWN_TRIGGER} ORDER BY c.relname`,
       [trigger.schema, trigger.name, trigger.table ?? null],
       database
     );
     return rows[0] && `${rows[0].definition};`;
   },
   async triggerStateSql(source, database, trigger) {
-    const { rows } = await source.query<{ state: string; table: string }>(
-      `SELECT t.tgenabled AS state, c.relname AS table ${PG_TRIGGER} AND t.tgenabled <> 'O'`,
+    // A change on a partitioned table goes on to its partitions, so theirs come after it, and only where they differ.
+    const { rows } = await source.query<{ state: string; schema: string; table: string }>(
+      `WITH RECURSIVE own AS (
+         (SELECT t.oid, t.tgrelid, t.tgenabled AS state, 'O'::"char" AS expected, 0 AS depth
+         ${PG_TRIGGER} AND ${IS_OWN_TRIGGER} ORDER BY c.relname LIMIT 1)
+         UNION ALL
+         SELECT t.oid, t.tgrelid, t.tgenabled, own.state, own.depth + 1
+           FROM own JOIN pg_trigger t ON (to_jsonb(t) ->> 'tgparentid')::oid = own.oid
+       )
+       SELECT own.state, n.nspname AS schema, c.relname AS table
+         FROM own JOIN pg_class c ON c.oid = own.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE own.state <> own.expected
+        ORDER BY own.depth, n.nspname, c.relname`,
       [trigger.schema, trigger.name, trigger.table ?? null],
       database
     );
-    const change = rows[0] && TRIGGER_STATES[rows[0].state];
-    if (!change) return undefined;
-    return `ALTER TABLE ${qualified(trigger.schema, rows[0].table)} ${change} TRIGGER ${quoteDouble(trigger.name)};`;
+    if (rows.length === 0) return undefined;
+    return rows
+      .map(
+        ({ state, schema, table }) =>
+          `ALTER TABLE ${qualified(schema, table)} ${TRIGGER_STATES[state]} TRIGGER ${quoteDouble(trigger.name)};`
+      )
+      .join('\n');
   }
 };

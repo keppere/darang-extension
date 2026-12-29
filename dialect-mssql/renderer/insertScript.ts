@@ -16,7 +16,8 @@ function exactNumberText(value: number): string {
   const [whole, fraction = ''] = digits.split('.');
   // By its digits: `BigInt(1e23)` is 99999999999999991611392.
   if (Number(exponent) > 0) return whole + fraction.padEnd(Number(exponent), '0');
-  return value.toFixed(fraction.length - Number(exponent));
+  const sign = whole.startsWith('-') ? '-' : '';
+  return `${sign}0.${(whole.replace('-', '') + fraction).padStart(fraction.length - Number(exponent), '0')}`;
 }
 
 /**
@@ -30,10 +31,11 @@ function mssqlInsertLiteral(val: unknown, typeStr: string | undefined, text: () 
   const type = (typeStr ?? '').toUpperCase();
   // As text in every row: the grid holds some of a column's values as numbers and others as text, and a VALUES list of both
   // converts the text to the type of the numbers in it, which can be too small.
+  if (typeof val === 'number' && !Number.isFinite(val)) return 'NULL';
   if (typeof val === 'number' && /^(?:DECIMAL|NUMERIC|MONEY|SMALLMONEY)/.test(type)) {
     return `N'${exactNumberText(val)}'`;
   }
-  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : 'NULL';
+  if (typeof val === 'number') return String(val);
   if (
     typeof val === 'string' &&
     /^BINARY|^VARBINARY|^IMAGE|^GEOGRAPHY|^GEOMETRY|^HIERARCHYID/.test(type) &&
