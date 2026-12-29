@@ -26,15 +26,27 @@ describe('pgUserQueryTypes', () => {
     ['numeric[]', 1231, '{1.10,12345678901234567890.5}', ['1.10', '12345678901234567890.5']],
     ['timestamp[]', 1115, '{"2026-03-08 02:30:00.123456"}', ['2026-03-08 02:30:00.123456']],
     ['timestamptz[]', 1185, '{"2026-02-03 04:05:06.123456+07"}', ['2026-02-03 04:05:06.123456+07']],
-    ['date[]', 1182, '{2026-10-17,NULL}', ['2026-10-17', null]]
+    ['date[]', 1182, '{2026-10-17,NULL}', ['2026-10-17', null]],
+    [
+      'jsonb[]',
+      3807,
+      '{"{\\"n\\": 12345678901234567890}",NULL}',
+      ['{"n": 12345678901234567890}', null]
+    ]
   ])('delivers the elements of %s exactly', (_type, oid, text, elements) => {
     expect(pgUserQueryTypes.getTypeParser(oid, 'text')(text)).toEqual(elements);
   });
 
-  it('keeps the driver default for timestamptz and every other type', () => {
-    const tstz = pgUserQueryTypes.getTypeParser(1184, 'text');
-    expect(tstz).toBe(types.getTypeParser(1184, 'text'));
-    expect((tstz('2026-10-17 09:00:00+07') as Date).toISOString()).toBe('2026-10-17T02:00:00.000Z');
+  it.each([
+    ['timestamptz', 1184, '2026-10-17 09:00:00.123456+07'],
+    ['json', 114, '{"n": 1.10, "n": 2}'],
+    ['jsonb', 3802, '{"n": 12345678901234567890}'],
+    ['the JSON value null', 3802, 'null']
+  ])('delivers %s as the server text', (_type, oid, text) => {
+    expect(pgUserQueryTypes.getTypeParser(oid, 'text')(text)).toBe(text);
+  });
+
+  it('keeps the driver default for every other type', () => {
     expect(pgUserQueryTypes.getTypeParser(23, 'text')('42')).toBe(42);
   });
 });
