@@ -386,6 +386,7 @@ function rowsFromSearchResponse(res: unknown): Record<string, unknown>[] {
 
   for (const hit of rawHits) {
     const rowObj: Record<string, unknown> = { _id: hit._id, _index: hit._index };
+    if (hit._routing !== undefined) rowObj._routing = hit._routing;
     if (hit._score !== undefined && hit._score !== null) rowObj._score = hit._score;
     if (hit._seq_no !== undefined) rowObj._seq_no = hit._seq_no;
     if (hit._primary_term !== undefined) rowObj._primary_term = hit._primary_term;

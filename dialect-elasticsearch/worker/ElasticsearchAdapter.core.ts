@@ -22,6 +22,7 @@ export interface EsErrorBody {
   error?: string | EsErrorCause;
   status?: number;
   result?: string;
+  found?: boolean;
 }
 
 /** What the Elasticsearch client attaches to a request error, in either of its two layouts. */
@@ -89,6 +90,7 @@ export function enrichEsError(err: unknown): unknown {
 export interface EsHit {
   _id?: unknown;
   _index?: unknown;
+  _routing?: unknown;
   _score?: unknown;
   _seq_no?: unknown;
   _primary_term?: unknown;
@@ -228,7 +230,8 @@ export class ElasticsearchAdapterCore {
       const { mode, caCertPath, clientCertPath, clientKeyPath } = config.sslConfig;
       if (mode !== 'disable') {
         tlsOpts = {
-          rejectUnauthorized: mode === 'verify-ca' || mode === 'verify-full'
+          rejectUnauthorized: mode === 'verify-ca' || mode === 'verify-full',
+          ...(mode === 'verify-ca' && { checkServerIdentity: () => undefined })
         };
         try {
           if (caCertPath) tlsOpts.ca = fs.readFileSync(caCertPath, 'utf8');
@@ -254,23 +257,16 @@ export class ElasticsearchAdapterCore {
       node,
       auth,
       tls: tlsOpts,
-      Serializer: EsSerializer
+      Serializer: EsSerializer,
+      // A request whose answer was lost may have been carried out: sent again, it writes twice.
+      maxRetries: 0
     });
 
     try {
-      await this.client.ping();
-
-      try {
-        const info = await this.client.info();
-        if (info.cluster_name) {
-          this.clusterName = info.cluster_name;
-        }
-        if (info.version?.number) {
-          this.serverVersion = info.version.number;
-        }
-      } catch {
-        // cluster name and version probe is best-effort
-      }
+      // Not `ping`: the answer to its HEAD request has no body to say why a sign-in was refused.
+      const info = await this.client.info();
+      this.clusterName = info.cluster_name ?? '';
+      this.serverVersion = info.version?.number ?? '';
     } catch (err) {
       await this.disconnect();
       throw enrichEsError(err);

@@ -66,17 +66,9 @@ describe.runIf(await reachable())('ElasticsearchAdapter: writes keep the mapped 
       active: 'false',
       'meta.n': '7'
     });
-    const doc = await client.get<Record<string, unknown>>({
-      index: INDEX,
-      id: String(res.insertId)
-    });
-    expect(doc._source).toEqual({
-      name: 'Bob',
-      count: 20,
-      big: '9007199254740993',
-      ratio: 0.5,
-      active: false,
-      meta: { n: 7 }
-    });
+    const source = await fetch(`${node}/${INDEX}/_source/${res.insertId}`);
+    expect(await source.text()).toBe(
+      '{"name":"Bob","count":20,"big":9007199254740993,"ratio":0.5,"active":false,"meta.n":7}'
+    );
   });
 });
