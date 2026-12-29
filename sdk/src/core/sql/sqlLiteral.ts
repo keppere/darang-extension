@@ -40,9 +40,12 @@ export function formatSqlLiteral(value: unknown, dialect: DialectId, columnType?
   if (value === null || value === undefined) return 'NULL';
   const inline = sqlValueStrategy(dialect).inlineSql(value, columnType);
   if (inline !== null) return inline;
-  const { backslashEscapes, binaryLiteral } = getSqlSyntaxCapabilities(dialect).valueEscape;
+  const { backslashEscapes, binaryLiteral, unicodeStringPrefix } =
+    getSqlSyntaxCapabilities(dialect).valueEscape;
+  // eslint-disable-next-line no-control-regex -- ASCII text needs no Unicode prefix
+  const prefix = (text: string) => (/[^\x00-\x7f]/.test(text) ? unicodeStringPrefix : '');
   const quoted = (text: string) =>
-    `'${(backslashEscapes ? text.replaceAll('\\', '\\\\') : text).replaceAll("'", "''")}'`;
+    `${prefix(text)}'${(backslashEscapes ? text.replaceAll('\\', '\\\\') : text).replaceAll("'", "''")}'`;
   if (typeof value === 'string') return quoted(value);
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'NULL';
   if (value instanceof Date) return `'${value.toISOString()}'`;
