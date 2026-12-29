@@ -300,11 +300,14 @@ interface TabsStore {
     setTabParameterValues: (id: string, values: Record<string, ParameterInput>) => void;
     /** Remove rows from the result by their original row indices (for optimistic delete) */
     removeResultRows: (id: string, rowIndices: number[]) => void;
-    /** Apply pending edits to result rows, remove deleted rows, insert new rows, and clear pending state */
+    /**
+     * Apply pending edits to result rows, remove deleted rows, insert new rows, and clear pending state.
+     * `savedEdits` are the ones the save sent: an edit made since stays pending.
+     */
     commitPendingChanges: (id: string, deletedRowIndices: number[], newRows?: {
         row: Record<string, unknown>;
         index: number;
-    }[]) => void;
+    }[], savedEdits?: CellEdit[]) => void;
     updateSchemaTabState: (id: string, mode: 'create' | 'edit', definition: TableDefinition) => void;
     updateTableEditorDraft: (id: string, draft: TableEditorDraft | undefined) => void;
     updateTriggerTabState: (id: string, mode: 'create' | 'edit', definition: TriggerDefinition) => void;

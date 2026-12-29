@@ -2,12 +2,12 @@ import { lazy } from 'react';
 import type { DialectUi } from '@host/renderer/dialects';
 import {
   NO_ACTIONS,
-  callWithPlaceholders,
   databaseQualified,
   noUserEnums,
   type QueryAction
 } from '@host/renderer/explorerMenus';
 import { quoteBackticked } from '@host/shared/dialects/sqlSyntax';
+import { buildMysqlCall } from './mysqlRoutineParams';
 
 type RoutineTemplates = NonNullable<DialectUi['routineTemplates']>;
 
@@ -62,7 +62,10 @@ export const mysqlUi: DialectUi = {
   databaseMenu: function mysql() {
     return [];
   },
-  routineCall: callWithPlaceholders,
+  routineCall: {
+    verb: 'Call',
+    sql: async (context, qualifiedName) => buildMysqlCall(qualifiedName, context.argTypes ?? '')
+  },
   routineTemplates: mysqlRoutineTemplates,
   readUserEnums: noUserEnums,
   namedTimeZonesProbe: 'SELECT Name FROM mysql.time_zone_name LIMIT 1',

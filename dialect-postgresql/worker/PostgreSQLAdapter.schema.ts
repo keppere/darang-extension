@@ -221,7 +221,7 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
     // In PostgreSQL, database corresponds to connection catalog, and schemas reside inside it.
     // The query lists tables/views in the public schema of the connected database context.
     // relkind 'p' is a declaratively partitioned parent — it has no storage of its own (hence
-    // no reltuples/size) but must still be listed, or it's invisible while its child partitions
+    // no size) but must still be listed, or it's invisible while its child partitions
     // (relkind 'r', same as any other table) show up unexplained as flat, unrelated tables.
     const sql = `
       SELECT
@@ -231,9 +231,9 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
           WHEN c.relkind = 'm' THEN 'materialized_view'
           ELSE 'table'
         END AS type,
-        c.reltuples::bigint AS rowcount,
+        CASE WHEN c.relkind <> 'v' THEN c.reltuples::bigint END AS rowcount,
         pg_catalog.obj_description(c.oid, 'pg_class') AS comment,
-        COALESCE(pg_total_relation_size(c.oid), 0) AS sizebytes,
+        CASE WHEN c.relkind IN ('r', 'm') THEN pg_total_relation_size(c.oid) END AS sizebytes,
         c.relkind = 'p' AS is_partitioned,
         (
           SELECT parent.relname
@@ -249,9 +249,9 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
     const result = await this.query<{
       name: string;
       type: string;
-      rowcount: string;
+      rowcount: string | null;
       comment: string | null;
-      sizebytes: string;
+      sizebytes: string | null;
       is_partitioned: boolean;
       partition_parent: string | null;
     }>(sql, [schema], database);

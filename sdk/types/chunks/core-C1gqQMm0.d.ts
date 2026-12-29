@@ -1,5 +1,5 @@
 import { TableDefinition, ViewDefinition, TriggerDefinition, EventDefinition, FunctionDefinition, SequenceDefinition, EnumTypeInfo, CompositeTypeInfo } from '@shared/types/query.types';
-import { T as TableEditorDraft, c as TriggerEditorDraft, a as EventEditorDraft } from './tabs.types-B6XmA-65.js';
+import { T as TableEditorDraft, c as TriggerEditorDraft, a as EventEditorDraft } from './tabs.types-BpqKvwgc.js';
 
 /** The table a `table` tab shows; one opened from SQL alone (a pragma, the ERD) names neither. */
 interface TableTabPayload {
