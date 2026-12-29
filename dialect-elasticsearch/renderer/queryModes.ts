@@ -4,8 +4,12 @@ import type { DialectQueryModeContribution } from '@host/renderer/dialects';
 import { ESQL_TOKENIZER, ES_DSL_TOKENIZER } from './tokenizers';
 import { createEsqlCompletionProvider, createEsqlHoverProvider } from './completion/esqlCompletion';
 import { createDslCompletionProvider, createDslHoverProvider } from './completion/dslCompletion';
-import { formatDslText, getDslBlockAtLine, parseDslBlocks } from './dslConsole';
-import { assessDslRisk } from './dslRisk';
+import {
+  consoleBlockAtLine,
+  splitConsoleBlocks
+} from '@ext/dialect-elasticsearch/shared/consoleRequest';
+import { formatDslText } from './dslFormat';
+import { assessDslRisk, changesIndexList } from './dslRisk';
 import { getDslDestructiveConfirmText } from './dslConfirm';
 import { modifyDslSort } from './dslSort';
 
@@ -66,10 +70,11 @@ export const elasticsearchQueryModes: Partial<Record<QueryMode, DialectQueryMode
     formatLabel: 'Format',
     formatTooltip: 'Format Query DSL / DevTools console blocks',
     console: {
-      parseBlocks: parseDslBlocks,
-      getBlockAtLine: getDslBlockAtLine
+      parseBlocks: splitConsoleBlocks,
+      getBlockAtLine: consoleBlockAtLine
     },
     assessRisk: assessDslRisk,
+    changesSchema: changesIndexList,
     destructiveConfirm: getDslDestructiveConfirmText,
     modifySort: modifyDslSort,
     nonReadSortError:

@@ -29,7 +29,7 @@ const esqlResponse = { columns: [{ name: 'n', type: 'long' }], values: [[1]] };
 
 describe('ES|QL query parameters', () => {
   it('posts the bound values as `params` next to the query', async () => {
-    const request = vi.fn().mockResolvedValue(esqlResponse);
+    const request = vi.fn().mockResolvedValue({ body: esqlResponse, warnings: null });
     const result = await elasticsearchAdapterQueryMixin.query.call(
       fakeAdapter(request),
       'FROM logs | WHERE host == ? AND n > ?;',
@@ -50,7 +50,7 @@ describe('ES|QL query parameters', () => {
   });
 
   it('sends no `params` key when the query binds nothing', async () => {
-    const request = vi.fn().mockResolvedValue(esqlResponse);
+    const request = vi.fn().mockResolvedValue({ body: esqlResponse, warnings: null });
     await elasticsearchAdapterQueryMixin.query.call(
       fakeAdapter(request),
       'FROM remote:logs-* | LIMIT 5',
@@ -64,7 +64,7 @@ describe('ES|QL query parameters', () => {
   });
 
   it('tolerates a null params array from a caller that skipped the default', async () => {
-    const request = vi.fn().mockResolvedValue(esqlResponse);
+    const request = vi.fn().mockResolvedValue({ body: esqlResponse, warnings: null });
     await elasticsearchAdapterQueryMixin.query.call(
       fakeAdapter(request),
       'FROM logs',
@@ -337,6 +337,10 @@ describe('SQL maxRows and cursor capping', () => {
   });
 });
 
+function sentSize(request: ReturnType<typeof vi.fn>): string | null {
+  return new URLSearchParams(request.mock.calls[0][0].querystring).get('size');
+}
+
 describe('DSL maxRows capping', () => {
   it('caps search size to maxRows + 1, slices rows, and marks truncated when surplus exists', async () => {
     const searchMock = vi.fn().mockResolvedValue({
@@ -352,7 +356,7 @@ describe('DSL maxRows capping', () => {
     const adapter = new ElasticsearchAdapter();
     adapter.clusterName = 'lab';
     adapter.client = fakeEsClient({
-      search: searchMock
+      transport: { request: searchMock }
     });
 
     const onRowBatch = vi.fn();
@@ -368,14 +372,17 @@ describe('DSL maxRows capping', () => {
     );
 
     expect(searchMock).toHaveBeenCalledTimes(1);
-    expect(searchMock.mock.calls[0][0].size).toBe(3); // maxRows + 1
+    expect(sentSize(searchMock)).toBe('3'); // maxRows + 1
     expect(result.rows).toEqual([]);
     expect(result.rowCount).toBe(2);
     expect(result.truncated).toBe(true);
-    expect(onRowBatch).toHaveBeenCalledWith([
-      { _id: '1', _index: 'idx', name: 'a' },
-      { _id: '2', _index: 'idx', name: 'b' }
-    ]);
+    expect(onRowBatch).toHaveBeenCalledWith(
+      [
+        { _id: '1', _index: 'idx', name: 'a' },
+        { _id: '2', _index: 'idx', name: 'b' }
+      ],
+      0
+    );
 
     // When onRowBatch is omitted, result.rows contains the capped rows
     const resNoBatch = await adapter.query(
@@ -406,7 +413,7 @@ describe('DSL maxRows capping', () => {
     const adapter = new ElasticsearchAdapter();
     adapter.clusterName = 'lab';
     adapter.client = fakeEsClient({
-      search: searchMock
+      transport: { request: searchMock }
     });
 
     const result = await adapter.query(
@@ -420,7 +427,7 @@ describe('DSL maxRows capping', () => {
       { maxRows: 5 }
     );
 
-    expect(searchMock.mock.calls[0][0].size).toBe(1);
+    expect(sentSize(searchMock)).toBe('1');
     expect(result.rows.length).toBe(1);
     expect(result.truncated).toBeUndefined();
   });
@@ -429,8 +436,11 @@ describe('DSL maxRows capping', () => {
 describe('ES|QL maxRows capping', () => {
   it('appends | LIMIT ${maxRows + 1} when query has no LIMIT clause and is safe', async () => {
     const request = vi.fn().mockResolvedValue({
-      columns: [{ name: 'h', type: 'keyword' }],
-      values: [['host-1'], ['host-2'], ['host-3']]
+      body: {
+        columns: [{ name: 'h', type: 'keyword' }],
+        values: [['host-1'], ['host-2'], ['host-3']]
+      },
+      warnings: null
     });
 
     const adapter = new ElasticsearchAdapter();
@@ -477,8 +487,8 @@ describe('ES|QL maxRows capping', () => {
 
   it('does not append LIMIT when query already contains a LIMIT clause', async () => {
     const request = vi.fn().mockResolvedValue({
-      columns: [{ name: 'n', type: 'long' }],
-      values: [[1], [2], [3], [4], [5]]
+      body: { columns: [{ name: 'n', type: 'long' }], values: [[1], [2], [3], [4], [5]] },
+      warnings: null
     });
 
     const adapter = new ElasticsearchAdapter();
@@ -507,8 +517,8 @@ describe('ES|QL maxRows capping', () => {
 
   it('appends LIMIT on a new line so a trailing line comment cannot swallow it', async () => {
     const request = vi.fn().mockResolvedValue({
-      columns: [{ name: 'x', type: 'integer' }],
-      values: [[10]]
+      body: { columns: [{ name: 'x', type: 'integer' }], values: [[10]] },
+      warnings: null
     });
 
     const adapter = new ElasticsearchAdapter();

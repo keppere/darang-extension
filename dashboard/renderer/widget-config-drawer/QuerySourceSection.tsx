@@ -1,6 +1,8 @@
 import type { HostConnectionSummary } from '@host/renderer/query';
 import { SegmentedControl } from '@host/renderer/ui';
 import { getConnectionCapabilities, offersQueryModeChoice } from '@host/renderer/dialects';
+import type { WidgetQueryMode } from '@ext/dashboard/renderer/utils/dashboard';
+import { QUERY_MODE_LABELS } from '@ext/dashboard/renderer/utils/queryModeText';
 import { DatasourceOption } from './options';
 
 export interface QuerySourceSectionProps {
@@ -8,8 +10,8 @@ export interface QuerySourceSectionProps {
   database: string;
   setSource: (source: { connectionId: string; database: string }) => void;
   configs: readonly HostConnectionSummary[];
-  queryMode?: 'sql' | 'esql';
-  setQueryMode?: (mode: 'sql' | 'esql') => void;
+  queryMode?: WidgetQueryMode;
+  setQueryMode?: (mode: WidgetQueryMode) => void;
   offersQueryModes?: boolean;
 }
 
@@ -49,13 +51,14 @@ export function QuerySourceSection({
 
       {selectedOffersQueryModes && setQueryMode && (
         <div className="border-border bg-bg-surface flex flex-col gap-2 rounded border p-3">
-          <SegmentedControl<'sql' | 'esql'>
+          <SegmentedControl<WidgetQueryMode>
             label="Query language"
             value={queryMode ?? 'sql'}
             onChange={setQueryMode}
             options={[
-              { value: 'sql', label: 'SQL' },
-              { value: 'esql', label: 'ES|QL' }
+              { value: 'sql', label: QUERY_MODE_LABELS.sql },
+              { value: 'esql', label: QUERY_MODE_LABELS.esql },
+              { value: 'dsl', label: QUERY_MODE_LABELS.dsl }
             ]}
           />
         </div>

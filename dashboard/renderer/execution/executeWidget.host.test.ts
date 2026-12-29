@@ -534,6 +534,23 @@ describe('executeWidget.runWidget', () => {
       expect(env.setErrorCalls).toHaveLength(0);
     });
 
+    it('runs a Query DSL search as one, and refuses a request that writes (ES-37)', async () => {
+      const env = createFakeDeps(new DashboardRunner());
+      const widget: DashboardWidget = {
+        ...baseWidget,
+        id: 'w-es-dsl',
+        connectionId: 'conn-es',
+        queryMode: 'dsl',
+        sql: 'GET logs/_search\n{"size":1}'
+      };
+      await runWidget(env.deps, widget);
+      expect(env.executeWidgetCalls[0]).toMatchObject({ mode: 'dsl', sql: widget.sql });
+
+      await runWidget(env.deps, { ...widget, sql: 'DELETE logs' });
+      expect(env.executeWidgetCalls).toHaveLength(1);
+      expect(env.setErrorCalls).toHaveLength(1);
+    });
+
     it('defaults mode to "sql" for an Elasticsearch widget when queryMode is sql or omitted', async () => {
       const runner = new DashboardRunner();
       const env = createFakeDeps(runner);

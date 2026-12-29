@@ -1,11 +1,7 @@
 import type { QueryModeDestructiveConfirmText } from '@host/renderer/dialects';
 import { assessDslRisk } from './dslRisk';
 
-/**
- * Returns confirmation copy when a Query DSL request is classified as
- * destructive (DELETE, `_delete_by_query`, `_bulk`, closing an index,
- * cluster-level settings changes), or null when no prompt is needed.
- */
+/** What to ask before a destructive request, or null when it runs without a question. */
 export function getDslDestructiveConfirmText(
   dslText: string
 ): QueryModeDestructiveConfirmText | null {
@@ -15,6 +11,6 @@ export function getDslDestructiveConfirmText(
     title: 'Run Destructive Request?',
     productionTitle: 'Destructive Request on Production',
     scope: `This request is a ${method} to /${path}.`,
-    body: 'It can permanently delete an index, delete or overwrite documents matching a query, or change cluster-level settings.'
+    body: 'It can permanently delete an index, delete, change or replace documents, or change the settings of an index or the cluster.'
   };
 }

@@ -72,6 +72,7 @@ interface QueryModeEditorProps {
     theme: string;
     readOnly?: boolean;
     onRun?: () => void;
+    onRunAll?: () => void;
     editorRef?: MutableRefObject<monaco.editor.IStandaloneCodeEditor | null>;
     initialViewState?: unknown;
     onSaveViewState?: (viewState: unknown) => void;
@@ -126,6 +127,8 @@ interface DialectQueryModeContribution {
     /** The one the statement runs in, when the caller knows it. */
     database?: string) => QueryModeDestructiveConfirmText | null;
     readonly modifySort?: (query: string, column: string, direction: 'ASC' | 'DESC') => string;
+    /** Whether running this may have made or removed objects the tree lists. `rows` are those it returned. */
+    readonly changesSchema?: (query: string, rows: readonly Record<string, unknown>[] | undefined) => boolean;
     readonly nonReadSortError?: string;
     readonly browseQuery?: (limit: number) => string;
     readonly runLabels: QueryModeRunLabels;

@@ -4,11 +4,14 @@ import { ESQL_COMMANDS, ESQL_FUNCTIONS, ESQL_KEYWORDS } from './keywords/esql';
 export const ES_DSL_TOKENIZER: monaco.languages.IMonarchLanguage = {
   defaultToken: '',
   tokenPostfix: '.es-dsl',
+  ignoreCase: true,
   keywords: ['GET', 'POST', 'PUT', 'DELETE', 'HEAD', 'true', 'false', 'null'],
   tokenizer: {
     root: [
       [/#.*$/, 'comment'],
-      [/\/\/.*$/, 'comment'],
+      [/(^|\s)\/\/.*$/, 'comment'],
+      [/\/\*/, { token: 'comment', next: '@blockComment' }],
+      [/"""/, { token: 'string', next: '@rawString' }],
 
       [/^(GET|POST|PUT|DELETE|HEAD)\b/, 'keyword'],
 
@@ -22,6 +25,14 @@ export const ES_DSL_TOKENIZER: monaco.languages.IMonarchLanguage = {
       [/[{}[\],:]/, 'delimiter'],
 
       [/[a-zA-Z0-9_.*\-?&=/%+]+/, 'identifier']
+    ],
+    blockComment: [
+      [/\*\//, { token: 'comment', next: '@pop' }],
+      [/./, 'comment']
+    ],
+    rawString: [
+      [/"""/, { token: 'string', next: '@pop' }],
+      [/./, 'string']
     ]
   }
 };

@@ -30,7 +30,7 @@ interface DocumentFileMenuAction {
 interface DocumentRunnableItem {
     readonly sql: string;
     readonly connectionId?: string;
-    readonly mode?: 'sql' | 'esql';
+    readonly mode?: 'sql' | 'esql' | 'dsl';
 }
 type DocumentRefreshResult = {
     readonly ok: true;

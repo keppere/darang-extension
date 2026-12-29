@@ -8,7 +8,7 @@ describe('getDslDestructiveConfirmText', () => {
       title: 'Run Destructive Request?',
       productionTitle: 'Destructive Request on Production',
       scope: 'This request is a DELETE to /my-index.',
-      body: 'It can permanently delete an index, delete or overwrite documents matching a query, or change cluster-level settings.'
+      body: 'It can permanently delete an index, delete, change or replace documents, or change the settings of an index or the cluster.'
     });
   });
 

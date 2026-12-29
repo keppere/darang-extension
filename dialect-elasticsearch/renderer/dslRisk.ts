@@ -1,19 +1,14 @@
-/**
- * How much damage a Query DSL request can do if it runs — the DSL-mode
- * equivalent of `src/utils/sql/sqlRisk.ts`'s `assessSqlRisk`, used to gate the same
- * kind of confirmation dialog before a destructive request executes. The engine's
- * "full DSL method support" means the
- * query editor can now issue any method/path, including ones that permanently delete
- * an index or every document matching a query — this is the safety net that replaced
- * the earlier hardcoded "_search only" restriction.
- *
- * Deliberately narrow, same reasoning as assessSqlRisk: only `destructive` requests
- * are gated. Ordinary document writes (PUT/POST _doc, _update, index/mapping
- * creation) aren't, or the confirmation would fire on nearly every request and get
- * dismissed on reflex.
- */
-import { parseDslRequestLine } from './dslConsole';
+import {
+  isSearchPath,
+  parseConsoleRequest
+} from '@ext/dialect-elasticsearch/shared/consoleRequest';
+import { isJsonObject, parseExactJson } from '@ext/dialect-elasticsearch/shared/exactJson';
 
+/**
+ * How much damage a request can do, to ask before it runs. `destructive` is one that deletes or changes many documents,
+ * an index or the cluster, or replaces a document. Adding a document or an index is a `write` and is not asked about, or
+ * the question would come so often that nobody reads it.
+ */
 export type DslRisk = 'read' | 'write' | 'destructive';
 
 export interface DslRiskAssessment {
@@ -22,54 +17,108 @@ export interface DslRiskAssessment {
   path: string;
 }
 
-/**
- * Extracts method and path from a DSL console request line, delegating to `parseDslRequestLine`
- * from `./dslConsole`. Defaults to `{ method: 'POST', path: '_search' }` if no request line is present
- * (bare JSON body = _search, per the adapter).
- *
- * NOTE: Kept in sync with:
- * 1. extensions/dialect-elasticsearch/renderer/dslConsole.ts (DSL_REQUEST_LINE_REGEX, parseDslRequestLine, parseDslBlocks)
- * 2. the search engine's adapter (parseConsoleRequestLine)
- */
-export function parseRequestLine(text: string): { method: string; path: string } {
-  const lines = text.split('\n');
-  let firstLine = '';
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed && !trimmed.startsWith('#') && !trimmed.startsWith('//')) {
-      firstLine = trimmed;
-      break;
-    }
+/** Endpoints that delete or change much, wherever they are in the path, when they are not only read. */
+const DESTRUCTIVE_ENDPOINTS: ReadonlySet<string> = new Set([
+  '_delete_by_query',
+  '_update_by_query',
+  '_bulk',
+  '_reindex',
+  '_close',
+  '_settings',
+  // `PUT idx/_block/write` stops all writes to an index.
+  '_block',
+  // A restore writes over closed indexes; `_reset` empties what a transform or a job wrote.
+  '_restore',
+  '_reset',
+  '_cleanup',
+  // Lifecycles delete indexes when they get old, and can be told to at once.
+  '_ilm',
+  '_slm',
+  '_lifecycle'
+]);
+
+/** Writes to `_cluster` that change nothing. */
+const HARMLESS_CLUSTER_WRITES = /^_cluster\/allocation\/explain$/;
+
+/** The parts of a path as the server reads them. `undefined` when it is not a path the server can decode. */
+function pathParts(path: string): string[] | undefined {
+  try {
+    return decodeURIComponent(path)
+      .toLowerCase()
+      .split(/[/\\?]/)
+      .filter(Boolean);
+  } catch {
+    return undefined;
   }
-  const parsed = parseDslRequestLine(firstLine);
-  if (!parsed) return { method: 'POST', path: '_search' }; // bare JSON body = _search, per the adapter
-  return { method: parsed.method, path: parsed.path };
 }
 
-/** Endpoints whose damage is unconditional on the verb typed (any method reaching
- *  them is destructive) vs. ones that are only destructive for a specific verb
- *  (`_cluster/settings`/`_close` are safe, ordinary reads under GET). */
-const DESTRUCTIVE_PATH_SUFFIXES = ['_delete_by_query', '_bulk'];
-const DESTRUCTIVE_ONLY_FOR_WRITE_METHODS = new Set(['PUT', 'POST']);
-const WRITE_GATED_PATH_SUFFIXES = ['_close', '_cluster/settings'];
+function removesIndex(body: string): boolean {
+  try {
+    const parsed = parseExactJson(body);
+    if (!isJsonObject(parsed) || !Array.isArray(parsed.actions)) return true;
+    return parsed.actions.some(action => !isJsonObject(action) || 'remove_index' in action);
+  } catch {
+    return true;
+  }
+}
+
+/** `idx/_doc/1`, or `idx/type/1` on an old server: the document that has the id is replaced. */
+function replacesDocument(parts: readonly string[], querystring: string | undefined): boolean {
+  if (parts.length < 3) return false;
+  const [index, endpoint] = parts;
+  if (index.startsWith('_') || (endpoint.startsWith('_') && endpoint !== '_doc')) return false;
+  return new URLSearchParams(querystring).get('op_type') !== 'create';
+}
+
+function isDestructiveWrite(path: string, querystring: string | undefined, body: string): boolean {
+  const parts = pathParts(path);
+  if (!parts || parts.some(part => part === '.' || part === '..')) return true;
+  if (parts.some(part => DESTRUCTIVE_ENDPOINTS.has(part))) return true;
+  if (parts[0] === '_cluster') return !HARMLESS_CLUSTER_WRITES.test(parts.join('/'));
+  if (parts[0] === '_aliases') return removesIndex(body);
+  return replacesDocument(parts, querystring);
+}
 
 export function assessDslRisk(text: string): DslRiskAssessment {
-  const { method, path } = parseRequestLine(text);
+  const { method = 'POST', path = '_search', querystring, body } = parseConsoleRequest(text);
+  const assess = (risk: DslRisk) => ({ risk, method, path });
 
-  if (method === 'DELETE') {
-    return { risk: 'destructive', method, path };
+  if (method === 'DELETE') return assess('destructive');
+  if (isSearchPath(path) && method !== 'PUT') return assess('read');
+  if (method === 'GET' || method === 'HEAD') return assess('write');
+  return assess(isDestructiveWrite(path, querystring, body) ? 'destructive' : 'write');
+}
+
+/** Endpoints that make, remove, open, close or rename an index, or may do so. */
+const INDEX_LIST_ENDPOINTS: ReadonlySet<string> = new Set([
+  '_aliases',
+  '_alias',
+  '_clone',
+  '_split',
+  '_shrink',
+  '_rollover',
+  '_reindex',
+  '_restore',
+  '_data_stream',
+  '_open',
+  '_close',
+  '_downsample'
+]);
+
+/**
+ * Whether the request may have changed which indexes there are. A document written to an index that does not exist makes
+ * it: such a write is the first of its shard (`_seq_no` 0).
+ */
+export function changesIndexList(
+  text: string,
+  rows: readonly Record<string, unknown>[] = []
+): boolean {
+  const { method, path } = parseConsoleRequest(text);
+  if (method === undefined || path === undefined || method === 'GET' || method === 'HEAD') {
+    return false;
   }
-  if (DESTRUCTIVE_PATH_SUFFIXES.some(suffix => path === suffix || path.endsWith(`/${suffix}`))) {
-    return { risk: 'destructive', method, path };
-  }
-  if (
-    DESTRUCTIVE_ONLY_FOR_WRITE_METHODS.has(method) &&
-    WRITE_GATED_PATH_SUFFIXES.some(suffix => path === suffix || path.endsWith(`/${suffix}`))
-  ) {
-    return { risk: 'destructive', method, path };
-  }
-  if (/^(?:([^/]+)\/)?_search$/.test(path) && (method === 'GET' || method === 'POST')) {
-    return { risk: 'read', method, path };
-  }
-  return { risk: 'write', method, path };
+  const parts = pathParts(path) ?? [];
+  if (parts.length === 1 && !parts[0].startsWith('_')) return true;
+  if (parts.some(part => INDEX_LIST_ENDPOINTS.has(part))) return true;
+  return rows.some(row => row._seq_no === 0 && row.result === 'created');
 }

@@ -194,7 +194,7 @@ function registerDashboardDocumentKind(ctx: RendererContext): void {
         .map(w => ({
           sql: w.sql ?? '',
           connectionId: w.connectionId || undefined,
-          mode: w.queryMode === 'esql' ? ('esql' as const) : ('sql' as const)
+          mode: w.queryMode ?? 'sql'
         }));
     },
     async refresh(tabId, widgetId) {

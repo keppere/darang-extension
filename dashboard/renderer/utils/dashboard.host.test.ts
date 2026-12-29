@@ -1301,6 +1301,30 @@ describe('dashboard.ts utilities', () => {
         expect(expanded).toBe('FROM logs | WHERE host == "app-1\\napp-2\\r\\tz"');
       });
 
+      it('keeps a Query DSL request valid JSON (ES-37)', () => {
+        const variables: DashboardVariable[] = [
+          { name: 'host', options: [], value: 'a"b' },
+          { name: 'envs', options: [], value: ['x', "y'z"] }
+        ];
+        const expanded = expandQuery(
+          'GET logs/_search\n{"query":{"bool":{"filter":[$__timeFilter(@timestamp),{"term":{"host":"$host"}},{"terms":{"env":[$envs]}},{"range":{"at":{"lt":$__timeTo()}}}]}}}',
+          variables,
+          fromDate,
+          toDate,
+          'elasticsearch',
+          undefined,
+          'dsl'
+        );
+        const [line, body] = expanded.split('\n');
+        expect(line).toBe('GET logs/_search');
+        expect(JSON.parse(body).query.bool.filter).toEqual([
+          { range: { '@timestamp': { gte: '2025-06-01T10:00:00Z', lte: '2025-06-01T11:00:00Z' } } },
+          { term: { host: 'a"b' } },
+          { terms: { env: ['x', "y'z"] } },
+          { range: { at: { lt: '2025-06-01T11:00:00Z' } } }
+        ]);
+      });
+
       it('does not run SQL timeGroup expressions in ES|QL mode', () => {
         const esql = 'FROM logs | STATS count = COUNT(*) BY $__timeGroup(@timestamp, 1h)';
         const expanded = expandQuery(

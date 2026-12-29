@@ -21,4 +21,28 @@ describe('modifyDslSort', () => {
       'DSL query body must be a JSON object'
     );
   });
+
+  it('keeps the numbers of the request as typed', () => {
+    const sorted = modifyDslSort(
+      'GET /a/_search\n{"query":{"term":{"big":9007199254740993}},"min_score":1.0,"sort":["x"]}',
+      'n',
+      'ASC'
+    );
+    expect(sorted).toContain('"big": 9007199254740993');
+    expect(sorted).toContain('"min_score": 1.0');
+    expect(sorted).not.toContain('"x"');
+  });
+
+  it('reads comments and a query string, whose own sort would win', () => {
+    expect(
+      modifyDslSort(
+        '# mine\nGET /a/_search?q=n:>1&sort=n:desc // all\n{ /* two */ "size": 2 }',
+        'g',
+        'DESC'
+      )
+    ).toBe(
+      '# mine\nGET /a/_search?q=n:>1 // all\n{\n  "size": 2,\n  "sort": [\n    {\n      "g": {\n        "order": "desc"\n      }\n    }\n  ]\n}'
+    );
+    expect(modifyDslSort('GET /a/_search?sort=n', 'g', 'ASC')).toMatch(/^GET \/a\/_search\n\{/);
+  });
 });
