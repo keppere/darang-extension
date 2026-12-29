@@ -199,8 +199,8 @@ interface TabsStore {
     openViewEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: ViewDefinition, schema?: string, isMaterialized?: boolean) => string;
     openTriggerEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: TriggerDefinition, schema?: string) => string;
     openEventEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: EventDefinition) => string;
-    openFunctionEditorTab: (connectionId: string, database: string, initialDefinition: FunctionDefinition, schema?: string) => string;
-    openProcedureEditorTab: (connectionId: string, database: string, initialDefinition: FunctionDefinition, schema?: string) => string;
+    openFunctionEditorTab: (connectionId: string, database: string, initialDefinition: FunctionDefinition, schema?: string, mode?: 'create') => string;
+    openProcedureEditorTab: (connectionId: string, database: string, initialDefinition: FunctionDefinition, schema?: string, mode?: 'create') => string;
     openSequenceEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: SequenceDefinition, schema?: string) => string;
     openEnumEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: EnumTypeInfo, schema?: string) => string;
     openCompositeEditorTab: (connectionId: string, database: string, mode: 'create' | 'edit', initialDefinition?: CompositeTypeInfo, schema?: string) => string;
@@ -300,11 +300,14 @@ interface TabsStore {
     setTabParameterValues: (id: string, values: Record<string, ParameterInput>) => void;
     /** Remove rows from the result by their original row indices (for optimistic delete) */
     removeResultRows: (id: string, rowIndices: number[]) => void;
-    /** Apply pending edits to result rows, remove deleted rows, insert new rows, and clear pending state */
+    /**
+     * Apply pending edits to result rows, remove deleted rows, insert new rows, and clear pending state.
+     * `savedEdits` are the ones the save sent: an edit made since stays pending.
+     */
     commitPendingChanges: (id: string, deletedRowIndices: number[], newRows?: {
         row: Record<string, unknown>;
         index: number;
-    }[]) => void;
+    }[], savedEdits?: CellEdit[]) => void;
     updateSchemaTabState: (id: string, mode: 'create' | 'edit', definition: TableDefinition) => void;
     updateTableEditorDraft: (id: string, draft: TableEditorDraft | undefined) => void;
     updateTriggerTabState: (id: string, mode: 'create' | 'edit', definition: TriggerDefinition) => void;

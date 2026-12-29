@@ -3,8 +3,8 @@ import { QueryMode } from '@host/shared/dialects/queryExecution';
 import { M as MenuItem } from './ContextMenu-DW4G4bQB.js';
 import React__default from 'react';
 import * as zustand from 'zustand';
-import { b as TabsStore, E as EditorTab } from './tabs.types-B6XmA-65.js';
-import './core-DGNSnfhN.js';
+import { b as TabsStore, E as EditorTab } from './tabs.types-BwuLQEuk.js';
+import './core-Dzq6MAjG.js';
 import { ConnectionConfig as ConnectionConfig$1, ConnectionState } from '@shared/types/connection.types';
 import { MasterKeyStatus } from '@shared/types/ipc.types';
 import { CloudDocument, FolderTreeData, DocumentKind } from '@shared/types/document.types';
@@ -281,7 +281,7 @@ interface TableMenuStrategy {
     maintenanceActions(context: TableMenuContext): QueryAction[];
     /** Whether the table and view menus offer View DDL, read from the catalog's stored definition. */
     hasViewDdl: boolean;
-    /** How the confirmation to drop a table names it. */
+    /** How the confirmation to drop a table names it. `database` is the schema where the table has one. */
     qualifiedName(database: string, itemName: string): string;
     /** The pack's own items for a table or view it manages itself (`managesOwnTables`). */
     ownItems?(context: OwnItemsContext): OwnMenuItems;

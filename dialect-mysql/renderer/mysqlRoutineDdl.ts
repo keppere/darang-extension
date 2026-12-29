@@ -7,14 +7,10 @@
 // ──────────────────────────────────────────────
 
 import { maskNonCode } from '@host/renderer/objectEditors';
+import { parseParamClause, splitParams, type RoutineParam } from './mysqlRoutineParams';
 
 export type DataAccess = 'CONTAINS SQL' | 'NO SQL' | 'READS SQL DATA' | 'MODIFIES SQL DATA';
 export type SqlSecurity = 'DEFINER' | 'INVOKER';
-
-export interface RoutineParam {
-  name: string;
-  type: string;
-}
 
 export interface MySQLFunctionFields {
   name: string;
@@ -46,72 +42,6 @@ export function defaultFunctionFields(): MySQLFunctionFields {
     comment: '',
     body: 'BEGIN\n  RETURN p;\nEND'
   };
-}
-
-/** Split a parameter list on top-level commas (commas inside `DECIMAL(10,2)` or `ENUM('a,b')`
- *  don't count). Returns trimmed clauses. */
-function splitParams(list: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let depth = 0;
-  let quote = '';
-  for (let i = 0; i < list.length; i++) {
-    const ch = list[i];
-    if (quote) {
-      cur += ch;
-      if (ch === quote && list[i + 1] === quote) cur += list[++i];
-      else if (ch === quote) quote = '';
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === '`') {
-      quote = ch;
-      cur += ch;
-      continue;
-    }
-    if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-      continue;
-    }
-    cur += ch;
-  }
-  if (cur.trim()) out.push(cur.trim());
-  return out;
-}
-
-/** `p_id INT` / `` `weird name` VARCHAR(20) `` → `{ name, type }`. Function params have no
- *  IN/OUT mode, but tolerate a leading one if the text carries it. */
-export function parseParamClause(clause: string): RoutineParam {
-  let rest = clause.trim().replace(/^(IN|OUT|INOUT)\s+/i, '');
-  let name = '';
-  if (rest.startsWith('`')) {
-    // Step over the quoted name honouring `` escapes — a plain indexOf('`') would split a
-    // name like `` `col``name` `` at the first backtick of the escaped pair.
-    let i = 1;
-    let n = '';
-    for (; i < rest.length; i++) {
-      if (rest[i] === '`') {
-        if (rest[i + 1] === '`') {
-          n += '`';
-          i++;
-        } else {
-          i++;
-          break;
-        }
-      } else {
-        n += rest[i];
-      }
-    }
-    name = n;
-    rest = rest.slice(i);
-  } else {
-    const m = /^\S+/.exec(rest);
-    name = m ? m[0] : '';
-    rest = m ? rest.slice(m[0].length) : '';
-  }
-  return { name, type: rest.trim() };
 }
 
 export function parseParamList(list: string): RoutineParam[] {

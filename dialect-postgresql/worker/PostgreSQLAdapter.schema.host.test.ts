@@ -35,6 +35,29 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
     return { rows, fields: [], executionTimeMs: 0, sql: '' };
   }
 
+  it('gives a size only to what stores rows (B-01)', async () => {
+    const row = (name: string, type: string, sizebytes: string | null) => ({
+      ...{ name, type, sizebytes, rowcount: sizebytes === null ? null : '3' },
+      ...{ comment: null, is_partitioned: false, partition_parent: null }
+    });
+    querySpy.mockResolvedValueOnce(
+      fakeQueryResult([
+        row('orders', 'table', '8192'),
+        row('new_table', 'table', '0'),
+        row('big_orders', 'view', null)
+      ])
+    );
+    const tables = await adapter.getTables('shop', 'app');
+    expect(tables.map(t => [t.name, t.size, t.rowCount])).toEqual([
+      ['orders', '8 KiB', 3],
+      ['new_table', '0 B', 3],
+      ['big_orders', undefined, undefined]
+    ]);
+    expect(querySpy.mock.calls[0][0]).toMatch(
+      /CASE WHEN c\.relkind IN \('r', 'm'\) THEN pg_total_relation_size\(c\.oid\) END AS sizebytes/
+    );
+  });
+
   // ── 1. Views ───────────────────────────────────────────────────────────────
 
   describe('View Operations', () => {

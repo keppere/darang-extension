@@ -178,17 +178,18 @@ export class PostgreSQLProvider implements DialectProvider {
     return `SELECT pg_stat_statements_reset();`;
   }
 
+  /** The server log is a file SQL cannot read everywhere, so this is the latest statement of each open session. */
   getLogsQuery(): string {
-    return `SELECT query_start as time, 'postgres.service' as host, query as message 
+    return `SELECT query_start as time, COALESCE(host(client_addr), 'local') as host, query as message 
             FROM pg_stat_activity 
-            WHERE query IS NOT NULL AND query != ''
+            WHERE backend_type = 'client backend' AND query IS NOT NULL AND query != ''
             ORDER BY query_start DESC 
             LIMIT 50;`;
   }
   parseLogs(rows: LogRow[]): LogEntry[] {
     return rows.map(r => ({
-      time: r.time ? new Date(r.time).toLocaleString() : new Date().toLocaleString(),
-      host: String(r.host || 'postgres.service'),
+      time: r.time ? new Date(r.time).toLocaleString() : '',
+      host: String(r.host || ''),
       message: String(r.message || '')
     }));
   }

@@ -1,7 +1,7 @@
 import * as React$1 from 'react';
 import * as monaco from 'monaco-editor';
-import { F as FailedStatement } from '../../chunks/tabs.types-B6XmA-65.js';
-import '../../chunks/core-DGNSnfhN.js';
+import { F as FailedStatement } from '../../chunks/tabs.types-BwuLQEuk.js';
+import '../../chunks/core-Dzq6MAjG.js';
 import { d as QueryModeProblem } from '../../chunks/queryModes-D8ggxW-W.js';
 import { DialectId } from '@shared/types/connection.types';
 import { ParameterInput } from '@shared/types/query.types';

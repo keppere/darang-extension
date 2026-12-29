@@ -8,5 +8,7 @@ export const duckdbIntrospectionLog: CapsInput<'introspectionLog'> = {
       return `SELECT column_name FROM duckdb_columns() WHERE ${scope} AND table_name = '${table}';`;
     }
     return `SELECT index_name FROM duckdb_indexes() WHERE ${scope} AND table_name = '${table}';`;
-  }
+  },
+  listDatabasesLogText:
+    'SELECT database_name FROM duckdb_databases() WHERE NOT internal ORDER BY database_name;'
 };

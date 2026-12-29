@@ -239,8 +239,8 @@ export class MssqlProvider implements DialectProvider {
   }
   parseLogs(rows: ErrorLogRow[]): LogEntry[] {
     return rows.map(r => ({
-      time: r.LogDate ? new Date(r.LogDate).toLocaleString() : new Date().toLocaleString(),
-      host: String(r.ProcessInfo || 'SQL Server'),
+      time: r.LogDate ? new Date(r.LogDate).toLocaleString() : '',
+      host: String(r.ProcessInfo || ''),
       message: String(r.Text || '')
     }));
   }
