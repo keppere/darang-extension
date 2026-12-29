@@ -2,6 +2,7 @@ import type { DialectId } from '@shared/types/connection.types';
 import { dialectRules } from '@host/shared/dialects/registry';
 import { getSqlSyntaxCapabilities } from '@core/dialects/sql-syntax/registry';
 import { getParameterForms, type ParameterMode } from '@core/dialects/sql-syntax/parameterForms';
+import { releaseStatementParameters } from './statementParameters';
 import { FALLBACK_DIALECT } from '@shared/utils/fallbackDialect';
 
 export interface Token {
@@ -384,5 +385,6 @@ export function tokenize(
     i++;
   }
 
+  if (tokens.some(t => t.type === 'parameter')) releaseStatementParameters(tokens);
   return tokens;
 }

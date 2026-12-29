@@ -1,5 +1,5 @@
 {
-  "version": "2.46.0",
+  "version": "2.47.0",
   "hostModules": [
     "@host/main/ai",
     "@host/main/aiTools",
@@ -173,6 +173,7 @@
     "core/sql/readOnlySqlGuard.ts",
     "core/sql/sqlLiteral.ts",
     "core/sql/sqlRisk.ts",
+    "core/sql/statementParameters.ts",
     "core/sql/statementSplitter.ts",
     "core/sql/tokenizer.ts",
     "core/sql/widgetSqlGuard.ts",
@@ -268,6 +269,7 @@
     "shared/utils/logger.ts",
     "shared/utils/math.ts",
     "shared/utils/resultColumns.ts",
+    "shared/utils/routineLabels.ts",
     "shared/utils/secretKey.ts",
     "shared/utils/utf8Size.ts"
   ]

@@ -226,7 +226,8 @@ export const mysqlTableEditorCapabilities: CapsInput<'tableEditor'> = {
     settingsButton: true,
     collationPlaceholder: 'e.g. utf8mb4_unicode_ci',
     generatedColumnTypes: ['VIRTUAL', 'STORED'],
-    spatialSrid: true
+    spatialSrid: true,
+    notNullMayRewriteNulls: true
   },
 
   index: {

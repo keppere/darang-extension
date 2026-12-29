@@ -121,6 +121,8 @@ export interface TableEditorCapabilities {
     preserveCustomTypeCase: boolean;
     /** Whether this dialect has an "array of type" concept at all (today: Postgres only). */
     supportsArrays: boolean;
+    /** Whether making a column NOT NULL can turn its NULLs into a zero value (servers outside strict mode). Omitted: it is refused. */
+    notNullMayRewriteNulls?: boolean;
     /** Offer an `SRID <n>` field for spatial columns in the settings popover when supported. */
     spatialSrid?: boolean;
   };

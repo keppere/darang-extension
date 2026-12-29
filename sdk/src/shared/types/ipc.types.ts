@@ -38,6 +38,7 @@ import type {
 import type { ExtensionCatalog } from '../extension-api/catalog';
 import type { QueryMode } from '../extension-api/dialects/queryExecution';
 export type { MasterKeyStatus };
+import type { RoutineIdentity } from '../utils/routineLabels';
 import type { FileListing } from './files.types';
 import type { CloudDocument } from './document.types';
 import type {
@@ -101,7 +102,13 @@ export interface SchemaIndexHit {
   /** The schema registry's own EntityKind — 'tables', 'triggers', 'domains', … */
   kind: string;
   name: string;
-  detail?: { rowCount?: number; size?: string; text?: string } | null;
+  detail?: {
+    rowCount?: number;
+    size?: string;
+    text?: string;
+    /** A function or procedure, whose row is named by the label its list shows. */
+    routine?: RoutineIdentity;
+  } | null;
   /** When this row was last read from the server. */
   indexedAt: number;
 }
