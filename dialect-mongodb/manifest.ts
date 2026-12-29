@@ -7,7 +7,17 @@ export const manifest: ExtensionManifest = {
     'Connect to MongoDB servers, replica sets and sharded clusters: browse and edit documents, query in mongosh syntax and build pipelines.',
   version: '1.0.0',
   kind: 'dialect',
-  activation: ['onDialect:mongodb'],
+  activation: [
+    'onDialect:mongodb',
+    'onTabKind:mongo-documents',
+    'onTabKind:mongo-schema',
+    'onTabKind:mongo-indexes',
+    'onTabKind:mongo-pipeline',
+    'onTabKind:mongo-changes',
+    'onTabKind:mongo-topology',
+    'onTabKind:mongo-insights',
+    'onTabKind:mongo-logs'
+  ],
   ipc: { prefixes: ['mongodb:'], portEvents: ['mongodb:changes-port'] },
   dialects: [
     {
