@@ -485,3 +485,96 @@ describe('editTable by rebuild', () => {
     expect(def.foreignKeys![0].onUpdate).toBe('NO ACTION');
   });
 });
+
+describe('what a table change leaves alone', () => {
+  /** Saves the definition after `change`, and returns the stored statement before and after. */
+  async function edit(
+    db: DuckDBAdapter,
+    table: string,
+    change: (def: TableDefinition) => void
+  ): Promise<void> {
+    const def = clone(await live(db, table));
+    change(def);
+    await db.editTable('memory::main', table, def);
+  }
+  const drop = (def: TableDefinition, name: string) => {
+    def.columns = def.columns.filter(c => c.name !== name);
+  };
+  const rename = (def: TableDefinition, from: string, to: string) => {
+    def.columns = def.columns.map(c => (c.name === from ? { ...c, name: to } : c));
+  };
+  const ddl = async (db: DuckDBAdapter, table: string) =>
+    (await rows(db, `SELECT sql FROM duckdb_tables() WHERE table_name = '${table}'`))[0].sql;
+
+  it('keeps collations, nested lists, index comments and generated columns', async () => {
+    const db = await open();
+    await db.query(
+      `CREATE TABLE t(id INTEGER PRIMARY KEY, code VARCHAR COLLATE nocase UNIQUE, tags VARCHAR[][], gone INTEGER,
+         twice INTEGER GENERATED ALWAYS AS (id * 2));
+       INSERT INTO t(id, code, tags, gone) VALUES (1, 'C1', [['[a, b]', '[c]']], 0);
+       CREATE INDEX ix ON t(id, code);
+       COMMENT ON INDEX ix IS 'why it''s here'`
+    );
+    const before = await rows(db, 'SELECT id, code, tags, twice FROM t');
+    await edit(db, 't', def => drop(def, 'gone'));
+    await edit(db, 't', def => rename(def, 'tags', 'labels'));
+
+    expect(await ddl(db, 't')).toMatch(
+      /code VARCHAR COLLATE nocase.*labels VARCHAR\[\]\[\], twice INTEGER GENERATED ALWAYS AS\(+id \* 2\)+/
+    );
+    expect(await rows(db, 'SELECT id, code, labels AS tags, twice FROM t')).toEqual(before);
+    expect(await rows(db, `SELECT id FROM t WHERE code = 'c1'`)).toEqual([{ id: 1 }]);
+    expect(await rows(db, 'SELECT comment FROM duckdb_indexes()')).toEqual([
+      { comment: `why it's here` }
+    ]);
+  });
+
+  it('sets a collation', async () => {
+    const db = await open();
+    await db.query('CREATE TABLE t(id INTEGER, code VARCHAR)');
+    await edit(db, 't', def => {
+      def.columns[1].collation = 'nocase.noaccent';
+    });
+    expect((await live(db, 't')).columns[1].collation).toBe('nocase.noaccent');
+  });
+
+  it('renames a column that a check, an index expression and a generated column use', async () => {
+    const db = await open();
+    await db.query(
+      `CREATE TABLE t(id INTEGER PRIMARY KEY, name VARCHAR, up VARCHAR GENERATED ALWAYS AS (upper(name)),
+         CHECK (length(name) > 0 AND name <> 'name'));
+       CREATE INDEX ix ON t(lower(name));
+       INSERT INTO t(id, name) VALUES (1, 'a')`
+    );
+    await edit(db, 't', def => rename(def, 'name', 'full name'));
+    expect(await rows(db, 'SELECT id, "full name", up FROM t')).toEqual([
+      { id: 1, 'full name': 'a', up: 'A' }
+    ]);
+    await expect(db.query(`INSERT INTO t(id, "full name") VALUES (2, '')`)).rejects.toThrow(
+      /CHECK/
+    );
+    expect((await live(db, 't')).indexes.find(i => i.name === 'ix')?.columns).toEqual([
+      expect.stringContaining('"full name"')
+    ]);
+  });
+
+  it('rebuilds a table that refers to itself, under another name too', async () => {
+    const db = await open();
+    await db.query(
+      'CREATE TABLE staff(id INTEGER PRIMARY KEY, boss INTEGER REFERENCES staff(id), x INTEGER)'
+    );
+    // The engine takes a reference only to a row of an earlier statement.
+    for (const row of ['(3, NULL, 0)', '(1, 3, 0)', '(2, 1, 0)', '(4, NULL, 0)']) {
+      await db.query(`INSERT INTO staff VALUES ${row}`);
+    }
+    const before = await rows(db, 'SELECT id, boss FROM staff ORDER BY id');
+    await edit(db, 'staff', def => {
+      drop(def, 'x');
+      rename(def, 'id', 'staff_id');
+      def.name = 'people';
+    });
+    expect(await rows(db, 'SELECT staff_id AS id, boss FROM people ORDER BY id')).toEqual(before);
+    await expect(db.query('INSERT INTO people VALUES (9, 77)')).rejects.toThrow(/foreign key/i);
+    expect((await db.getTables('memory')).map(t => t.name)).toEqual(['people']);
+  });
+});

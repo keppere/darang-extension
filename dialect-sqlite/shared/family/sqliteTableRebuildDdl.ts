@@ -818,7 +818,9 @@ export function buildPatchedCreateTableSql(input: PatchCreateTableInput): string
 
   // 5. Newly added or edited CHECK constraints
   remainingChecks.forEach((chk, i) => {
-    if (!matchedCheckIdx.has(i)) lines.push(buildCheckLine(chk));
+    // The editor renames the columns alone: an expression still has the old names.
+    if (!matchedCheckIdx.has(i))
+      lines.push(rewriteExprIdentifiers(buildCheckLine(chk), colRenames));
   });
 
   const optionsUnchanged =

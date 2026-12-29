@@ -519,6 +519,14 @@ export const sqliteAdapterTableMixin: SQLiteAdapterTableMixin = {
     const plan = planSqliteTableEdit(definition, liveDef, liveSchema);
     if (plan.kind === 'noop') return;
 
-    this.explainingLocks(() => runTableEdit(db, { plan, sch, oldName, liveSchema, triggers }));
+    try {
+      this.explainingLocks(() => runTableEdit(db, { plan, sch, oldName, liveSchema, triggers }));
+    } catch (err) {
+      // A row the new table refuses is reported under the name of the copy.
+      if (err instanceof Error && liveSchema.tempTableName) {
+        err.message = err.message.replaceAll(liveSchema.tempTableName, definition.name);
+      }
+      throw err;
+    }
   }
 };

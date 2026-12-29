@@ -11,8 +11,12 @@ import { ResultReturnType, type DuckDBConnection, type DuckDBResult } from '@duc
 import type { FieldInfo, QueryResult } from '@shared/types/query.types';
 import { splitStatements, tokenize } from '@host/shared/sql';
 import type { QueryExecOptions } from '@host/worker/dialect';
+import { log as rootLog } from '@host/worker/log';
+import { bestEffort } from '@shared/utils/async';
 import type { DuckDBAdapter } from './DuckDBAdapter';
 import { cancelledError, duckdbError, toDuckdbError } from '@ext/dialect-duckdb/shared';
+import { findRowOrigin, markOrigin } from './duckdbRowOrigin';
+import type { Lane, TabSession } from './duckdbTabSessions';
 import { verifyDuckDBReadOnly } from './duckdbReadOnlyCheck';
 import {
   bindParameters,
@@ -21,6 +25,8 @@ import {
   rowsToObjects,
   temporalKind
 } from './duckdbValues';
+
+const log = rootLog.child('duckdb');
 
 export const DUCKDB_INTERNAL_TRUSTED = Symbol('DUCKDB_INTERNAL_TRUSTED');
 
@@ -47,14 +53,16 @@ function countPlaceholders(sql: string): number {
 }
 
 /** True if a split fragment carries an actual statement, not just a trailing comment or a stray `;`. */
-function isExecutableSql(sql: string): boolean {
+export function isExecutableSql(sql: string): boolean {
   return tokenize(sql, 'duckdb').some(
     t => t.type !== 'comment' && t.type !== 'whitespace' && t.type !== 'punctuation'
   );
 }
 
-/** A statement that moves the session's current database, after which Darang's cached `USE` is stale. */
+/** A statement that may move the connection to another database. */
 const CHANGES_CURRENT_DATABASE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:use|attach|detach)\b/i;
+
+const ENDS_TRANSACTION = /^(?:rollback|abort)\b/i;
 
 /** Matches statements whose leading command is INSTALL or FORCE INSTALL. */
 function isInstallStatement(sql: string): boolean {
@@ -87,9 +95,16 @@ async function runStatement<T>(
     onRowBatch?: (rows: T[], set?: number) => void;
     onFields?: (fields: FieldInfo[], set?: number) => void;
     maxRows?: number;
+    /** Whether the fields say which table and column they show. */
+    marksOrigin: boolean;
   } | null,
   queryId: string | undefined
 ): Promise<StatementOutcome<T>> {
+  adapter.throwIfCancelled(queryId);
+  // Before the run: a connection with an open result takes no other statement.
+  const origin = deliver?.marksOrigin
+    ? await bestEffort(findRowOrigin(conn, stmt), 'find the table of a result', log)
+    : undefined;
   adapter.throwIfCancelled(queryId);
   let result: DuckDBResult;
   if (params.length > 0) {
@@ -123,6 +138,7 @@ async function runStatement<T>(
       database: adapter.dbName,
       temporal: temporalKind(types[i])
     }));
+    if (origin) markOrigin(fields, stmt, origin);
     if (deliver?.onFields) deliver.onFields(fields);
 
     const buffered: T[] = [];
@@ -184,14 +200,16 @@ export const duckdbAdapterQueryMixin: DuckDBAdapterQueryMixin = {
     const queryId = opts?.queryId ?? this.allocateQueryId();
     this.cancelledQueryIds.delete(queryId);
 
-    // Background work (chart widgets, AI tools) and read-only runs never share the user's session, so they can
+    // Background work (chart widgets, AI tools) and read-only runs never share the session of a tab, so they can
     // neither join its open transaction nor leave a `USE` or a temp table behind in it.
     const isolated = !!(opts?.background || opts?.readOnly);
     let conn: DuckDBConnection | null = null;
+    let lane: Lane | undefined;
     let release: (() => void) | undefined;
     let readOnlyTx = false;
     const startTime = Date.now();
     const trimmed = sql.trim();
+    let tab: TabSession | undefined;
 
     try {
       if (isolated) {
@@ -203,15 +221,18 @@ export const duckdbAdapterQueryMixin: DuckDBAdapterQueryMixin = {
         }
         this.throwIfCancelled(queryId);
       } else {
-        // The user's connection runs one statement at a time; a second query waits for its turn.
+        // A connection runs one statement at a time; a second query of the tab waits for its turn.
         this.queued.add(queryId);
-        release = await this.mainLock.acquire();
+        if (opts?.sessionKey) tab = await this.tabs.get(opts.sessionKey);
+        lane = tab ?? { conn: this.requireMain(), lock: this.mainLock, place: this.mainPlace };
+        release = await lane.lock.acquire();
         this.queued.delete(queryId);
         this.throwIfCancelled(queryId);
-        conn = this.requireMain();
+        conn = lane.conn;
       }
       this.running.set(queryId, conn);
-      await this.applyUse(conn, database, isolated);
+      // An aborted transaction refuses everything else, also a USE.
+      if (!ENDS_TRANSACTION.test(trimmed)) await this.applyUse(conn, database, lane?.place);
       if (opts?.readOnly) {
         const isTrusted = Boolean((opts as DuckdbInternalQueryOptions)?.[DUCKDB_INTERNAL_TRUSTED]);
         if (!isTrusted) {
@@ -252,6 +273,7 @@ export const duckdbAdapterQueryMixin: DuckDBAdapterQueryMixin = {
       let paramCursor = 0;
       let totalAffected = 0;
       let last: StatementOutcome<T> | undefined;
+      let sessionDatabase: string | undefined;
       for (let i = 0; i < statements.length; i++) {
         const stmt = statements[i];
         const count = countPlaceholders(stmt);
@@ -264,11 +286,13 @@ export const duckdbAdapterQueryMixin: DuckDBAdapterQueryMixin = {
           conn,
           stmt,
           stmtParams,
-          isLast ? { onRowBatch, onFields, maxRows: opts?.maxRows } : null,
+          isLast ? { onRowBatch, onFields, maxRows: opts?.maxRows, marksOrigin: !isolated } : null,
           queryId
         );
         totalAffected += last.affectedRows;
-        if (!isolated && CHANGES_CURRENT_DATABASE.test(stmt)) this.currentUse = undefined;
+        if (lane && CHANGES_CURRENT_DATABASE.test(stmt)) {
+          sessionDatabase = await this.followUse(conn, lane.place);
+        }
       }
 
       const outcome = last as StatementOutcome<T>;
@@ -280,9 +304,12 @@ export const duckdbAdapterQueryMixin: DuckDBAdapterQueryMixin = {
         insertId: undefined,
         executionTimeMs: Date.now() - startTime,
         sql: trimmed,
-        ...(outcome.truncated ? { truncated: true } : {})
+        ...(outcome.truncated ? { truncated: true } : {}),
+        ...(sessionDatabase && opts?.sessionKey ? { sessionDatabase } : {}),
+        ...(tab ? { openTransaction: await this.tabs.settle(tab, trimmed) } : {})
       };
     } catch (err) {
+      if (tab) await this.tabs.settle(tab, trimmed);
       if (this.cancelledQueryIds.has(queryId)) throw cancelledError();
       throw toDuckdbError(err);
     } finally {

@@ -29,6 +29,8 @@ export const duckdbSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
   // `@name` is left out (a macro parameter is a bare name, and `@` is not a DuckDB variable sigil).
   parameterForms: ['question', 'dollar-numbered', 'dollar-named', 'colon-named'],
   arraySubscripts: true,
+  // The engine itself refuses a save that meets a change made at the same moment.
+  editConflictCheck: {},
   supportsSqlFileExecution: true,
   // No triggers, procedures or events: a macro body is one expression and carries no `;`.
   formatterLanguage: 'duckdb',

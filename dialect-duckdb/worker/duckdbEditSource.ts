@@ -34,6 +34,26 @@ const isName = (t: Token | undefined): t is Token =>
 /** Words that follow the table and keep the rows the table's own. */
 const ROW_PRESERVING_TAIL = new Set(['where', 'order', 'limit', 'offset']);
 
+/** Words after WHERE that give other rows than the table's own. */
+const OTHER_ROWS = new Set([
+  'union',
+  'intersect',
+  'except',
+  'group',
+  'having',
+  'window',
+  'qualify'
+]);
+
+function keepsRows(tail: Token[]): boolean {
+  let depth = 0;
+  return tail.every(({ value }) => {
+    if (value === '(') depth++;
+    else if (value === ')') depth--;
+    return depth > 0 || !OTHER_ROWS.has(value.toLowerCase());
+  });
+}
+
 function parseSelectItem(tokens: Token[], qualifier: string): SelectItem {
   let alias: string | undefined;
   let body = tokens;
@@ -100,6 +120,8 @@ export function parseEditSource(sql: string): EditSource | null {
     i++;
   }
   if (i < tokens.length && !ROW_PRESERVING_TAIL.has(tokens[i].value.toLowerCase())) return null;
+  if (!keepsRows(tokens.slice(i))) return null;
+
   // Split the select list on top-level commas.
   const groups: Token[][] = [[]];
   depth = 0;
@@ -114,31 +136,20 @@ export function parseEditSource(sql: string): EditSource | null {
 }
 
 /**
- * Maps each result column to the table column it shows, by name. `null` marks a column that is not a plain
- * table column. An expression without an alias makes every name ambiguous (DuckDB names it from its text),
- * so the whole result is then read-only: returns null.
+ * Maps each result column to the table column it shows, by its place: `SELECT *, b AS name` has two columns called `name`.
+ * `null` marks a column that is not a plain table column. An expression without an alias may be several columns
+ * (`COLUMNS(*)`), so the whole result is then read-only: returns null.
  */
 export function mapResultColumns(
   source: EditSource,
-  resultNames: string[],
+  resultCount: number,
   tableColumns: string[]
 ): (string | null)[] | null {
   const byLower = new Map(tableColumns.map(c => [c.toLowerCase(), c]));
   if (source.items.some(it => it.kind === 'expression' && !it.alias)) return null;
-
-  const explicit = new Map<string, string | null>();
-  for (const it of source.items) {
-    if (it.kind === 'column') {
-      const column = byLower.get(it.name.toLowerCase());
-      explicit.set((it.alias ?? it.name).toLowerCase(), column ?? null);
-    } else if (it.kind === 'expression' && it.alias) {
-      explicit.set(it.alias.toLowerCase(), null);
-    }
-  }
-  const hasStar = source.items.some(it => it.kind === 'star');
-  return resultNames.map(name => {
-    const key = name.toLowerCase();
-    if (explicit.has(key)) return explicit.get(key) ?? null;
-    return hasStar ? (byLower.get(key) ?? null) : null;
+  const shown = source.items.flatMap((it): (string | null)[] => {
+    if (it.kind === 'star') return tableColumns;
+    return [it.kind === 'column' ? (byLower.get(it.name.toLowerCase()) ?? null) : null];
   });
+  return shown.length === resultCount ? shown : null;
 }

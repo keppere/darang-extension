@@ -56,38 +56,34 @@ describe('parseEditSource', () => {
 describe('mapResultColumns', () => {
   const columns = ['id', 'Name', 'qty'];
 
-  it('maps a star by name, ignoring case', () => {
+  it('maps a star to the columns of the table', () => {
     const source = parseEditSource('SELECT * FROM t')!;
-    expect(mapResultColumns(source, ['id', 'Name', 'qty'], columns)).toEqual(['id', 'Name', 'qty']);
+    expect(mapResultColumns(source, 3, columns)).toEqual(['id', 'Name', 'qty']);
   });
 
   it('maps aliases back to the real column and marks expressions', () => {
     const source = parseEditSource('SELECT id AS key, name, qty * 2 AS double_qty FROM t')!;
-    expect(mapResultColumns(source, ['key', 'name', 'double_qty'], columns)).toEqual([
-      'id',
-      'Name',
-      null
-    ]);
+    expect(mapResultColumns(source, 3, columns)).toEqual(['id', 'Name', null]);
+  });
+
+  it('tells apart two result columns of one name', () => {
+    const swapped = parseEditSource('SELECT *, qty AS name FROM t')!;
+    expect(mapResultColumns(swapped, 4, columns)).toEqual(['id', 'Name', 'qty', 'qty']);
   });
 
   it('does not let an aliased expression pass for the column it is named after', () => {
     const source = parseEditSource('SELECT *, qty * 2 AS id FROM t')!;
-    expect(mapResultColumns(source, ['id', 'Name', 'qty', 'id_1'], columns)).toEqual([
-      null,
-      'Name',
-      'qty',
-      null
-    ]);
+    expect(mapResultColumns(source, 4, columns)).toEqual(['id', 'Name', 'qty', null]);
   });
 
   it('gives up when an expression has no alias', () => {
     const source = parseEditSource('SELECT id, qty + 1 FROM t')!;
-    expect(mapResultColumns(source, ['id', '(qty + 1)'], columns)).toBeNull();
+    expect(mapResultColumns(source, 2, columns)).toBeNull();
   });
 
   it('marks a name that is not in the table', () => {
     const source = parseEditSource('SELECT nope FROM t')!;
-    expect(mapResultColumns(source, ['nope'], columns)).toEqual([null]);
+    expect(mapResultColumns(source, 1, columns)).toEqual([null]);
   });
 });
 

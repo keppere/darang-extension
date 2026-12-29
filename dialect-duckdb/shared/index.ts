@@ -1,6 +1,6 @@
 import { defineDialectCore } from '@host/shared/dialects';
 import { manifest } from '../manifest';
-import { GENERIC_SQL_VALUE_STRATEGY, type DialectCore } from '@host/shared/dialects';
+import { type DialectCore } from '@host/shared/dialects';
 import { cleanObject } from '@shared/utils/cleanObject';
 import { duckdbConnectionCapabilities } from './caps/connection';
 import { duckdbConnectionDefaults } from './caps/connectionDefaults';
@@ -13,6 +13,7 @@ import { duckdbTableEditorCapabilities } from './caps/tableEditor';
 import { duckdbTerminology } from './caps/terminology';
 import { duckdbTriggerEditorCapabilities } from './caps/triggerEditor';
 import { duckdbViewEditorCapabilities } from './caps/viewEditor';
+import { duckdbValueStrategy } from './duckdbNestedValue';
 import { buildDuckdbPreviewSQL } from './duckdbSqlBuilder';
 import { parseDuckdbPath, parseDuckdbUri } from './duckdbConnectionString';
 import type { DuckdbOptions } from './duckdbConfig';
@@ -65,7 +66,7 @@ export const duckdbCore: DialectCore<'duckdb'> = defineDialectCore<'duckdb'>({
     queryExecution: duckdbQueryExecution,
     introspectionLog: duckdbIntrospectionLog
   },
-  sqlValue: GENERIC_SQL_VALUE_STRATEGY,
+  sqlValue: duckdbValueStrategy,
   previewBuilders: (def, mode, initial, schema) =>
     buildDuckdbPreviewSQL(def, mode, initial, schema),
   typeKeywords: DUCKDB_TYPE_KEYWORDS,
@@ -114,5 +115,6 @@ export const duckdbCore: DialectCore<'duckdb'> = defineDialectCore<'duckdb'>({
 export * from './duckdbConfig';
 export * from './duckdbConnectionString';
 export * from './duckdbErrors';
+export { nestedValueJson } from './duckdbNestedValue';
 export * from './duckdbTableDdl';
 export * from './duckdbSqlBuilder';

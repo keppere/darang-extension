@@ -84,17 +84,50 @@ export function parseIndexColumns(sql: string | null | undefined): ParsedIndexCo
   return { columns, expressions };
 }
 
-/**
- * The `SELECT …` of a stored view. DuckDB stores `CREATE VIEW s.v AS SELECT …;`, optionally `OR REPLACE`,
- * `TEMP`, `IF NOT EXISTS` and a column alias list `v(a, b)`.
- */
-export function extractViewBody(sql: string | null | undefined): string {
-  if (!sql) return '';
-  const m =
-    /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"(?:[^"]|"")*"|[^\s(".]+)(?:\.(?:"(?:[^"]|"")*"|[^\s(".]+))*\s*(?:\([^)]*\))?\s*AS\s+([\s\S]*?)\s*;?\s*$/i.exec(
-      sql
-    );
-  return m ? m[1] : sql.trim().replace(/;\s*$/, '');
+const VIEW_NAME =
+  /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"(?:[^"]|"")*"|[^\s(".]+)(?:\.(?:"(?:[^"]|"")*"|[^\s(".]+))*\s*/i;
+
+export interface StoredView {
+  /** The `SELECT …`. */
+  body: string;
+  /** The column list as it is written: `a, "b c"` of `CREATE VIEW v (a, "b c") AS …`. */
+  columns?: string;
+}
+
+/** The parts of a view as DuckDB stores it: `CREATE VIEW s.v AS SELECT …;`, with a column list or without. */
+export function parseStoredView(sql: string | null | undefined): StoredView {
+  if (!sql) return { body: '' };
+  const [head] = VIEW_NAME.exec(sql) ?? [];
+  const rest = head ? sql.slice(head.length) : '';
+  const columns = rest.startsWith('(') ? (parenthesised(rest) ?? undefined) : undefined;
+  const definition = columns === undefined ? rest : rest.slice(columns.length + 2);
+  const body = /^\s*AS\s+([\s\S]*)$/i.exec(definition)?.[1] ?? sql;
+  return { body: body.trim().replace(/\s*;$/, ''), columns };
+}
+
+/** The columns of a stored `CREATE TABLE` that have a collation. No catalog function lists it. */
+export function parseCollations(sql: string | null | undefined): Map<string, string> {
+  const items = splitTopLevel(parenthesised(sql ?? '') ?? '');
+  const collations = items.map((item): [string, string] | null => {
+    const [, column, collation] =
+      /^("(?:[^"]|"")+"|[^\s"]+)\s+VARCHAR\s+COLLATE\s+("(?:[^"]|"")+"|[^\s"]+)/i.exec(item) ?? [];
+    return column ? [unquote(column), unquote(collation)] : null;
+  });
+  return new Map(collations.filter(entry => entry !== null));
+}
+
+const unquote = (name: string) =>
+  name.startsWith('"') ? name.slice(1, -1).replaceAll('""', '"') : name;
+
+/** DuckDB reports `a + 1` of an INTEGER column as `CAST((a + 1) AS INTEGER)`; written back, it would wrap that once more. */
+export function withoutOwnCast(expression: string, type: string): string {
+  const inner = /^CAST\(/i.test(expression) ? parenthesised(expression) : null;
+  const suffix = ` AS ${type}`;
+  return inner !== null &&
+    inner.length + 'CAST()'.length === expression.length &&
+    inner.endsWith(suffix)
+    ? inner.slice(0, -suffix.length)
+    : expression;
 }
 
 /**

@@ -365,12 +365,19 @@ function measuredStatementStart(tokens: string[], explainAnalyzeRunsDml: boolean
   return analyzeAt > 0 && analyzeAt + 1 < tokens.length ? analyzeAt + 1 : -1;
 }
 
+/** `CREATE OR REPLACE TABLE` drops the table of that name with its rows. */
+function replacesTable(tokens: string[]): boolean {
+  if (tokens[0] !== 'create' || tokens[1] !== 'or' || tokens[2] !== 'replace') return false;
+  return tokens[tokens[3] === 'temp' || tokens[3] === 'temporary' ? 4 : 3] === 'table';
+}
+
 function classifyStatement(tokens: string[], opts: SqlRiskOptions): SqlRisk {
   const leader = tokens[0];
   if (!leader) return 'read';
 
   if (DESTRUCTIVE_LEADERS.has(leader)) return 'destructive';
   if (reachesTheMachine(tokens)) return 'destructive';
+  if (replacesTable(tokens)) return 'destructive';
   if (changesAccessOrServer(tokens, opts)) return 'destructive';
 
   // An UPDATE or DELETE with no WHERE of its own rewrites the whole table.
