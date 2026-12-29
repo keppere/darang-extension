@@ -10,6 +10,7 @@ describe('mssqlInsertScript.literal', () => {
     expect(literal('922337203685477.5807', 'MONEY')).toBe("N'922337203685477.5807'");
     expect(literal(1.5e-7, 'DECIMAL(38,10)')).toBe("N'0.00000015'");
     expect(literal(-1e21, 'NUMERIC(38,0)')).toBe("N'-1000000000000000000000'");
+    expect(literal(9.99e22, 'NUMERIC(38,0)')).toBe("N'99900000000000000000000'");
   });
 
   it('writes other numbers as numbers', () => {

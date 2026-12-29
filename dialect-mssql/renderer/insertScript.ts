@@ -13,8 +13,10 @@ function isMssqlGeneratedField(f: FieldInfo): boolean {
 function exactNumberText(value: number): string {
   const [digits, exponent] = String(value).split('e');
   if (exponent === undefined) return digits;
-  if (Number(exponent) > 0) return BigInt(value).toString();
-  return value.toFixed((digits.split('.')[1]?.length ?? 0) - Number(exponent));
+  const [whole, fraction = ''] = digits.split('.');
+  // By its digits: `BigInt(1e23)` is 99999999999999991611392.
+  if (Number(exponent) > 0) return whole + fraction.padEnd(Number(exponent), '0');
+  return value.toFixed(fraction.length - Number(exponent));
 }
 
 /**
