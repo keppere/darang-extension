@@ -951,7 +951,23 @@ describe('MSSQLAdapter.table', () => {
         'ALTER TABLE [dbo].[users] DROP CONSTRAINT [DF_users_status_live];'
       );
       expect(queries).toContain(
-        "ALTER TABLE [dbo].[users] ADD CONSTRAINT [DF_users_status] DEFAULT ('active') FOR [status];"
+        "ALTER TABLE [dbo].[users] ADD CONSTRAINT [DF_users_status_live] DEFAULT ('active') FOR [status];"
+      );
+    });
+
+    it('gives a default its own name again when the type of its column changes', async () => {
+      getTablesSpy.mockResolvedValue([{ name: 'users', type: 'table' } as TableInfo]);
+      getColumnsSpy.mockResolvedValue([
+        colInfo('n', 'INT', { defaultValue: '((0))', defaultConstraintName: 'my_default' })
+      ]);
+      const def: TableDefinition = {
+        name: 'users',
+        columns: [col('n', 'BIGINT', { defaultValue: '((0))' })],
+        indexes: []
+      };
+      await adapter.editTable('test_db', 'users', def, 'dbo');
+      expect(getQueries()).toContain(
+        'ALTER TABLE [dbo].[users] ADD CONSTRAINT [my_default] DEFAULT ((0)) FOR [n];'
       );
     });
 

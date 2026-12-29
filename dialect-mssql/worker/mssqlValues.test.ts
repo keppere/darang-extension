@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { exactTemporalValue, plainLargeNumber, wallClockToIso } from './mssqlValues';
+import { exactTemporalValue, wallClockToIso } from './mssqlValues';
 
 function dateWithDelta(iso: string, delta: number): Date {
   const d = new Date(iso);
@@ -41,19 +41,6 @@ describe('exactTemporalValue', () => {
     expect(exactTemporalValue(null, 'date', 0)).toBeNull();
     expect(exactTemporalValue(new Date(NaN), 'date', 0)).toBeInstanceOf(Date);
     expect(exactTemporalValue(new Date(0), 'varchar', 0)).toBeInstanceOf(Date);
-  });
-});
-
-describe('plainLargeNumber', () => {
-  it('writes a large decimal without an exponent, padding past the delivered digits', () => {
-    expect(plainLargeNumber(1.2345678901234567e27, 'decimal')).toBe('1234567890123456700000000000');
-    expect(plainLargeNumber(-5e20, 'numeric')).toBe('-500000000000000000000');
-  });
-
-  it('leaves ordinary numbers and other types untouched', () => {
-    expect(plainLargeNumber(123.45, 'decimal')).toBe(123.45);
-    expect(plainLargeNumber(1e20, 'float')).toBe(1e20);
-    expect(plainLargeNumber('x', 'decimal')).toBe('x');
   });
 });
 

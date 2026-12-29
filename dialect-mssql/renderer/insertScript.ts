@@ -32,11 +32,9 @@ function mssqlInsertLiteral(val: unknown, typeStr: string | undefined, text: () 
   return `N'${text().replace(/'/g, "''")}'`;
 }
 
-// SQL Server refuses an explicit value for a computed or rowversion column. A column the driver cannot
-// deliver exactly (a decimal wider than ~15 digits is handed over as a JavaScript number) may carry
-// rounded values.
+// SQL Server refuses an explicit value for a computed or rowversion column.
 export const mssqlInsertScript: InsertScriptStrategy = {
   omitsField: isMssqlGeneratedField,
   literal: mssqlInsertLiteral,
-  lossyFields: fields => fields.filter(f => f.isLossy && !/DATETIME2|TIME/i.test(f.type))
+  lossyFields: () => []
 };

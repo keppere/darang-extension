@@ -2,158 +2,57 @@
 // MSSQLAdapter — View management: getView, createOrReplaceView, dropView.
 // ──────────────────────────────────────────────
 
-import type { ViewDefinition } from '@shared/types/query.types';
+import type { IndexDefinition, ObjectSaveResult, ViewDefinition } from '@shared/types/query.types';
 import type { MSSQLAdapter } from './MSSQLAdapter';
 import { resolvePhysicalDatabase, resolveSchema } from './MSSQLAdapter.schema';
+import { runAtomically } from './mssqlTransaction';
+import { readModule, type StoredModule } from './mssqlModule';
+import { buildIndexCreateSQL, renameObjectSql } from '@ext/dialect-mssql/shared/mssqlDdl';
 
 export interface MSSQLAdapterViewMixin {
   getView(database: string, viewName: string, schema?: string): Promise<ViewDefinition>;
-  createOrReplaceView(database: string, definition: ViewDefinition, schema?: string): Promise<void>;
+  createOrReplaceView(
+    database: string,
+    definition: ViewDefinition,
+    schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult>;
   dropView(database: string, viewName: string, schema?: string): Promise<void>;
 }
 
-/**
- * Extracts the SELECT body from a T-SQL CREATE VIEW statement by locating the top-level
- * `AS` keyword that follows the view name/column list at parenthesis depth 0, ignoring
- * comments, string literals, bracketed identifiers, and subqueries/CTEs.
- */
+/** The SELECT of a stored view, without its `WITH CHECK OPTION`. */
 export function extractViewBody(raw: string): string {
-  let inLineComment = false;
-  let blockCommentDepth = 0;
-  let inString = false;
-  let inBracket = false;
-  let inDoubleQuote = false;
-  let parenDepth = 0;
-  let seenView = false;
+  return readModule(raw, 'view')
+    .body.replace(/\s+WITH\s+CHECK\s+OPTION\s*;?$/i, '')
+    .replace(/;+$/, '')
+    .trim();
+}
 
-  let i = 0;
-  const len = raw.length;
+async function storedView(
+  adapter: MSSQLAdapter,
+  targetDb: string,
+  name: string,
+  schema: string
+): Promise<StoredModule> {
+  const res = await adapter.query<{ definition: string | null }>(
+    'SELECT m.definition FROM sys.sql_modules m WHERE m.object_id = OBJECT_ID(@__p1);',
+    [`${adapter.quoteIdentifier(schema)}.${adapter.quoteIdentifier(name)}`],
+    targetDb
+  );
+  const definition = res.rows[0]?.definition;
+  if (!definition) throw new Error(`View "${name}" not found, or its definition is encrypted.`);
+  return readModule(definition, 'view');
+}
 
-  while (i < len) {
-    const ch = raw[i];
-    const next = i + 1 < len ? raw[i + 1] : '';
-
-    if (inLineComment) {
-      if (ch === '\n') inLineComment = false;
-      i++;
-      continue;
-    }
-
-    if (blockCommentDepth > 0) {
-      if (ch === '/' && next === '*') {
-        blockCommentDepth++;
-        i += 2;
-      } else if (ch === '*' && next === '/') {
-        blockCommentDepth--;
-        i += 2;
-      } else {
-        i++;
-      }
-      continue;
-    }
-
-    if (inString) {
-      if (ch === "'" && next === "'") {
-        i += 2;
-      } else if (ch === "'") {
-        inString = false;
-        i++;
-      } else {
-        i++;
-      }
-      continue;
-    }
-
-    if (inBracket) {
-      if (ch === ']' && next === ']') {
-        i += 2;
-      } else if (ch === ']') {
-        inBracket = false;
-        i++;
-      } else {
-        i++;
-      }
-      continue;
-    }
-
-    if (inDoubleQuote) {
-      if (ch === '"' && next === '"') {
-        i += 2;
-      } else if (ch === '"') {
-        inDoubleQuote = false;
-        i++;
-      } else {
-        i++;
-      }
-      continue;
-    }
-
-    // Comments
-    if (ch === '-' && next === '-') {
-      inLineComment = true;
-      i += 2;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      blockCommentDepth = 1;
-      i += 2;
-      continue;
-    }
-
-    // Literals and identifiers
-    if (ch === "'") {
-      inString = true;
-      i++;
-      continue;
-    }
-    if ((ch === 'N' || ch === 'n') && next === "'") {
-      inString = true;
-      i += 2;
-      continue;
-    }
-    if (ch === '[') {
-      inBracket = true;
-      i++;
-      continue;
-    }
-    if (ch === '"') {
-      inDoubleQuote = true;
-      i++;
-      continue;
-    }
-
-    if (ch === '(') {
-      parenDepth++;
-      i++;
-      continue;
-    }
-    if (ch === ')') {
-      if (parenDepth > 0) parenDepth--;
-      i++;
-      continue;
-    }
-
-    // Keywords outside strings/comments/brackets/parens
-    if (!seenView) {
-      if (/^view\b/i.test(raw.slice(i))) {
-        seenView = true;
-        i += 4;
-        continue;
-      }
-    } else if (parenDepth === 0) {
-      if (/^as\b/i.test(raw.slice(i))) {
-        const bodyStart = i + 2;
-        let body = raw.slice(bodyStart).trim();
-        body = body.replace(/\s+WITH\s+CHECK\s+OPTION\s*;?$/i, '');
-        body = body.replace(/;+$/, '').trim();
-        return body;
-      }
-    }
-
-    i++;
-  }
-
-  return raw.trim();
+function viewSql(definition: ViewDefinition, qualifiedName: string, stored?: StoredModule): string {
+  const kept = stored?.options.filter(option => !/^schemabinding$/i.test(option)) ?? [];
+  const options = [...(definition.schemaBinding ? ['SCHEMABINDING'] : []), ...kept];
+  const withOptions = options.length > 0 ? ` WITH ${options.join(', ')}` : '';
+  const columns = stored?.columns ? ` ${stored.columns}` : '';
+  const body = definition.body.trim().replace(/;+$/, '');
+  const checkOption =
+    definition.checkOption && definition.checkOption !== 'NONE' ? '\nWITH CHECK OPTION' : '';
+  return `${stored?.before ?? ''}CREATE OR ALTER VIEW ${qualifiedName}${columns}${withOptions} AS\n${body}${checkOption};`;
 }
 
 export const mssqlAdapterViewMixin: MSSQLAdapterViewMixin = {
@@ -212,20 +111,45 @@ export const mssqlAdapterViewMixin: MSSQLAdapterViewMixin = {
     this: MSSQLAdapter,
     database: string,
     definition: ViewDefinition,
-    schema?: string
-  ): Promise<void> {
+    schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult> {
     const targetDb = resolvePhysicalDatabase(database);
     const targetSchema = resolveSchema(database, schema);
-    const q = (n: string) => this.quoteIdentifier(n);
-    const schemaAndName = `${q(targetSchema)}.${q(definition.name)}`;
+    const schemaAndName = `${this.quoteIdentifier(targetSchema)}.${this.quoteIdentifier(definition.name)}`;
+    if (!originalName) {
+      await this.query(viewSql(definition, schemaAndName), [], targetDb);
+      return { warnings: [] };
+    }
 
-    const withSchemabinding = definition.schemaBinding ? ' WITH SCHEMABINDING' : '';
-    const cleanBody = definition.body.trim().replace(/;+$/, '');
-    const checkOption =
-      definition.checkOption && definition.checkOption !== 'NONE' ? '\nWITH CHECK OPTION' : '';
-
-    const sql = `CREATE OR ALTER VIEW ${schemaAndName}${withSchemabinding} AS\n${cleanBody}${checkOption};`;
-    await this.query(sql, [], targetDb);
+    const stored = await storedView(this, targetDb, originalName, targetSchema);
+    const indexes = await this.getIndexes(database, originalName, targetSchema);
+    if (indexes.length > 0 && !definition.schemaBinding) {
+      throw new Error(
+        `The view "${originalName}" has indexes, and SQL Server allows those only WITH SCHEMABINDING. Drop its indexes first, or keep schema binding on.`
+      );
+    }
+    const isRenamed = originalName !== definition.name;
+    const statements = [
+      ...(isRenamed ? [renameObjectSql(targetSchema, originalName, definition.name)] : []),
+      viewSql(definition, schemaAndName, stored),
+      // The server drops the indexes of a view that is altered.
+      ...indexes.map(index =>
+        buildIndexCreateSQL(
+          {
+            ...index,
+            isPrimary: false,
+            indexType: index.type as IndexDefinition['indexType'],
+            predicate: index.filterDefinition
+          },
+          schemaAndName
+        )
+      )
+    ];
+    await runAtomically(this, targetDb, async () => {
+      for (const sql of statements) await this.query(sql, [], targetDb);
+    });
+    return { warnings: [], ...(isRenamed && { isRenamed }) };
   },
 
   async dropView(

@@ -15,13 +15,13 @@ import {
   mapDeclaredTypeToTedious,
   parseDeclaredTypeOptions,
   tediousRuntimeTypeToDisplayName,
-  checkMssqlLossyType,
   mssqlTemporalKind
 } from './mssqlTypes';
 import { spatialToText } from './mssqlSpatial';
 import { hierarchyIdToText } from './mssqlHierarchyId';
 import { enrichMssqlError, explainLoginFailure, type MssqlErrorToken } from './mssqlErrors';
-import { exactTemporalValue, plainLargeNumber } from './mssqlValues';
+import { installExactRead } from './mssqlExactRead';
+import { exactTemporalValue } from './mssqlValues';
 import { isEligibleForDescribeFirstResultSet } from './MSSQLAdapter.dml';
 import { resolvePhysicalDatabase } from './MSSQLAdapter.schema';
 import { bestEffort, bestEffortSync, sleep } from '@shared/utils/async';
@@ -30,6 +30,8 @@ import { errorMessage } from '@shared/utils/errors';
 import { dedupeColumnNames } from '@shared/utils/resultColumns';
 
 const log = rootLog.child('mssql');
+
+installExactRead();
 
 /**
  * Lock-wait cap for pooled background / read-only queries so a read against a locked table on a
@@ -1185,7 +1187,6 @@ export class MSSQLAdapterCore {
             col?.udtInfo?.typeName,
             col?.dataLength
           );
-          const lossy = checkMssqlLossyType(col || {});
           const f: FieldInfo = {
             name: currentSetColumns[idx],
             type,
@@ -1194,10 +1195,6 @@ export class MSSQLAdapterCore {
             isPrimaryKey: false,
             isAutoIncrement: false
           };
-          if (lossy.isLossy) {
-            f.isLossy = true;
-            f.lossyReason = lossy.lossyReason;
-          }
           const temporal = mssqlTemporalKind(col || {});
           if (temporal) f.temporal = temporal;
           return f;
@@ -1236,7 +1233,6 @@ export class MSSQLAdapterCore {
           }
           const typeName = meta?.type?.name as string | undefined;
           val = exactTemporalValue(val, typeName, meta?.scale, meta?.dataLength);
-          val = plainLargeNumber(val, typeName);
           rowObj[colName] = val;
         }
 

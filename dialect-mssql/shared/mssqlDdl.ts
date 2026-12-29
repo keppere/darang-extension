@@ -42,21 +42,24 @@ export function formatMssqlDefault(val: string): string {
   if (trimmed.startsWith('(') && trimmed.endsWith(')')) {
     return trimmed;
   }
-  if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
+  if (/^N?'/i.test(trimmed) && trimmed.endsWith("'")) {
     return `(${trimmed})`;
   }
   const unquotedKeywords = [
     'CURRENT_TIMESTAMP',
-    'GETDATE()',
-    'GETUTCDATE()',
-    'SYSDATETIME()',
-    'SYSUTCDATETIME()',
-    'SYSDATETIMEOFFSET()',
-    'NEWID()',
-    'NEWSEQUENTIALID()',
+    'CURRENT_USER',
+    'SESSION_USER',
+    'SYSTEM_USER',
     'NULL'
   ];
-  if (unquotedKeywords.some(k => trimmed.toUpperCase() === k) || /^-?\d+(\.\d+)?$/.test(trimmed)) {
+  // A call, a sequence or bytes: as text, the column would get the words instead of their value.
+  const isExpression =
+    /^[a-z_][\w.]*\(.*\)$/is.test(trimmed) || /^(next\s+value\s+for\s|0x[0-9a-f]*$)/i.test(trimmed);
+  if (
+    isExpression ||
+    unquotedKeywords.some(k => trimmed.toUpperCase() === k) ||
+    /^-?\d+(\.\d+)?$/.test(trimmed)
+  ) {
     return `(${trimmed})`;
   }
   return `('${trimmed.replace(/'/g, "''")}')`;
@@ -133,7 +136,7 @@ function buildIndexDropSQL(
     : `DROP INDEX ${q(idx.name)} ON ${schemaAndTable};`;
 }
 
-function buildIndexCreateSQL(idx: IndexDefinition, schemaAndTable: string): string {
+export function buildIndexCreateSQL(idx: IndexDefinition, schemaAndTable: string): string {
   if (idx.indexType === 'CLUSTERED COLUMNSTORE') {
     return `CREATE CLUSTERED COLUMNSTORE INDEX ${q(idx.name)} ON ${schemaAndTable};`;
   }
@@ -262,6 +265,12 @@ export function escapeStringLiteral(str: string): string {
 /** `[name]` with `]` doubled: the form `sp_rename` and `OBJECT_ID` parse back into the real name. */
 export function bracketed(name: string): string {
   return `[${name.replace(/]/g, ']]')}]`;
+}
+
+/** The stored text of the object keeps the old name until the object is altered. */
+export function renameObjectSql(schema: string, from: string, to: string): string {
+  const qualified = `${bracketed(schema)}.${bracketed(from)}`;
+  return `EXEC sp_rename N'${escapeStringLiteral(qualified)}', N'${escapeStringLiteral(to)}', N'OBJECT';`;
 }
 
 export function matchesColumn(expression: string, columnName: string): boolean {
@@ -631,7 +640,7 @@ function applyColumnChanges(ctx: EditContext): ColumnPhaseResult {
 
       // Re-add default constraint if the column continues to have a default and wasn't changed below
       if (col.defaultValue === oldCol.defaultValue && hadDefault && col.defaultValue) {
-        const newDfName = `DF_${def.name}_${col.name}`;
+        const newDfName = oldCol.defaultConstraintName || `DF_${def.name}_${col.name}`;
         statements.push(
           `ALTER TABLE ${schemaAndOldTable} ADD CONSTRAINT ${q(newDfName)} DEFAULT ${formatMssqlDefault(col.defaultValue)} FOR ${q(col.name)};`
         );
@@ -650,7 +659,7 @@ function applyColumnChanges(ctx: EditContext): ColumnPhaseResult {
         }
       }
       if (newDefault !== undefined && newDefault !== null && newDefault !== '') {
-        const newDfName = `DF_${def.name}_${col.name}`;
+        const newDfName = oldCol.defaultConstraintName || `DF_${def.name}_${col.name}`;
         statements.push(
           `ALTER TABLE ${schemaAndOldTable} ADD CONSTRAINT ${q(newDfName)} DEFAULT ${formatMssqlDefault(newDefault)} FOR ${q(col.name)};`
         );
