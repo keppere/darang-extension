@@ -68,8 +68,9 @@ export function inferTediousType(val: unknown): { type: TediousType; value: unkn
   if (val instanceof Date) {
     return { type: TYPES.DateTime2, value: val };
   }
-  if (Buffer.isBuffer(val)) {
-    return { type: TYPES.VarBinary, value: val };
+  // Bytes from the grid lose the Buffer class on their way between processes.
+  if (val instanceof Uint8Array) {
+    return { type: TYPES.VarBinary, value: Buffer.from(val) };
   }
   return { type: TYPES.NVarChar, value: String(val) };
 }
@@ -312,60 +313,4 @@ export function mssqlTemporalKind(col: {
     default:
       return undefined;
   }
-}
-
-export interface MssqlLossyResult {
-  isLossy: boolean;
-  lossyReason?: string;
-}
-
-/**
- * Flags columns that suffer fidelity loss through tedious's JavaScript conversions (D10).
- * - decimal/numeric with precision > 15 (lossy JS numbers)
- * - datetime2/time with scale > 3 (lossy JS Date millisecond limit)
- * - datetimeoffset (timezone offset lost in JS Date)
- */
-export function checkMssqlLossyType(col: {
-  typeName?: string;
-  type?: { name?: string };
-  precision?: number;
-  scale?: number;
-  /** Bytes: tells smallmoney (4) from money (8) when the driver reports both as MoneyN. */
-  dataLength?: number;
-}): MssqlLossyResult {
-  const rawType = (col.typeName ?? col.type?.name ?? '').trim().toLowerCase();
-
-  if (
-    rawType === 'decimal' ||
-    rawType === 'decimaln' ||
-    rawType === 'numeric' ||
-    rawType === 'numericn'
-  ) {
-    if (col.precision != null && col.precision > 15) {
-      return {
-        isLossy: true,
-        lossyReason: 'Values with precision > 15 may lose precision in JavaScript numbers'
-      };
-    }
-  } else if ((rawType === 'money' || rawType === 'moneyn') && col.dataLength !== 4) {
-    // money holds up to 19 digits (922337203685477.5807); a JavaScript number keeps about 15-17.
-    return {
-      isLossy: true,
-      lossyReason: 'money values near its limits may lose digits in JavaScript numbers'
-    };
-  } else if (rawType === 'datetime2' || rawType === 'time') {
-    if (col.scale != null && col.scale > 3) {
-      return {
-        isLossy: true,
-        lossyReason: 'Sub-millisecond digits (scale > 3) are lost in JavaScript Date'
-      };
-    }
-  } else if (rawType === 'datetimeoffset') {
-    return {
-      isLossy: true,
-      lossyReason: 'Timezone offset is lost in JavaScript Date conversion'
-    };
-  }
-
-  return { isLossy: false };
 }

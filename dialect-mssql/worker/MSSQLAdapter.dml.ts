@@ -142,18 +142,35 @@ function nullParamType(columnType: string | undefined): string | undefined {
 
 /**
  * Text typed into a binary column arrives as a string, which SQL Server will not convert to varbinary
- * (Msg 257). Hex text (`0xCAFE`) is the way binary values are shown and typed, so turn it into bytes.
+ * (Msg 257). Hex text (`0xCAFE`) is the way binary values are shown and typed, so turn it into bytes. The grid sends
+ * bytes, which are no Buffer any more after the way between processes.
  */
 function coerceBinary(columnType: string | undefined, value: unknown): unknown {
   const base = columnType?.trim().toLowerCase().split('(')[0];
-  if (
-    (base === 'varbinary' || base === 'binary' || base === 'image') &&
-    typeof value === 'string'
-  ) {
+  if (base !== 'varbinary' && base !== 'binary' && base !== 'image') return value;
+  if (typeof value === 'string') {
     const m = value.trim().match(/^0x((?:[0-9a-f]{2})*)$/i);
-    if (m) return Buffer.from(m[1], 'hex');
+    return m ? Buffer.from(m[1], 'hex') : value;
   }
-  return value;
+  return typeof value === 'object' && value !== null ? Buffer.from(value as Uint8Array) : value;
+}
+
+const EXACT_KEY_TYPES = /^(decimal|numeric|money|smallmoney|datetime2|time|datetimeoffset)\b/i;
+
+/**
+ * How a key value is compared with its column. The driver would round these types when it binds them, so the server
+ * converts the exact text itself: a rounded key matches another row, or none.
+ */
+function keyMatch(
+  declared: string | undefined,
+  value: unknown,
+  parameter: string
+): { sql: string; value: unknown; type: string | undefined } {
+  const isText = typeof value === 'string' || typeof value === 'number';
+  if (declared && isText && EXACT_KEY_TYPES.test(declared.trim())) {
+    return { sql: `CAST(${parameter} AS ${declared})`, value: String(value), type: undefined };
+  }
+  return { sql: parameter, value: coerceBinary(declared, value), type: declared };
 }
 
 export const mssqlAdapterDmlMixin: MSSQLAdapterDmlMixin = {
@@ -217,9 +234,11 @@ export const mssqlAdapterDmlMixin: MSSQLAdapterDmlMixin = {
     }
 
     for (const [pkCol, pkVal] of pkEntries) {
-      whereClauses.push(`${this.quoteIdentifier(pkCol)} = @__p${paramIndex++}`);
-      params.push(pkVal);
-      paramTypes.push(colTypeMap.get(pkCol) ?? colTypeMap.get(pkCol.toLowerCase()));
+      const declared = colTypeMap.get(pkCol) ?? colTypeMap.get(pkCol.toLowerCase());
+      const key = keyMatch(declared, pkVal, `@__p${paramIndex++}`);
+      whereClauses.push(`${this.quoteIdentifier(pkCol)} = ${key.sql}`);
+      params.push(key.value);
+      paramTypes.push(key.type);
     }
 
     const sql = `UPDATE ${schemaAndTable} SET ${setClauses.join(', ')} WHERE ${whereClauses.join(' AND ')}`;
@@ -266,9 +285,11 @@ export const mssqlAdapterDmlMixin: MSSQLAdapterDmlMixin = {
     const paramTypes: (string | undefined)[] = [];
 
     for (const [pkCol, pkVal] of pkEntries) {
-      whereClauses.push(`${this.quoteIdentifier(pkCol)} = @__p${paramIndex++}`);
-      params.push(pkVal);
-      paramTypes.push(colTypeMap.get(pkCol) ?? colTypeMap.get(pkCol.toLowerCase()));
+      const declared = colTypeMap.get(pkCol) ?? colTypeMap.get(pkCol.toLowerCase());
+      const key = keyMatch(declared, pkVal, `@__p${paramIndex++}`);
+      whereClauses.push(`${this.quoteIdentifier(pkCol)} = ${key.sql}`);
+      params.push(key.value);
+      paramTypes.push(key.type);
     }
 
     const sql = `DELETE FROM ${schemaAndTable} WHERE ${whereClauses.join(' AND ')}`;
@@ -423,8 +444,8 @@ export const mssqlAdapterDmlMixin: MSSQLAdapterDmlMixin = {
       } else if (typeof rawVal === 'bigint') {
         insertId = Number(rawVal);
       } else if (typeof rawVal === 'string') {
-        const num = Number(rawVal);
-        insertId = !isNaN(num) && rawVal.trim() !== '' ? num : rawVal;
+        // A longer number stays text: rounded, it would be the key of another row.
+        insertId = String(Number(rawVal)) === rawVal ? Number(rawVal) : rawVal;
       }
     }
 
@@ -518,27 +539,6 @@ export const mssqlAdapterDmlMixin: MSSQLAdapterDmlMixin = {
         pkColumns.every(pk =>
           fields.some(f => f.orgTable === tbl && f.database === schema && f.orgName === pk)
         );
-
-      // A key column the driver cannot hand back exactly (datetime2/time with scale > 3, datetimeoffset,
-      // decimal with precision > 15) cannot be put in a WHERE clause: the value the grid holds is a
-      // rounded copy, so an UPDATE/DELETE would match a different row (or none). Fail closed.
-      const lossyKeys = fields.filter(
-        f =>
-          f.orgTable === tbl &&
-          f.database === schema &&
-          f.orgName !== undefined &&
-          pkColumns.some(pk => pk.toLowerCase() === f.orgName!.toLowerCase()) &&
-          f.isLossy
-      );
-      if (lossyKeys.length > 0) {
-        tables[tbl] = {
-          database: schema,
-          pkColumns,
-          pkInResult: false,
-          readOnlyReason: `Primary key column ${lossyKeys.map(f => `"${f.orgName}"`).join(', ')} cannot be matched exactly (${lossyKeys[0].lossyReason ?? 'value is rounded by the driver'}); editing is disabled so a row cannot be changed by mistake.`
-        };
-        continue;
-      }
 
       tables[tbl] = { database: schema, pkColumns, pkInResult };
     }

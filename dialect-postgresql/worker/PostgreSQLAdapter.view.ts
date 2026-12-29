@@ -2,12 +2,17 @@
 // PostgreSQLAdapter — View management.
 // ──────────────────────────────────────────────
 
-import type { ViewDefinition } from '@shared/types/query.types';
+import type { ObjectSaveResult, ViewDefinition } from '@shared/types/query.types';
 import type { PostgreSQLAdapter } from './PostgreSQLAdapter';
 
 export interface PostgreSQLAdapterViewMixin {
   getView(database: string, viewName: string, schema?: string): Promise<ViewDefinition>;
-  createOrReplaceView(database: string, definition: ViewDefinition, schema?: string): Promise<void>;
+  createOrReplaceView(
+    database: string,
+    definition: ViewDefinition,
+    schema?: string,
+    originalName?: string
+  ): Promise<ObjectSaveResult>;
   dropView(database: string, viewName: string, schema?: string): Promise<void>;
   getMaterializedView(database: string, viewName: string, schema?: string): Promise<ViewDefinition>;
   createMaterializedView(
@@ -69,16 +74,55 @@ export const postgresqlAdapterViewMixin: PostgreSQLAdapterViewMixin = {
     this: PostgreSQLAdapter,
     database: string,
     definition: ViewDefinition,
-    schema: string = 'public'
-  ): Promise<void> {
+    schema: string = 'public',
+    originalName?: string
+  ): Promise<ObjectSaveResult> {
     const q = (n: string) => this.quoteIdentifier(n);
     const schemaAndName = `${q(schema)}.${q(definition.name)}`;
     const checkOption =
       definition.checkOption && definition.checkOption !== 'NONE'
         ? ` WITH ${definition.checkOption} CHECK OPTION`
         : '';
-    const sql = `CREATE OR REPLACE VIEW ${schemaAndName} AS ${definition.body}${checkOption}`;
-    await this.query(sql, [], database);
+    const create = (options = '') =>
+      `CREATE OR REPLACE VIEW ${schemaAndName}${options} AS ${definition.body}${checkOption}`;
+    if (!originalName) {
+      await this.query(create(), [], database);
+      return { warnings: [] };
+    }
+
+    // CREATE OR REPLACE sets every option anew: without security_invoker, a view shows rows the reader may not see.
+    const kept = await this.query<{ option_name: string; option_value: string }>(
+      `SELECT o.option_name, o.option_value
+         FROM pg_catalog.pg_class c
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace,
+              pg_catalog.pg_options_to_table(c.reloptions) o
+        WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'v' AND o.option_name <> 'check_option'`,
+      [schema, originalName],
+      database
+    );
+    const options = kept.rows.map(
+      o => `${q(o.option_name)} = '${o.option_value.replaceAll("'", "''")}'`
+    );
+    const sql = create(options.length > 0 ? ` WITH (${options.join(', ')})` : '');
+    const isRenamed = originalName !== definition.name;
+    if (!isRenamed) {
+      await this.query(sql, [], database);
+      return { warnings: [] };
+    }
+    await this.beginTransaction(database);
+    try {
+      await this.query(
+        `ALTER VIEW ${q(schema)}.${q(originalName)} RENAME TO ${q(definition.name)}`,
+        [],
+        database
+      );
+      await this.query(sql, [], database);
+      await this.commit();
+    } catch (err) {
+      await this.rollback();
+      throw err;
+    }
+    return { warnings: [], isRenamed };
   },
 
   async dropView(

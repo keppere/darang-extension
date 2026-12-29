@@ -391,50 +391,6 @@ describe('MSSQLAdapter.dml', () => {
       expect(fields.map(f => f.hasDefault ?? false)).toEqual([true, false, true]);
     });
 
-    it('makes a table read-only when a primary key column cannot be matched exactly', async () => {
-      // datetime2(7) keys 100 ns apart reach the client as the same millisecond Date, so an UPDATE
-      // ... WHERE at = @p changed a different row than the one edited.
-      getPrimaryKeysSpy.mockResolvedValue(['at']);
-      const fields: FieldInfo[] = [
-        field('at', {
-          orgTable: 'dt_pk',
-          database: 'safe',
-          isLossy: true,
-          lossyReason: 'Sub-millisecond digits (scale > 3) are lost in JavaScript Date'
-        }),
-        field('v', { orgTable: 'dt_pk', database: 'safe' })
-      ];
-
-      const ctx = await adapter.buildEditabilityContext(fields, 'TestDb');
-
-      expect(ctx.canEdit).toBe(false);
-      expect(ctx.canInsert).toBe(false);
-      expect(ctx.tables['dt_pk'].pkInResult).toBe(false);
-      expect(ctx.tables['dt_pk'].readOnlyReason).toMatch(/"at" cannot be matched exactly/);
-      expect(fields.every(f => f.isEditable === false)).toBe(true);
-    });
-
-    it('matches the lossy key column whatever its case', async () => {
-      getPrimaryKeysSpy.mockResolvedValue(['CreatedAt']);
-      const fields: FieldInfo[] = [
-        field('createdat', { orgTable: 'dt_pk', database: 'safe', isLossy: true }),
-        field('v', { orgTable: 'dt_pk', database: 'safe' })
-      ];
-      const ctx = await adapter.buildEditabilityContext(fields, 'TestDb');
-      expect(ctx.tables['dt_pk'].readOnlyReason).toMatch(/cannot be matched exactly/);
-    });
-
-    it('keeps editing a table whose lossy column is not part of the key', async () => {
-      getPrimaryKeysSpy.mockResolvedValue(['id']);
-      const fields: FieldInfo[] = [
-        field('id', { orgTable: 'events', database: 'dbo' }),
-        field('at', { orgTable: 'events', database: 'dbo', isLossy: true })
-      ];
-      const ctx = await adapter.buildEditabilityContext(fields, 'TestDb');
-      expect(ctx.canEdit).toBe(true);
-      expect(ctx.tables['events'].pkInResult).toBe(true);
-    });
-
     it('falls back to read-only gracefully when describeFirstResultSet or getPrimaryKeys throws', async () => {
       adapter.lastQuerySql = 'SELECT id FROM users';
       vi.spyOn(adapter, 'describeFirstResultSet').mockRejectedValue(new Error('Describe failed'));
@@ -544,6 +500,42 @@ describe('MSSQLAdapter.dml', () => {
       expect((params[0] as Buffer).toString('hex')).toBe('cafe');
       // the same text in a text column stays text
       expect(params[1]).toBe('0xCAFE');
+    });
+
+    it.each([
+      ['a Uint8Array', new Uint8Array([0xca, 0xfe])],
+      ['a Buffer that went through JSON', { type: 'Buffer', data: [0xca, 0xfe] }]
+    ])('writes %s to a binary column as bytes', async (_, payload) => {
+      getColumnsSpy.mockResolvedValue([col('id', 'INT'), col('payload', 'VARBINARY(16)')]);
+      await adapter.updateRow('testdb', 'users', { id: 1 }, { payload });
+      const [value] = querySpy.mock.calls[0][1] as unknown[];
+      expect(value).toEqual(Buffer.from('cafe', 'hex'));
+    });
+
+    it('lets the server convert the exact text of a key the driver would round', async () => {
+      getColumnsSpy.mockResolvedValue([
+        col('amount', 'DECIMAL(38,10)'),
+        col('at', 'DATETIMEOFFSET(7)'),
+        col('v', 'INT')
+      ]);
+      const key = {
+        amount: '1234567890123456789.1234567891',
+        at: '2026-01-15 08:00:00.1234567 -05:00'
+      };
+      const where =
+        'WHERE [amount] = CAST(@__pA AS DECIMAL(38,10)) AND [at] = CAST(@__pB AS DATETIMEOFFSET(7))';
+      const numbered = (a: number) =>
+        where.replace('@__pA', `@__p${a}`).replace('@__pB', `@__p${a + 1}`);
+
+      await adapter.updateRow('testdb', 'users', key, { v: 1 });
+      await adapter.deleteRow('testdb', 'users', key);
+
+      const [update, remove] = querySpy.mock.calls;
+      expect(update[0]).toContain(numbered(2));
+      expect(update[1]).toEqual([1, key.amount, key.at]);
+      expect(update[7]).toEqual({ paramTypes: [undefined, undefined, undefined] });
+      expect(remove[0]).toContain(numbered(1));
+      expect(remove[1]).toEqual([key.amount, key.at]);
     });
 
     it('throws when pkValues is empty', async () => {

@@ -7,7 +7,6 @@ import {
   parseDeclaredTypeOptions,
   formatMssqlType,
   tediousRuntimeTypeToDisplayName,
-  checkMssqlLossyType,
   TEDIOUS_TYPE_TO_SQL_DISPLAY,
   mssqlTemporalKind
 } from './mssqlTypes';
@@ -56,6 +55,12 @@ describe('mssqlTypes', () => {
     it('infers Date as DateTime2', () => {
       const d = new Date('2026-01-01T12:00:00Z');
       expect(inferTediousType(d)).toEqual({ type: TYPES.DateTime2, value: d });
+    });
+
+    it('infers bytes that lost the Buffer class as VarBinary', () => {
+      const { type, value } = inferTediousType(new Uint8Array([1, 2]));
+      expect(type).toBe(TYPES.VarBinary);
+      expect(Buffer.isBuffer(value)).toBe(true);
     });
 
     it('infers Buffer as VarBinary', () => {
@@ -178,84 +183,6 @@ describe('mssqlTypes', () => {
       for (const [key, expected] of Object.entries(TEDIOUS_TYPE_TO_SQL_DISPLAY)) {
         expect(tediousRuntimeTypeToDisplayName(key)).toBe(expected);
       }
-    });
-  });
-
-  describe('checkMssqlLossyType', () => {
-    it('flags money (19 digits) but not smallmoney', () => {
-      expect(checkMssqlLossyType({ typeName: 'money' }).isLossy).toBe(true);
-      expect(checkMssqlLossyType({ typeName: 'moneyn', dataLength: 8 }).isLossy).toBe(true);
-      expect(checkMssqlLossyType({ typeName: 'moneyn', dataLength: 4 }).isLossy).toBe(false);
-      expect(checkMssqlLossyType({ typeName: 'smallmoney' }).isLossy).toBe(false);
-    });
-
-    it('flags decimal and numeric with precision > 15 as lossy', () => {
-      expect(checkMssqlLossyType({ typeName: 'decimal', precision: 18, scale: 2 })).toEqual({
-        isLossy: true,
-        lossyReason: 'Values with precision > 15 may lose precision in JavaScript numbers'
-      });
-      expect(checkMssqlLossyType({ type: { name: 'DecimalN' }, precision: 38 })).toEqual({
-        isLossy: true,
-        lossyReason: 'Values with precision > 15 may lose precision in JavaScript numbers'
-      });
-      expect(checkMssqlLossyType({ typeName: 'numeric', precision: 16 })).toEqual({
-        isLossy: true,
-        lossyReason: 'Values with precision > 15 may lose precision in JavaScript numbers'
-      });
-    });
-
-    it('does not flag decimal or numeric with precision <= 15', () => {
-      expect(checkMssqlLossyType({ typeName: 'decimal', precision: 15, scale: 2 })).toEqual({
-        isLossy: false
-      });
-      expect(checkMssqlLossyType({ typeName: 'numeric', precision: 10, scale: 4 })).toEqual({
-        isLossy: false
-      });
-      expect(checkMssqlLossyType({ typeName: 'decimal' })).toEqual({
-        isLossy: false
-      });
-    });
-
-    it('flags datetime2 and time with scale > 3 as lossy', () => {
-      expect(checkMssqlLossyType({ typeName: 'datetime2', scale: 7 })).toEqual({
-        isLossy: true,
-        lossyReason: 'Sub-millisecond digits (scale > 3) are lost in JavaScript Date'
-      });
-      expect(checkMssqlLossyType({ type: { name: 'Time' }, scale: 4 })).toEqual({
-        isLossy: true,
-        lossyReason: 'Sub-millisecond digits (scale > 3) are lost in JavaScript Date'
-      });
-    });
-
-    it('does not flag datetime2 or time with scale <= 3', () => {
-      expect(checkMssqlLossyType({ typeName: 'datetime2', scale: 3 })).toEqual({
-        isLossy: false
-      });
-      expect(checkMssqlLossyType({ typeName: 'time', scale: 0 })).toEqual({
-        isLossy: false
-      });
-      expect(checkMssqlLossyType({ typeName: 'datetime2' })).toEqual({
-        isLossy: false
-      });
-    });
-
-    it('always flags datetimeoffset as lossy', () => {
-      expect(checkMssqlLossyType({ typeName: 'datetimeoffset', scale: 0 })).toEqual({
-        isLossy: true,
-        lossyReason: 'Timezone offset is lost in JavaScript Date conversion'
-      });
-      expect(checkMssqlLossyType({ type: { name: 'DateTimeOffset' } })).toEqual({
-        isLossy: true,
-        lossyReason: 'Timezone offset is lost in JavaScript Date conversion'
-      });
-    });
-
-    it('does not flag standard types (int, varchar, bigint, datetime, etc.)', () => {
-      expect(checkMssqlLossyType({ typeName: 'int' })).toEqual({ isLossy: false });
-      expect(checkMssqlLossyType({ typeName: 'varchar' })).toEqual({ isLossy: false });
-      expect(checkMssqlLossyType({ typeName: 'bigint' })).toEqual({ isLossy: false });
-      expect(checkMssqlLossyType({ typeName: 'datetime' })).toEqual({ isLossy: false });
-      expect(checkMssqlLossyType({ typeName: 'bit' })).toEqual({ isLossy: false });
     });
   });
 

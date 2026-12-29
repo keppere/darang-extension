@@ -33,3 +33,9 @@
   Tests that drive the adapter through core handlers stay in core (`electron/ipc/mssql*.integration.test.ts`,
   `electron/ipc/export.handler.mssql.integration.test.ts`).
 - The menu and results registries load at module scope (and in Node): anything that reaches the IPC bridge is imported dynamically.
+- **Values are exact.** `worker/mssqlExactRead.ts` replaces the driver's `readValue`, which every row parser calls: a decimal or money value is a
+  number only when a JavaScript number shows the same digits, else text, and a datetimeoffset keeps its offset. A key of those types is compared as
+  `CAST(@__pN AS <declared type>)` (`keyMatch`), because the driver would round it again when it binds it.
+- **A save keeps what the editor does not show.** `worker/mssqlModule.ts` reads the stored text of a view or trigger (comment before `CREATE`, column
+  names, `WITH` options, `NOT FOR REPLICATION`). The server drops the indexes of an altered view, so the save makes them again. A rename, the new text
+  and what follows run in one transaction (`runAtomically`). Default constraints keep their names.

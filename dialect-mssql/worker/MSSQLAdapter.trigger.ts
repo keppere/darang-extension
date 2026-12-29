@@ -5,7 +5,9 @@
 import type { TriggerInfo, TriggerDefinition } from '@shared/types/query.types';
 import type { MSSQLAdapter } from './MSSQLAdapter';
 import { resolvePhysicalDatabase, resolveSchema } from './MSSQLAdapter.schema';
-import { escapeStringLiteral } from '@ext/dialect-mssql/shared/mssqlDdl';
+import { bracketed, renameObjectSql } from '@ext/dialect-mssql/shared/mssqlDdl';
+import { readModule, type StoredModule } from './mssqlModule';
+import { runAtomically } from './mssqlTransaction';
 import { wallClockToIso } from './mssqlValues';
 
 export interface MSSQLAdapterTriggerMixin {
@@ -39,149 +41,23 @@ export interface MSSQLAdapterTriggerMixin {
   ): Promise<void>;
 }
 
-/**
- * Extracts the trigger body from a T-SQL CREATE TRIGGER statement.
- * Locates the top-level `AS` after the `TRIGGER` keyword at paren depth 0,
- * and strips outer `BEGIN ... END` block if present.
- */
+/** The statements of a stored trigger, without the `BEGIN … END` around them. */
 export function extractTriggerBody(raw: string): string {
-  let inLineComment = false;
-  let blockCommentDepth = 0;
-  let inString = false;
-  let inBracket = false;
-  let inDoubleQuote = false;
-  let parenDepth = 0;
-  let seenTrigger = false;
+  const body = readModule(raw, 'trigger').body.replace(/;+$/, '').trim();
+  return /^BEGIN\s+([\s\S]*?)\s+END$/i.exec(body)?.[1].trim() ?? body;
+}
 
-  let i = 0;
-  const len = raw.length;
-
-  while (i < len) {
-    const ch = raw[i];
-    const next = i + 1 < len ? raw[i + 1] : '';
-
-    if (inLineComment) {
-      if (ch === '\n') inLineComment = false;
-      i++;
-      continue;
-    }
-
-    if (blockCommentDepth > 0) {
-      if (ch === '/' && next === '*') {
-        blockCommentDepth++;
-        i += 2;
-      } else if (ch === '*' && next === '/') {
-        blockCommentDepth--;
-        i += 2;
-      } else {
-        i++;
-      }
-      continue;
-    }
-
-    if (inString) {
-      if (ch === "'" && next === "'") {
-        i += 2;
-      } else if (ch === "'") {
-        inString = false;
-        i++;
-      } else {
-        i++;
-      }
-      continue;
-    }
-
-    if (inBracket) {
-      if (ch === ']' && next === ']') {
-        i += 2;
-      } else if (ch === ']') {
-        inBracket = false;
-        i++;
-      } else {
-        i++;
-      }
-      continue;
-    }
-
-    if (inDoubleQuote) {
-      if (ch === '"' && next === '"') {
-        i += 2;
-      } else if (ch === '"') {
-        inDoubleQuote = false;
-        i++;
-      } else {
-        i++;
-      }
-      continue;
-    }
-
-    // Comments
-    if (ch === '-' && next === '-') {
-      inLineComment = true;
-      i += 2;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      blockCommentDepth = 1;
-      i += 2;
-      continue;
-    }
-
-    // Literals and identifiers
-    if (ch === "'") {
-      inString = true;
-      i++;
-      continue;
-    }
-    if ((ch === 'N' || ch === 'n') && next === "'") {
-      inString = true;
-      i += 2;
-      continue;
-    }
-    if (ch === '[') {
-      inBracket = true;
-      i++;
-      continue;
-    }
-    if (ch === '"') {
-      inDoubleQuote = true;
-      i++;
-      continue;
-    }
-
-    if (ch === '(') {
-      parenDepth++;
-      i++;
-      continue;
-    }
-    if (ch === ')') {
-      if (parenDepth > 0) parenDepth--;
-      i++;
-      continue;
-    }
-
-    if (!seenTrigger) {
-      if (/^trigger\b/i.test(raw.slice(i))) {
-        seenTrigger = true;
-        i += 7;
-        continue;
-      }
-    } else if (parenDepth === 0) {
-      if (/^as\b/i.test(raw.slice(i))) {
-        const bodyStart = i + 2;
-        let body = raw.slice(bodyStart).trim().replace(/;+$/, '').trim();
-        const beginEndMatch = body.match(/^BEGIN\s+([\s\S]*?)\s+END$/i);
-        if (beginEndMatch) {
-          body = beginEndMatch[1].trim();
-        }
-        return body;
-      }
-    }
-
-    i++;
-  }
-
-  return raw.trim();
+function triggerSql(definition: TriggerDefinition, schema: string, stored?: StoredModule): string {
+  const events =
+    definition.events && definition.events.length > 0
+      ? sortEvents(definition.events)
+      : [definition.event];
+  const timing = definition.timing === 'INSTEAD OF' ? 'INSTEAD OF' : 'AFTER';
+  const options = stored?.options.length ? `WITH ${stored.options.join(', ')}\n` : '';
+  const replication = stored?.isNotForReplication ? '\nNOT FOR REPLICATION' : '';
+  const name = `${bracketed(schema)}.${bracketed(definition.name)}`;
+  const table = `${bracketed(schema)}.${bracketed(definition.table)}`;
+  return `${stored?.before ?? ''}CREATE OR ALTER TRIGGER ${name}\nON ${table}\n${options}${timing} ${events.join(', ')}${replication}\nAS\n${wrapTriggerBody(definition.body)};`;
 }
 
 function wrapTriggerBody(body: string): string {
@@ -350,23 +226,8 @@ export const mssqlAdapterTriggerMixin: MSSQLAdapterTriggerMixin = {
     definition: TriggerDefinition,
     schema?: string
   ): Promise<void> {
-    const targetDb = resolvePhysicalDatabase(database);
-    const targetSchema = resolveSchema(database, schema);
-    const q = (n: string) => this.quoteIdentifier(n);
-
-    const events =
-      definition.events && definition.events.length > 0
-        ? sortEvents(definition.events)
-        : [definition.event];
-    const eventsStr = events.join(', ');
-    const timing = definition.timing === 'INSTEAD OF' ? 'INSTEAD OF' : 'AFTER';
-
-    const schemaAndTrigger = `${q(targetSchema)}.${q(definition.name)}`;
-    const schemaAndTable = `${q(targetSchema)}.${q(definition.table)}`;
-    const wrappedBody = wrapTriggerBody(definition.body);
-
-    const sql = `CREATE OR ALTER TRIGGER ${schemaAndTrigger}\nON ${schemaAndTable}\n${timing} ${eventsStr}\nAS\n${wrappedBody};`;
-    await this.query(sql, [], targetDb);
+    const sql = triggerSql(definition, resolveSchema(database, schema));
+    await this.query(sql, [], resolvePhysicalDatabase(database));
   },
 
   async dropTrigger(
@@ -391,16 +252,29 @@ export const mssqlAdapterTriggerMixin: MSSQLAdapterTriggerMixin = {
   ): Promise<void> {
     const targetDb = resolvePhysicalDatabase(database);
     const targetSchema = resolveSchema(database, schema);
-
-    if (oldName !== definition.name) {
-      await this.query(
-        `EXEC sp_rename N'[${escapeStringLiteral(targetSchema)}].[${escapeStringLiteral(oldName)}]', N'${escapeStringLiteral(definition.name)}', N'OBJECT';`,
-        [],
-        targetDb
-      );
+    const found = await this.query<{ definition: string | null; is_disabled: boolean }>(
+      `SELECT m.definition, t.is_disabled
+         FROM sys.triggers t
+         JOIN sys.sql_modules m ON m.object_id = t.object_id
+        WHERE t.object_id = OBJECT_ID(@__p1);`,
+      [`${bracketed(targetSchema)}.${bracketed(oldName)}`],
+      targetDb
+    );
+    const row = found.rows[0];
+    if (!row?.definition) {
+      throw new Error(`Trigger "${oldName}" not found, or its definition is encrypted.`);
     }
-
-    await mssqlAdapterTriggerMixin.createTrigger.call(this, database, definition, schema);
+    const stored = readModule(row.definition, 'trigger');
+    await runAtomically(this, targetDb, async () => {
+      if (oldName !== definition.name) {
+        await this.query(renameObjectSql(targetSchema, oldName, definition.name), [], targetDb);
+      }
+      await this.query(triggerSql(definition, targetSchema, stored), [], targetDb);
+      // The server enables a trigger that is altered.
+      if (row.is_disabled) {
+        await this.setTriggerEnabled(database, definition.name, false, schema);
+      }
+    });
   },
 
   /** ENABLE / DISABLE TRIGGER for a DML trigger, found by name in `schema` (its table is looked up). */

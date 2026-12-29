@@ -243,6 +243,19 @@ PRINT 'deleted';`;
 
   describe('updateTrigger', () => {
     it('renames trigger via sp_rename when oldName !== definition.name', async () => {
+      vi.spyOn(adapter, 'beginTransaction').mockResolvedValue(undefined);
+      vi.spyOn(adapter, 'commit').mockResolvedValue(undefined);
+      querySpy.mockResolvedValueOnce({
+        rows: [
+          {
+            definition: 'CREATE TRIGGER trg_old_name ON products AFTER INSERT AS SELECT 1',
+            is_disabled: false
+          }
+        ],
+        fields: [],
+        affectedRows: 0,
+        executionTimeMs: 1
+      });
       await adapter.updateTrigger(
         'mydb',
         'trg_old_name',

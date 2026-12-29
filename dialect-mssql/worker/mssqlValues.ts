@@ -22,11 +22,24 @@ function timePart(d: Date, digits: number): string {
   return `${base}.${pad(units, 7).slice(0, Math.min(digits, 7))}`;
 }
 
+/** The clock at the offset the value was stored with. The driver's date has the time in UTC. */
+function offsetText(value: Date, digits: number): string {
+  const { offsetMinutes = 0, nanosecondsDelta } = value as Date & {
+    offsetMinutes?: number;
+    nanosecondsDelta?: number;
+  };
+  const local = Object.assign(new Date(value.getTime() + offsetMinutes * 60_000), {
+    nanosecondsDelta
+  });
+  const distance = Math.abs(offsetMinutes);
+  const offset = `${pad(Math.trunc(distance / 60))}:${pad(distance % 60)}`;
+  return `${datePart(local)} ${timePart(local, digits)} ${offsetMinutes < 0 ? '-' : '+'}${offset}`;
+}
+
 /**
  * The exact text of a date/time value tedious returned as a Date, or the value untouched when it is not
  * one of those types. `scale` is the column's fractional-second digits (datetime2/time/datetimeoffset).
- * A datetimeoffset keeps the instant but not its original offset (the driver drops it), so it is shown
- * normalised to +00:00.
+ * A datetimeoffset has the offset it was stored with (`offsetMinutes`, see mssqlExactRead.ts).
  */
 export function exactTemporalValue(
   value: unknown,
@@ -43,7 +56,7 @@ export function exactTemporalValue(
     case 'datetime2':
       return `${datePart(value)} ${timePart(value, scale ?? 7)}`;
     case 'datetimeoffset':
-      return `${datePart(value)} ${timePart(value, scale ?? 7)} +00:00`;
+      return offsetText(value, scale ?? 7);
     case 'smalldatetime':
       return `${datePart(value)} ${timePart(value, 0)}`;
     case 'datetime':
@@ -53,28 +66,6 @@ export function exactTemporalValue(
     default:
       return value;
   }
-}
-
-/**
- * decimal/numeric arrive as a JavaScript number, which holds ~15-17 significant digits. Beyond that
- * exponent notation (`1.2345678901234567e+27`) is useless to read, so write the digits out instead,
- * zero-padded after the 17th because the rest was never delivered. Smaller values stay numbers.
- */
-export function plainLargeNumber(value: unknown, typeName: string | undefined): unknown {
-  const t = (typeName ?? '').toLowerCase();
-  if (typeof value !== 'number' || !Number.isFinite(value)) return value;
-  if (t !== 'decimal' && t !== 'decimaln' && t !== 'numeric' && t !== 'numericn') return value;
-  if (Math.abs(value) < 1e15) return value;
-
-  const [mantissa, exp] = value.toExponential(16).split('e');
-  const sign = mantissa.startsWith('-') ? '-' : '';
-  const digits = mantissa.replace('-', '').replace('.', '').replace(/0+$/, '');
-  const e = Number(exp);
-  if (e < digits.length - 1) {
-    const point = e + 1;
-    return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
-  }
-  return `${sign}${digits}${'0'.repeat(e - digits.length + 1)}`;
 }
 
 /**

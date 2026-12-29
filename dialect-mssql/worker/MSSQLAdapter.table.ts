@@ -12,6 +12,7 @@ import type {
   IndexInfo
 } from '@shared/types/query.types';
 import type { MSSQLAdapter } from './MSSQLAdapter';
+import { runAtomically } from './mssqlTransaction';
 import { resolveSchema, resolvePhysicalDatabase } from './MSSQLAdapter.schema';
 import {
   bracketed,
@@ -237,27 +238,6 @@ function fkDiffers(
     oldUpd !== newUpd ||
     oldDel !== newDel
   );
-}
-
-/**
- * Run a multi-statement table change as ONE transaction. T-SQL DDL is transactional, and these methods
- * issue many separate statements (drop dependents, ALTER, re-create): without this, a failure part-way
- * (Msg 515, a duplicate key, a type mismatch) left the table with its indexes, defaults, constraints or
- * even its primary key already dropped.
- */
-async function runAtomically(adapter: MSSQLAdapter, targetDb: string, fn: () => Promise<void>) {
-  await adapter.beginTransaction(targetDb);
-  try {
-    await fn();
-  } catch (err) {
-    try {
-      await adapter.rollback();
-    } catch {
-      // the server may already have rolled the transaction back
-    }
-    throw err;
-  }
-  await adapter.commit();
 }
 
 async function createTableSteps(
@@ -654,7 +634,7 @@ async function editTableSteps(
       );
 
       if (col.defaultValue === oldCol.defaultValue && hadDefault && col.defaultValue) {
-        const newDfName = `DF_${definition.name}_${col.name}`;
+        const newDfName = oldCol.defaultConstraintName || `DF_${definition.name}_${col.name}`;
         await this.query(
           `ALTER TABLE ${schemaAndOldTable} ADD CONSTRAINT ${q(newDfName)} DEFAULT ${formatMssqlDefault(col.defaultValue)} FOR ${q(col.name)};`,
           [],
@@ -679,7 +659,7 @@ async function editTableSteps(
         }
       }
       if (newDefault !== undefined && newDefault !== null && newDefault !== '') {
-        const newDfName = `DF_${definition.name}_${col.name}`;
+        const newDfName = oldCol.defaultConstraintName || `DF_${definition.name}_${col.name}`;
         await this.query(
           `ALTER TABLE ${schemaAndOldTable} ADD CONSTRAINT ${q(newDfName)} DEFAULT ${formatMssqlDefault(newDefault)} FOR ${q(col.name)};`,
           [],

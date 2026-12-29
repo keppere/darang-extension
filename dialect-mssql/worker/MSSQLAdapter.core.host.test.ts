@@ -316,8 +316,8 @@ describe('MSSQLAdapterCore — Session & Lifecycle', () => {
     });
   });
 
-  describe('executeOnConnection — columnMetadata & lossy flags', () => {
-    it('maps column metadata to standard SQL display types and flags lossy columns', async () => {
+  describe('executeOnConnection — columnMetadata', () => {
+    it('maps column metadata to standard SQL display types', async () => {
       const adapter = new TestableMSSQLAdapterCore();
       const mockConn = createMockConnection(false);
 
@@ -347,34 +347,26 @@ describe('MSSQLAdapterCore — Session & Lifecycle', () => {
 
       expect(fields).toHaveLength(5);
       expect(fields[0]).toMatchObject({ name: 'id', type: 'INT', nullable: false });
-      expect(fields[0].isLossy).toBeUndefined();
 
       expect(fields[1]).toMatchObject({
         name: 'price',
         type: 'DECIMAL',
-        nullable: true,
-        isLossy: true
+        nullable: true
       });
-      expect(fields[1].lossyReason).toContain('precision > 15');
 
       expect(fields[2]).toMatchObject({
         name: 'created_at',
         type: 'DATETIME2',
-        nullable: true,
-        isLossy: true
+        nullable: true
       });
-      expect(fields[2].lossyReason).toContain('scale > 3');
 
       expect(fields[3]).toMatchObject({
         name: 'offset_col',
         type: 'DATETIMEOFFSET',
-        nullable: true,
-        isLossy: true
+        nullable: true
       });
-      expect(fields[3].lossyReason).toContain('Timezone offset');
 
       expect(fields[4]).toMatchObject({ name: 'geom', type: 'GEOMETRY', nullable: true });
-      expect(fields[4].isLossy).toBeUndefined();
     });
   });
 

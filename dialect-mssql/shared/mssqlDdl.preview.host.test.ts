@@ -602,6 +602,19 @@ describe('mssqlDdl preview', () => {
       );
     });
 
+    it('gives a default its own name again', () => {
+      const named: TableDefinition = {
+        name: 'users',
+        columns: [col('n', 'INT', { defaultValue: '((0))', defaultConstraintName: 'my_default' })],
+        indexes: []
+      };
+      const added = 'ADD CONSTRAINT [my_default] DEFAULT';
+      for (const change of [{ type: 'BIGINT' }, { defaultValue: '1' }]) {
+        const changed = { ...named, columns: [{ ...named.columns[0], ...change }] };
+        expect(buildMssqlPreviewSQL(changed, 'edit', named, 'dbo')).toContain(added);
+      }
+    });
+
     it('drops PK constraint before dropping a PK column', () => {
       const defWithCompositePk: TableDefinition = {
         name: 'order_items',
