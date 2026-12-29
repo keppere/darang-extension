@@ -28,6 +28,8 @@ const foreignKey = (key: Partial<ForeignKeyDefinition>): ForeignKeyDefinition =>
   columns: [],
   referencedTable: 't',
   referencedColumns: ['id'],
+  onUpdate: 'NO ACTION',
+  onDelete: 'NO ACTION',
   ...key
 });
 
@@ -74,7 +76,7 @@ describe('withRenamedReferences', () => {
   it('keeps an index and a foreign key on their column when another one takes its name', () => {
     const initial: TableDefinition = {
       ...table([column('a'), column('b')], 'true'),
-      indexes: [{ name: 'i', columns: ['b'], unique: false }],
+      indexes: [{ name: 'i', columns: ['b'], unique: false, indexType: 'ART', isPrimary: false }],
       foreignKeys: [foreignKey({ columns: ['b'], referencedTable: 'T', referencedColumns: ['a'] })]
     };
     const edited = { ...initial, columns: [column('b', 'a'), column('c', 'b')] };
