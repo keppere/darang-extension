@@ -191,6 +191,8 @@ export interface TableInfo {
   charset?: string;
   rowFormat?: 'DEFAULT' | 'DYNAMIC' | 'FIXED' | 'COMPRESSED' | 'REDUNDANT' | 'COMPACT' | 'PAGE';
   autoIncrementStart?: string;
+  /** Options of the table the editor has no field for, as SQL (`WITH SYSTEM VERSIONING`), shown with its definition. */
+  tableOptions?: string;
   /** true for a declaratively partitioned parent table */
   isPartitioned?: boolean;
   /** set when this table is itself a partition — the parent's name */
@@ -254,6 +256,10 @@ export interface ColumnInfo {
    *  SERIAL: both set `isAutoIncrement`, but only an identity column carries this. */
   identity?: 'ALWAYS' | 'BY DEFAULT';
   collation?: string;
+  /** The `ON UPDATE` clause of a timestamp column, e.g. `CURRENT_TIMESTAMP(6)`. */
+  onUpdate?: string;
+  /** Options of the column the table editor has no field for, as SQL (`INVISIBLE`), so that a change keeps them. */
+  attributes?: string;
   /** Spatial columns (servers with SRID support): the `SRID <n>` constraint on the column, if any. */
   srid?: number;
   /** SQL Server only: default constraint name. */
@@ -294,7 +300,7 @@ export interface IndexInfo {
   includeColumns?: string[];
   /** SQL Server: an XML index that is the table's PRIMARY XML index (secondary ones need `USING XML INDEX`). */
   isPrimaryXml?: boolean;
-  /** SQL Server: the clause an XML or spatial index needs after its column list
+  /** Options the editor has no field for, as SQL after the column list (`INVISIBLE`, `COMMENT '…'`). SQL Server: what an XML or spatial index needs
    *  (`USING XML INDEX [p] FOR PATH`, `USING GEOMETRY_AUTO_GRID WITH (BOUNDING_BOX = (…))`). */
   createOptions?: string;
 }
@@ -345,6 +351,8 @@ export interface ColumnDefinition {
    *  SERIAL: both set `isAutoIncrement`, but only an identity column carries this. */
   identity?: 'ALWAYS' | 'BY DEFAULT';
   collation?: string;
+  /** Options of the column the editor has no field for, as SQL (`INVISIBLE`), so that a change keeps them. */
+  attributes?: string;
   /** Spatial columns (servers with SRID support): the `SRID <n>` constraint, e.g. 4326. */
   srid?: number;
   /** SQL Server only: default constraint name from live catalog. */
@@ -383,7 +391,7 @@ export interface IndexDefinition {
   isPrimaryXml?: boolean;
   /** SQL Server: the index backs a UNIQUE constraint, so it is re-created as `ADD CONSTRAINT … UNIQUE`. */
   isUniqueConstraint?: boolean;
-  /** SQL Server: the clause an XML or spatial index needs after its column list. */
+  /** Options the editor has no field for, as SQL after the column list. SQL Server: what an XML or spatial index needs. */
   createOptions?: string;
   isPrimary: boolean;
   /** Engines with partial indexes: `WHERE` predicate for a partial index (bare expression, no `WHERE` keyword). */
@@ -444,6 +452,8 @@ export interface TableDefinition {
   collation?: string; // e.g. "utf8mb4_unicode_ci"
   comment?: string;
   autoIncrementStart?: string;
+  /** Options of the table the editor has no field for, as SQL (`WITH SYSTEM VERSIONING`), shown with its definition. */
+  tableOptions?: string;
   rowFormat?: 'DEFAULT' | 'DYNAMIC' | 'FIXED' | 'COMPRESSED' | 'REDUNDANT' | 'COMPACT' | 'PAGE';
   /** Tables declared `WITHOUT ROWID`: emit `WITHOUT ROWID` after the column list. */
   withoutRowid?: boolean;

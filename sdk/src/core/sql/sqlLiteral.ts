@@ -1,5 +1,6 @@
 import type { DialectId } from '@shared/types/connection.types';
 import { getSqlSyntaxCapabilities } from '../dialects/sql-syntax/registry';
+import { sqlValueStrategy } from './sqlValueLiteral';
 
 const isByte = (item: unknown): item is number =>
   Number.isInteger(item) && Number(item) >= 0 && Number(item) <= 255;
@@ -31,19 +32,24 @@ export function bytesToHex(value: object): string | null {
  * (invalid-SQL) tokens `String()` would otherwise produce; a `Date` or a
  * plain object (e.g. a JSON-column value that arrived unstringified) is
  * quoted rather than rendered as `[object Object]`. Bytes are the dialect's own
- * binary literal. Everything else —
+ * binary literal, and with the type of its column a value is what the save writes for it. Everything else —
  * booleans included — keeps using `String()`: every dialect here accepts
  * bare `true`/`false`, so there's nothing to special-case.
  */
-export function formatSqlLiteral(value: unknown, dialect: DialectId): string {
+export function formatSqlLiteral(value: unknown, dialect: DialectId, columnType?: string): string {
   if (value === null || value === undefined) return 'NULL';
-  if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+  const inline = sqlValueStrategy(dialect).inlineSql(value, columnType);
+  if (inline !== null) return inline;
+  const { backslashEscapes, binaryLiteral } = getSqlSyntaxCapabilities(dialect).valueEscape;
+  const quoted = (text: string) =>
+    `'${(backslashEscapes ? text.replaceAll('\\', '\\\\') : text).replaceAll("'", "''")}'`;
+  if (typeof value === 'string') return quoted(value);
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'NULL';
   if (value instanceof Date) return `'${value.toISOString()}'`;
   if (typeof value === 'object') {
     const hex = bytesToHex(value);
-    if (hex !== null) return getSqlSyntaxCapabilities(dialect).valueEscape.binaryLiteral(hex);
-    return `'${JSON.stringify(value).replace(/'/g, "''")}'`;
+    if (hex !== null) return binaryLiteral(hex);
+    return quoted(JSON.stringify(value));
   }
   return String(value);
 }

@@ -1,6 +1,7 @@
 import type { DialectId } from '@shared/types/connection.types';
 import { tokenize, type Token } from './tokenizer';
 import { splitStatements } from './statementSplitter';
+import { unwrapExecutableComments } from './executableComments';
 import { getSqlSyntaxCapabilities } from '@core/dialects/sql-syntax/registry';
 import { FALLBACK_DIALECT } from '@shared/utils/fallbackDialect';
 
@@ -670,20 +671,6 @@ function classifyBatch(
   }
 
   return { risk, statements };
-}
-
-// Some servers run the text of a "slash-star-bang" comment (and MariaDB's "slash-star-M-bang" one) as SQL: that is
-// how a dump keeps a statement for the servers that know it. So a DROP inside one is a DROP; every other comment stays
-// a comment. Only real comment tokens are opened: the same characters inside a string literal stay text, and the other
-// dialects have no such comment.
-function unwrapExecutableComments(sql: string, dialect: DialectId): string {
-  if (!getSqlSyntaxCapabilities(dialect).executableComments || !/\/\*M?!/.test(sql)) return sql;
-  let out = '';
-  for (const t of tokenize(sql, dialect)) {
-    const m = t.type === 'comment' ? /^\/\*M?!(?:\d{5,6})?([\s\S]*?)\*\/$/.exec(t.value) : null;
-    out += m ? ` ${m[1]} ` : t.value;
-  }
-  return out;
 }
 
 /**

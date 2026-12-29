@@ -11,6 +11,8 @@ export interface ViewPreviewArgs {
   algorithm?: string;
   securityType?: string;
   checkOption?: string;
+  /** The account the view runs as, kept when the view is saved again. */
+  definer?: string;
   /** SQL Server only: WITH SCHEMABINDING */
   schemaBinding?: boolean;
 }

@@ -132,6 +132,10 @@ interface SequenceStatements {
     /** Catalog read for one sequence, bound as (schema, name). Returns data_type, start_value, min_value, max_value,
      *  increment_by, cycle, cache_size and last_value, numbers as text so a bigint stays exact. */
     readonly detailsSql: string;
+    /** Per-sequence details SQL when the engine reads from the sequence itself (so the name cannot be bound as a parameter). */
+    detailsFor?(schema: string, name: string): string;
+    /** Drop SQL when the engine does not accept `DROP SEQUENCE "schema"."name" [CASCADE]`. */
+    drop?(schema: string, name: string): string;
     create(schema: string, name: string, fields: SequenceFields): string;
     /** The statements that turn the loaded sequence into the edited one, in the order they must run. */
     alter(old: QualifiedSequenceFields, next: QualifiedSequenceFields): string[];

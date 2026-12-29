@@ -1,5 +1,5 @@
 {
-  "version": "2.48.0",
+  "version": "2.49.0",
   "hostModules": [
     "@host/main/ai",
     "@host/main/aiTools",
@@ -85,7 +85,6 @@
   "sharedModules": [
     "@host/shared/ai",
     "@host/shared/aiPolicy",
-    "@host/shared/columnType",
     "@host/shared/dbTunnels",
     "@host/shared/dialects",
     "@host/shared/dialects/connectError",
@@ -167,12 +166,14 @@
     "core/sql/cliHelpers.ts",
     "core/sql/columnType.ts",
     "core/sql/dialectReadGuard.ts",
+    "core/sql/executableComments.ts",
     "core/sql/explainStatement.ts",
     "core/sql/index.ts",
     "core/sql/quoteIdentifier.ts",
     "core/sql/readOnlySqlGuard.ts",
     "core/sql/sqlLiteral.ts",
     "core/sql/sqlRisk.ts",
+    "core/sql/sqlValueLiteral.ts",
     "core/sql/statementParameters.ts",
     "core/sql/statementSplitter.ts",
     "core/sql/tokenizer.ts",
@@ -189,7 +190,6 @@
     "shared/extension-api/aiPolicy.ts",
     "shared/extension-api/catalog.ts",
     "shared/extension-api/catalogStore.ts",
-    "shared/extension-api/columnType.ts",
     "shared/extension-api/dbTunnels.ts",
     "shared/extension-api/dialects/connectError.ts",
     "shared/extension-api/dialects/connection.ts",
