@@ -19,6 +19,7 @@ function buildPreviewSql(args: TriggerPreviewArgs): string {
 export const mssqlTriggerEditorCapabilities: CapsInput<'triggerEditor'> = {
   bodyHelpText: 'Enter the trigger body T-SQL.',
   defaultBodyTemplate: 'SET NOCOUNT ON;\n-- use inserted / deleted',
+  supportsBeforeTiming: false,
   extraTimingOptions: ['INSTEAD OF'],
   multipleEvents: true,
   buildPreviewSql

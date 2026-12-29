@@ -2,7 +2,7 @@ import { tokenize, type Token } from '@host/shared/sql';
 
 /** The parts of the stored text of a view or trigger. The editors show the body: a save keeps the rest from here. */
 export interface StoredModule {
-  /** What is written before `CREATE`, usually a comment. */
+  /** What is written before `CREATE`, usually a comment, and the comments between `CREATE` and the kind. */
   before: string;
   /** A view's own names for its columns, with their parentheses. */
   columns?: string;
@@ -49,19 +49,22 @@ function optionTexts(header: Token[]): string[] {
 
 /** Reads the text of `sys.sql_modules`; text that is no `CREATE` of this kind is all body. */
 export function readModule(raw: string, kind: 'view' | 'trigger'): StoredModule {
-  const tokens = tokenize(raw, 'mssql').filter(
-    token => token.type !== 'whitespace' && token.type !== 'comment'
-  );
+  const all = tokenize(raw, 'mssql').filter(token => token.type !== 'whitespace');
+  const tokens = all.filter(token => token.type !== 'comment');
   const create = tokens.findIndex(token => isWord(token, 'create'));
   const name = tokens.findIndex((token, i) => i > create && isWord(token, kind)) + 1;
   const as = create < 0 || name === 0 ? -1 : bodyStart(tokens, name);
   if (as < 0) return { before: '', options: [], isNotForReplication: false, body: raw.trim() };
 
+  const { start } = tokens[create];
+  const inner = all.filter(
+    token => token.type === 'comment' && token.start > start && token.end <= tokens[name - 1].start
+  );
   const header = tokens.slice(name, as);
   const open = kind === 'view' ? header.findIndex(token => isPunctuation(token, '(')) : -1;
   const close = header.findIndex(token => isPunctuation(token, ')'));
   return {
-    before: raw.slice(0, tokens[create].start),
+    before: raw.slice(0, start) + inner.map(token => `${token.value.trimEnd()}\n`).join(''),
     columns: open < 0 ? undefined : raw.slice(header[open].start, header[close].end),
     options: optionTexts(header),
     isNotForReplication: header.some(

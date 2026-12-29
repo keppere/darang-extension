@@ -69,8 +69,13 @@ export async function buildMssqlTableDdl(
       type: c.type,
       nullable: c.nullable,
       defaultValue: c.defaultValue,
+      defaultConstraintName: c.defaultConstraintName,
+      // Always written: in a database with another default the text would turn into question marks.
+      collation: c.collation,
       isPrimaryKey: c.isPrimaryKey,
       isAutoIncrement: c.isAutoIncrement,
+      identitySeed: c.identitySeed,
+      identityIncrement: c.identityIncrement,
       isUnique: c.isUnique ?? false,
       comment: c.comment,
       isGenerated: c.isGenerated,

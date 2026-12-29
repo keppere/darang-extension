@@ -248,6 +248,7 @@ var defaultTriggerEditorCapabilities = {
   bodyHelpText: "Trigger editing is not available for generic SQL.",
   defaultBodyTemplate: "",
   supportsOrdering: false,
+  supportsBeforeTiming: true,
   extraTimingOptions: [],
   extraEventOptions: [],
   supportsLevel: false,
