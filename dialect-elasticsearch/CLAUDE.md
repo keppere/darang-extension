@@ -30,6 +30,9 @@
 - **Never read a request line, a comment or a block with a regex of your own**: the worker, the risk question and the editor have to see
   the same method and path, or a request runs without the question it needs. Use `shared/consoleRequest.ts`.
 - **Numbers of a request stay as typed**: read a body with `parseExactJson` and write it with `JSON.stringify`, never through `JSON.parse`.
+- **A save changes the document as it is stored** (`worker/documentEdit.ts`): it reads the source, sets the edited paths and writes it
+  back with the `_seq_no` and `_primary_term` of the row, into the row's own `_index` and `_routing`. Never write what the grid shows:
+  a row holds flattened or shortened values.
 - **Integration tests:** `ElasticsearchAdapter.*.integration.test.ts` here need `ES_TEST_PORT` (the lab container `darang-es` listens on
   19200); the expert suite dials `127.0.0.1:9200` and needs a seeded cluster named `darang-cluster` (it skips when nothing answers). Tests that drive the adapter through core stay in core
   (`electron/ipc/elasticsearch.params.integration.test.ts`, `electron/services/transfer/streamTableRows.elasticsearch.integration.test.ts`).
