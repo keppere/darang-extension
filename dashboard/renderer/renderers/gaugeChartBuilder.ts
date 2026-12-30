@@ -139,6 +139,19 @@ export function buildGaugeChartOption(ctx: ChartBuilderContext): echarts.ECharts
             }
           ]
         }
+      },
+      // Without this the chart keeps the small look when the card grows again.
+      {
+        option: {
+          series: [
+            {
+              axisLabel: { show: true },
+              splitLine: { show: true },
+              title: { show: true },
+              detail: { fontSize: 22, offsetCenter: [0, '35%'] }
+            }
+          ]
+        }
       }
     ]
   };

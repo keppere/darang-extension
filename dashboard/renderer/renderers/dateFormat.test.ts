@@ -3,6 +3,7 @@ import {
   isDateLikeValue,
   formatDateAxisLabel,
   formatAxisCategoryValue,
+  shortenLabel,
   toInstant
 } from './dateFormat';
 
@@ -80,5 +81,19 @@ describe('toInstant', () => {
     expect(toInstant('country-12')).toBeNull();
     expect(toInstant('infinity')).toBeNull();
     expect(toInstant(null)).toBeNull();
+  });
+
+  it('takes no day that is not in the calendar for an instant', () => {
+    for (const day of ['2026-02-30', '2026-13-01', '2026-00-10']) {
+      expect(toInstant(day)).toBeNull();
+    }
+  });
+});
+
+describe('shortenLabel', () => {
+  it('cuts in the middle, so names with one beginning stay apart', () => {
+    expect(shortenLabel('prod-us-east-1-worker-100')).toBe('prod-us-east…-worker-100');
+    expect(shortenLabel('prod-us-east-1-worker-101')).toBe('prod-us-east…-worker-101');
+    expect(shortenLabel('short')).toBe('short');
   });
 });
