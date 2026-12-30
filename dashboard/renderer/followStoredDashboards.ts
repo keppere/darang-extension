@@ -20,21 +20,30 @@ export function followStoredDashboards(
   documents: readonly CloudDocument[],
   newestSeen: Map<string, CloudDocument>
 ): void {
-  const stored = new Map(documents.map(document => [document.id, document]));
+  const stored = new Map<string, CloudDocument>();
+  const previousNames = new Map<string, string>();
+  for (const document of documents) {
+    if (document.type !== 'dashboard') continue;
+    const seen = newestSeen.get(document.id);
+    if (seen) previousNames.set(document.id, seen.name);
+    if (seen && seen.updatedAt > document.updatedAt) continue;
+    stored.set(document.id, document);
+    newestSeen.set(document.id, document);
+  }
   for (const tab of getHostTabs()) {
     if (tab.extension?.kind !== 'dashboard' || dashboardTabFilePath(tab)) continue;
     const document = stored.get(dashboardTabDocId(tab) ?? '');
     if (!document) continue;
-    const seen = newestSeen.get(document.id);
-    if (seen && seen.updatedAt > document.updatedAt) continue;
-    newestSeen.set(document.id, document);
+    if (
+      document.name !== tab.title &&
+      (previousNames.get(document.id) ?? tab.title) === tab.title
+    ) {
+      renameHostTab(tab.id, document.name);
+    }
 
     const { dashboards, savedTexts, isDirty, loadDashboard } = useDashboardStore.getState();
     const shown = dashboards[tab.id];
     if (!shown) continue;
-    if (document.name !== tab.title && seen?.name === tab.title) {
-      renameHostTab(tab.id, document.name);
-    }
     if (isDirty(tab.id) || !document.content || document.content === savedTexts[tab.id]) continue;
     const validation = validateDashboardJson(document.content, 'cloud');
     if (!validation.ok) {
