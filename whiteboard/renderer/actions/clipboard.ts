@@ -58,9 +58,6 @@ export function pasteClipboardText(
       offset: DEFAULT_PASTE_OFFSET
     });
     const rounded = remapped.elements.map(el => roundElementCoords(el));
-    if (ctx.getEditingGroupId() !== undefined) {
-      ctx.setEditingGroupId(undefined);
-    }
     const isPasted = ctx.commit(
       scene => ({
         ...scene,
@@ -69,6 +66,7 @@ export function pasteClipboardText(
       'Paste'
     );
     if (!isPasted) return false;
+    if (ctx.getEditingGroupId() !== undefined) ctx.setEditingGroupId(undefined);
     ctx.setSelection(remapped.primaryIds);
     return true;
   }
@@ -93,9 +91,6 @@ export function pasteClipboardText(
       env: { measureText: ctx.measureText }
     });
     const element = roundElementCoords(textDef.createDefault(input));
-    if (ctx.getEditingGroupId() !== undefined) {
-      ctx.setEditingGroupId(undefined);
-    }
     const isPasted = ctx.commit(
       scene => ({
         ...scene,
@@ -104,6 +99,7 @@ export function pasteClipboardText(
       'Paste text'
     );
     if (!isPasted) return false;
+    if (ctx.getEditingGroupId() !== undefined) ctx.setEditingGroupId(undefined);
     ctx.setSelection([element.id]);
     return true;
   }

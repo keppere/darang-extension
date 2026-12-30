@@ -129,7 +129,7 @@ interface UntrustedCheck {
   is_not_for_replication: boolean;
 }
 
-/** The checks that the rows of a table may break: added `WITH NOCHECK`, disabled, or not for replication. */
+/** The checks that the rows of a table may break: added `WITH NOCHECK`, disabled, or `NOT FOR REPLICATION` (never trusted). */
 async function untrustedChecks(
   source: DatabaseAdapter,
   database: string,

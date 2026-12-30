@@ -247,9 +247,8 @@ async function reconcileLoadedCloudWhiteboard({
           connectionId: latestCloud.connectionId,
           database: latestCloud.database
         });
-        if (!conflictDoc || isUnmounted() || !isOpenWhiteboardTab(tabId)) {
-          return;
-        }
+        upsertCloudDocument(conflictDoc);
+        if (isUnmounted() || !isOpenWhiteboardTab(tabId)) return;
 
         // The board can be edited while the copy is written, and those edits are only in the scene that is replaced below.
         for (;;) {
