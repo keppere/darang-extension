@@ -17,6 +17,9 @@ const Fingerprint = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
+const hostAndPort = ({ host, port }: { host: string; port: number }) =>
+  port === 22 ? host : `${host}:${port}`;
+
 /**
  * A question an SSH login asks: whether to trust a host key, or a password,
  * passphrase or one-time code. Answered through the session's port; closing the
@@ -31,8 +34,9 @@ export function SshPromptDialog({ prompt, onAnswer }: Props) {
     case 'password':
       return (
         <SecretPrompt
-          title={`Password for ${prompt.user}@${prompt.host}`}
+          title={`Password for ${prompt.user}@${hostAndPort(prompt)}`}
           label="Password"
+          error={prompt.retry ? 'The server did not accept that password. Try again.' : undefined}
           onAnswer={value => onAnswer({ kind: 'secret', value })}
         />
       );
@@ -58,7 +62,7 @@ function UnknownHostKey({
   onAnswer: Props['onAnswer'];
 }) {
   const reject = () => onAnswer({ kind: 'hostkey', decision: 'reject' });
-  const where = prompt.port === 22 ? prompt.host : `${prompt.host}:${prompt.port}`;
+  const where = hostAndPort(prompt);
   // A host that already has a trusted key showing a different type is what a
   // downgrade or an impersonating server looks like, so it is not treated as
   // an ordinary first contact: trusting it takes an explicit confirmation.
@@ -138,7 +142,7 @@ function ChangedHostKey({
   onAnswer: Props['onAnswer'];
 }) {
   const close = () => onAnswer({ kind: 'hostkey', decision: 'reject' });
-  const where = prompt.port === 22 ? prompt.host : `${prompt.host}:${prompt.port}`;
+  const where = hostAndPort(prompt);
   return (
     <Dialog
       isOpen

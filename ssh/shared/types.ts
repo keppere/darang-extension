@@ -160,7 +160,14 @@ export type SshPrompt =
       /** The fingerprint that was trusted for this key type. */
       expectedFingerprint: string;
     }
-  | { kind: 'password'; user: string; host: string }
+  | {
+      kind: 'password';
+      user: string;
+      host: string;
+      port: number;
+      /** The server refused the password tried before this question. */
+      retry: boolean;
+    }
   | { kind: 'passphrase'; keyLabel: string; retry: boolean }
   | {
       kind: 'keyboard-interactive';

@@ -3,7 +3,7 @@ import { Activity, ArrowDownUp, SquareTerminal } from 'lucide-react';
 import { defineRendererExtension } from '@host/renderer/define';
 import type { TabViewProps } from '@host/renderer/tabKinds';
 import { manifest } from '../manifest';
-import { sshApi } from './ssh.api';
+import { useSshStore } from './ssh.store';
 import { guardSshClose } from './sshCloseGuard';
 import { sshSectionKey, type SftpTabState, type SshTab, type SshTabKind } from './sshTabs';
 import { SshStatusBar } from './components/SshStatusBar';
@@ -83,9 +83,12 @@ const isSftpState = (value: unknown): value is SftpTabState =>
 /** Closing a tab ends its session; the host connection lingers briefly for reuse. */
 function endSession({ sessionId }: { sessionId?: string }, tabId: string): void {
   if (!sessionId) return;
-  sshApi.closeSession(sessionId).catch(err => {
-    log.warn('Failed to close SSH session of tab', err, { tabId });
-  });
+  useSshStore
+    .getState()
+    .closeSession(sessionId)
+    .catch(err => {
+      log.warn('Failed to close SSH session of tab', err, { tabId });
+    });
 }
 
 // Every SSH tab kind is listed under its host, saved with its live session so a reload reattaches, kept mounted
