@@ -71,7 +71,7 @@ async function jsonColumns(
       wholeNumbersStatement(path, doubles)
     );
     for (const name of doubles) if (isWhole[name]) exact.set(name, 'HUGEINT');
-    fractions = doubles.filter(name => !isWhole[name]);
+    fractions = doubles.filter(name => isWhole[name] === false);
   }
   const warning = await roundingWarning(adapter, path, fractions);
   if (exact.size === 0) return { warning };

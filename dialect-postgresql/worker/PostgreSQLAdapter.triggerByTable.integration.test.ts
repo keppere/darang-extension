@@ -11,7 +11,7 @@ describe.skipIf(!url)('PostgreSQLAdapter: two triggers of one name (live)', () =
   const adapter = new PostgreSQLAdapter();
   const dropDatabase = () =>
     adapter.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`, [], 'postgres');
-  /** `table timing` of every trigger named `audit` or `audit2`, by name and table. */
+  /** Name, timing, event and table of every trigger. */
   const triggers = async () =>
     (await adapter.getTriggers(database, 'public'))
       .map(t => `${t.name} ${t.timing} ${t.event} ${t.table}`)
