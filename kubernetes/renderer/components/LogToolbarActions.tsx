@@ -10,7 +10,7 @@ import { log as rootLog } from '@host/renderer/log';
 const log = rootLog.child('kube-logs');
 
 export interface LogToolbarActionsProps {
-  lines: string[];
+  lines: readonly string[];
   fileName: string;
   wrap?: boolean;
   onWrapChange?: (wrap: boolean) => void;
