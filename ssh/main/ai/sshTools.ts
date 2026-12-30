@@ -90,7 +90,10 @@ function sshFailure(err: unknown, path?: string): ToolResult {
       case 'closed':
         return toolError('The SSH session was closed. Try the call again.', 'session closed');
       case 'unreachable':
-        return toolError(`The host could not be reached: ${err.message}`, 'unreachable');
+        return toolError(
+          `The host could not be reached: ${err.message} Do not retry now; tell the user and ask them to check the host in Darang.`,
+          'unreachable'
+        );
       default:
         return toolError(`The call failed: ${err.message}`, 'failed');
     }
