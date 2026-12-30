@@ -403,6 +403,33 @@ describe('DSL maxRows capping', () => {
     expect(resNoBatch.truncated).toBe(true);
   });
 
+  const runCapped = (answer: unknown, text: string, maxRows: number) => {
+    const adapter = new ElasticsearchAdapter();
+    adapter.clusterName = 'lab';
+    adapter.client = fakeEsClient({ transport: { request: vi.fn().mockResolvedValue(answer) } });
+    return adapter.query(text, [], undefined, undefined, undefined, 'dsl', 'idx', { maxRows });
+  };
+  const hit = (_id: string) => ({ _id, _index: 'idx', _source: {} });
+
+  it('does not say that groups were cut because more documents match', async () => {
+    const answer = {
+      hits: { total: { value: 500, relation: 'eq' }, hits: [] },
+      aggregations: { g: { buckets: [{ key: 'a', doc_count: 500 }] } }
+    };
+    const result = await runCapped(answer, '{"size":0,"aggs":{}}', 100);
+    expect(result.rowCount).toBe(1);
+    expect(result.truncated).toBeUndefined();
+  });
+
+  it('says of every result that was cut that it was', async () => {
+    const answer = {
+      responses: [{ hits: { hits: [hit('1')] } }, { hits: { hits: ['1', '2', '3'].map(hit) } }]
+    };
+    const result = await runCapped(answer, 'GET _msearch\n{}\n{}\n{}\n{}', 2);
+    expect(result.truncated).toBeUndefined();
+    expect(result.additionalResults?.[0]).toMatchObject({ rowCount: 2, truncated: true });
+  });
+
   it('respects existing lower size in DSL query body', async () => {
     const searchMock = vi.fn().mockResolvedValue({
       hits: {

@@ -10,6 +10,10 @@ describe('valueForField', () => {
     [' -3.5 ', 'double', '-3.5'],
     ['.5', 'float', '0.5'],
     ['9007199254740993', 'long', '9007199254740993'],
+    ['+9007199254740993', 'long', '9007199254740993'],
+    ['9007199254740993.', 'long', '9007199254740993'],
+    ['-.5', 'float', '-0.5'],
+    ['007', 'integer', '7'],
     ['12abc', 'integer', '"12abc"'],
     ['', 'integer', '""'],
     ['true', 'boolean', 'true'],
@@ -80,6 +84,15 @@ describe('applyChanges', () => {
     expect(stored.o.a).toBe(1);
     applyChanges(stored, change, new Map(), structuredClone(stored));
     expect(stored).toEqual({ o: { a: 2 } });
+  });
+
+  it('changes the field where it is when two objects begin like its name', () => {
+    expect(edit('{"a":{"x":1},"a.b":{"c":2}}', { 'a.b.c': 3 })).toBe('{"a":{"x":1},"a.b":{"c":3}}');
+    expect(edit('{"a":{"x":1}}', { 'a.b.c': 3 })).toBe('{"a":{"x":1,"b.c":3}}');
+  });
+
+  it('keeps a boolean of an unknown type a boolean', () => {
+    expect(edit('{"on":false}', { on: 'true' })).toBe('{"on":true}');
   });
 
   it('writes fields that begin with an underscore, and no metadata', () => {

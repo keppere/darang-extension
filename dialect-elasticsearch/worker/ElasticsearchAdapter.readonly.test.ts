@@ -29,7 +29,7 @@ describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b
     } as unknown as ElasticsearchAdapter;
   });
 
-  const runDsl = (text: string) =>
+  const runDsl = (text: string, targetIndex?: string) =>
     elasticsearchAdapterQueryMixin.query.call(
       adapter,
       text,
@@ -38,7 +38,7 @@ describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b
       undefined,
       undefined,
       'dsl',
-      undefined,
+      targetIndex,
       { readOnly: true }
     );
 
@@ -53,6 +53,11 @@ describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b
       expect(requestMock).not.toHaveBeenCalled();
       expect(searchMock).not.toHaveBeenCalled();
     });
+  });
+
+  it('refuses a toolbar index that makes a write of a bare search', async () => {
+    await expect(runDsl('{"query":{}}', 'orders/_doc')).rejects.toThrow(/read-only mode/);
+    expect(searchMock).not.toHaveBeenCalled();
   });
 
   describe('allowed read endpoints pass and execute against the client', () => {

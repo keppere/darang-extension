@@ -9,7 +9,11 @@ const search = (total: unknown, more = {}) => ({
 describe('responseSets', () => {
   it('names the documents of a hit, whose own field of the same name stays apart', () => {
     expect(responseSets(search({ value: 1, relation: 'eq' }))).toEqual([
-      { rows: [{ _id: '1', _index: 'a', '_source._id': 'own', n: 1 }], messages: [] }
+      {
+        rows: [{ _id: '1', _index: 'a', '_source._id': 'own', n: 1 }],
+        messages: [],
+        isDocuments: true
+      }
     ]);
   });
 

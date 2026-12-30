@@ -72,14 +72,18 @@ export async function sortByKeywordInstead(
   if (sorted.size === 0) return undefined;
 
   const names = [...sorted].flatMap(field => [field, `${field}.keyword`]);
-  const { fields = {} } = await client.transport.request<FieldCaps>(
-    {
-      method: 'GET',
-      path: `${index ? `/${index}` : ''}/_field_caps`,
-      querystring: { fields: names.join(',') }
-    },
-    { signal }
-  );
+  const { fields = {} } = await client.transport
+    .request<FieldCaps>(
+      {
+        method: 'GET',
+        path: `${index ? `/${index}` : ''}/_field_caps`,
+        querystring: { fields: names.join(',') }
+      },
+      { signal }
+    )
+    // A login may search and not read this. What the user has to see is why the search was refused.
+    .catch((): FieldCaps => ({}));
+  signal?.throwIfAborted();
   const textFields = [...sorted].filter(
     field => fields[field]?.text && fields[`${field}.keyword`]?.keyword?.aggregatable
   );

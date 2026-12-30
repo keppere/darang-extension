@@ -12,6 +12,8 @@ type Row = Record<string, unknown>;
 export interface ResponseSet {
   rows: Row[];
   messages: string[];
+  /** The hits of a search, of which there can be more than the response holds. */
+  isDocuments?: boolean;
 }
 
 function isRecord(value: unknown): value is Row {
@@ -51,7 +53,7 @@ function aggregationRows(aggregations: Row): Row[] {
 function partMessages(res: Row, shown: number, total: unknown, maxRows: number): string[] {
   const messages: string[] = [];
   const known = isRecord(total) ? total.value : total;
-  if (typeof known === 'number' && known > shown && shown <= maxRows) {
+  if (typeof known === 'number' && known > shown && shown < maxRows) {
     const isLowerBound = isRecord(total) && total.relation === 'gte';
     messages.push(
       `This is ${count(shown)} of ${isLowerBound ? 'at least ' : ''}${count(known)} documents. ` +
@@ -77,9 +79,11 @@ function errorReason(error: unknown): string | undefined {
   if (typeof error === 'string') return error;
   if (!isRecord(error)) return undefined;
   const { type, reason } = error;
-  return [typeof type === 'string' ? `[${type}]` : '', typeof reason === 'string' ? reason : '']
-    .join(' ')
-    .trim();
+  return (
+    [typeof type === 'string' ? `[${type}]` : '', typeof reason === 'string' ? reason : '']
+      .join(' ')
+      .trim() || undefined
+  );
 }
 
 /** The hits of a search, then its aggregations; only these when there are no hits. */
@@ -89,6 +93,7 @@ function searchSets(res: Row, maxRows: number): ResponseSet[] {
   const groups = aggregationRows(body.aggregations ?? {});
   const documents: ResponseSet = {
     rows: hits.map(hitRow),
+    isDocuments: true,
     messages:
       hits.length === 0 && groups.length > 0
         ? []

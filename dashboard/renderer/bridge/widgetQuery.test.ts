@@ -17,6 +17,8 @@ describe('widgetQueryOf (ES-37)', () => {
 
   it.each([
     ['{"size":1}', 'POST logs/_search\n{"size":1}'],
+    ['# recent\n{"size":1}', '# recent\nPOST logs/_search\n{"size":1}'],
+    ['/* a */ // b\nGET /_search\n{}', '/* a */ // b\nGET logs/_search\n{}'],
     ['GET /_search?q=a\n{}', 'GET logs/_search?q=a\n{}'],
     ['GET other/_search', 'GET other/_search'],
     ['GET _cat/indices', 'GET _cat/indices']

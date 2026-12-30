@@ -56,7 +56,13 @@ const LOOSE_NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
 function typedNumber(text: string): unknown {
   const trimmed = text.trim();
   if (JSON_NUMBER.test(trimmed)) return parseExactJson(trimmed);
-  return LOOSE_NUMBER.test(trimmed) ? Number(trimmed) : text;
+  if (!LOOSE_NUMBER.test(trimmed)) return text;
+  const strict = trimmed
+    .replace(/^\+/, '')
+    .replace(/^(-?)0+(?=\d)/, '$1')
+    .replace(/^(-?)\./, '$10.')
+    .replace(/\.(?!\d)/, '');
+  return parseExactJson(strict);
 }
 
 function parsedContainer(text: string): object | undefined {
@@ -96,7 +102,7 @@ export function valueForField(value: unknown, type: string | undefined, stored?:
   if (value === null) return null;
   if (isContainer(value)) return withStoredNumbers(value, stored);
 
-  if (type === 'boolean') {
+  if (type === 'boolean' || (!type && typeof stored === 'boolean')) {
     const text = String(value).trim().toLowerCase();
     // The checkbox of the grid gives 1 and 0.
     const truth =
@@ -122,12 +128,16 @@ function locate(
   name: string
 ): { parent: Record<string, unknown>; key: string } | undefined {
   if (Object.hasOwn(document, name)) return { parent: document, key: name };
+  // Two of the objects can begin like the name: `a` and `a.b` for `a.b.c`. The one that has the field is meant.
+  let missing: { parent: Record<string, unknown>; key: string } | undefined;
   for (const [key, child] of Object.entries(document)) {
     if (!name.startsWith(`${key}.`) || !isJsonObject(child)) continue;
     const rest = name.slice(key.length + 1);
-    return locate(child, rest) ?? { parent: child, key: rest };
+    const place = locate(child, rest);
+    if (place && Object.hasOwn(place.parent, place.key)) return place;
+    missing ??= place ?? { parent: child, key: rest };
   }
-  return undefined;
+  return missing;
 }
 
 function fieldOf(column: string): string | undefined {
@@ -147,7 +157,9 @@ function isWhole(shown: unknown, stored: unknown): boolean {
   if (!isJsonObject(stored)) return true;
   return (
     isJsonObject(shown) &&
-    Object.entries(stored).every(([key, item]) => key in shown && isWhole(shown[key], item))
+    Object.entries(stored).every(
+      ([key, item]) => Object.hasOwn(shown, key) && isWhole(shown[key], item)
+    )
   );
 }
 

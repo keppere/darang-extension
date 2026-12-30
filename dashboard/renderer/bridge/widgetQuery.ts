@@ -6,6 +6,8 @@ export interface QueryTabLanguage {
   targetIndex?: string;
 }
 
+const LEADING_COMMENTS = /^(?:\s|(?:#|\/\/)[^\n]*|\/\*[\s\S]*?\*\/)*/;
+
 /**
  * The query of a result as a widget keeps it. A widget has no toolbar, so its language goes with it, and a request that
  * leaves the index to the toolbar gets it written in.
@@ -18,10 +20,13 @@ export function widgetQueryOf(
   if (queryMode !== 'dsl') return { sql: query };
   const index = targetIndex?.trim();
   if (!index) return { sql: query, queryMode };
-  const sql = /^\s*\{/.test(query)
-    ? `POST ${index}/_search\n${query}`
-    : query.replace(
-        /^(\s*[a-z]+[ \t]+)\/*(?=_search(?:[/?\s]|$))/i,
+  const [before] = LEADING_COMMENTS.exec(query) ?? [''];
+  const request = query.slice(before.length);
+  const sql = request.startsWith('{')
+    ? `${before}POST ${index}/_search\n${request}`
+    : before +
+      request.replace(
+        /^([a-z]+[ \t]+)\/*(?=_search(?:[/?\s]|$))/i,
         (_, method) => `${method}${index}/`
       );
   return { sql, queryMode };

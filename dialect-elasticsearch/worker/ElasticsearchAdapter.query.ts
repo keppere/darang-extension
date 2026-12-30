@@ -331,7 +331,9 @@ async function queryEsql<T>(
         !truncated && {
           messages: [
             `Only the first ${limit.toLocaleString('en-US')} rows are shown, a limit of the server. ` +
-              'There may be more: add WHERE or STATS, or a LIMIT of up to 10,000.'
+              (limit < ES_MAX_PAGE_SIZE
+                ? 'There may be more: add WHERE or STATS, or a LIMIT of up to 10,000.'
+                : 'There may be more: add WHERE or STATS.')
           ]
         })
     };

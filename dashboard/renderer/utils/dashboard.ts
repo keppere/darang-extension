@@ -799,7 +799,8 @@ function expandTimeFilterMacro(
   const regex = /(?:\$\{__timeFilter\(([^)]+)\)\}|\$__timeFilter\(([^)]+)\))/g;
   return sql.replace(regex, (_, col1, col2) => {
     const col = (col1 || col2 || '').trim();
-    if (mode === 'dsl') return `{"range":{"${col}":{"gte":${fromStr},"lte":${toStr}}}}`;
+    if (mode === 'dsl')
+      return `{"range":{${JSON.stringify(col)}:{"gte":${fromStr},"lte":${toStr}}}}`;
     if (quotesAsJson) {
       return `${col} >= ${fromStr} AND ${col} <= ${toStr}`;
     }

@@ -86,7 +86,10 @@ function searchParameters(
   // One extra hit proves a cut, but a window above ES_MAX_PAGE_SIZE is refused (HTTP 400): the total, counted
   // exactly up to maxRows + 1, decides `truncated` in that case.
   const cap = Math.min(maxRows + 1, ES_MAX_PAGE_SIZE);
-  const asked = Number(queryParameter(querystring, 'size') ?? body.size ?? cap);
+  const size = queryParameter(querystring, 'size') ?? body.size ?? cap;
+  // An empty size is for the server to refuse, and not a zero.
+  if (size === '') return all;
+  const asked = Number(size);
   all = withQueryParameter(all, 'size', String(Number.isNaN(asked) ? cap : Math.min(asked, cap)));
   if (isSet('track_total_hits')) return all;
   return withQueryParameter(all, 'track_total_hits', String(maxRows + 1));
@@ -150,7 +153,7 @@ export async function executeDsl<T>(
   const { method, path: typedPath, querystring, body: bodyText } = parseConsoleRequest(text);
   const path = inTargetIndex(typedPath ?? '_search', targetIndex);
   if (opts?.readOnly) {
-    assertReadOnlyDsl(method, typedPath === undefined ? undefined : path, querystring, typedPath);
+    assertReadOnlyDsl(method ?? 'POST', path, querystring, typedPath);
   }
 
   const isSearch = isSearchPath(typedPath);
@@ -191,11 +194,15 @@ export async function executeDsl<T>(
 
   const [first, ...others] = responseSets(res, maxRows);
   const total = isSearch ? hitTotal(res) : undefined;
-  const isTruncated =
-    maxRows !== undefined &&
-    (first.rows.length > maxRows || (total !== undefined && total > maxRows));
+  const isCut = ({ rows, isDocuments }: ResponseSet, set: number): boolean => {
+    if (maxRows === undefined) return false;
+    if (rows.length > maxRows) return true;
+    const mostRows = Math.min(maxRows, ES_MAX_PAGE_SIZE);
+    return set === 0 && !!isDocuments && rows.length >= mostRows && (total ?? 0) > maxRows;
+  };
 
-  const toResult = ({ rows: allRows, messages }: ResponseSet, set: number): QueryResult<T> => {
+  const toResult = (response: ResponseSet, set: number): QueryResult<T> => {
+    const { rows: allRows, messages } = response;
     const rows = maxRows === undefined ? allRows : allRows.slice(0, maxRows);
     const from = commonIndex(rows);
     const table = set === 0 ? (index && decodeURIComponent(index)) || from || path : (from ?? '');
@@ -210,6 +217,7 @@ export async function executeDsl<T>(
       rowCount: rows.length,
       executionTimeMs: Date.now() - startTime,
       sql: text,
+      ...(isCut(response, set) && { truncated: true }),
       ...(shownMessages.length > 0 && { messages: shownMessages })
     };
   };
@@ -219,7 +227,6 @@ export async function executeDsl<T>(
   checkSignal(signal);
   return {
     ...result,
-    ...(isTruncated && { truncated: true }),
     ...(additionalResults.length > 0 && { additionalResults })
   };
 }

@@ -33,7 +33,7 @@ export interface ConsoleToken {
 }
 
 const REQUEST_LINE =
-  /[^\S\n]*(GET|POST|PUT|DELETE|HEAD)[^\S\n]+(?!#)(\S+)[^\S\n]*(?:(?:#|\/\/)[^\n]*|\/\*[^\n]*\*\/[^\S\n]*)?(?=\n|$)/iy;
+  /[^\S\n]*(GET|POST|PUT|DELETE|HEAD)[^\S\n]+([^\s#]+)[^\S\n]*(?:(?:#|\/\/)[^\n]*|\/\*[^\n]*\*\/[^\S\n]*)?(?=\n|$)/iy;
 
 const BODY_TOKENS: ReadonlyArray<[ConsoleToken['kind'], RegExp]> = [
   ['space', /\s+/y],
@@ -145,7 +145,8 @@ export function withQueryParameter(
 }
 
 export function queryParameter(querystring: string | undefined, name: string): string | undefined {
-  return new URLSearchParams(querystring).get(name) ?? undefined;
+  // Of a repeated parameter the server takes the last one.
+  return new URLSearchParams(querystring).getAll(name).at(-1);
 }
 
 function queryName(part: string): string | undefined {
@@ -159,8 +160,10 @@ function lineKinds(text: string): LineKind[] {
   let line = 0;
   for (const token of consoleTokens(text)) {
     const lastLine = line + token.text.split('\n').length - 1;
+    // A comment that begins behind something else goes on belonging to it on its next lines.
+    const isTrailing = token.kind === 'comment' && (kinds[line] ?? 'empty') !== 'empty';
     for (let at = line; at <= lastLine; at++) {
-      const isEmpty = token.kind === 'space' || token.kind === 'comment';
+      const isEmpty = token.kind === 'space' || (token.kind === 'comment' && !isTrailing);
       if (isEmpty) kinds[at] ??= 'empty';
       else if (kinds[at] !== 'request')
         kinds[at] = token.kind === 'request' ? 'request' : 'content';

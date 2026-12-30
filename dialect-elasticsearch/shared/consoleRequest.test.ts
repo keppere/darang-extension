@@ -17,6 +17,8 @@ describe('a request line', () => {
     ['\tPOST \t /idx/_close', 'POST', 'idx/_close', undefined],
     ['POST ///idx/_close///', 'POST', 'idx/_close', undefined],
     ['GET /', 'GET', '', undefined],
+    ['GET /idx/_search#note', 'GET', 'idx/_search', undefined],
+    ['POST /idx/_doc/1?op_type=create#note', 'POST', 'idx/_doc/1', 'op_type=create'],
     ['DELETE /*', 'DELETE', '*', undefined],
     [
       'POST /idx/_delete_by_query?conflicts=proceed',
@@ -118,6 +120,13 @@ describe('splitConsoleBlocks', () => {
       { raw: 'GET /a/_search\n{\n}', startLine: 1, endLine: 3 },
       { raw: 'GET /_cat/nodes?v', startLine: 4, endLine: 5 },
       { raw: 'POST /b/_search\n{}', startLine: 6, endLine: 8 }
+    ]);
+  });
+
+  it('does not cut through a comment that begins behind the body', () => {
+    expect(raws('GET /a\n{} /* one\ntwo */\nGET /b')).toEqual([
+      'GET /a\n{} /* one\ntwo */',
+      'GET /b'
     ]);
   });
 

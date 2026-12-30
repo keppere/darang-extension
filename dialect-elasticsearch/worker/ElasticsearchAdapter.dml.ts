@@ -133,13 +133,13 @@ async function readStored(
 ): Promise<StoredDocument> {
   const { body, statusCode } = await client.get(address, { asStream: true, meta: true });
   const text = await streamText(body as unknown as Readable);
-  const answer = parseExactJson(text);
   if (statusCode !== null && statusCode !== undefined && statusCode >= 400) {
     throw Object.assign(new Error(`Elasticsearch answered with status ${statusCode}.`), {
       statusCode,
       body: text
     });
   }
+  const answer = parseExactJson(text);
   if (!isJsonObject(answer) || !isJsonObject(answer._source)) {
     throw new Error(
       `The index "${address.index}" does not keep the source of its documents, so this one cannot be changed.`
