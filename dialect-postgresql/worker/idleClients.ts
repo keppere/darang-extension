@@ -14,7 +14,10 @@ export async function closeIdleClients(pools: Iterable<IdlePool>): Promise<void>
   const unused = [...pools].slice(0, -MAX_IDLE_DATABASES);
   await Promise.all(
     unused.map(async pool => {
-      while (pool.idleCount > 0) (await pool.connect()).release(true);
+      // As many as are idle now: in a pool that is in use others become idle meanwhile.
+      for (let left = pool.idleCount; left > 0 && pool.idleCount > 0; left--) {
+        (await pool.connect()).release(true);
+      }
     })
   );
 }
