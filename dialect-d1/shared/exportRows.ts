@@ -1,8 +1,4 @@
-import {
-  keepsEveryType,
-  type sqliteExportRows,
-  storedValue
-} from '@ext/dialect-sqlite/shared/family/exportRows';
+import { type sqliteExportRows, typedColumns } from '@ext/dialect-sqlite/shared/family/exportRows';
 
 /** The most columns D1 gives in one result. The adapter needs one of them to read integers and infinity exactly. */
 const MAX_RESULT_COLUMNS = 100;
@@ -16,6 +12,7 @@ export async function d1ExportRows({
   adapter,
   database,
   tableName,
+  keyCols,
   quote,
   format
 }: Parameters<typeof sqliteExportRows>[0]): Promise<Awaited<ReturnType<typeof sqliteExportRows>>> {
@@ -24,8 +21,7 @@ export async function d1ExportRows({
     [tableName],
     database
   );
-  const isCopy = format === 'sql' || format === 'connection';
-  const typed = isCopy ? columns.filter(({ type }) => keepsEveryType(type)) : [];
+  const typed = typedColumns(columns, { format, keyCols });
   const extra = typed.length > 0 ? 2 : 1;
   if (columns.length + extra > MAX_RESULT_COLUMNS) {
     throw new Error(
@@ -40,7 +36,7 @@ export async function d1ExportRows({
     formatRows(rows) {
       for (const row of rows) {
         const rowTypes = JSON.parse(String(row[TYPES_COLUMN])) as string[];
-        typed.forEach(({ name }, i) => (row[name] = storedValue(row[name], rowTypes[i])));
+        typed.forEach(({ name, restore }, i) => (row[name] = restore(row[name], rowTypes[i])));
         delete row[TYPES_COLUMN];
       }
       return rows;

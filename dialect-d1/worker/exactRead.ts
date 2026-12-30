@@ -1,6 +1,7 @@
 // D1 answers in JSON made from doubles: an integer past 2^53 is rounded, infinity is null, and a BLOB is a list of numbers.
 // A result that may hold such a value is read a second time with one more column, which has the exact values as text.
 
+import { tokenize } from '@host/shared/sql';
 import { columnSources, type ColumnSource, type SelectShape } from './selectList';
 
 /** The most columns D1 gives in one result. */
@@ -34,7 +35,6 @@ export interface ExactRead {
 
 /**
  * The same query with the exact values of the columns that need it, or undefined when none does or the text does not allow it.
- * A null can be an infinity only in a stored value, so only a query on one table is read again for it.
  */
 export function exactRead(
   sql: string,
@@ -46,10 +46,9 @@ export function exactRead(
   if (shape.isDistinct || columns.length >= MAX_RESULT_COLUMNS) return undefined;
   const sources: ColumnSource[] | undefined = columnSources(shape, columns);
   if (!sources) return undefined;
-  const isStored = shape.table !== undefined && !/^(?:sqlite_|pragma_)/i.test(shape.table);
   const rounded = new Set(roundedColumns(columns, rows));
-  const wanted = sources.flatMap(({ column, expression }, i) => {
-    const hasNull = isStored && column !== undefined && rows.some(row => row[i] === null);
+  const wanted = sources.flatMap(({ expression }, i) => {
+    const hasNull = mayHoldInfinity(sql) && rows.some(row => row[i] === null);
     return expression !== undefined && (rounded.has(i) || hasNull) ? [{ i, expression }] : [];
   });
   if (wanted.length === 0) return undefined;
@@ -58,6 +57,39 @@ export function exactRead(
     sql: `${sql.slice(0, shape.listEnd)}, json_array(${list}) AS "${EXACT_COLUMN}"${sql.slice(shape.listEnd)}`,
     columns: wanted.map(({ i }) => i)
   };
+}
+
+/** The catalogue has no infinity, and much of it is null. */
+const mayHoldInfinity = (sql: string): boolean =>
+  !/\b(?:sqlite_|pragma_)/i.test(sql) && /^\s*(?:SELECT|WITH|VALUES)\b/i.test(stripComments(sql));
+
+const stripComments = (sql: string): string =>
+  tokenize(sql, 'd1')
+    .map(t => (t.type === 'comment' ? ' ' : t.value))
+    .join('');
+
+/** The columns, by index and beside those read exactly, with a null that may be an infinity. */
+export function nullColumns(
+  sql: string,
+  rows: readonly unknown[][],
+  exact: readonly number[] = []
+): number[] {
+  if (!mayHoldInfinity(sql)) return [];
+  return (rows[0] ?? []).flatMap((_, i) =>
+    !exact.includes(i) && rows.some(row => row[i] === null) ? [i] : []
+  );
+}
+
+/** Asks which of `columns` have an infinity, in one row, of a query whose list cannot be repeated. */
+export function infinityProbe(
+  sql: string,
+  columnCount: number,
+  columns: readonly number[]
+): string {
+  const names = Array.from({ length: columnCount }, (_, i) => `c${i}`).join(', ');
+  const tests = columns.map(i => `max(typeof(c${i}) = 'real' AND abs(c${i}) = 9e999)`).join(', ');
+  const text = stripComments(sql).trim().replace(/;$/, '');
+  return `WITH darang_result(${names}) AS (${text}) SELECT ${tests} FROM darang_result`;
 }
 
 /** Puts the exact values in their places, an integer past 2^53 as its digits, and takes the added column away. */
@@ -82,3 +114,6 @@ export const withBytes = (rows: readonly unknown[][]): unknown[][] =>
 export const roundedReason = (names: readonly string[]): string =>
   `D1 sends whole numbers beyond 9007199254740991 rounded, so the values of ${names.join(', ')} can be wrong and the rows ` +
   `cannot be edited here. Read ${names.length === 1 ? 'it' : 'them'} with CAST(… AS TEXT) to see every digit.`;
+
+export const infinityReason = (names: readonly string[]): string =>
+  `D1 sends infinity as NULL, so a NULL in ${names.join(', ')} can be one and the rows cannot be edited here.`;

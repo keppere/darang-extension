@@ -6,6 +6,7 @@ import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/ty
 import { literalColumnDefault, type ColumnDefault } from '@shared/utils/columnDefault';
 import { requireChange } from './changeGuard';
 import type { D1Adapter } from './D1Adapter';
+import { exactRowId } from './D1Adapter.core';
 
 export interface D1AdapterDmlMixin {
   updateRow(
@@ -121,10 +122,7 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
     const [result] = await this.execute(database, sql, params);
     return {
       affectedRows: result?.meta?.changes ?? 0,
-      // A rounded key would lead the next edit to another row.
-      insertId: Number.isSafeInteger(result?.meta?.last_row_id)
-        ? result.meta?.last_row_id
-        : undefined
+      insertId: exactRowId(result?.meta?.last_row_id)
     };
   },
 

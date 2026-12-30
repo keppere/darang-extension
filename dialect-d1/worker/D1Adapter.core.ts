@@ -63,6 +63,10 @@ export interface D1QueryResult {
   meta?: D1Meta;
 }
 
+/** The id of an inserted row, or nothing when it came rounded: it would lead the next edit to another row. */
+export const exactRowId = (id: number | undefined): number | undefined =>
+  Number.isSafeInteger(id) ? id : undefined;
+
 /** A result with its columns: an empty one has them too, and two of one name stay apart. */
 export interface D1RawResult {
   success: boolean;

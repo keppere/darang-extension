@@ -86,6 +86,7 @@ const OPERATOR_WORDS = new Set([
   'COLLATE',
   'FROM',
   'DISTINCT',
+  'OVER',
   'CASE',
   'WHEN',
   'THEN',
@@ -119,6 +120,38 @@ function readTable(tokens: Token[], from: number): string | undefined {
   return table;
 }
 
+const AGGREGATE =
+  /^(?:avg|count|sum|total|min|max|group_concat|string_agg|median|percentile\w*|jsonb?_group_(?:array|object))$/i;
+
+/** The index after the parenthesis that `open` starts, and whether a comma separates two values in it. */
+function readCall(tokens: Token[], open: number): { end: number; hasComma: boolean } {
+  let depth = 0;
+  let hasComma = false;
+  for (let i = open; i < tokens.length; i++) {
+    if (tokens[i].value === '(') depth++;
+    if (tokens[i].value === ',' && depth === 1) hasComma = true;
+    if (tokens[i].value === ')' && --depth === 0) return { end: i + 1, hasComma };
+  }
+  return { end: tokens.length, hasComma };
+}
+
+/** Whether the query makes one row of many: `count(*)`, but not `count(*) OVER w`, `max(a, b)` or a subquery. */
+function isGrouped(tokens: Token[]): boolean {
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].value === '(' && /^(?:SELECT|WITH|VALUES)$/.test(word(tokens[i + 1]))) {
+      i = readCall(tokens, i).end - 1;
+      continue;
+    }
+    if (/^(?:GROUP|HAVING)$/.test(word(tokens[i]))) return true;
+    if (tokens[i + 1]?.value !== '(' || !AGGREGATE.test(unquote(tokens[i].value))) continue;
+    const { end, hasComma } = readCall(tokens, i + 1);
+    if (hasComma && /^(?:min|max)$/i.test(unquote(tokens[i].value))) continue;
+    const next = word(tokens[end]) === 'FILTER' ? readCall(tokens, end + 1).end : end;
+    if (word(tokens[next]) !== 'OVER') return true;
+  }
+  return false;
+}
+
 /** The parts of a single `SELECT`. Undefined for any other statement, one `WITH` something before it included. */
 export function readSelect(sql: string): SelectShape | undefined {
   const tokens = tokenize(sql, 'd1').filter(t => t.type !== 'whitespace' && t.type !== 'comment');
@@ -149,7 +182,7 @@ export function readSelect(sql: string): SelectShape | undefined {
   }
   if (items.some(item => item.length === 0)) return undefined;
   const from = outer.findIndex(t => word(t) === 'FROM');
-  const table = from < 0 ? undefined : readTable(outer, from);
+  const table = from < 0 || isGrouped(tokens) ? undefined : readTable(outer, from);
   return {
     items: items.map(item => readItem(sql, item)),
     isDistinct: word(tokens[1]) === 'DISTINCT',

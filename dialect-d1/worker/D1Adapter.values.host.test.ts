@@ -70,10 +70,56 @@ describe('D1Adapter values and saves', () => {
       'SELECT DISTINCT id FROM t'
     ])('names the rounded columns and refuses edits: %s', async sql => {
       const { messages, editability } = await read(sql);
-      expect(messages).toEqual([
+      expect(messages).toContainEqual(
         expect.stringMatching(/rounded, so the values of id can be wrong/)
-      ]);
+      );
       expect(editability).toMatchObject({ canEdit: false, canInsert: false });
+    });
+
+    it.each([
+      'SELECT DISTINCT v FROM t',
+      'WITH w AS (SELECT/**/v FROM t) SELECT v FROM w; -- end',
+      'SELECT v FROM t UNION ALL SELECT v FROM t',
+      'SELECT * FROM (SELECT v FROM t) a JOIN (SELECT 1 AS n)'
+    ])('names the columns whose NULL is an infinity: %s', async sql => {
+      const { messages, editability } = await read(sql);
+      expect(messages).toEqual([expect.stringMatching(/infinity as NULL.* in v /)]);
+      expect(editability.canEdit).toBe(false);
+    });
+
+    it('takes a NULL for one where there is no infinity', async () => {
+      expect((await read('SELECT DISTINCT b FROM t WHERE id = 1')).messages).toBeUndefined();
+    });
+
+    it('reads the infinity of a computed value and of a join', async () => {
+      expect((await read('SELECT max(v) AS m, 9e999 AS n FROM t WHERE id > 1')).rows).toEqual([
+        { m: 'other', n: Infinity }
+      ]);
+      const joined = await read('SELECT a.v FROM t a JOIN t b ON a.id = b.id WHERE a.id < 0');
+      expect(joined.rows).toEqual([{ v: -Infinity }]);
+    });
+
+    it.each([
+      'SELECT id, v, count(*) FROM t',
+      'SELECT id, v FROM t WHERE id > 0 GROUP BY v',
+      'SELECT id, v, coalesce(max(id), 0) FROM t'
+    ])('does not let one row for many be edited: %s', async sql => {
+      expect((await read(sql)).editability.canEdit).toBe(false);
+    });
+
+    it.each([
+      'SELECT id, v, max(id, 0) FROM t',
+      'SELECT id, v, count(*) OVER () FROM t',
+      'SELECT id, v, (SELECT count(*) FROM t) FROM t'
+    ])('lets the rows of a table be edited beside a value of each: %s', async sql => {
+      expect((await read(sql)).editability.canEdit).toBe(true);
+    });
+
+    it('reads the value of a named window exactly', async () => {
+      const { rows } = await read(
+        `SELECT max(id) OVER w FROM t WHERE id = ${BIG} WINDOW w AS (ORDER BY id)`
+      );
+      expect(rows).toEqual([{ 'max(id) OVER w': BIG }]);
     });
 
     it('says why the rows of a table cannot be edited when its key stays rounded', async () => {
@@ -114,6 +160,22 @@ describe('D1Adapter values and saves', () => {
         [7, 'q', 7]
       );
       expect(rows).toEqual([{ id: 7 }]);
+    });
+
+    it.each([
+      ['UPDATE e SET "na me" = ?2 || ?2 WHERE id = ?1', [1, 'v', 2]],
+      ['UPDATE e SET "na me" = :v || :v WHERE id = @id', ['v', 1, 2]]
+    ])('counts a value once that a statement uses twice: %s', async (sql, params) => {
+      api.exec("INSERT INTO e VALUES (1, 'a'), (2, 'b')");
+      const { rows } = await read(`${sql}; SELECT * FROM e WHERE id = ?`, params);
+      expect(rows).toEqual([{ id: 2, 'na me': 'b' }]);
+      expect(api.rows('SELECT "na me" AS n FROM e WHERE id = 1')).toEqual([{ n: 'vv' }]);
+    });
+
+    it('gives no rounded id of an inserted row', async () => {
+      api.exec(`INSERT INTO e (id) VALUES (${BIG})`);
+      expect((await read('INSERT INTO e ("na me") VALUES (\'x\')')).insertId).toBeUndefined();
+      expect((await read('INSERT INTO e (id) VALUES (5)')).insertId).toBe(5);
     });
 
     it('refuses a transaction in words, before any statement of the script runs', async () => {
@@ -176,7 +238,7 @@ describe('D1Adapter values and saves', () => {
       expect(api.requests).toEqual([]);
     });
 
-    it('keeps the type of every value it binds', async () => {
+    it.each(['?', ':v'])('keeps the type of every value it binds to %s', async placeholder => {
       api.exec('CREATE TABLE k (n INTEGER PRIMARY KEY, v)');
       const values = [
         7,
@@ -185,13 +247,15 @@ describe('D1Adapter values and saves', () => {
         1.5,
         Infinity,
         asReal(-Infinity),
+        asReal(-0),
+        -(2n ** 63n),
         2n ** 62n,
         false,
         null,
         '7'
       ];
       for (const value of values)
-        await adapter.query('INSERT INTO k (v) VALUES(?)', [value], 'my-db');
+        await adapter.query(`INSERT INTO k (v) VALUES(${placeholder})`, [value], 'my-db');
       expect(api.rows('SELECT v, typeof(v) AS t FROM k ORDER BY n').map(r => [r.v, r.t])).toEqual([
         [7n, 'integer'],
         [-7n, 'integer'],
@@ -199,6 +263,8 @@ describe('D1Adapter values and saves', () => {
         [1.5, 'real'],
         [Infinity, 'real'],
         [-Infinity, 'real'],
+        [-0, 'real'],
+        [-(2n ** 63n), 'integer'],
         [2n ** 62n, 'integer'],
         [0n, 'integer'],
         [null, 'null'],

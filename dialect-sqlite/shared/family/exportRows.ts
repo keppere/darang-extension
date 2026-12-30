@@ -8,12 +8,28 @@ interface ExportRowsPlan {
 }
 
 /** A column that converts nothing it is given: without a type, `ANY` or `BLOB`. */
-export const keepsEveryType = (type: string) => /^(?:|any|.*blob.*)$/i.test(type.trim());
+const keepsEveryType = (type: string) => /^(?:|any|.*blob.*)$/i.test(type.trim());
 
 /** The value with the type it has in the table, which a number or the text of a large integer does not say. */
-export function storedValue(value: unknown, type: unknown): unknown {
-  if (type === 'integer' && typeof value === 'string') return BigInt(value);
-  return type === 'real' && typeof value === 'number' ? asReal(value) : value;
+function storedValue(value: unknown, type: unknown): unknown {
+  return type === 'real' && typeof value === 'number' ? asReal(value) : exactInteger(value, type);
+}
+
+const exactInteger = (value: unknown, type: unknown): unknown =>
+  type === 'integer' && typeof value === 'string' ? BigInt(value) : value;
+
+/**
+ * The columns whose types are read along with the rows. A file of values needs them only for the key: the next page starts
+ * after it, and an integer sorts before every text.
+ */
+export function typedColumns(
+  columns: readonly { name: string; type: string }[],
+  { format, keyCols }: { format: string; keyCols: readonly string[] }
+): { name: string; restore: typeof storedValue }[] {
+  const isCopy = format === 'sql' || format === 'connection';
+  return columns
+    .filter(({ name, type }) => keepsEveryType(type) && (isCopy || keyCols.includes(name)))
+    .map(({ name }) => ({ name, restore: isCopy ? storedValue : exactInteger }));
 }
 
 /**
@@ -24,27 +40,29 @@ export async function sqliteExportRows(context: {
   adapter: SqliteMasterQueryable;
   database: string;
   tableName: string;
+  keyCols: readonly string[];
   quote: (identifier: string) => string;
   format: string;
 }): Promise<ExportRowsPlan> {
-  const { adapter, database, tableName, quote, format } = context;
+  const { adapter, database, tableName, keyCols, quote, format } = context;
   const { rows: columns } =
-    format === 'sql' || format === 'connection'
+    format === 'sql' || format === 'connection' || keyCols.length > 0
       ? await adapter.query<{ name: string; type: string }>(
           'SELECT name, type FROM pragma_table_info(?)',
           [tableName],
           database
         )
       : { rows: [] };
-  const typed = columns
-    .filter(({ type }) => keepsEveryType(type))
-    .map(({ name }) => ({ name, typeKey: `type of ${name}\u0001` }));
+  const typed = typedColumns(columns, context).map(column => ({
+    ...column,
+    typeKey: `type of ${column.name}\u0001`
+  }));
   return {
     select: ['*', ...typed.map(c => `typeof(${quote(c.name)}) AS ${quote(c.typeKey)}`)].join(', '),
     formatRows(rows) {
       for (const row of rows) {
-        for (const { name, typeKey } of typed) {
-          row[name] = storedValue(row[name], row[typeKey]);
+        for (const { name, typeKey, restore } of typed) {
+          row[name] = restore(row[name], row[typeKey]);
           delete row[typeKey];
         }
       }
