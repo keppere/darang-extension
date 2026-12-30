@@ -73,12 +73,19 @@ describe('images in a notebook', () => {
   it.each([
     ['![x](https://example.com/a.png "my title")', ['https://example.com/a.png']],
     ["![x](https://example.com/a.png 'mine')", ['https://example.com/a.png']],
+    ['![x](https://example.com/a_(b).png)', ['https://example.com/a_(b).png']],
     ['![x](https:not-a-url)', []],
     ['![x](https://example.com/a.png "mine\')', []]
   ])('typed: %s', (typed, expected) => {
     open();
     type(typed);
     expect(images()).toEqual(expected);
+  });
+
+  it.each(['"my title"', "'my title'"])('keeps the typed title %s', title => {
+    open();
+    type(`![x](https://example.com/a.png ${title})`);
+    expect(JSON.stringify(editor.getJSON())).toContain('"title":"my title"');
   });
 
   it('says why a pasted image does not appear', () => {

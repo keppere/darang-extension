@@ -475,6 +475,14 @@ export const mssqlAdapterSchemaMixin: MSSQLAdapterSchemaMixin = {
         indexMap.set(row.index_id, entry);
       }
 
+      // The server adds the column that a partitioned table is divided by to its indexes: nobody wrote it as a key.
+      if (
+        !row.is_included_column &&
+        row.key_ordinal === 0 &&
+        /^(?:NON)?CLUSTERED$/.test(entry.type)
+      ) {
+        continue;
+      }
       if (row.is_included_column) {
         entry.includeColumns.push(row.column_name);
       } else {
@@ -521,7 +529,9 @@ export const mssqlAdapterSchemaMixin: MSSQLAdapterSchemaMixin = {
         rc.name AS referenced_column,
         fk.delete_referential_action_desc,
         fk.update_referential_action_desc,
-        fk.is_disabled
+        fk.is_disabled,
+        fk.is_not_trusted,
+        fk.is_not_for_replication
       FROM sys.foreign_keys fk
       JOIN sys.tables t ON t.object_id = fk.parent_object_id
       JOIN sys.schemas s ON s.schema_id = t.schema_id
@@ -543,6 +553,8 @@ export const mssqlAdapterSchemaMixin: MSSQLAdapterSchemaMixin = {
       delete_referential_action_desc: string;
       update_referential_action_desc: string;
       is_disabled: boolean;
+      is_not_trusted: boolean;
+      is_not_for_replication: boolean;
     }>(sql, [targetSchema, table], resolvePhysicalDatabase(database));
 
     return res.rows.map(r => ({
@@ -553,7 +565,9 @@ export const mssqlAdapterSchemaMixin: MSSQLAdapterSchemaMixin = {
       referencedColumn: r.referenced_column,
       onDelete: mapReferentialAction(r.delete_referential_action_desc),
       onUpdate: mapReferentialAction(r.update_referential_action_desc),
-      isDisabled: r.is_disabled ? true : undefined
+      isDisabled: r.is_disabled ? true : undefined,
+      isNotTrusted: r.is_not_trusted ? true : undefined,
+      attributes: r.is_not_for_replication ? 'NOT FOR REPLICATION' : undefined
     }));
   },
 

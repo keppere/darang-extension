@@ -73,7 +73,9 @@ function entryBytes(entry: HistoryEntry): number {
   const orderIds = (entry.orderBefore?.length ?? 0) + (entry.orderAfter?.length ?? 0);
   let bytes = BYTES_PER_ELEMENT + orderIds * BYTES_PER_ORDER_ID;
   for (const element of [...entry.added, ...entry.removed]) bytes += elementBytes(element);
-  for (const { before, after } of entry.updated) bytes += elementBytes(before, after);
+  for (const { before, after } of entry.updated) {
+    bytes += elementBytes(before) + elementBytes(after, before);
+  }
   return bytes;
 }
 

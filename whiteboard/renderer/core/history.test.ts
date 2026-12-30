@@ -160,7 +160,7 @@ describe('createWhiteboardHistory', () => {
   });
 
   it('counts what an entry holds, and gives it back on undo', () => {
-    const roomForTwo = 2 * (300 + 300) + 100;
+    const roomForTwo = 2 * (300 + 600) + 100;
     const history = createWhiteboardHistory({ maxBytes: roomForTwo, minEntries: 1 });
     const scenes = [0, 1, 2, 3].map(x => makeScene([makeRect('a', x)]));
     const push = (from: number) => history.push(scenes[from], scenes[from + 1]);

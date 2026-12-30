@@ -11,6 +11,7 @@ import {
 import {
   buildMssqlSequenceDdl,
   buildMssqlTableDdl,
+  buildUntrustedChecksSql,
   buildMssqlTriggerDdl,
   buildMssqlViewDdl,
   sortMssqlObjectsByDependency
@@ -114,6 +115,8 @@ export const mssqlStrategy: ExportDialectStrategy = {
   sequenceDdlCarriesPosition: true,
   deferredForeignKeys: true,
   tableDdl: { mssql: buildMssqlTableDdl },
+  constraintsAfterRowsSql: (source, database, { schema, name }) =>
+    buildUntrustedChecksSql(source, database, schema || 'dbo', name),
   isUninsertableType(type) {
     const lower = type.toLowerCase();
     return lower === 'rowversion' || lower === 'timestamp';
@@ -152,6 +155,9 @@ export const mssqlStrategy: ExportDialectStrategy = {
     const alter = (change: string) =>
       `IF OBJECT_ID(N'${key.replace(/'/g, "''")}', N'F') IS NOT NULL ` +
       `ALTER TABLE ${qualified(table)} ${change} CONSTRAINT ${quoteBracket(fk.name)};`;
-    return { suspend: alter('NOCHECK'), resume: alter('WITH CHECK CHECK') };
+    return {
+      suspend: alter('NOCHECK'),
+      resume: alter(`WITH ${fk.isNotTrusted ? 'NOCHECK' : 'CHECK'} CHECK`)
+    };
   }
 };

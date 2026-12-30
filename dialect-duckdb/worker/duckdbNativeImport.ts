@@ -92,14 +92,17 @@ const DOUBLE_DIGITS = 15;
  * every type of `read_json`, JSON and VARCHAR too, gives the rounded number.
  */
 export function roundedNumbersStatement(path: string, columns: string[]): string {
+  const digits = (number: string) =>
+    `trim(regexp_replace(split_part(lower(${number}), 'e', 1), '[^0-9]', '', 'g'), '0')`;
+  const isRounded =
+    `length(${digits('n')}) > ${DOUBLE_DIGITS} ` +
+    `AND ${digits('TRY_CAST(n AS DOUBLE)::VARCHAR')} <> ${digits('n')}`;
   const counts = columns.map(name => {
     const key = JSON.stringify(name).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-    const written = `regexp_extract(json, ${lit(`${key}\\s*:\\s*(-?[0-9]+(\\.[0-9]+)?)`)}, 1)`;
-    const digits = `trim(replace(${written}, '.', ''), '-0')`;
-    const kept = `TRY_CAST(${written} AS DOUBLE)::VARCHAR`;
+    const written = lit(`${key}\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)`);
     return (
-      `count(*) FILTER (length(${digits}) > ${DOUBLE_DIGITS} ` +
-      `AND ${kept} NOT IN (${written}, ${written} || '.0')) AS ${q(name)}`
+      `count(*) FILTER (len(list_filter(regexp_extract_all(json, ${written}, 1), ` +
+      `lambda n: ${isRounded})) > 0) AS ${q(name)}`
     );
   });
   return `SELECT ${counts.join(', ')} FROM read_json_objects(${lit(path)}, format = 'auto')`;

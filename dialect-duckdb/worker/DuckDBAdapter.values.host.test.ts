@@ -143,7 +143,7 @@ describe('what a file import keeps', () => {
     expect((await load('d.json', 'append')).warning).toMatch(/longer ones in d were rounded/);
     writeFileSync(
       join(dir, 'd.json'),
-      '[{"d":12.5,"short":0.1,"f":0.30000000000000004},{"d":123456789012345.5,"short":1.10,"f":1.5e3}]'
+      '[{"d":12.5,"short":0.1,"f":0.30000000000000004},{"d":123456789012345.50,"short":1.10,"f":1.5e3}]'
     );
     expect((await load('d.json', 'append')).warning).toBeUndefined();
   });

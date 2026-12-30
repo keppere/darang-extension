@@ -142,13 +142,13 @@ export function buildIndexCreateSQL(idx: IndexDefinition, schemaAndTable: string
   }
 
   const isColumnstore = idx.indexType?.includes('COLUMNSTORE');
+  const options = idx.createOptions?.trim() ? ` ${idx.createOptions.trim()}` : '';
   const unique = idx.unique && !isColumnstore ? 'UNIQUE ' : '';
   // XML and spatial indexes have their own CREATE forms: PRIMARY XML / secondary `USING XML INDEX …`, and
   // a tessellation with a bounding box for geometry.
   if (idx.indexType === 'XML' || idx.indexType === 'SPATIAL') {
     const kind = idx.indexType === 'XML' ? `${idx.isPrimaryXml ? 'PRIMARY ' : ''}XML` : 'SPATIAL';
     const cols = indexColumnList(idx).map(q).join(', ');
-    const options = idx.createOptions?.trim() ? ` ${idx.createOptions.trim()}` : '';
     return `CREATE ${kind} INDEX ${q(idx.name)} ON ${schemaAndTable} (${cols})${options};`;
   }
   // A UNIQUE constraint is a constraint object, not just a unique index: re-create it as one, or it is
@@ -164,7 +164,7 @@ export function buildIndexCreateSQL(idx: IndexDefinition, schemaAndTable: string
     const ucols = indexColumnList(idx)
       .map((c, i) => (idx.descending?.[i] ? `${q(c)} DESC` : q(c)))
       .join(', ');
-    return `ALTER TABLE ${schemaAndTable} ADD CONSTRAINT ${q(idx.name)} UNIQUE ${clustering} (${ucols});`;
+    return `ALTER TABLE ${schemaAndTable} ADD CONSTRAINT ${q(idx.name)} UNIQUE ${clustering} (${ucols})${options};`;
   }
   const typeStr = formatIndexType(idx.indexType);
 
@@ -187,7 +187,7 @@ export function buildIndexCreateSQL(idx: IndexDefinition, schemaAndTable: string
   if (idx.predicate && idx.predicate.trim()) {
     sql += ` WHERE ${idx.predicate.trim()}`;
   }
-  return sql + ';';
+  return `${sql}${options};`;
 }
 
 export function buildColDefSQL(col: ColumnDefinition, tableName: string): string {
@@ -305,7 +305,8 @@ interface ColumnPhaseResult {
 function buildCreateTableSQL(
   def: TableDefinition,
   schemaAndTable: string,
-  effectiveSchema: string
+  effectiveSchema: string,
+  storedOn?: string
 ): string {
   const lines: string[] = [];
 
@@ -320,8 +321,9 @@ function buildCreateTableSQL(
     const pkIdx = def.indexes?.find(i => i.isPrimary);
     const pkName = pkIdx?.name || `PK_${def.name}`;
     const clustering = pkIdx?.indexType === 'NONCLUSTERED' ? ' NONCLUSTERED' : '';
+    const options = pkIdx?.createOptions ? ` ${pkIdx.createOptions}` : '';
     lines.push(
-      `  CONSTRAINT ${q(pkName)} PRIMARY KEY${clustering} (${pkCols.map(c => q(c.name)).join(', ')})`
+      `  CONSTRAINT ${q(pkName)} PRIMARY KEY${clustering} (${pkCols.map(c => q(c.name)).join(', ')})${options}`
     );
   }
 
@@ -354,7 +356,7 @@ function buildCreateTableSQL(
     }
   }
 
-  let sql = `CREATE TABLE ${schemaAndTable} (\n${lines.join(',\n')}\n);`;
+  let sql = `CREATE TABLE ${schemaAndTable} (\n${lines.join(',\n')}\n)${storedOn ? ` ON ${storedOn}` : ''};`;
 
   const nonPkIndexes = (def.indexes ?? []).filter(
     idx => !idx.isPrimary && idx.name.trim() && indexIsDefinable(idx)
@@ -841,13 +843,15 @@ export function buildMssqlPreviewSQL(
   def: TableDefinition,
   mode: 'create' | 'edit',
   initialDefinition?: TableDefinition,
-  schema: string = 'dbo'
+  schema: string = 'dbo',
+  /** The partition scheme and column of the rows (`[scheme]([column])`). */
+  storedOn?: string
 ): string {
   const effectiveSchema = def.schema || initialDefinition?.schema || schema || 'dbo';
   const schemaAndTable = `${q(effectiveSchema)}.${q(def.name)}`;
 
   if (mode === 'create') {
-    return buildCreateTableSQL(def, schemaAndTable, effectiveSchema);
+    return buildCreateTableSQL(def, schemaAndTable, effectiveSchema, storedOn);
   }
 
   // ── Edit Mode ──────────────────────────────────────────────────────────────

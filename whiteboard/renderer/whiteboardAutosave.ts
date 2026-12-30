@@ -411,7 +411,9 @@ export function suppressWhiteboardAutosaveCallbacks<T>(fn: () => T): T {
  */
 function saveBeforeUnload(): void {
   if (isHostSwitchingWorkspace()) return;
-  for (const { id: tabId } of listHostExtensionTabs('whiteboard')) {
+  for (const { id: tabId, cloudDocumentId } of listHostExtensionTabs('whiteboard')) {
+    // Its document is just being made: a second save would make another one.
+    if (!cloudDocumentId && contentInFlight.has(tabId)) continue;
     if (isWhiteboardTextEditing(tabId)) void commitActiveWhiteboardTextEdit(tabId);
     if (!isDirtyOrErrored(tabId)) continue;
     void performSave(tabId).catch(err => {

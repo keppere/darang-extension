@@ -712,6 +712,32 @@ describe('whiteboardAutosave & documentFlusher integration', () => {
       await saving;
     });
 
+    it('makes one document of a new board that is reloaded while it is first saved', async () => {
+      const tab = { ...makeWbTab(), cloudDocumentId: undefined };
+      mockHostStore.setState({ tabs: [tab] });
+      const entry = await ensureManagedWhiteboardSession(tab.id, {
+        scene: createEmptyScene(),
+        rawContent: base,
+        cloudDocumentId: undefined,
+        readOnly: false
+      });
+      createDocumentMock.mockReset();
+      updateDocumentMock.mockImplementation(async (_id, _name, content) => savedDoc(content));
+      let finishFirst!: () => void;
+      createDocumentMock.mockReturnValue(
+        new Promise(resolve => {
+          finishFirst = () => resolve(savedDoc(base));
+        })
+      );
+      entry!.session.commit(s => ({ ...s, elements: [...s.elements, rect('a')] }));
+      const saving = saveWhiteboardNow(tab.id);
+      entry!.session.commit(s => ({ ...s, elements: [...s.elements, rect('b')] }));
+      reloadPage();
+      expect(createDocumentMock).toHaveBeenCalledTimes(1);
+      finishFirst();
+      await saving;
+    });
+
     it('sends nothing on a reload when all is saved or the host leaves the workspace', async () => {
       const { draw } = await openBoard();
       reloadPage();

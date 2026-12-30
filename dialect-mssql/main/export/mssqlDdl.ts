@@ -6,6 +6,7 @@ import type {
 } from '@shared/types/query.types';
 import { buildMssqlPreviewSQL } from '@ext/dialect-mssql/shared/mssqlDdl';
 import { readModule, type StoredModule } from '@ext/dialect-mssql/shared/mssqlModule';
+import { mssqlTablePartitioning } from './mssqlPartitions';
 import { fkKey, quoteBracket, topoSortTables, type DatabaseAdapter } from '@host/main/dialects';
 
 /** SQL Server `CREATE TABLE` (and its indexes) built from the catalog, ending in `GO`. FKs are added later. */
@@ -20,6 +21,12 @@ export async function buildMssqlTableDdl(
   const checks = source.getCheckConstraints
     ? await source.getCheckConstraints(database, table, schema)
     : [];
+  const afterRows = new Set(
+    (await untrustedChecks(source, database, schema || 'dbo', table)).map(check => check.name)
+  );
+  const partitioning = await mssqlTablePartitioning(source, database, schema || 'dbo', table);
+  const storageOf = (index: string) =>
+    partitioning?.undividedIndexes.has(index) ? 'ON [PRIMARY]' : undefined;
 
   const pkCols = new Set(columns.filter(c => c.isPrimaryKey).map(c => c.name));
   const nonPkIndexes: IndexDefinition[] = indexes
@@ -47,7 +54,7 @@ export async function buildMssqlTableDdl(
       descending: idx.descending,
       isPrimaryXml: idx.isPrimaryXml,
       isUniqueConstraint: idx.isUniqueConstraint,
-      createOptions: idx.createOptions
+      createOptions: idx.createOptions ?? storageOf(idx.name)
     }));
   // The primary key's own name and clustering travel with the definition (see the builder).
   const pkIndex = indexes.find(i => i.isPrimaryKey);
@@ -58,7 +65,8 @@ export async function buildMssqlTableDdl(
           columns: pkIndex.columns,
           unique: true,
           isPrimary: true,
-          indexType: (pkIndex.type as IndexDefinition['indexType']) || 'CLUSTERED'
+          indexType: (pkIndex.type as IndexDefinition['indexType']) || 'CLUSTERED',
+          createOptions: storageOf(pkIndex.name)
         }
       ]
     : [];
@@ -84,11 +92,9 @@ export async function buildMssqlTableDdl(
       generationType: c.generationType
     }));
 
-  const checkDefs: CheckConstraintDefinition[] = checks.map(c => ({
-    name: c.name,
-    expression: c.expression,
-    enforced: true
-  }));
+  const checkDefs: CheckConstraintDefinition[] = checks
+    .filter(c => !afterRows.has(c.name))
+    .map(c => ({ name: c.name, expression: c.expression, enforced: true }));
 
   const { rows } = await source.query<{ comment: string | null }>(
     `SELECT CAST(value AS NVARCHAR(MAX)) AS comment FROM sys.extended_properties
@@ -106,8 +112,52 @@ export async function buildMssqlTableDdl(
     checks: checkDefs
   };
 
-  const ddl = buildMssqlPreviewSQL(tableDef, 'create', undefined, schema || 'dbo');
-  return ddl.trim() + '\nGO';
+  const ddl = buildMssqlPreviewSQL(
+    tableDef,
+    'create',
+    undefined,
+    schema || 'dbo',
+    partitioning?.storedOn
+  );
+  return `${partitioning?.setup ?? ''}${ddl.trim()}\nGO`;
+}
+
+interface UntrustedCheck {
+  name: string;
+  definition: string;
+  is_disabled: boolean;
+  is_not_for_replication: boolean;
+}
+
+/** The checks that the rows of a table may break: added `WITH NOCHECK`, disabled, or `NOT FOR REPLICATION` (never trusted). */
+async function untrustedChecks(
+  source: DatabaseAdapter,
+  database: string,
+  schema: string,
+  table: string
+): Promise<UntrustedCheck[]> {
+  const { rows } = await source.query<UntrustedCheck>(
+    `SELECT name, definition, is_disabled, is_not_for_replication FROM sys.check_constraints
+      WHERE parent_object_id = OBJECT_ID(@__p1) AND (is_not_trusted = 1 OR is_disabled = 1) ORDER BY name`,
+    [`${quoteBracket(schema)}.${quoteBracket(table)}`],
+    database
+  );
+  return rows;
+}
+
+export async function buildUntrustedChecksSql(
+  source: DatabaseAdapter,
+  database: string,
+  schema: string,
+  table: string
+): Promise<string[]> {
+  const target = `ALTER TABLE ${quoteBracket(schema)}.${quoteBracket(table)}`;
+  const checks = await untrustedChecks(source, database, schema, table);
+  return checks.flatMap(({ name, definition, is_disabled, is_not_for_replication }) => {
+    const scope = is_not_for_replication ? 'NOT FOR REPLICATION ' : '';
+    const add = `${target} WITH NOCHECK ADD CONSTRAINT ${quoteBracket(name)} CHECK ${scope}(${definition});`;
+    return is_disabled ? [add, `${target} NOCHECK CONSTRAINT ${quoteBracket(name)};`] : [add];
+  });
 }
 
 /**
