@@ -162,10 +162,12 @@ function failureOf(err: unknown): { kind: SshAccessFailure; error: string } {
 }
 
 /**
- * Open the assistant's session on a saved host. Resolves `ok: false` — never throws — with the
- * reason: `not-found` (no such host), `locked` (the master key cannot open it), `needs-user` (an
- * untrusted or changed host key, a password or passphrase that is not saved, a one-time code:
- * connect the host once in Darang), or `unreachable`.
+ * The assistant's access to a saved host. Resolves `ok: false` — never throws — with the reason:
+ * `not-found` (no such host) or `locked` (the master key cannot open it).
+ *
+ * Nothing is dialled yet: whether a command may run is asked with the saved name and tag of the host, and a refused one
+ * must not reach it. The first call connects, and fails with `needs-user` (an untrusted or changed host key, a password
+ * or passphrase that is not saved, a one-time code: connect the host once in Darang) or `unreachable`.
  */
 export async function createSshAccess(
   hostId: string,
@@ -189,35 +191,25 @@ export async function createSshAccess(
     };
   }
 
-  let sessionId: string;
-  try {
-    sessionId = await deps.openSession(config);
-  } catch (err) {
-    return { ok: false, ...failureOf(err) };
-  }
-
-  return { ok: true, access: new Access(config, sessionId, deps) };
+  return { ok: true, access: new Access(config, deps) };
 }
 
 class Access implements SshAccess {
   readonly hostId: string;
   readonly name: string;
   readonly environment?: DbEnvironment;
-  private sessionId: string | null;
-  private reopening: Promise<string> | null = null;
+  private sessionId: string | null = null;
+  private opening: Promise<string> | null = null;
   private closed = false;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly config: SshHostConfig,
-    sessionId: string,
     private readonly deps: SshAccessDeps
   ) {
     this.hostId = config.id;
     this.name = config.name;
     this.environment = config.environment;
-    this.sessionId = sessionId;
-    this.touch();
   }
 
   async exec(
@@ -334,12 +326,15 @@ class Access implements SshAccess {
     }
   }
 
-  /** The live session, reopened if the worker closed it meanwhile (idle, dropped connection). */
+  /**
+   * The live session, opened by the first call and again if the worker closed it meanwhile (idle, dropped connection). A
+   * host that could not be reached is not dialled again for every later call of the turn.
+   */
   private async ensureSession(): Promise<string> {
     if (this.sessionId) return this.sessionId;
-    this.reopening ??= this.deps.openSession(this.config).then(
+    this.opening ??= this.deps.openSession(this.config).then(
       id => {
-        this.reopening = null;
+        this.opening = null;
         if (this.closed) {
           this.deps.closeSession(id);
           throw new SshAccessError('closed', 'The SSH session was closed.');
@@ -348,7 +343,6 @@ class Access implements SshAccess {
         return id;
       },
       err => {
-        this.reopening = null;
         const failure = failureOf(err);
         throw new SshAccessError(
           failure.kind === 'needs-user' ? 'needs-user' : 'unreachable',
@@ -356,7 +350,7 @@ class Access implements SshAccess {
         );
       }
     );
-    return this.reopening;
+    return this.opening;
   }
 
   private dropSession(close: boolean): void {

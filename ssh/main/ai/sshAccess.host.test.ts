@@ -106,20 +106,31 @@ describe('createSshAccess: how it can fail', () => {
         );
       })
     });
-    expect(await createSshAccess('h1', deps)).toEqual({
-      ok: false,
-      kind: 'needs-user',
-      error: "web-1's host key is not trusted. Connect this host once in Darang first."
+    const access = await accessOf(deps);
+    await expect(access.exec('ls')).rejects.toMatchObject({
+      code: 'needs-user',
+      message: "web-1's host key is not trusted. Connect this host once in Darang first."
     });
   });
 
-  it('calls everything else unreachable', async () => {
+  it('connects with the first call, not before: a refused command never reaches the host', async () => {
+    const { deps } = fakeDeps(() => ({ ok: true, result: execResult() }));
+    const access = await accessOf(deps);
+    expect(deps.openSession).not.toHaveBeenCalled();
+    await access.exec('ls');
+    expect(deps.openSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls everything else unreachable, and dials such a host once', async () => {
     const { deps } = fakeDeps(() => ({ ok: true, result: execResult() }), {
       openSession: vi.fn(async () => {
         throw new Error('Connection refused: nothing is listening on that port.');
       })
     });
-    expect(await createSshAccess('h1', deps)).toMatchObject({ ok: false, kind: 'unreachable' });
+    const access = await accessOf(deps);
+    await expect(access.exec('ls')).rejects.toMatchObject({ code: 'unreachable' });
+    await expect(access.list('/')).rejects.toMatchObject({ code: 'unreachable' });
+    expect(deps.openSession).toHaveBeenCalledTimes(1);
   });
 
   it('exposes the host name, id and environment', async () => {
@@ -392,6 +403,7 @@ describe('session lifetime', () => {
   it('close() ends the session, is idempotent, and later calls fail with closed', async () => {
     const { deps } = fakeDeps(() => ({ ok: true, result: execResult() }));
     const access = await accessOf(deps);
+    await access.exec('a');
     access.close();
     access.close();
     expect(deps.closeSession).toHaveBeenCalledTimes(1);
@@ -402,6 +414,7 @@ describe('session lifetime', () => {
   it('closes an idle session and quietly opens a new one on the next call', async () => {
     const { deps } = fakeDeps(() => ({ ok: true, result: execResult() }), { idleMs: 1_000 });
     const access = await accessOf(deps);
+    await access.exec('first');
     await vi.advanceTimersByTimeAsync(1_000);
     expect(deps.closeSession).toHaveBeenCalledWith('s1');
     await access.exec('again');
