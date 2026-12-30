@@ -2,6 +2,7 @@
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as Bodies from './bodies';
 
 vi.hoisted(() => {
   const w = globalThis as unknown as { window?: Record<string, unknown> };
@@ -13,6 +14,7 @@ interface FakeRunner {
   setRunning: ReturnType<typeof vi.fn>;
   destroy: ReturnType<typeof vi.fn>;
   resize: ReturnType<typeof vi.fn>;
+  setHover: ReturnType<typeof vi.fn>;
   setColors: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
   rebuild: ReturnType<typeof vi.fn>;
@@ -52,6 +54,7 @@ vi.mock('./runner', () => ({
       setRunning: vi.fn(),
       destroy: vi.fn(),
       resize: vi.fn(),
+      setHover: vi.fn(),
       setColors: vi.fn(),
       set: vi.fn(),
       rebuild: vi.fn(),
@@ -78,6 +81,15 @@ vi.mock('./runner', () => ({
     runners.push(runner);
     return runner;
   }
+}));
+
+vi.mock('./bodies', async importOriginal => ({
+  ...(await importOriginal<typeof Bodies>()),
+  describe: (_sim: unknown, b: { name: string }) => [`about ${b.name}`]
+}));
+
+vi.mock('./camera', () => ({
+  project: () => ({ x: 0, y: 0, s: 1, k: 1, depth: 0, dist: 480, front: true })
 }));
 
 vi.mock('./pointer', () => ({
@@ -316,5 +328,97 @@ describe('the menus', () => {
     fireEvent.pointerDown(option);
     expect(screen.getByRole('dialog', { name: 'Universe controls' })).toBeTruthy();
     list.remove();
+  });
+});
+
+describe('what lies over the sky', () => {
+  const mount = () => {
+    const view = render(<UniverseTab tabId="u1" isActive payload={{}} />);
+    last().sim = { bodies: [], view: { zoom: 1 }, p: { width: 100, height: 100 } };
+    view.rerender(<UniverseTab tabId="u1" isActive payload={{}} />);
+    return view;
+  };
+  const openAndClose = () => {
+    act(() => pointerHooks!.openMenu('main', 5, 5));
+    fireEvent.pointerDown(document.body);
+  };
+
+  it('has a tooltip for a body under the pointer, but not for the selected one or under a menu', () => {
+    mount();
+    last().overlay.hover = planet;
+    openAndClose();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    last().overlay.hover = { ...planet, id: 5, name: 'Mars' };
+    openAndClose();
+    expect(screen.getByRole('tooltip').textContent).toBe('about Mars');
+    act(() => pointerHooks!.openMenu('object', 5, 5));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('lays the hint and the selected body’s card out in one row, and hides both under a menu', () => {
+    const { container } = mount();
+    const footer = container.querySelector('[data-universe-footer]')!;
+    expect(footer.textContent).toMatch(/Click an object.*Space pauses.*Earth · Planet/s);
+    expect(footer.classList.contains('hidden')).toBe(false);
+    act(() => pointerHooks!.openMenu('object', 5, 5));
+    expect(footer.classList.contains('hidden')).toBe(true);
+  });
+
+  it('lets go of the body under the pointer when the pane changes size', () => {
+    let resized = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          resized = cb;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    mount();
+    last().setHover.mockClear();
+    act(() => resized());
+    expect(last().setHover).toHaveBeenCalledWith(null);
+  });
+
+  it('keeps an open menu inside a window that gets smaller', () => {
+    mount();
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(290);
+    act(() => pointerHooks!.openMenu('main', 700, 20));
+    const menu = screen.getByRole('dialog', { name: 'Universe controls' });
+    vi.stubGlobal('innerWidth', 600);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(menu.style.left).toBe('302px');
+  });
+});
+
+describe('a menu near the bottom', () => {
+  it('stays above the status bar: inside the pane, not only inside the window', () => {
+    const { container } = render(<UniverseTab tabId="u1" isActive payload={{}} />);
+    const pane = container.querySelector('[data-universe-tab]')!;
+    pane.getBoundingClientRect = () => ({ top: 40, bottom: 570 }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300);
+    act(() => pointerHooks!.openMenu('object', 5, 500));
+    const menu = screen.getByRole('dialog');
+    expect(menu.style.top).toBe('262px');
+    expect(menu.style.maxHeight).toBe('514px');
+  });
+});
+
+describe('with the keyboard', () => {
+  it('takes the focus, opens the controls with Shift+F10, and gets the focus back when they close', () => {
+    render(<UniverseTab tabId="u1" isActive payload={{}} />);
+    const pane = screen.getByRole('region', { name: 'Universe' });
+    pane.focus();
+    expect(document.activeElement).toBe(pane);
+    fireEvent.keyDown(pane, { key: 'F10', shiftKey: true });
+    const menu = screen.getByRole('dialog', { name: 'Universe controls' });
+    expect(document.activeElement).toBe(menu);
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(pane);
   });
 });

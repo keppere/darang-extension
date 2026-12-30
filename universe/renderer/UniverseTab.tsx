@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   useSyncExternalStore
@@ -10,6 +11,7 @@ import type { TabViewProps } from '@host/renderer/tabKinds';
 import { useIsModalOpen, useThemeMode } from '@host/renderer/uiState';
 import { project } from './camera';
 import { readUniverseColors } from './colors';
+import { attachUniverseKeys } from './keyboard';
 import { attachUniversePointer, type UniverseMenuKind } from './pointer';
 import { createRunner, type Controls, type UniverseRunner } from './runner';
 import {
@@ -74,7 +76,8 @@ function useWindowActive(): boolean {
  * The Universe tab: bodies of every size under real gravity, seen in perspective.
  *
  * Two canvases fill the pane (a drawing, and an overlay for the selected body's path, names and the throw). The pane's
- * own pointer layer (see `attachUniversePointer`) takes the clicks, drags and the wheel. The universe moves only while
+ * own pointer layer (see `attachUniversePointer`) takes the clicks, drags and the wheel, and it can take the focus for the
+ * keys (`attachUniverseKeys`). The universe moves only while
  * this tab is the one in front, the window is in front and no dialog is open: an inactive tab stays mounted (its sky is
  * kept), but offscreen, so it must not keep running. With the OS asking for reduced motion it starts paused, still
  * looked at and edited, and moves when you press Resume.
@@ -88,6 +91,7 @@ export function UniverseTab({ isActive }: TabViewProps<'universe'>) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const [runner, setRunner] = useState<UniverseRunner | null>(null);
+  const hintId = useId();
   const [menu, setMenu] = useState<{ kind: UniverseMenuKind; x: number; y: number } | null>(null);
   // The runner is made once per mount and reads what the page looks like at that moment through these.
   const startColors = useEffectEvent(() => readUniverseColors(computedTheme !== 'light'));
@@ -101,7 +105,10 @@ export function UniverseTab({ isActive }: TabViewProps<'universe'>) {
     if (!pane || !canvas || !overlay) return;
     const next = createRunner(canvas, overlay, startColors());
     if (startsPaused()) next.set('paused', true);
-    const fit = () => next.resize(pane.offsetWidth, pane.offsetHeight);
+    const fit = () => {
+      next.resize(pane.offsetWidth, pane.offsetHeight);
+      next.setHover(null); // the bodies moved under the pointer, and its tooltip would hang where it was
+    };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(pane);
@@ -190,7 +197,14 @@ export function UniverseTab({ isActive }: TabViewProps<'universe'>) {
   useEffect(() => {
     const pane = paneRef.current;
     if (!moving || !pane || !runner) return;
-    return attachUniversePointer(pane, runner, { openMenu });
+    const detachPointer = attachUniversePointer(pane, runner, { openMenu });
+    const detachKeys = attachUniverseKeys(pane, runner, {
+      openControls: (x, y) => openMenu('main', x, y)
+    });
+    return () => {
+      detachPointer();
+      detachKeys();
+    };
   }, [moving, runner, openMenu]);
 
   return (
@@ -198,8 +212,10 @@ export function UniverseTab({ isActive }: TabViewProps<'universe'>) {
       ref={paneRef}
       role="region"
       aria-label="Universe"
+      aria-describedby={hintId}
+      tabIndex={0}
       data-universe-tab
-      className="bg-bg-base relative h-full w-full overflow-hidden select-none"
+      className="bg-bg-base focus-visible:ring-border-focus relative h-full w-full overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-inset"
     >
       <canvas
         ref={canvasRef}
@@ -213,14 +229,22 @@ export function UniverseTab({ isActive }: TabViewProps<'universe'>) {
         className="pointer-events-none absolute top-0 left-0"
         aria-hidden="true"
       />
-      <p className="text-text-muted pointer-events-none absolute bottom-2 left-3 text-xs">
-        Click an object to follow it · right-click to edit it, or for the controls · drag to turn ·
-        wheel to zoom
-      </p>
+      {/* One row, so the hint and the card of the selected body never lie over each other. An open menu has the pane to
+          itself: it says the same about the body as the card does. */}
+      <div
+        data-universe-footer
+        className={`pointer-events-none absolute inset-x-3 bottom-2 z-[55] flex-wrap items-end justify-between gap-x-4 gap-y-2 ${menu ? 'hidden' : 'flex'}`}
+      >
+        <p id={hintId} className="text-text-muted min-w-[180px] flex-1 text-xs">
+          Click an object to follow it · right-click to edit it, or for the controls · drag to turn
+          · wheel to zoom · keys: Space pauses, arrows turn, + and − zoom, Shift+F10 opens the
+          controls
+        </p>
+        {runner && moving && <UniverseSelection runner={runner} />}
+      </div>
       {runner && moving && (
         <>
-          <UniverseTooltip runner={runner} />
-          <UniverseSelection runner={runner} />
+          <UniverseTooltip runner={runner} hidden={!!menu} />
           {menu?.kind === 'main' && (
             <UniverseMainMenu runner={runner} x={menu.x} y={menu.y} onClose={closeMenu} />
           )}

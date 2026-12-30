@@ -16,15 +16,21 @@ const COLORS: UniverseColors = {
   dark: true
 };
 
-/** A canvas context that records nothing and accepts everything: enough for the drawing code to run. */
-function fakeContext(canvas: unknown, calls: Record<string, number>): CanvasRenderingContext2D {
+/** A canvas context that draws nothing and accepts everything: enough for the drawing code to run. */
+function fakeContext(
+  canvas: unknown,
+  calls: Record<string, number>,
+  texts: string[]
+): CanvasRenderingContext2D {
   const gradient = { addColorStop: () => {} };
   const target: Record<string, unknown> = { canvas };
   return new Proxy(target, {
     get(t, key: string) {
       if (key in t) return t[key];
-      return () => {
+      return (...args: unknown[]) => {
         calls[key] = (calls[key] ?? 0) + 1;
+        if (key === 'fillText') texts.push(String(args[0]));
+        if (key === 'measureText') return { width: String(args[0]).length * 6 };
         return key === 'createRadialGradient' ? gradient : undefined;
       };
     },
@@ -35,14 +41,24 @@ function fakeContext(canvas: unknown, calls: Record<string, number>): CanvasRend
   }) as unknown as CanvasRenderingContext2D;
 }
 
-type FakeCanvas = HTMLCanvasElement & { calls: Record<string, number> };
+type FakeCanvas = HTMLCanvasElement & {
+  calls: Record<string, number>;
+  /** The names and words drawn. */
+  texts: string[];
+  /** What the context was asked for with. */
+  settings: unknown;
+};
 
 /** A canvas whose context is always the same one, and which counts what is called on it (`canvas.calls`). */
 function fakeCanvas(): FakeCanvas {
   const calls: Record<string, number> = {};
-  const canvas: Record<string, unknown> = { width: 0, height: 0, style: {}, calls };
-  const ctx = fakeContext(canvas, calls);
-  canvas.getContext = () => ctx;
+  const texts: string[] = [];
+  const canvas: Record<string, unknown> = { width: 0, height: 0, style: {}, calls, texts };
+  const ctx = fakeContext(canvas, calls, texts);
+  canvas.getContext = (_kind: string, settings: unknown) => {
+    canvas.settings = settings;
+    return ctx;
+  };
   return canvas as unknown as FakeCanvas;
 }
 
@@ -75,12 +91,18 @@ function fakeEnvironment(
 function make(
   width = 1000,
   height = 600
-): { runner: UniverseRunner; env: ReturnType<typeof fakeEnvironment>; canvas: FakeCanvas } {
+): {
+  runner: UniverseRunner;
+  env: ReturnType<typeof fakeEnvironment>;
+  canvas: FakeCanvas;
+  overlay: FakeCanvas;
+} {
   const env = fakeEnvironment();
   const canvas = fakeCanvas();
-  const runner = createRunner(canvas, fakeCanvas(), COLORS, env);
+  const overlay = fakeCanvas();
+  const runner = createRunner(canvas, overlay, COLORS, env);
   runner.resize(width, height);
-  return { runner, env, canvas };
+  return { runner, env, canvas, overlay };
 }
 
 /** Run the loop for `seconds` of real time at 60 fps. */
@@ -205,6 +227,80 @@ describe('the universe runner', () => {
     expect(runner.overlay.selected).toBeNull();
     runFor(env, 1);
     expect(runner.sim!.bodies).not.toContain(body);
+  });
+
+  it('takes a removed body out at once while paused: not counted, picked, drawn or named', () => {
+    const { runner, env, canvas, overlay } = make();
+    runner.set('scene', 'solar');
+    runner.setRunning(true);
+    runner.set('paused', true);
+    runFor(env, 1);
+    const sun = runner.sim!.bodies.find(b => b.name === 'Sun')!;
+    const at = project(runner.sim!, sun);
+    const count = runner.sim!.bodies.length;
+    runner.setHover(sun);
+    runner.select(sun);
+    const wiped = canvas.calls.clearRect ?? 0;
+    overlay.texts.length = 0;
+    runner.removeSelected();
+    runFor(env, 1);
+    expect(runner.sim!.bodies).toHaveLength(count - 1);
+    expect(runner.pick(at.x, at.y)).not.toBe(sun);
+    expect(runner.overlay.hover).toBeNull();
+    expect((canvas.calls.clearRect ?? 0) - wiped).toBe(1);
+    expect(overlay.texts).toContain('Neptune');
+    expect(overlay.texts).not.toContain('Sun');
+  });
+
+  it('starts from a clean canvas for another scene, angle, zoom, draw distance or theme, and only then', () => {
+    const { runner, env, canvas } = make();
+    runner.setRunning(true);
+    runFor(env, 1);
+    /** How often the canvas was wiped (rather than faded) by something and the second after it. */
+    const wipes = (change: () => void): number => {
+      const before = canvas.calls.clearRect ?? 0;
+      change();
+      runFor(env, 1);
+      return (canvas.calls.clearRect ?? 0) - before;
+    };
+    expect(wipes(() => {})).toBe(0);
+    expect(wipes(() => runner.set('scene', 'solar'))).toBe(1);
+    expect(wipes(() => runner.rebuild())).toBe(1);
+    expect(wipes(() => runner.rotateBy(30, 0))).toBe(1);
+    expect(wipes(() => runner.zoomBy(1.2, 500, 300))).toBe(1);
+    expect(wipes(() => runner.resetCamera())).toBe(1);
+    expect(wipes(() => runner.set('far', 900))).toBe(1);
+    expect(wipes(() => runner.setColors({ ...COLORS, dark: false }))).toBe(1);
+    expect(wipes(() => runner.set('names', false))).toBe(0);
+  });
+
+  it('draws the trails on a canvas with float pixels, since 8-bit ones stop fading before zero', () => {
+    expect(make().canvas.settings).toMatchObject({ colorType: 'float16' });
+  });
+
+  it('has bodies arrive in the random sky and not in the solar scenes, until the user chooses', () => {
+    const { runner } = make();
+    const inflow = () => [runner.controls.inflow, runner.sim!.p.inflow];
+    expect(inflow()).toEqual([true, true]);
+    runner.set('scene', 'solar');
+    expect(inflow()).toEqual([false, false]);
+    runner.set('scene', 'orbits');
+    expect(inflow()).toEqual([false, false]);
+    runner.set('scene', 'drift');
+    expect(inflow()).toEqual([true, true]);
+    runner.set('scene', 'solar');
+    runner.set('inflow', true);
+    runner.set('scene', 'orbits');
+    expect(inflow()).toEqual([true, true]);
+    runner.set('inflow', false);
+    runner.set('scene', 'drift');
+    expect(inflow()).toEqual([false, false]);
+  });
+
+  it('gives the pixels of its canvases back when it is destroyed', () => {
+    const { runner, canvas, overlay } = make();
+    runner.destroy();
+    expect([canvas.width, canvas.height, overlay.width, overlay.height]).toEqual([0, 0, 0, 0]);
   });
 
   it('throws out a body with a spawn tool, adds the wheel’s speed in depth, and selects it', () => {

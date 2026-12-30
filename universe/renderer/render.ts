@@ -2,6 +2,7 @@ import { starTemp, trailPoints } from './bodies';
 import { boundaryFade, project } from './camera';
 import { darken, rgba, type Rgb, type UniverseColors } from './colors';
 import type { Body, Fx, PathPoint, Prediction, Projected, Sim } from './types';
+import { labelsThatFit, type Label } from './layout';
 import { rgbOfKelvin } from './vec';
 import { clamp } from '@shared/utils/math';
 
@@ -496,15 +497,26 @@ export function drawOverlay(
   if (vs.names) {
     octx.font = '11px system-ui, -apple-system, sans-serif';
     octx.textBaseline = 'alphabetic';
+    const labels: Label[] = [];
     for (const b of sim.bodies) {
       if (!b.name) continue;
       const p = project(sim, b);
       if (!p.front || p.dist < vs.near || p.dist > vs.far) continue;
-      const a = fogOf(p) * edgeFade(p, vs) * boundaryFade(sim, b);
-      if (a < 0.05) continue;
+      const alpha = fogOf(p) * edgeFade(p, vs) * boundaryFade(sim, b);
+      if (alpha < 0.05) continue;
       const r = Math.max(b.r * p.s, 1.5);
-      octx.fillStyle = rgba(c.secondary, 0.9 * a);
-      octx.fillText(b.name, p.x + r + 5, p.y - r - 2);
+      labels.push({
+        text: b.name,
+        x: p.x + r + 5,
+        y: p.y - r - 2,
+        width: octx.measureText(b.name).width,
+        size: b.r,
+        alpha
+      });
+    }
+    for (const l of labelsThatFit(labels)) {
+      octx.fillStyle = rgba(c.secondary, 0.9 * l.alpha);
+      octx.fillText(l.text, l.x, l.y);
     }
   }
   const sp = ov.spawn;

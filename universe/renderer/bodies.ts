@@ -151,6 +151,16 @@ export function place(b: Body, x: number, y: number, z: number): void {
   b.z = b.pz = z;
 }
 
+/** A body that became something else is no longer the real one it was seeded as: its name, size, ring and temperature go. */
+function loseName(b: Body): void {
+  b.name = undefined;
+  b.named = false;
+  b.fixedR = undefined;
+  b.fixedM = undefined;
+  b.tempK = undefined;
+  b.ring = undefined;
+}
+
 /** Decide dust / planet / star from the mass (a rock that is heavy enough ignites). */
 export function settle(sim: Sim, b: Body, silent: boolean): void {
   if (b.named && b.kind === 'planet' && b.m < sim.p.igniteMass) return; // a real planet stays a planet, however light
@@ -158,6 +168,7 @@ export function settle(sim: Sim, b: Body, silent: boolean): void {
     if (b.m >= sim.p.igniteMass) {
       b.kind = 'star';
       b.burned = 0;
+      loseName(b); // the Earth that burns is not the Earth
       if (!silent) {
         sim.stats.ignitions++;
         log(sim, `#${b.id} grew past ${sim.p.igniteMass} and ignited as a star`);
@@ -267,10 +278,9 @@ export function setMass(sim: Sim, b: Body, m: number): void {
 
 /** Change the type (and the mass to that type's usual one, unless one is given). */
 export function setKind(sim: Sim, b: Body, kind: Kind, mass?: number): void {
+  if (kind === b.kind && mass === undefined) return;
+  if (kind !== b.kind) loseName(b);
   b.kind = kind;
-  b.named = false;
-  b.fixedR = undefined;
-  b.tempK = undefined;
   b.m = mass ?? DEFAULT_MASS[kind];
   b.heat = 0;
   b.burned = 0;
@@ -304,8 +314,10 @@ export function reverse(b: Body): void {
   b.vz = -b.vz;
 }
 
+/** Take a body out now, not at the next step: a paused universe has none. */
 export function removeBody(sim: Sim, b: Body): void {
   b.dead = true;
+  sim.bodies = sim.bodies.filter(other => other !== b);
   log(sim, `${b.name ?? b.kind} #${b.id} was removed`);
 }
 

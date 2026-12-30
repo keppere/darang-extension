@@ -49,6 +49,14 @@ const PREDICTION_MS = 300;
 const MAX_STEPS = 12;
 const PREDICTION_SECONDS = 40;
 
+/** A context that keeps 16-bit floats per channel (Chromium has it; TypeScript's DOM types do not yet). */
+const FLOAT_PIXELS: CanvasRenderingContext2DSettings & { colorType: 'float16' } = {
+  colorType: 'float16'
+};
+
+/** Bodies arrive from the edges of a random sky; a solar system is a set piece they would flood. */
+const arrivesByDefault = (scene: SceneName): boolean => scene === 'drift';
+
 export interface RunnerEnvironment {
   requestFrame: (callback: (time: number) => void) => number;
   cancelFrame: (handle: number) => void;
@@ -118,7 +126,9 @@ export function createRunner(
   initialColors: UniverseColors,
   env: RunnerEnvironment = browserEnvironment
 ): UniverseRunner {
-  const ctx = canvas.getContext('2d');
+  // Trails fade by a tenth a frame. With 8 bits a channel that rounds back to the same value near zero, and a faint
+  // smudge stays for ever; with floats it does reach zero.
+  const ctx = canvas.getContext('2d', FLOAT_PIXELS);
   const octx = overlayCanvas.getContext('2d');
   let colors = initialColors;
   let sim: Sim | null = null;
@@ -132,6 +142,10 @@ export function createRunner(
   let prediction: Overlay['prediction'] = null;
   let predictedAt = 0;
   let overlayHadContent = false;
+  /** What is on the canvas belongs to another view or another universe: the next frame starts from a clean one. */
+  let stale = true;
+  /** The user set `inflow` by hand, so a scene's own default no longer applies. */
+  let inflowChosen = false;
   const listeners = new Set<() => void>();
 
   const controls: Controls = {
@@ -159,7 +173,9 @@ export function createRunner(
 
   const draw = (): void => {
     if (!ctx || !octx || !sim) return;
-    drawScene(ctx, sim, colors, controls, scale);
+    // Without trails a frame is wiped and drawn at full strength, which is what a clean start needs.
+    drawScene(ctx, sim, colors, stale ? { ...controls, trails: false } : controls, scale);
+    stale = false;
     overlay.prediction = prediction;
     const content =
       !!overlay.selected || !!overlay.spawn || (controls.names && sim.bodies.some(b => b.name));
@@ -189,6 +205,7 @@ export function createRunner(
       next.view = sim.view;
     }
     sim = next;
+    stale = true;
     overlay.selected = null;
     overlay.hover = null;
     overlay.aim = false;
@@ -275,10 +292,12 @@ export function createRunner(
         sim.p.height = wp.height;
         sim.p.inflowTarget = wp.inflowTarget;
       }
+      stale = true;
       draw();
     },
     setColors(next) {
       colors = next;
+      stale = true;
       draw();
     },
     setRunning(next) {
@@ -297,6 +316,8 @@ export function createRunner(
       running = false;
       if (frame) env.cancelFrame(frame);
       frame = 0;
+      // The pixels go now, not when the elements are collected.
+      for (const c of [canvas, overlayCanvas]) c.width = c.height = 0;
       listeners.clear();
       sim = null;
     },
@@ -331,12 +352,14 @@ export function createRunner(
       if (!sim) return;
       sim.view.yaw -= dx * 0.005;
       sim.view.pitch = Math.max(-1.45, Math.min(1.45, sim.view.pitch + dy * 0.005));
+      stale = true;
       boostUntil = env.now() + BOOST_MS;
       if (!running || controls.paused) draw();
     },
     zoomBy(factor, x, y) {
       if (!sim) return;
       zoomAt(sim, factor, x, y);
+      stale = true;
       boostUntil = env.now() + BOOST_MS;
       if (!running || controls.paused) draw();
       emit();
@@ -344,6 +367,7 @@ export function createRunner(
     resetCamera() {
       if (!sim) return;
       Object.assign(sim.view, { yaw: 0, pitch: 0, zoom: 1, panX: 0, panY: 0 });
+      stale = true;
       draw();
       emit();
     },
@@ -394,14 +418,22 @@ export function createRunner(
       const b = overlay.selected;
       if (!sim || !b) return;
       removeBody(sim, b);
+      if (overlay.hover === b) overlay.hover = null;
+      stale = true;
       select(null);
+      draw();
     },
     set(key, value) {
       controls[key] = value;
-      if (key === 'inflow' && sim) sim.p.inflow = value as boolean;
+      if (key === 'inflow') {
+        inflowChosen = true;
+        if (sim) sim.p.inflow = controls.inflow;
+      }
       if (key === 'scene') {
+        if (!inflowChosen) controls.inflow = arrivesByDefault(controls.scene);
         if (sim) build(sim.p.width, sim.p.height);
       }
+      if (key === 'near' || key === 'far') stale = true;
       draw();
       emit();
     },

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Button, Checkbox, SegmentedControl, Select } from '@host/renderer/ui';
 import { describe, fmtMass, kindName } from './bodies';
 import { project } from './camera';
+import { placeTooltip, type Rect } from './layout';
 import type { SceneName, SpawnTool, UniverseRunner } from './runner';
 import type { Kind } from './types';
 
@@ -12,7 +13,21 @@ function useRunnerChanges(runner: UniverseRunner): void {
   useEffect(() => runner.subscribe(bump), [runner]);
 }
 
-/** A floating surface at a point (client coordinates), kept inside the window, closed by Escape or a press outside it. */
+/** Where a floating panel may be: as wide as the window, but clear of the title bar and the status bar, which cover it. */
+function floatingBounds(): Rect {
+  const pane = document.querySelector('[data-universe-tab]')?.getBoundingClientRect();
+  return {
+    left: 0,
+    top: pane?.top ?? 0,
+    right: window.innerWidth,
+    bottom: pane?.bottom ?? window.innerHeight
+  };
+}
+
+/**
+ * A floating surface at a point (client coordinates), kept inside its bounds, closed by Escape or a press outside it. It
+ * takes the focus while it is open and gives it back, so it can be used from the keyboard.
+ */
 function Floating({
   x,
   y,
@@ -31,11 +46,27 @@ function Floating({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setAt({
-      left: Math.max(8, Math.min(x, window.innerWidth - el.offsetWidth - 8)),
-      top: Math.max(8, Math.min(y, window.innerHeight - el.offsetHeight - 8))
-    });
+    const place = () => {
+      const bounds = floatingBounds();
+      el.style.maxHeight = `${bounds.bottom - bounds.top - 16}px`;
+      setAt({
+        left: Math.max(bounds.left + 8, Math.min(x, bounds.right - el.offsetWidth - 8)),
+        top: Math.max(bounds.top + 8, Math.min(y, bounds.bottom - el.offsetHeight - 8))
+      });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
   }, [x, y]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const before = document.activeElement;
+    el?.focus({ preventScroll: true });
+    return () => {
+      if (el?.contains(document.activeElement) && before instanceof HTMLElement)
+        before.focus({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element;
@@ -58,9 +89,10 @@ function Floating({
       ref={ref}
       role="dialog"
       aria-label={label}
+      tabIndex={-1}
       data-universe-ui
       style={{ left: at.left, top: at.top }}
-      className="bg-bg-elevated border-border text-text-primary fixed z-[60] flex max-h-[calc(100vh-16px)] w-[290px] flex-col gap-3 overflow-y-auto rounded-lg border p-3 text-xs shadow-lg"
+      className="bg-bg-elevated border-border text-text-primary fixed z-[60] flex w-[290px] flex-col gap-3 overflow-y-auto rounded-lg border p-3 text-xs shadow-lg outline-none"
     >
       {children}
     </div>,
@@ -238,7 +270,8 @@ export function UniverseMainMenu({
       <p className="text-text-muted border-border border-t pt-2 leading-snug">
         Click an object to see where it came from (solid) and where it is going (dashed).
         Right-click one to edit it. Drag empty space to turn the camera; the wheel zooms toward the
-        pointer. With a throw tool picked, hold Shift to turn instead.
+        pointer. With a throw tool picked, hold Shift to turn instead. With the keyboard: Space
+        pauses, the arrows turn, + and − zoom, Shift+F10 or the Menu key opens these controls.
       </p>
     </Floating>
   );
@@ -352,8 +385,11 @@ export function UniverseObjectMenu({
   );
 }
 
-/** A tooltip that follows the pointer while it is over a body. */
-export function UniverseTooltip({ runner }: { runner: UniverseRunner }) {
+/**
+ * A tooltip that follows the pointer while it is over a body, clear of the hint and of the selected body's card. The
+ * selected body has none: its card says the same.
+ */
+export function UniverseTooltip({ runner, hidden }: { runner: UniverseRunner; hidden: boolean }) {
   useRunnerChanges(runner);
   // Always know where the pointer is, so the tooltip opens at it rather than in a corner until the pointer next moves.
   const [pointer, setPointer] = useState({ x: 0, y: 0 });
@@ -363,17 +399,30 @@ export function UniverseTooltip({ runner }: { runner: UniverseRunner }) {
     window.addEventListener('pointermove', onMove, true);
     return () => window.removeEventListener('pointermove', onMove, true);
   }, []);
+  const ref = useRef<HTMLDivElement>(null);
+  // After every render: the text, the pointer and the card it has to stay clear of all move.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const at = placeTooltip(
+      pointer,
+      { width: el.offsetWidth, height: el.offsetHeight },
+      floatingBounds(),
+      [...document.querySelectorAll('[data-universe-footer] > *')].map(o =>
+        o.getBoundingClientRect()
+      )
+    );
+    el.style.left = `${at.left}px`;
+    el.style.top = `${at.top}px`;
+  });
   const sim = runner.sim;
-  if (!hover || !sim || hover.dead || runner.overlay.aim) return null;
-  const at = pointer;
+  const { selected, aim } = runner.overlay;
+  if (hidden || !hover || hover === selected || !sim || hover.dead || aim) return null;
   return createPortal(
     <div
+      ref={ref}
       role="tooltip"
       data-universe-ui
-      style={{
-        left: Math.min(at.x + 14, window.innerWidth - 280),
-        top: Math.min(at.y + 14, window.innerHeight - 130)
-      }}
       className="bg-bg-elevated border-border text-text-secondary pointer-events-none fixed z-[60] max-w-[270px] rounded-md border px-2 py-1.5 text-xs whitespace-pre shadow-lg"
     >
       {describe(sim, hover).join('\n')}
@@ -412,7 +461,7 @@ export function UniverseSelection({ runner }: { runner: UniverseRunner }) {
   return (
     <div
       data-universe-ui
-      className="bg-bg-elevated border-border text-text-secondary absolute right-3 bottom-3 z-[55] flex max-w-[320px] flex-col gap-0.5 rounded-lg border px-3 py-2 text-xs shadow-lg"
+      className="bg-bg-elevated border-border text-text-secondary pointer-events-auto ml-auto flex max-w-[320px] flex-col gap-0.5 rounded-lg border px-3 py-2 text-xs shadow-lg"
     >
       {aim && (
         <span className="text-accent font-medium">
