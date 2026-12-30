@@ -51,6 +51,16 @@ export interface DocumentConflictEvent {
   type: CloudDocument['type'];
   name: string;
   conflictCopyName: string;
+  /** The document itself, deleted here while another device changed it, is back: there is no copy. */
+  isRestored?: boolean;
+}
+
+/** A connection was changed or deleted here after another device had changed it. */
+export interface ConnectionConflictEvent {
+  connectionId: string;
+  name: string;
+  /** The copy that holds the change made here; absent when it was deleted here, and is back. */
+  copyName?: string;
 }
 
 /** Every channel main pushes to a renderer, and its one payload. */
@@ -61,6 +71,7 @@ export interface IpcEvents {
   'sync:documents-updated': undefined;
   /** A conflict-aware document conflicted with a remote edit and was saved as a conflict copy. */
   'sync:document-conflict': DocumentConflictEvent;
+  'sync:connection-conflict': ConnectionConflictEvent;
   /** Whether this workspace may sync with the signed-in account changed (sign-in, sign-out, merge, pause). */
   'sync:status-changed': SyncStatus;
 

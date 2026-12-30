@@ -2,7 +2,7 @@ import { DocumentKind, CloudDocument, CloudDocumentType, FolderTreeData } from '
 import { QueryMode } from '@host/shared/dialects/queryExecution';
 import { DocumentConflictEvent } from '@shared/types/ipc.events';
 import { MenuItem } from './ui.js';
-import { E as EditorTab } from '../../chunks/tabs.types-D9MdsUk5.js';
+import { E as EditorTab } from '../../chunks/tabs.types-BBxpv7Pc.js';
 import { ExtensionTabState, ExtensionTabKind, TabPayloads } from '@host/renderer/tabKinds';
 import 'react';
 import '@shared/types/query.types';

@@ -6,9 +6,16 @@
 /** Why a signed-in account cannot sync yet. */
 export type SyncReviewReason = 'first-bind' | 'different-account';
 
+/** What kept the last cycle from sending everything: no answer, or an account that did not take `count` rows. */
+export type SyncProblem =
+  | { kind: 'offline' }
+  /** What the account holds could not be read, though the server answered. */
+  | { kind: 'unreadable' }
+  | { kind: 'refused'; count: number };
+
 export type SyncStatus =
   | { state: 'signed-out' }
-  | { state: 'ready'; accountId: string; lastSyncedAt?: string }
+  | { state: 'ready'; accountId: string; lastSyncedAt?: string; problem?: SyncProblem }
   /** Sync of the merged account is paused by the user. */
   | { state: 'paused'; accountId: string }
   /** The user said "not now" to the merge dialog: nothing is uploaded or downloaded until they resume. */

@@ -28,6 +28,7 @@ export type PushCleanStrategy = 'cas-with-base' | 'set-clean';
 
 export interface DocumentSyncPolicy {
   readonly conflictAware: boolean;
+  /** Has no effect: after a push every document stays marked as unsent when it was saved meanwhile. */
   readonly pushCleanStrategy: PushCleanStrategy;
   /**
    * Produces the string input hashed (SHA-256) by main for base-hash comparisons (defaults to

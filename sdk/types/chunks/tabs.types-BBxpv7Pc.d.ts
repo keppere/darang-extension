@@ -14,8 +14,9 @@ interface PlanBaseline {
     pinnedAt: number;
 }
 interface SelectionStats {
-    sum: number | null;
-    avg: number | null;
+    /** Text when a JavaScript number cannot hold all the digits. */
+    sum: number | string | null;
+    avg: number | string | null;
     min: number | string | null;
     max: number | string | null;
     count: number;
@@ -103,6 +104,8 @@ interface EditorTab {
      * tab has since drifted. Undefined means this tab has never been persisted.
      */
     savedContent?: string;
+    /** What the app itself put into a new query tab (a generated statement), until a restart: not work to be lost. */
+    openedWith?: string;
     /** Absolute path to the file on disk if this tab was opened from or saved to a file */
     filePath?: string;
     /** The SQL string that produced the current result. Used for "Load More" pagination */

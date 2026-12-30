@@ -756,6 +756,8 @@ export interface IpcChannels {
       streamId?: string;
       /** True when the user explicitly confirmed a dangerous command (`ECONFIRM`). */
       confirmed?: boolean;
+      /** What the user wrote, with its parameter values, when `sql` holds the driver's placeholders: the history keeps this. */
+      writtenSql?: string;
     };
     res: QueryResult & {
       /** Present when the worker refused the run with `ECONFIRM`; carries the reason to show the user. */
