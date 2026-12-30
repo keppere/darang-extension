@@ -83,7 +83,8 @@ interface ConnectionsStore {
     updateConnection: (config: ConnectionConfig$1) => Promise<void>;
     updateConnections: (configs: ConnectionConfig$1[]) => Promise<void>;
     removeConnection: (id: string) => Promise<void>;
-    connect: (id: string, password?: string, skipSetActive?: boolean) => Promise<ConnectionState>;
+    /** `isResaved`: the connection was just saved, so the main process has to look whether the open session still fits. */
+    connect: (id: string, password?: string, skipSetActive?: boolean, isResaved?: boolean) => Promise<ConnectionState>;
     disconnect: (id: string) => Promise<void>;
     setActive: (id: string | null) => void;
     useDatabase: (connectionId: string, databaseName: string) => void;

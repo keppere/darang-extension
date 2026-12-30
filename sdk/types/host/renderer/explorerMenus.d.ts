@@ -1,4 +1,4 @@
-export { D as DatabaseMenuContext, N as NO_ACTIONS, O as OwnItemsContext, a as OwnMenuItems, Q as QueryAction, c as callWithPlaceholders, d as databaseQualified } from '../../chunks/dialectMenuTypes-CjQcW3LE.js';
+export { D as DatabaseMenuContext, N as NO_ACTIONS, O as OwnItemsContext, a as OwnMenuItems, Q as QueryAction, c as callWithPlaceholders, d as databaseQualified } from '../../chunks/dialectMenuTypes-6tGChlIP.js';
 import '@shared/types/query.types';
 import '@host/shared/dialects/queryExecution';
 import '../../chunks/ContextMenu-DW4G4bQB.js';

@@ -68,9 +68,11 @@ interface SqlEditorProps {
     findProblem?: (text: string) => QueryModeProblem | undefined;
     /** The statement the last run failed at, which is underlined until the text changes. */
     failedStatement?: FailedStatement;
+    /** Takes the focus as it opens, unless something else has it. */
+    focusesWhenIdle?: boolean;
     /** Placeholder text shown when the editor is empty */
     placeholder?: string;
 }
-declare function SqlEditor({ value, onChange, connectionId, database, theme, language, placeholder, autoClosingBrackets, autoClosingQuotes, quickSuggestions, closeSuggestOnSpace, e2eHandle, onRun, onRunAll, onRunBatch, onExplain, readOnly, editorRef: parentEditorRef, initialViewState, onSaveViewState, parameterChips, findProblem, failedStatement }: SqlEditorProps): React$1.JSX.Element;
+declare function SqlEditor({ value, onChange, connectionId, database, theme, language, placeholder, autoClosingBrackets, autoClosingQuotes, quickSuggestions, closeSuggestOnSpace, e2eHandle, onRun, onRunAll, onRunBatch, onExplain, readOnly, editorRef: parentEditorRef, initialViewState, onSaveViewState, parameterChips, findProblem, failedStatement, focusesWhenIdle }: SqlEditorProps): React$1.JSX.Element;
 
 export { SqlEditor };
