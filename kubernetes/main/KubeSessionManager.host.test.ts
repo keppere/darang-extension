@@ -336,6 +336,39 @@ describe('logs and shells', () => {
     expect(hungUpBeforeKill).toBe(true);
   });
 
+  it.each(['being closed', 'still opening'])(
+    'waits for a shell that is %s when its cluster closes',
+    async state => {
+      await setup();
+      await manager.open('c1', server.kubeconfig());
+      const opening = manager.startStream('c1', 7, { type: 'exec', pod, options: shell });
+      const settled =
+        state === 'being closed'
+          ? manager.stopStream('c1', 7, await opening)
+          : opening.catch(() => undefined);
+      let execsAtKill = 0;
+      const kill = channels[0].kill;
+      channels[0].kill = () => {
+        execsAtKill = server.execs.length;
+        kill();
+      };
+      await manager.closeAll();
+      await settled;
+      expect(execsAtKill).toBe(2);
+    }
+  );
+
+  it('does not wait for a shell that could not be opened', async () => {
+    await setup({ token: 'right' });
+    await manager.open('c1', server.kubeconfig('token: wrong'));
+    const refused = manager.startStream('c1', 7, { type: 'exec', pod, options: shell });
+    await expect(refused).rejects.toThrow(/Could not open a shell/);
+    const post = vi.spyOn(channels[0], 'post');
+    await new Promise(r => setTimeout(r, 50));
+    await manager.closeAll();
+    expect(post).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'streams-stop' }));
+  });
+
   it('closes an idle cluster, but not one with a shell nobody types in or a database tunnel', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {

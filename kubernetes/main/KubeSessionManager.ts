@@ -368,7 +368,11 @@ export class KubeSessionManager {
       await this.request(key, 'stream-start', { streamId, spec });
     } catch (err) {
       entry.streams.delete(streamId);
-      void bestEffort(this.request(key, 'stream-stop', { streamId }), 'stop a stream', log);
+      void bestEffort(
+        this.request(key, 'stream-stop', { streamId }).finally(() => entry.shells.delete(streamId)),
+        'stop a stream',
+        log
+      );
       throw err;
     }
     return streamId;
@@ -569,7 +573,12 @@ export class KubeSessionManager {
       const timer = setTimeout(done, SHELLS_END_MS);
       const id = entry.nextId++;
       entry.pending.set(id, { resolve: done, reject: done, timer });
-      entry.channel.post({ id, method: 'streams-stop' });
+      try {
+        entry.channel.post({ id, method: 'streams-stop' });
+      } catch {
+        // The process is already gone, and its shells with their connections.
+        done();
+      }
     });
   }
 

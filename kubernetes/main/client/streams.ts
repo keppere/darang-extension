@@ -127,26 +127,36 @@ function hangUpCommand(id: string): string[] {
 }
 
 /** The container runtime leaves a command running when its connection closes, so a closed shell is ended in the container. */
-function hangUp(config: KubeConfig, pod: PodRef, container: string, id: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new KubeApiError('The container did not answer in time.')),
-      HANG_UP_MS
+async function hangUp(
+  config: KubeConfig,
+  pod: PodRef,
+  container: string,
+  id: string
+): Promise<void> {
+  const { promise: answered, resolve, reject } = Promise.withResolvers<void>();
+  const timer = setTimeout(
+    () => reject(new KubeApiError('The container did not answer in time.')),
+    HANG_UP_MS
+  );
+  const call = startExecPlain(
+    config,
+    pod,
+    { container, command: hangUpCommand(id), cols: 80, rows: 24, tty: false },
+    signal => {
+      if (signal.kind === 'end') resolve();
+    }
+  );
+  call.catch(reject);
+  try {
+    await answered;
+  } finally {
+    clearTimeout(timer);
+    // An answer that comes too late still has a connection to close.
+    void call.then(
+      handle => handle.stop(),
+      () => undefined
     );
-    startExecPlain(
-      config,
-      pod,
-      { container, command: hangUpCommand(id), cols: 80, rows: 24, tty: false },
-      signal => {
-        if (signal.kind !== 'end') return;
-        clearTimeout(timer);
-        resolve();
-      }
-    ).catch(err => {
-      clearTimeout(timer);
-      reject(err);
-    });
-  });
+  }
 }
 
 /**
