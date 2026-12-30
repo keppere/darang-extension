@@ -5,7 +5,7 @@ import { S as SectionDef } from '../../chunks/types-DTAUEYpX.js';
 import { DbDraft } from './connectionDialog.js';
 import { CompletionDialectStrategy } from './sqlCompletion.js';
 import { DialectKeywordCatalog } from './sqlKeywords.js';
-import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-CqxFjsdH.js';
+import { T as TableMenuStrategy, R as RoutineCall, b as RoutineTemplates } from '../../chunks/dialectMenuTypes-epsulLuf.js';
 import { DatabaseMenuContext } from './explorerMenus.js';
 export { g as getConnectionCapabilities } from '../../chunks/registry-ok3KIaw2.js';
 import { DialectId } from '@shared/types/connection.types';

@@ -3,7 +3,7 @@
 // shared by every other D1Adapter.*.ts file. D1 has no persistent socket: every operation is an
 // independent authenticated HTTPS request to Cloudflare's D1 REST API, so "connect" resolves which
 // accounts and databases the API token can reach, and every other file's methods call
-// `this.execute(database, sql, params)` per statement.
+// `this.execute(database, sql, params)` per statement, and `executeAtomically` for a change of several.
 //
 // One connection exposes many databases. The query endpoint is per database
 // (`/accounts/{account}/d1/database/{uuid}/query`), so `databases` maps the name the explorer shows
@@ -14,9 +14,9 @@
 // D1Adapter.ts) and rely on this class for connection state.
 // ──────────────────────────────────────────────
 
-import { toSqliteBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import { errorMessage } from '@shared/utils/errors';
+import { assertFits, bindStatement, NO_TRANSACTIONS, type D1Statement } from './statement';
 
 const CLOUDFLARE_API_BASE = 'https://api.cloudflare.com/client/v4';
 
@@ -49,16 +49,25 @@ export function cloudflareApiBase(env: NodeJS.ProcessEnv = process.env): string 
   return CLOUDFLARE_API_BASE;
 }
 
+interface D1Meta {
+  duration?: number;
+  rows_read?: number;
+  rows_written?: number;
+  last_row_id?: number;
+  changes?: number;
+}
+
 export interface D1QueryResult {
   success: boolean;
   results: Record<string, unknown>[];
-  meta?: {
-    duration?: number;
-    rows_read?: number;
-    rows_written?: number;
-    last_row_id?: number;
-    changes?: number;
-  };
+  meta?: D1Meta;
+}
+
+/** A result with its columns: an empty one has them too, and two of one name stay apart. */
+export interface D1RawResult {
+  success: boolean;
+  results: { columns: string[]; rows: unknown[][] };
+  meta?: D1Meta;
 }
 
 interface D1ApiError {
@@ -120,6 +129,13 @@ function httpError(message: string, status: number, cause?: unknown): D1AdapterE
   return err;
 }
 
+function apiErrorMessage(errors: D1ApiError[] | undefined, status: number): string {
+  const text = errors?.map(e => e.message).join('; ');
+  if (!text) return `Cloudflare API request failed (HTTP ${status})`;
+  // Cloudflare names a JavaScript API that only a Worker has.
+  return text.includes('state.storage.transaction()') ? NO_TRANSACTIONS : text;
+}
+
 function httpStatusOf(err: unknown): number | undefined {
   const code = (err as D1AdapterError | undefined)?.code;
   const match = typeof code === 'string' ? code.match(/^D1_HTTP_(\d{3})$/) : null;
@@ -145,7 +161,7 @@ export class D1AdapterCore {
 
   /** See D1Adapter.transaction.ts for how these are used. */
   inTransaction = false;
-  txBuffer: Array<{ sql: string; params: unknown[] }> = [];
+  txBuffer: D1Statement[] = [];
   txDatabase: string | undefined;
   /** The bound database's account and UUID, so two spellings of one name agree. */
   txKey: string | undefined;
@@ -351,6 +367,13 @@ export class D1AdapterCore {
       listed = await this.fetchAllPages<{ id?: string; name?: string }>('/accounts', 50);
     } catch (err) {
       if (httpStatusOf(err) === 403) {
+        if (/invalid access token/i.test(errorMessage(err))) {
+          throw httpError(
+            'Cloudflare does not know this API token. Check it, or make a new one.',
+            403,
+            err
+          );
+        }
         throw httpError(
           'This token cannot list Cloudflare accounts. Enter the Account ID, or give the token the "Account Settings: Read" permission.',
           403,
@@ -436,7 +459,7 @@ export class D1AdapterCore {
    */
   bufferWrite(database: string | undefined, sql: string, params: unknown[]): void {
     this.bindTransaction(database);
-    this.txBuffer.push({ sql, params: [...params] });
+    this.txBuffer.push(bindStatement(sql, params));
   }
 
   /** Binds the open transaction to `database`, or checks a later write names the same one. */
@@ -493,20 +516,45 @@ export class D1AdapterCore {
 
   // ── Internal: HTTP transport ──────────────
 
-  /**
-   * POSTs `sql` (which may contain multiple `;`-separated statements) to Cloudflare's D1 query
-   * endpoint for `database` and returns one D1QueryResult per statement. `params` binds `?`
-   * placeholders and only applies cleanly when `sql` is a single statement — D1Adapter.query.ts
-   * always sends one statement per call for that reason; the multi-statement form is only used
-   * internally (by D1Adapter.table.ts and D1Adapter.transaction.ts) for literal, param-free DDL/DML
-   * scripts.
-   */
+  /** Runs one statement of the catalogue reads, whose rows come as objects. */
   async execute(
     database: string | undefined,
     sql: string,
     params: unknown[] = [],
     controller?: AbortController
   ): Promise<D1QueryResult[]> {
+    const statement = params.length > 0 ? bindStatement(sql, params) : { sql };
+    return (await this.post(database, 'query', statement, controller)) as D1QueryResult[];
+  }
+
+  /** Runs one statement and gives its rows as lists, beside the names of the columns. */
+  async executeRaw(
+    database: string | undefined,
+    statement: D1Statement,
+    controller?: AbortController
+  ): Promise<D1RawResult> {
+    const [result] = (await this.post(database, 'raw', statement, controller)) as D1RawResult[];
+    return result;
+  }
+
+  /**
+   * Runs the statements of one change. They go in one request, which D1 saves whole or not at all, so a change that does not
+   * fit is refused here and never sent in parts.
+   */
+  async executeAtomically(
+    database: string | undefined,
+    statements: readonly D1Statement[]
+  ): Promise<D1QueryResult[]> {
+    assertFits(statements);
+    return (await this.post(database, 'query', { batch: statements })) as D1QueryResult[];
+  }
+
+  private async post(
+    database: string | undefined,
+    endpoint: 'query' | 'raw',
+    body: D1Statement | { batch: readonly D1Statement[] },
+    controller?: AbortController
+  ): Promise<unknown> {
     // The controller is tracked from the first moment, so `terminate()` and `cancelQuery()` reach a
     // statement that is still working out which database it is for. A known database is resolved
     // without yielding, so the request leaves as early as it always did.
@@ -519,15 +567,12 @@ export class D1AdapterCore {
     this.inFlightControllers.add(abortable);
     try {
       const target = this.resolveCached(database) ?? (await this.resolveTarget(database));
-      const body: { sql: string; params?: unknown[] } = { sql };
-      if (params.length > 0) body.params = toSqliteBindValues(params);
-
       const res = await this.cloudflareFetch(
-        `/accounts/${encode(target.accountId)}/d1/database/${encode(target.id)}/query`,
+        `/accounts/${encode(target.accountId)}/d1/database/${encode(target.id)}/${endpoint}`,
         { method: 'POST', body: JSON.stringify(body) },
         abortable
       );
-      return res.result as D1QueryResult[];
+      return res.result;
     } finally {
       this.inFlightControllers.delete(abortable);
     }
@@ -597,10 +642,7 @@ export class D1AdapterCore {
       }
 
       if (!response.ok || !json.success) {
-        const message =
-          json.errors?.map(e => e.message).join('; ') ||
-          `Cloudflare API request failed (HTTP ${response.status})`;
-        throw httpError(message, response.status);
+        throw httpError(apiErrorMessage(json.errors, response.status), response.status);
       }
 
       return json;

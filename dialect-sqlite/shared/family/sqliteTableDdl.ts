@@ -73,6 +73,11 @@ export type SqliteEditPlan =
       indexStatements: string[];
       triggerStatements: string[];
       sequenceStatements: string[];
+      /**
+       * The same change where foreign keys cannot be turned off: the rows wait in a second table while the table is made again
+       * under its own name, so the keys that point to it hold again at the end of the transaction. All of it has to be one.
+       */
+      refillStatements: string[];
       previewStatements: string[];
       targetTableName: string;
       tempTableName: string;
@@ -512,18 +517,20 @@ function buildRebuildPlan(ctx: RebuildContext): Extract<SqliteEditPlan, { kind: 
         `Nothing was changed. Use ALTER TABLE in a query for it.`
     );
   }
-  const createTempStatement = parsed
-    ? buildPatchedCreateTableSql({
-        parsed,
-        oldDef,
-        newDef,
-        tempTableName,
-        schema,
-        colRenames,
-        modifiedOrigNames,
-        pkChanged
-      })
-    : buildFreshCreateTableSql(newDef, { tableName: tempTableName, schema });
+  const createStatement = (tableName: string) =>
+    parsed
+      ? buildPatchedCreateTableSql({
+          parsed,
+          oldDef,
+          newDef,
+          tempTableName: tableName,
+          schema,
+          colRenames,
+          modifiedOrigNames,
+          pkChanged
+        })
+      : buildFreshCreateTableSql(newDef, { tableName, schema });
+  const createTempStatement = createStatement(tempTableName);
 
   const copyPairs = oldDef.columns
     .map(oldCol => {
@@ -534,12 +541,13 @@ function buildRebuildPlan(ctx: RebuildContext): Extract<SqliteEditPlan, { kind: 
     })
     .filter((p): p is { selectCol: string; insertCol: string } => p !== null);
 
-  const copyStatement =
+  const copyRows = (from: string, into: string) =>
     copyPairs.length > 0
       ? // The table's own `ON CONFLICT REPLACE` or `IGNORE` would drop rows here without an error.
-        `INSERT OR ABORT INTO ${tempQual} (${copyPairs.map(p => q(p.insertCol)).join(', ')})\n` +
-        `SELECT ${copyPairs.map(p => q(p.selectCol)).join(', ')} FROM ${liveSourceQual}`
+        `INSERT OR ABORT INTO ${into} (${copyPairs.map(p => q(p.insertCol)).join(', ')})\n` +
+        `SELECT ${copyPairs.map(p => q(p.selectCol)).join(', ')} FROM ${from}`
       : undefined;
+  const copyStatement = copyRows(liveSourceQual, tempQual);
 
   const dropOldStatement = `DROP TABLE ${liveSourceQual}`;
   const renameTempStatement = `ALTER TABLE ${tempQual} RENAME TO ${q(newDef.name)}`;
@@ -573,6 +581,23 @@ function buildRebuildPlan(ctx: RebuildContext): Extract<SqliteEditPlan, { kind: 
     );
   }
 
+  const refillStatement = copyRows(tempQual, liveSourceQual);
+  const refillStatements = [
+    'PRAGMA defer_foreign_keys = ON',
+    ...preRenameStatements,
+    ...(refillStatement
+      ? [
+          `CREATE TABLE ${tempQual} AS SELECT ${copyPairs.map(p => q(p.selectCol)).join(', ')} FROM ${liveSourceQual}`
+        ]
+      : []),
+    dropOldStatement,
+    createStatement(newDef.name),
+    ...(refillStatement ? [refillStatement, `DROP TABLE ${tempQual}`] : []),
+    ...indexStatements,
+    ...triggerStatements,
+    ...sequenceStatements
+  ];
+
   const canToggleFk = live.canDisableForeignKeys !== false;
   const fkCheckPrefix = schema ? `${q(schema)}.` : '';
   const previewStatements: string[] = [
@@ -603,6 +628,7 @@ function buildRebuildPlan(ctx: RebuildContext): Extract<SqliteEditPlan, { kind: 
     indexStatements,
     triggerStatements,
     sequenceStatements,
+    refillStatements,
     previewStatements,
     targetTableName: newDef.name,
     tempTableName,

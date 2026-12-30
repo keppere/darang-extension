@@ -62,8 +62,10 @@ export const d1AdapterViewMixin: D1AdapterViewMixin = {
       definition,
       original: stored && { name: stored.name, sql: stored.sql, triggers }
     });
-    // One request is one transaction. The line break ends a comment at the end of a statement.
-    await this.execute(database, statements.join('\n;\n'));
+    await this.executeAtomically(
+      database,
+      statements.map(sql => ({ sql }))
+    );
     const isRenamed = stored !== undefined && stored.name !== definition.name;
     return { warnings: [], ...(isRenamed && { isRenamed }) };
   },

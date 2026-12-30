@@ -107,16 +107,16 @@ async function readSequenceValue(
   database: string,
   table: string,
   hasSequenceTable: boolean
-): Promise<number | undefined> {
+): Promise<bigint | undefined> {
   if (!hasSequenceTable) return undefined;
   try {
     const [res] = await adapter.execute(
       database,
-      `SELECT seq FROM sqlite_sequence WHERE name = ?`,
+      `SELECT CAST(seq AS TEXT) AS seq FROM sqlite_sequence WHERE name = ?`,
       [table]
     );
-    const row = res?.results?.[0] as { seq?: number } | undefined;
-    return typeof row?.seq === 'number' ? row.seq : undefined;
+    const row = res?.results?.[0] as { seq?: string | null } | undefined;
+    return row?.seq ? BigInt(row.seq) : undefined;
   } catch {
     return undefined;
   }
@@ -235,7 +235,10 @@ export const d1AdapterTableMixin: D1AdapterTableMixin = {
     _schema?: string
   ): Promise<void> {
     const stmts = createSqliteTableStatements(definition);
-    await this.execute(database, stmts.join(';\n'));
+    await this.executeAtomically(
+      database,
+      stmts.map(sql => ({ sql }))
+    );
   },
 
   async dropTable(
@@ -259,8 +262,10 @@ export const d1AdapterTableMixin: D1AdapterTableMixin = {
     if (plan.kind === 'noop') return;
 
     if (plan.kind === 'alter') {
-      const script = ['BEGIN TRANSACTION', ...plan.statements, 'COMMIT'].join(';\n');
-      await this.execute(database, script);
+      await this.executeAtomically(
+        database,
+        plan.statements.map(sql => ({ sql }))
+      );
       return;
     }
 
@@ -288,28 +293,20 @@ export const d1AdapterTableMixin: D1AdapterTableMixin = {
       );
     }
 
-    const statements: string[] = [
-      'BEGIN TRANSACTION',
-      ...plan.preRenameStatements,
-      plan.createTempStatement,
-      ...(plan.copyStatement ? [plan.copyStatement] : []),
-      plan.dropOldStatement,
-      'PRAGMA legacy_alter_table = ON',
-      plan.renameTempStatement,
-      'PRAGMA legacy_alter_table = OFF',
-      ...plan.indexStatements,
-      ...plan.triggerStatements,
-      ...plan.sequenceStatements,
-      'COMMIT'
-    ];
-
     try {
-      await this.execute(database, statements.join(';\n'));
+      await this.executeAtomically(
+        database,
+        plan.refillStatements.map(sql => ({ sql }))
+      );
     } catch (err) {
+      const reason = errorMessage(err);
+      const mayBeTrigger = plan.triggerStatements.length > 0 && !/foreign key/i.test(reason);
       throw new Error(
-        `Table "${plan.targetTableName}" could not be altered: ${errorMessage(err)}. If a ` +
-          `trigger failed to recreate (it likely references a column that was renamed or ` +
-          `dropped in this edit), fix or remove the trigger and try again.`
+        `Table "${oldName}" was not changed: ${reason}` +
+          (mayBeTrigger
+            ? '. A trigger that names a column this change renames or drops stops it: change that trigger first.'
+            : ''),
+        { cause: err }
       );
     }
   }

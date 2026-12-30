@@ -88,11 +88,12 @@ export function viewSaveStatements({ definition, original, schema }: SqliteViewS
   const columnList = original ? readViewParts(original.sql).columnList : '';
   const body = definition.body.trim().replace(/;\s*$/, '');
   const create = `CREATE VIEW ${at(definition.name)}${columnList && ` ${columnList}`} AS ${body}`;
-  if (!original) return [create];
+  // A SELECT that names a missing table, or has another number of columns than the list, is accepted, and then every read of
+  // the view fails.
+  const read = `SELECT 1 FROM ${at(definition.name)} LIMIT 0`;
+  if (!original) return [create, read];
   const triggers = original.triggers
     .map(sql => (original.name === definition.name ? sql : onView(sql, definition.name)))
     .map(sql => (schema ? inSchema(sql, schema) : sql));
-  // A SELECT with another number of columns than the list is accepted, and then every read of the view fails.
-  const read = columnList ? [`SELECT 1 FROM ${at(definition.name)} LIMIT 0`] : [];
-  return [`DROP VIEW ${at(original.name)}`, create, ...read, ...triggers];
+  return [`DROP VIEW ${at(original.name)}`, create, read, ...triggers];
 }

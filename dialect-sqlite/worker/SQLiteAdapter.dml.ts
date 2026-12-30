@@ -186,7 +186,7 @@ export const sqliteAdapterDmlMixin: SQLiteAdapterDmlMixin = {
 
       const typeMap: Record<string, string> = {};
       rows.forEach(r => {
-        typeMap[r.name] = r.type || 'TEXT';
+        typeMap[r.name] = r.type || 'ANY';
       });
       tableTypes[tbl] = typeMap;
 

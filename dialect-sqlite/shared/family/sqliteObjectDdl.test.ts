@@ -33,7 +33,8 @@ describe('inSchema', () => {
 describe('viewSaveStatements', () => {
   it('only creates a new view, so that a taken name is refused', () => {
     expect(viewSaveStatements({ definition: { name: 'v', body: ' SELECT 1;\n' } })).toEqual([
-      'CREATE VIEW "v" AS SELECT 1'
+      'CREATE VIEW "v" AS SELECT 1',
+      'SELECT 1 FROM "v" LIMIT 0'
     ]);
   });
 

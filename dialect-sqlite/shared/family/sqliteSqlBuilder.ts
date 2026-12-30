@@ -11,7 +11,9 @@ export function buildSQLitePreviewSQL(
   def: TableDefinition,
   mode: 'create' | 'edit',
   initialDefinition?: TableDefinition,
-  live?: SqliteLiveSchema
+  live?: SqliteLiveSchema,
+  /** The engine has no `BEGIN`, and saves a request with several statements whole. */
+  { isOneRequest = false } = {}
 ): string {
   if (mode === 'create') {
     const stmts = createSqliteTableStatements(def);
@@ -40,16 +42,19 @@ export function buildSQLitePreviewSQL(
   }
 
   if (plan.kind === 'alter') {
-    const stmts = ['BEGIN TRANSACTION', ...plan.statements, 'COMMIT'];
+    const stmts = isOneRequest
+      ? plan.statements
+      : ['BEGIN TRANSACTION', ...plan.statements, 'COMMIT'];
     return `${stmts.join(';\n')};`;
   }
 
-  const lines = plan.previewStatements.map(s => `${s};`);
+  const statements = isOneRequest ? plan.refillStatements : plan.previewStatements;
+  const lines = statements.map(s => `${s};`);
   if (plan.triggerStatements.length === 0) {
     const commitIdx = lines.lastIndexOf('COMMIT;');
     const note =
       '-- Replay any triggers defined on this table (captured verbatim before DROP TABLE).';
-    if (commitIdx !== -1) lines.splice(commitIdx, 0, note);
+    lines.splice(commitIdx === -1 ? lines.length : commitIdx, 0, note);
   }
   return lines.join('\n\n');
 }

@@ -12,7 +12,10 @@ describe('D1Adapter views', () => {
   let adapter: D1Adapter;
   const fetchMock = vi.fn<typeof fetch>();
   const sentSql = () =>
-    fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).sql as string);
+    fetchMock.mock.calls.map(([, init]) => {
+      const { sql, batch } = JSON.parse(String(init?.body)) as Partial<Record<string, unknown>>;
+      return sql ?? (batch as { sql: string }[]).map(statement => statement.sql);
+    });
 
   beforeEach(async () => {
     vi.stubGlobal('fetch', fetchMock);
@@ -60,18 +63,16 @@ describe('D1Adapter views', () => {
       'v'
     );
     expect(result).toEqual({ warnings: [], isRenamed: true });
-    expect(sentSql()[1]).toBe(
-      [
-        'DROP VIEW "v"',
-        'CREATE VIEW "w" (a) AS SELECT 2 -- two',
-        'SELECT 1 FROM "w" LIMIT 0',
-        'CREATE TRIGGER tr INSTEAD OF INSERT ON "w" BEGIN SELECT 1; END'
-      ].join('\n;\n')
-    );
+    expect(sentSql()[1]).toEqual([
+      'DROP VIEW "v"',
+      'CREATE VIEW "w" (a) AS SELECT 2 -- two',
+      'SELECT 1 FROM "w" LIMIT 0',
+      'CREATE TRIGGER tr INSTEAD OF INSERT ON "w" BEGIN SELECT 1; END'
+    ]);
   });
 
   it('only creates a new view, so that a taken name is refused', async () => {
     await adapter.createOrReplaceView('my-db', { name: 'v', body: 'SELECT 1' });
-    expect(sentSql()).toEqual(['CREATE VIEW "v" AS SELECT 1']);
+    expect(sentSql()).toEqual([['CREATE VIEW "v" AS SELECT 1', 'SELECT 1 FROM "v" LIMIT 0']]);
   });
 });

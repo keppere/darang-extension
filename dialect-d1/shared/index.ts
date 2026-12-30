@@ -1,6 +1,7 @@
 import { defineDialectCore } from '@host/shared/dialects';
 import { manifest } from '../manifest';
 import type { DialectCore, SqlValueStrategy } from '@host/shared/dialects';
+import type { ConnectionConfig } from '@shared/types/connection.types';
 import { sqliteFamilySqlSyntaxCapabilities } from '@ext/dialect-sqlite/shared/family/caps/sqlSyntax';
 import { sqliteFamilyTableEditorCapabilities } from '@ext/dialect-sqlite/shared/family/caps/tableEditor';
 import { sqliteFamilyTriggerEditorCapabilities } from '@ext/dialect-sqlite/shared/family/caps/triggerEditor';
@@ -17,18 +18,29 @@ import { d1QueryExecution } from './caps/queryExecution';
 import { d1SchemaCapabilities } from './caps/schema';
 import { d1Terminology } from './caps/terminology';
 
-/** The API takes its parameters as JSON, which has no bytes and does not tell an integer from a REAL. */
+/** An integer in the text of an INSERT leaves one more of the 100 parameters of a statement for another value. */
 const d1SqlValue: SqlValueStrategy = {
   ...sqliteFamilySqlValue,
-  inlineSql(value) {
-    if (value instanceof Uint8Array) {
-      return `x'${Array.from(value, byte => byte.toString(16).padStart(2, '0')).join('')}'`;
-    }
-    return Number.isSafeInteger(value) && !Object.is(value, -0)
+  inlineSql: value =>
+    Number.isSafeInteger(value) && !Object.is(value, -0)
       ? String(value)
-      : sqliteFamilySqlValue.inlineSql(value);
-  }
+      : sqliteFamilySqlValue.inlineSql(value)
 };
+
+/**
+ * What a paste names: a link of the Cloudflare dashboard (`dash.cloudflare.com/<account>/…/d1/databases/<database>`), or
+ * `d1://<account>`. The API token is not in either.
+ */
+function detectD1Paste(raw: string): Partial<ConnectionConfig> | null {
+  const url = URL.canParse(raw) ? new URL(raw) : undefined;
+  if (url?.protocol === 'd1:') {
+    const account = /^d1:\/\/([0-9a-f]{32})\b/i.exec(raw)?.[1];
+    return account ? { accountId: account } : {};
+  }
+  if (url?.hostname !== 'dash.cloudflare.com' || !/\/d1(?:\/|$)/.test(url.pathname)) return null;
+  const account = /^\/([0-9a-f]{32})(?:\/|$)/i.exec(url.pathname)?.[1];
+  return account ? { accountId: account } : {};
+}
 
 export const d1Core: DialectCore<'d1'> = defineDialectCore<'d1'>({
   manifest,
@@ -48,7 +60,8 @@ export const d1Core: DialectCore<'d1'> = defineDialectCore<'d1'>({
     introspectionLog: sqliteFamilyIntrospectionLog
   },
   sqlValue: d1SqlValue,
-  previewBuilders: (def, mode, initial) => buildSQLitePreviewSQL(def, mode, initial),
+  previewBuilders: (def, mode, initial) =>
+    buildSQLitePreviewSQL(def, mode, initial, undefined, { isOneRequest: true }),
   typeKeywords: SQLITE_FAMILY_TYPE_KEYWORDS,
   isPrimaryIndex: isSqliteFamilyPrimaryIndex,
   classifyConnectError: ({ code, message, status }) => {
@@ -72,7 +85,7 @@ export const d1Core: DialectCore<'d1'> = defineDialectCore<'d1'>({
     terms: ['cloudflare']
   },
   connectionInput: {
-    describeDetected: ({ host, port, database }) =>
-      `Cloudflare D1 on ${host}${port ? `:${port}` : ''}${database ? `, database ${database}` : ''}`
+    detectPaste: detectD1Paste,
+    describeDetected: () => 'Cloudflare D1'
   }
 });

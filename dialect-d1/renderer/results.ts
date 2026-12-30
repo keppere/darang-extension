@@ -1,4 +1,5 @@
-import { GENERIC_INSERT_SCRIPT, type DialectResultsUi } from '@host/renderer/dialects';
+import type { DialectResultsUi } from '@host/renderer/dialects';
+import { sqliteInsertScript } from '@ext/dialect-sqlite/renderer/family/insertScript';
 import { SqliteQueryPlan, isSqliteQueryPlan } from '@ext/dialect-sqlite/renderer/family/planView';
 
 export const d1ResultsUi: DialectResultsUi = {
@@ -7,5 +8,5 @@ export const d1ResultsUi: DialectResultsUi = {
     matches: isSqliteQueryPlan,
     Component: SqliteQueryPlan
   },
-  insertScript: GENERIC_INSERT_SCRIPT
+  insertScript: sqliteInsertScript
 };
