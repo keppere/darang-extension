@@ -313,7 +313,7 @@ export function OverviewGauges({
         centre={podsCentre}
         legend={podsLegend}
         error={error}
-        emptyText={emptyText}
+        emptyText={podsTotal > 0 ? 'No pods' : emptyText}
       />
     </div>
   );
