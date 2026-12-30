@@ -229,7 +229,8 @@ interface TabsStore {
     updateTabSQL: (id: string, sql: string, isFormattingChange?: boolean, nextFormatMode?: 'none' | 'sql' | 'minify' | 'compact') => void;
     setTabFilePath: (id: string, filePath: string | undefined) => void;
     setTabCloudDocumentId: (id: string, cloudDocumentId: string) => void;
-    setTabSaved: (id: string) => void;
+    /** `savedContent` is the text that was written, when the tab may have been edited since. */
+    setTabSaved: (id: string, savedContent?: string) => void;
     setTabDirty: (id: string, isDirty: boolean) => void;
     /**
      * Whether the tab has unsaved work.
