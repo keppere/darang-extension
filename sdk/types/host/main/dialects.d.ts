@@ -18,6 +18,7 @@ interface GroupedForeignKey {
     onUpdate: string;
     onDelete: string;
     isDisabled?: boolean;
+    isNotTrusted?: boolean;
     isMatchFull?: boolean;
     attributes?: string;
 }
