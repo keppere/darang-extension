@@ -11,7 +11,7 @@ import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/ty
 import type { ColumnInfo } from '@shared/types/query.types';
 import type { DuckDBAdapter } from './DuckDBAdapter';
 import { resolveCatalog, resolveSchemaName } from './DuckDBAdapter.schema';
-import { duckdbError, nestedValueJson } from '@ext/dialect-duckdb/shared';
+import { duckdbError, nestedValueCast } from '@ext/dialect-duckdb/shared';
 import { literalColumnDefault } from '@shared/utils/columnDefault';
 
 export interface DuckDBAdapterDmlMixin {
@@ -76,8 +76,8 @@ function bound(column: ColumnInfo, value: unknown): BoundValue {
   const text = isNested ? JSON.stringify(value) : value;
   if (typeof text !== 'string' || TEXT_TYPE.test(column.type)) return { sql: '?', value: text };
   const { type } = column;
-  const json = nestedValueJson(text, type);
-  if (json !== null) return { sql: `CAST(CAST(? AS JSON) AS ${type})`, value: json };
+  const nested = nestedValueCast(text, type);
+  if (nested) return { sql: nested.sql('?'), value: nested.json };
   return { sql: `CAST(? AS ${type})`, value: text };
 }
 

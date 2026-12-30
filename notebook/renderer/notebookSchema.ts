@@ -3,6 +3,7 @@ import {
   Node,
   flattenExtensions,
   getSchema,
+  nodeInputRule,
   type AnyExtension,
   type Extension,
   type JSONContent,
@@ -465,11 +466,32 @@ export const NotebookLink = BaseLink.extend({
     isAllowedNotebookLinkUri(url) && ctx.defaultValidate(url)
 });
 
+/** `![alt](https://… "title")`, typed. */
+const TYPED_IMAGE =
+  /(?:^|\s)(!\[([^\]]*)]\((https?:\/\/[^\s)]+)(?:\s+(?:"([^"]*)"|'([^']*)'))?\))$/i;
+
 /**
- * Image with `allowBase64: false` and Markdown parsing restricted to `http:` / `https:`.
- * Disallowed image URIs fall back to literal text preserving `token.raw`.
+ * Image restricted to `http:` / `https:`, whether it comes from Markdown, pasted HTML or typing.
+ * In Markdown another one falls back to literal text preserving `token.raw`.
  */
 export const NotebookImage = Image.extend({
+  parseHTML() {
+    return [
+      {
+        tag: 'img[src]',
+        getAttrs: element => (isAllowedNotebookImageUri(element.getAttribute('src')) ? null : false)
+      }
+    ];
+  },
+  addInputRules() {
+    return [
+      nodeInputRule({
+        find: TYPED_IMAGE,
+        type: this.type,
+        getAttributes: ([, , alt, src, title, quoted]) => ({ src, alt, title: title ?? quoted })
+      })
+    ];
+  },
   parseMarkdown: (token, helpers) => {
     const href = typeof token.href === 'string' ? token.href : '';
     if (!isAllowedNotebookImageUri(href)) {

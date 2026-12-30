@@ -1400,7 +1400,8 @@ export class MSSQLAdapterCore {
     database: string | undefined,
     mode: 'estimated' | 'actual',
     sessionKey: string,
-    paramTypes?: (string | undefined)[]
+    paramTypes?: (string | undefined)[],
+    queryId?: string
   ): Promise<QueryResult> {
     if (mode === 'estimated') {
       const throwawayKey = `__plan_${sessionKey}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -1424,7 +1425,7 @@ export class MSSQLAdapterCore {
           undefined,
           undefined,
           undefined,
-          { sessionKey: throwawayKey, paramTypes }
+          { sessionKey: throwawayKey, paramTypes, queryId }
         );
       } finally {
         try {
@@ -1495,7 +1496,7 @@ export class MSSQLAdapterCore {
           undefined,
           undefined,
           undefined,
-          { sessionKey, paramTypes }
+          { sessionKey, paramTypes, queryId }
         );
       } finally {
         try {

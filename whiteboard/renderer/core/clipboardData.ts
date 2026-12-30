@@ -12,10 +12,12 @@ import {
   type TextVerticalAlign,
   type WhiteboardElement
 } from '@ext/whiteboard/shared/format';
-import { WHITEBOARD_LIMITS, parseSceneValue } from '@ext/whiteboard/shared/parse';
+import { parseSceneValue } from '@ext/whiteboard/shared/parse';
 import type { CreateInput } from '@ext/whiteboard/renderer/elements/types';
+import { clipboardLimitProblem, textLimitProblem } from './boardLimits';
 import type { MeasureEnv } from './drawOps';
 import type { Point } from './geometry';
+import { measureAutoWidthText } from './textLayout';
 
 export const WHITEBOARD_CLIPBOARD_TYPE = 'darang-whiteboard/clipboard' as const;
 export const DEFAULT_PASTE_OFFSET: Point = { x: 20, y: 20 };
@@ -120,6 +122,12 @@ function toParsedClipboardResult(
   }
 }
 
+function toPlainText(rawText: string): ParsedClipboardResult {
+  const text = rawText.replace(/\r\n?/g, '\n');
+  const error = textLimitProblem(text.length);
+  return error ? { kind: 'error', error } : { kind: 'text', text };
+}
+
 /**
  * Parse untrusted clipboard text.
  * - If it carries the Darang whiteboard marker (`darang-whiteboard/clipboard` or `darang-whiteboard`),
@@ -130,8 +138,9 @@ export function parseClipboardText(rawText: string): ParsedClipboardResult {
   if (typeof rawText !== 'string' || rawText.length === 0) {
     return { kind: 'empty' };
   }
-  if (rawText.length > WHITEBOARD_LIMITS.maxInputLength) {
-    return { kind: 'error', error: 'Clipboard content exceeds maximum allowed size' };
+  const sizeProblem = clipboardLimitProblem(rawText.length);
+  if (sizeProblem) {
+    return { kind: 'error', error: sizeProblem };
   }
 
   const trimmed = rawText.trim();
@@ -140,7 +149,7 @@ export function parseClipboardText(rawText: string): ParsedClipboardResult {
     try {
       parsed = JSON.parse(trimmed);
     } catch {
-      return { kind: 'text', text: rawText };
+      return toPlainText(rawText);
     }
 
     if (isPlainJsonObject(parsed)) {
@@ -159,7 +168,7 @@ export function parseClipboardText(rawText: string): ParsedClipboardResult {
     }
   }
 
-  return { kind: 'text', text: rawText };
+  return toPlainText(rawText);
 }
 
 function remapBinding(
@@ -278,30 +287,29 @@ export function createTextInputFromPlainText(
   rawText: string,
   options: PlainTextInputOptions
 ): CreateInput {
-  const normalized = rawText.replace(/\r\n?/g, '\n');
-  const clampedText =
-    normalized.length > WHITEBOARD_LIMITS.maxTextLength
-      ? normalized.slice(0, WHITEBOARD_LIMITS.maxTextLength)
-      : normalized;
+  const text = rawText.replace(/\r\n?/g, '\n');
 
   const font: TextFont = options.font ?? 'hand';
   const fontSize = options.fontSize ?? 20;
   const lineHeight = options.lineHeight ?? 1.25;
   const align: TextAlign = options.align ?? 'left';
   const verticalAlign: TextVerticalAlign = options.verticalAlign ?? 'top';
-  const autoResize = options.maxWidth === undefined;
 
   let width = options.maxWidth;
   let height: number | undefined;
+  let autoResize = options.maxWidth === undefined;
   if (options.env) {
-    const measured = options.env.measureText({
-      text: clampedText,
-      font,
-      fontSize,
-      lineHeight,
-      maxWidth: options.maxWidth
-    });
-    width = options.maxWidth ?? Math.max(1, measured.width);
+    const { measureText } = options.env;
+    const textInput = { text, font, fontSize, lineHeight };
+    const { measured, wrapWidth } =
+      options.maxWidth === undefined
+        ? measureAutoWidthText(textInput, 0, measureText)
+        : {
+            measured: measureText({ ...textInput, maxWidth: options.maxWidth }),
+            wrapWidth: options.maxWidth
+          };
+    autoResize = wrapWidth === undefined;
+    width = wrapWidth ?? Math.max(1, measured.width);
     height = Math.max(fontSize * lineHeight, measured.height);
   }
 
@@ -320,7 +328,7 @@ export function createTextInputFromPlainText(
     ...(height !== undefined ? { height } : {}),
     ...(options.seed !== undefined ? { seed: options.seed } : {}),
     style: options.style ? { ...DEFAULT_ELEMENT_STYLE, ...options.style } : undefined,
-    text: clampedText,
+    text,
     font,
     fontSize,
     lineHeight,

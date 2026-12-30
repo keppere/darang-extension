@@ -2,6 +2,7 @@ import { RoughGenerator } from 'roughjs/bin/generator';
 import type { Options } from 'roughjs/bin/core';
 import type { BaseElement, StrokeStyle } from '@ext/whiteboard/shared/format';
 import type { DrawOp, PathCommand, RoughDrawable } from '@ext/whiteboard/renderer/core/drawOps';
+import { hatchOutline, outlinePolygon } from './hatching';
 
 let sharedGenerator: RoughGenerator | undefined;
 
@@ -49,7 +50,6 @@ export interface RoughOptionsParams {
   continuousPath?: boolean;
   isLinear?: boolean;
   fillAllowed?: boolean;
-  strokeOverride?: string;
   roughnessOverride?: number;
   curveFitting?: number;
 }
@@ -76,7 +76,7 @@ export function buildRoughOptions(
     fillWeight: style.strokeWidth / 2,
     hachureGap: style.strokeWidth * 4,
     roughness: effectiveRoughness,
-    stroke: params.strokeOverride ?? 'stroke',
+    stroke: 'stroke',
     preserveVertices: Boolean(params.continuousPath) || style.roughness < 2
   };
 
@@ -100,6 +100,19 @@ export interface ClosedShapeDrawConfig {
   curveFitting?: number;
 }
 
+function drawHatched(
+  generateRough: ClosedShapeDrawConfig['generateRough'],
+  options: Options
+): RoughDrawable {
+  const generator = getRoughGenerator();
+  const outline = generateRough(generator, { ...options, fill: undefined });
+  const polygon = outlinePolygon(outline, !options.disableMultiStroke);
+  return {
+    shape: outline.shape,
+    sets: [{ type: 'fillSketch', ops: hatchOutline(generator, polygon, options) }, ...outline.sets]
+  };
+}
+
 /**
  * Emit `DrawOp[]` for closed shapes (`rectangle`, `diamond`, `ellipse`):
  * - Clean (`roughness === 0`): crisp `DrawPathOp`; adds a roughness-0 fill-only `DrawRoughOp`
@@ -121,19 +134,16 @@ export function drawClosedShape({
     const needsPatternFill = hasFill && style.fillStyle !== 'solid';
 
     if (needsPatternFill) {
-      const fillDrawable = generateRough(
-        getRoughGenerator(),
-        buildRoughOptions(el, {
-          continuousPath: continuousRough,
-          fillAllowed: true,
-          strokeOverride: 'none',
-          roughnessOverride: 0,
-          curveFitting
-        })
-      );
+      const options = buildRoughOptions(el, {
+        continuousPath: continuousRough,
+        fillAllowed: true,
+        roughnessOverride: 0,
+        curveFitting
+      });
+      const [hatching] = drawHatched(generateRough, options).sets;
       ops.push({
         kind: 'rough',
-        drawable: fillDrawable,
+        drawable: { shape: 'hatching', sets: [hatching] },
         fill: style.fill,
         strokeWidth: style.strokeWidth,
         strokeStyle: style.strokeStyle,
@@ -154,19 +164,19 @@ export function drawClosedShape({
     return ops;
   }
 
-  const drawable = generateRough(
-    getRoughGenerator(),
-    buildRoughOptions(el, {
-      continuousPath: continuousRough,
-      fillAllowed: true,
-      curveFitting
-    })
-  );
+  const options = buildRoughOptions(el, {
+    continuousPath: continuousRough,
+    fillAllowed: true,
+    curveFitting
+  });
 
   return [
     {
       kind: 'rough',
-      drawable,
+      drawable:
+        hasFill && style.fillStyle !== 'solid'
+          ? drawHatched(generateRough, options)
+          : generateRough(getRoughGenerator(), options),
       stroke: style.stroke,
       ...(hasFill ? { fill: style.fill } : {}),
       strokeWidth: style.strokeWidth,

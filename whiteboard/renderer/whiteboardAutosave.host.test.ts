@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { CloudDocument } from '@shared/types/document.types';
-import type { DocumentFlusher, HostDocumentTab } from '@host/renderer/cloudDocuments';
+import type {
+  DocumentFlusher,
+  HostDocumentTab,
+  UpdateCloudDocumentInput
+} from '@host/renderer/cloudDocuments';
 import {
   createEmptyScene,
   DEFAULT_ELEMENT_STYLE,
@@ -12,6 +16,7 @@ import {
 import { serializeScene } from '@ext/whiteboard/shared/parse';
 
 const updateDocumentMock = vi.fn();
+const isSwitchingWorkspaceMock = vi.fn(() => false);
 const createDocumentMock = vi.fn();
 
 const mockHostStore = create<{
@@ -89,14 +94,13 @@ vi.mock('@host/renderer/cloudDocuments', async () => {
         input.database,
         input.id
       ),
-    updateCloudDocumentRecord: (input: {
-      id: string;
-      name: string;
-      content: string;
-      connectionId?: string;
-      database?: string;
-    }) =>
-      updateDocumentMock(input.id, input.name, input.content, input.connectionId, input.database),
+    updateCloudDocumentRecord: async (input: UpdateCloudDocumentInput) => {
+      const { id, name, content, connectionId, database, baseContent } = input;
+      const stored = mockHostStore.getState().documents.find(d => d.id === id);
+      const doc = await updateDocumentMock(id, name, content, connectionId, database, baseContent);
+      return { ...doc, name: name ?? stored?.name ?? doc.name };
+    },
+    isHostSwitchingWorkspace: () => isSwitchingWorkspaceMock(),
     pushDocumentConflictNotice: vi.fn(),
     registerDocumentFlusher: flusher.registerDocumentFlusher
   };
@@ -563,7 +567,7 @@ describe('whiteboardAutosave & documentFlusher integration', () => {
         await renameMetaGate;
         events.push('rename-meta-end');
       } else {
-        events.push(`save:${String(name)}`);
+        events.push(`save:${mockHostStore.getState().tabs[0].title}`);
       }
       return {
         id: String(id),
@@ -621,5 +625,133 @@ describe('whiteboardAutosave & documentFlusher integration', () => {
       'save:New Name'
     ]);
     expect(mockHostStore.getState().tabs.map(t => t.title)).toEqual(['New Name', 'New Name']);
+  });
+
+  describe('what a save must not lose', () => {
+    const rect = (id: string) => ({
+      id,
+      type: 'rectangle' as const,
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      angle: 0,
+      seed: 1,
+      groupIds: [],
+      style: { ...DEFAULT_ELEMENT_STYLE }
+    });
+    const base = serializeScene(createEmptyScene());
+
+    async function openBoard() {
+      const tab = makeWbTab();
+      mockHostStore.setState({ tabs: [tab] });
+      const entry = await ensureManagedWhiteboardSession(tab.id, {
+        scene: createEmptyScene(),
+        rawContent: base,
+        cloudDocumentId: 'doc-wb-1',
+        readOnly: false
+      });
+      const draw = (id: string) =>
+        entry!.session.commit(s => ({ ...s, elements: [...s.elements, rect(id)] }));
+      return { tab, session: entry!.session, draw };
+    }
+
+    const savedDoc = (content: string): CloudDocument => ({
+      id: 'doc-wb-1',
+      userId: 'u1',
+      name: 'Design Board',
+      type: 'whiteboard',
+      content,
+      createdAt: '2026-11-27T00:00:00.000Z',
+      updatedAt: '2026-11-27T00:01:00.000Z'
+    });
+    const sentIds = (call: number) =>
+      JSON.parse(updateDocumentMock.mock.calls[call][2]).elements.map((e: { id: string }) => e.id);
+    const reloadPage = () => window.dispatchEvent(new Event('beforeunload'));
+
+    it('says which content it was made from, and leaves the name alone', async () => {
+      const { tab, draw } = await openBoard();
+      updateDocumentMock.mockImplementation(async (_id, _name, content) => savedDoc(content));
+      draw('a');
+      await saveWhiteboardNow(tab.id);
+      const [, name, firstContent, , , baseContent] = updateDocumentMock.mock.calls[0];
+      expect(name).toBeUndefined();
+      expect(baseContent).toBe(base);
+      draw('b');
+      await saveWhiteboardNow(tab.id);
+      expect(updateDocumentMock.mock.calls[1][5]).toBe(firstContent);
+    });
+
+    it('sends the pending save before a reload takes the page away', async () => {
+      const { draw } = await openBoard();
+      updateDocumentMock.mockImplementation(async (_id, _name, content) => savedDoc(content));
+      draw('a');
+      reloadPage();
+      expect(updateDocumentMock).toHaveBeenCalledTimes(1);
+      expect(sentIds(0)).toEqual(['a']);
+    });
+
+    it('sends what was drawn during a save, made from the content of that save', async () => {
+      const { tab, draw } = await openBoard();
+      let finishFirst!: () => void;
+      updateDocumentMock.mockImplementationOnce(
+        (_id, _name, content) =>
+          new Promise(resolve => {
+            finishFirst = () => resolve(savedDoc(content));
+          })
+      );
+      updateDocumentMock.mockImplementation(async (_id, _name, content) => savedDoc(content));
+      draw('a');
+      const saving = saveWhiteboardNow(tab.id);
+      draw('b');
+      reloadPage();
+      expect(updateDocumentMock).toHaveBeenCalledTimes(2);
+      expect(sentIds(1)).toEqual(['a', 'b']);
+      expect(updateDocumentMock.mock.calls[1][5]).toBe(updateDocumentMock.mock.calls[0][2]);
+      finishFirst();
+      await saving;
+    });
+
+    it('sends nothing on a reload when all is saved or the host leaves the workspace', async () => {
+      const { draw } = await openBoard();
+      reloadPage();
+      draw('a');
+      isSwitchingWorkspaceMock.mockReturnValueOnce(true);
+      reloadPage();
+      expect(updateDocumentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the saved content for the next open when the tab closed meanwhile', async () => {
+      const { tab, draw } = await openBoard();
+      updateDocumentMock.mockImplementation(async (_id, _name, content) => {
+        mockHostStore.setState({ tabs: [] });
+        return savedDoc(content);
+      });
+      draw('a');
+      await saveWhiteboardNow(tab.id);
+      expect(mockHostStore.getState().documents[0]?.content).toContain('"a"');
+    });
+
+    it('refuses a board too large to open again, and says so', async () => {
+      const { tab, session } = await openBoard();
+      const text = 'x'.repeat(99_000);
+      session.commit(s => ({
+        ...s,
+        elements: Array.from({ length: 102 }, (_, i) => ({
+          ...rect(`t${i}`),
+          type: 'text' as const,
+          text,
+          font: 'normal' as const,
+          fontSize: 20,
+          lineHeight: 1.25,
+          align: 'left' as const,
+          verticalAlign: 'top' as const,
+          autoResize: true
+        }))
+      }));
+      await expect(saveWhiteboardNow(tab.id)).rejects.toThrow('The most is 10,000,000');
+      expect(updateDocumentMock).not.toHaveBeenCalled();
+      expect(useWhiteboardStore.getState().entries[tab.id]?.saveError).toContain('10,000,000');
+    });
   });
 });

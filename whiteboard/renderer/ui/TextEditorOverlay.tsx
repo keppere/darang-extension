@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import type { TextElement } from '@ext/whiteboard/shared/format';
+import { textLimitProblem } from '@ext/whiteboard/renderer/core/boardLimits';
 import type { EditorContext } from '@ext/whiteboard/renderer/core/editorContext';
 import { toWorldPoint } from '@ext/whiteboard/renderer/core/geometry';
 import { replaceElementsInScene } from '@ext/whiteboard/renderer/core/sceneHelpers';
@@ -329,6 +330,11 @@ export function TextEditorOverlay({
   const rotationTransform = box.angle !== 0 ? ` rotate(${box.angle}rad)` : '';
 
   const updateDraft = (nextText: string): void => {
+    const problem = textLimitProblem(nextText.length);
+    if (problem) {
+      editorContext.showNotice?.(`The text was not changed. ${problem}`);
+      return;
+    }
     if (activeEditRef.current && activeEditRef.current.elementId === editingTextId) {
       activeEditRef.current.draftText = nextText;
     }

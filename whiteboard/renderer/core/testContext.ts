@@ -202,6 +202,7 @@ export function createMockEditorContext(options: MockEditorContextOptions = {}):
       redoStack.length = 0;
       scene = mutator(scene);
       commitCount += 1;
+      return true;
     },
     canUndo: () => undoStack.length > 0,
     canRedo: () => redoStack.length > 0,

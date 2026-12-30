@@ -115,6 +115,6 @@ export const duckdbCore: DialectCore<'duckdb'> = defineDialectCore<'duckdb'>({
 export * from './duckdbConfig';
 export * from './duckdbConnectionString';
 export * from './duckdbErrors';
-export { nestedValueJson } from './duckdbNestedValue';
+export { nestedValueCast, nestedValueLiteral } from './duckdbNestedValue';
 export * from './duckdbTableDdl';
 export * from './duckdbSqlBuilder';

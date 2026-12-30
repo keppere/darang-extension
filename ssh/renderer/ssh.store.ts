@@ -40,6 +40,8 @@ interface SshStore {
   update: (config: SshHostConfig) => Promise<SshHostConfig>;
   remove: (id: string) => Promise<void>;
   setSessionStatus: (sessionId: string, hostId: string, status: SshSessionStatus) => void;
+  /** End a session. Main reports nothing for one that was closed on request, so it is forgotten here. */
+  closeSession: (sessionId: string) => Promise<void>;
 }
 
 /** Connecting, logging in or connected — anything a close would cut off. */
@@ -157,7 +159,17 @@ export const useSshStore = create<SshStore>((set, get) => ({
       if (status.state === 'error') failedHosts[hostId] = status.message;
       else if (status.state !== 'closed') delete failedHosts[hostId];
       return { sessions, failedHosts };
-    })
+    }),
+
+  closeSession: async sessionId => {
+    try {
+      await sshApi.closeSession(sessionId);
+    } finally {
+      set(s => ({
+        sessions: Object.fromEntries(Object.entries(s.sessions).filter(([id]) => id !== sessionId))
+      }));
+    }
+  }
 }));
 
 // Status from main reaches here even when no tab is mounted to hear its port

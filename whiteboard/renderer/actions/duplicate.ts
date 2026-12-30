@@ -28,13 +28,14 @@ export const duplicateAction: ActionDefinition = {
     });
     const rounded = remapped.elements.map(el => roundElementCoords(el));
 
-    ctx.commit(
+    const isDuplicated = ctx.commit(
       scene => ({
         ...scene,
         elements: [...scene.elements, ...rounded]
       }),
       'Duplicate'
     );
+    if (!isDuplicated) return;
     if (ctx.getEditingGroupId() !== undefined) {
       ctx.setEditingGroupId(undefined);
     }

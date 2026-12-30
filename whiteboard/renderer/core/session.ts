@@ -6,6 +6,7 @@ import {
 } from '@ext/whiteboard/shared/format';
 import { registerBuiltInElements } from '@ext/whiteboard/renderer/elements/index';
 import { elementRegistry, type ElementRegistry } from '@ext/whiteboard/renderer/elements/registry';
+import { findLimitProblem } from './boardLimits';
 import type { MeasureEnv } from './drawOps';
 import type { ViewportState } from './editorContext';
 import { createWhiteboardHistory } from './history';
@@ -28,7 +29,6 @@ export interface WhiteboardSessionOptions {
   scene?: WhiteboardScene;
   viewport?: ViewportState;
   readOnly?: boolean;
-  maxHistory?: number;
   elements?: ElementRegistry;
   env?: MeasureEnv;
   reconcile?: ReconcileFn;
@@ -55,6 +55,8 @@ export interface WhiteboardSession {
   replaceScene(nextScene: WhiteboardScene, options?: { readOnly?: boolean }): void;
   subscribe(listener: (change: WhiteboardSessionChange) => void): () => void;
   subscribeDirty(listener: (dirtyRevision: number) => void): () => void;
+  /** Called with the reason when a commit is refused because the board could not be opened again. */
+  subscribeRefused(listener: (problem: string) => void): () => void;
 }
 
 const defaultMeasureEnv: MeasureEnv = createTextMeasureEnv(
@@ -76,7 +78,7 @@ export function createWhiteboardSession(options: WhiteboardSessionOptions = {}):
   }
   const measureEnv = options.env ?? defaultMeasureEnv;
   const reconcile = options.reconcile ?? createReconciler({ elements, env: measureEnv });
-  const history = createWhiteboardHistory({ maxEntries: options.maxHistory });
+  const history = createWhiteboardHistory();
 
   let scene: WhiteboardScene = options.scene ?? createEmptyScene();
   let viewport: ViewportState = options.viewport ?? DEFAULT_VIEWPORT;
@@ -87,6 +89,7 @@ export function createWhiteboardSession(options: WhiteboardSessionOptions = {}):
 
   const listeners = new Set<(change: WhiteboardSessionChange) => void>();
   const dirtyListeners = new Set<(revision: number) => void>();
+  const refusedListeners = new Set<(problem: string) => void>();
 
   const computeReadOnly = (): boolean =>
     explicitReadOnly || scene.version > WHITEBOARD_FORMAT_VERSION;
@@ -137,6 +140,11 @@ export function createWhiteboardSession(options: WhiteboardSessionOptions = {}):
       if (computeReadOnly()) return false;
       const rawNext = mutator(scene);
       const reconciled = reconcile(scene, rawNext);
+      const problem = findLimitProblem(scene.elements, reconciled.elements);
+      if (problem) {
+        for (const listener of [...refusedListeners]) listener(problem);
+        return false;
+      }
       const pushed = history.push(scene, reconciled, description);
       if (!pushed) return false;
       scene = reconciled;
@@ -187,6 +195,12 @@ export function createWhiteboardSession(options: WhiteboardSessionOptions = {}):
       dirtyListeners.add(listener);
       return () => {
         dirtyListeners.delete(listener);
+      };
+    },
+    subscribeRefused: listener => {
+      refusedListeners.add(listener);
+      return () => {
+        refusedListeners.delete(listener);
       };
     }
   };

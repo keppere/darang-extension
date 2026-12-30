@@ -6,12 +6,17 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { CloudDocument } from '@shared/types/document.types';
 import type { DocumentConflictEvent } from '@shared/types/ipc.events';
-import type { DocumentFlusher, HostDocumentTab } from '@host/renderer/cloudDocuments';
+import type {
+  DocumentFlusher,
+  HostDocumentTab,
+  UpdateCloudDocumentInput
+} from '@host/renderer/cloudDocuments';
 import { createEmptyScene, type WhiteboardScene } from '@ext/whiteboard/shared/format';
 import { serializeScene } from '@ext/whiteboard/shared/parse';
 
 const createDocumentMock = vi.fn();
 const updateDocumentMock = vi.fn();
+const isSwitchingWorkspaceMock = vi.fn(() => false);
 const listDocumentsMock = vi.fn();
 
 interface MockHostState {
@@ -109,14 +114,13 @@ function buildCloudHostMock(
             input.connectionId,
             input.database
           ),
-    updateCloudDocumentRecord: (input: {
-      id: string;
-      name: string;
-      content: string;
-      connectionId?: string;
-      database?: string;
-    }) =>
-      updateDocumentMock(input.id, input.name, input.content, input.connectionId, input.database),
+    updateCloudDocumentRecord: async (input: UpdateCloudDocumentInput) => {
+      const { id, name, content, connectionId, database, baseContent } = input;
+      const stored = mockHostStore.getState().documents.find(d => d.id === id);
+      const doc = await updateDocumentMock(id, name, content, connectionId, database, baseContent);
+      return { ...doc, name: name ?? stored?.name ?? doc.name };
+    },
+    isHostSwitchingWorkspace: () => isSwitchingWorkspaceMock(),
     pushDocumentConflictNotice: (event: DocumentConflictEvent) =>
       store.setState(s => ({ notices: [...s.notices, event] })),
     registerDocumentFlusher
@@ -398,6 +402,37 @@ describe('useWhiteboardInitializer', () => {
     expect(managed.session.getElements()[0].id).toBe('remote-winner-rect');
   });
 
+  it('puts what is drawn while the conflict copy is written into the copy', async () => {
+    const base = serializeScene(createEmptyScene());
+    mockHostStore.setState({
+      documents: [cloudWb('doc-wb-1', 'Arch', base, '2026-11-27T01:00:00.000Z')],
+      hasLoaded: true,
+      tabs: [wbTab('wb-tab-1', 'doc-wb-1', 'Arch')]
+    });
+    render(<InitProbe />);
+    await vi.waitFor(() => expect(getManagedWhiteboard('wb-tab-1')).toBeDefined());
+    const managed = getManagedWhiteboard('wb-tab-1')!;
+    managed.session.commit(() => makeSceneWithRect('first'));
+
+    const copy = (content: string) =>
+      cloudWb('doc-copy', 'Arch (conflict)', content, '2026-11-27T02:00:00.000Z');
+    createDocumentMock.mockImplementationOnce(async (_name, _type, content) => {
+      managed.session.commit(() => makeSceneWithRect('drawn-meanwhile'));
+      return copy(content);
+    });
+    updateDocumentMock.mockImplementation(async (_id, _name, content) => copy(content));
+    act(() => {
+      const remote = serializeScene(makeSceneWithRect('remote'));
+      mockHostStore.setState({
+        documents: [cloudWb('doc-wb-1', 'Arch', remote, '2026-11-27T02:00:00.000Z')]
+      });
+    });
+
+    await vi.waitFor(() => expect(managed.session.getElements()[0].id).toBe('remote'));
+    const stored = mockHostStore.getState().documents.find(d => d.id === 'doc-copy');
+    expect(stored?.content).toContain('drawn-meanwhile');
+  });
+
   it('waits for in-flight autosave flush before reconciling incoming cloud updates', async () => {
     const base = serializeScene(createEmptyScene());
     const localNext = serializeScene(makeSceneWithRect('r-local'));
@@ -674,10 +709,11 @@ describe('useWhiteboardInitializer', () => {
     await flushWhiteboardAutosave('wb-tab-1');
     expect(updateDocumentMock).toHaveBeenCalledWith(
       'doc-wb-1',
-      'Notes',
+      undefined,
       expect.stringContaining('Corrupt update draft'),
       undefined,
-      undefined
+      undefined,
+      expect.any(String)
     );
 
     unregisterHooks();

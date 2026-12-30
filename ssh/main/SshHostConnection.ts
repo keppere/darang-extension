@@ -125,6 +125,8 @@ export class SshHostConnection {
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private openPrompts = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A host key was accepted for this connection only, so the connection is not kept for the next tab. */
+  private trustedOnce = false;
   /** Hosts the connection goes through (ProxyJump), outermost first. */
   private jumpClients: Client[] = [];
   /** One per host being logged in to; dropped once the target is up. */
@@ -896,6 +898,7 @@ export class SshHostConnection {
       this.failure = 'Host key not trusted.';
       return false;
     }
+    if (answer.decision === 'accept-once') this.trustedOnce = true;
     if (answer.decision === 'accept-save') {
       this.deps.saveKnownHost({
         host: config.host,
@@ -994,7 +997,13 @@ export class SshHostConnection {
       login.password = config.auth.password;
       return login.password;
     }
-    const answer = await this.ask({ kind: 'password', user: config.user, host: config.host });
+    const answer = await this.ask({
+      kind: 'password',
+      user: config.user,
+      host: config.host,
+      port: config.port || 22,
+      retry
+    });
     if (answer?.kind !== 'secret' || answer.value === null) {
       this.failure = 'Authentication cancelled.';
       return null;
@@ -1157,6 +1166,7 @@ export class SshHostConnection {
     this.endTransfers();
     this.endJumpClients();
     this.logins = [];
+    this.trustedOnce = false;
     const reason = this.failure;
     for (const session of this.sessions.values()) {
       if (session.status.state === 'closed' || session.status.state === 'error') continue;
@@ -1243,12 +1253,15 @@ export class SshHostConnection {
 
   private scheduleIdle(): void {
     this.cancelIdle();
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null;
-      if (this.sessions.size > 0) return;
-      if (this.client) this.client.end();
-      else this.deps.onIdle();
-    }, IDLE_GRACE_MS);
+    this.idleTimer = setTimeout(
+      () => {
+        this.idleTimer = null;
+        if (this.sessions.size > 0) return;
+        if (this.client) this.client.end();
+        else this.deps.onIdle();
+      },
+      this.trustedOnce ? 0 : IDLE_GRACE_MS
+    );
   }
 
   private cancelIdle(): void {

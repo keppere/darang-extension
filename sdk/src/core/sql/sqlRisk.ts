@@ -86,6 +86,18 @@ function significantTokens(sql: string, dialect: DialectId): string[] {
     .map(t => t.value.toLowerCase());
 }
 
+const DELETE_WHAT_SOURCE_LACKS = ['when', 'not', 'matched', 'by', 'source', 'then', 'delete'];
+
+/**
+ * Whether a MERGE has `WHEN NOT MATCHED BY SOURCE THEN DELETE` with no condition: like a DELETE without WHERE, for every
+ * row the source lacks.
+ */
+function deletesWhatSourceLacks(tokens: string[]): boolean {
+  return tokens.some((_, at) =>
+    DELETE_WHAT_SOURCE_LACKS.every((word, i) => tokens[at + i] === word)
+  );
+}
+
 const NUMBER_LITERAL = /^[+-]?\d+(\.\d+)?$/;
 const STRING_LITERAL = /^n?'(?:[^']|'')*'$/;
 
@@ -385,6 +397,8 @@ function classifyStatement(tokens: string[], opts: SqlRiskOptions): SqlRisk {
     return 'destructive';
   }
 
+  if (leader === 'merge' && deletesWhatSourceLacks(tokens)) return 'destructive';
+
   if (WRITE_LEADERS.has(leader)) return 'write';
 
   // Some engines allow data-modifying CTEs, so a WITH can hide a DELETE.
@@ -627,6 +641,10 @@ function classifyBatch(
       const namesAnEvent =
         DML_NAME_CONTEXT.has(prevVal) || (prevVal === 'on' && FK_ACTION_WORDS.has(nextVal));
       // Inside MERGE, `THEN UPDATE` / `THEN DELETE` / `THEN INSERT` are covered by the MERGE.
+      const clause = tokens.slice(Math.max(0, i - 6), i + 1).map(t => t.value);
+      if (inMerge && deletesWhatSourceLacks(clause)) {
+        raise('destructive', tok.original);
+      }
       if (namesAnEvent || inMerge) continue;
       // `UPDATE STATISTICS t` is index maintenance; `UPDATE statistics SET …` is a table.
       const isUpdateStatistics =

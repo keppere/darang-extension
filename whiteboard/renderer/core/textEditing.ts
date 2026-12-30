@@ -2,15 +2,17 @@ import type { PointTuple, TextElement, WhiteboardElement } from '@ext/whiteboard
 import { elementRegistry, type ElementRegistry } from '@ext/whiteboard/renderer/elements/registry';
 import { getRenderedLinearPoints } from '@ext/whiteboard/renderer/elements/shared/linearPath';
 import type { ElementDefinition } from '@ext/whiteboard/renderer/elements/types';
-import type { MeasureEnv } from './drawOps';
+import { elementLimitProblem } from './boardLimits';
+import type { MeasureEnv, MeasuredText } from './drawOps';
 import type { EditorContext } from './editorContext';
-import { boundsCenter, rotatePoint, toLocalPoint, type Bounds, type Point } from './geometry';
+import { boundsCenter, rotatePoint, type Bounds, type Point } from './geometry';
 import { getElementBounds, isBaseElement, roundElementCoords } from './sceneHelpers';
 import {
   computeArrowPointAtPosition,
   computeContainerLabelLayout,
   computeVerticalAlignedY,
-  getContainerTextBox
+  getContainerTextBox,
+  measureAutoWidthText
 } from './textLayout';
 
 export interface PendingTextEditResult {
@@ -213,6 +215,13 @@ export function createPendingStandaloneText(
   return created;
 }
 
+/** Said before the user types, since a text that cannot be added is lost when it is finished. */
+function isBoardFull(ctx: EditorContext): boolean {
+  const problem = elementLimitProblem(ctx.getElements().length + 1);
+  if (problem) ctx.showNotice?.(problem);
+  return problem !== undefined;
+}
+
 /**
  * Start text editing on `target` (existing text, existing bound label, or new pending label).
  * Returns true if editing began.
@@ -224,7 +233,7 @@ export function beginTextEditForElement(
 ): boolean {
   if (ctx.mode === 'view') return false;
   const pending = createPendingTextForElement(target, ctx, fallbackElements);
-  if (!pending) return false;
+  if (!pending || (pending.isNew && isBoardFull(ctx))) return false;
 
   if (pending.isNew) {
     ctx.setPreviewElements([pending.element]);
@@ -251,7 +260,7 @@ export function beginStandaloneTextEdit(
   ctx: EditorContext,
   fallbackElements: ElementRegistry = elementRegistry
 ): boolean {
-  if (ctx.mode === 'view') return false;
+  if (ctx.mode === 'view' || isBoardFull(ctx)) return false;
   const created = createPendingStandaloneText(options, ctx, fallbackElements);
   if (!created) return false;
 
@@ -261,85 +270,16 @@ export function beginStandaloneTextEdit(
   return true;
 }
 
-/**
- * Check if `point` hits an element for the Text tool (`T`):
- * hits any registered element via `hitTest`, and also treats the interior of a
- * labelable shape's outline as a hit so clicking inside an empty transparent shape
- * creates a centred label.
- */
-export function findTextToolHitTarget(
-  ctx: EditorContext,
-  point: Point,
-  tolerance: number,
-  fallbackElements: ElementRegistry = elementRegistry
-): WhiteboardElement | undefined {
-  const elements = ctx.getElements();
-  const byId = new Map<string, WhiteboardElement>();
-  for (const el of elements) {
-    byId.set(el.id, el);
-  }
-
-  for (let i = elements.length - 1; i >= 0; i -= 1) {
-    const el = elements[i];
-    const def = resolveDef(el.type, ctx.getElementDefinition, fallbackElements);
-    if (!def || !isBaseElement(el)) continue;
-
-    if (def.hitTest(el, point, tolerance)) {
-      if (isTextElement(el) && el.containerId !== undefined) {
-        return byId.get(el.containerId) ?? el;
-      }
-      return el;
-    }
-
-    if (def.capabilities.labelable && def.outline && def.capabilities.handles === 'box') {
-      const box: Bounds = { x: el.x, y: el.y, width: el.width, height: el.height };
-      const local = toLocalPoint(point, box, el.angle ?? 0);
-      const outline = def.outline(el);
-      if (isPointInsideOutline(local, outline)) {
-        return el;
-      }
-    }
-  }
-  return undefined;
-}
-
-function isPointInsideOutline(
-  local: Point,
-  outline: ReturnType<NonNullable<ElementDefinition['outline']>>
-): boolean {
-  switch (outline.kind) {
-    case 'roundedRect':
-      return (
-        local.x >= outline.x &&
-        local.x <= outline.x + outline.width &&
-        local.y >= outline.y &&
-        local.y <= outline.y + outline.height
-      );
-    case 'ellipse':
-      if (outline.rx <= 0 || outline.ry <= 0) return false;
-      return (
-        ((local.x - outline.cx) / outline.rx) ** 2 + ((local.y - outline.cy) / outline.ry) ** 2 <= 1
-      );
-    case 'polygon': {
-      const pts = outline.points;
-      if (pts.length < 3) return false;
-      let inside = false;
-      for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i += 1) {
-        const xi = pts[i].x;
-        const yi = pts[i].y;
-        const xj = pts[j].x;
-        const yj = pts[j].y;
-        const intersects =
-          yi > local.y !== yj > local.y && local.x < ((xj - xi) * (local.y - yi)) / (yj - yi) + xi;
-        if (intersects) inside = !inside;
-      }
-      return inside;
-    }
-    default: {
-      const exhaustive: never = outline;
-      throw new Error(`Unsupported outline kind: ${String(exhaustive)}`);
-    }
-  }
+/** Measure a text that no shape holds: in the width the user gave it, or as wide as it needs. */
+function measureFreeText(
+  el: TextElement,
+  text: string,
+  measureText: MeasureEnv['measureText']
+): { measured: MeasuredText; wrapWidth?: number } {
+  const input = { text, font: el.font, fontSize: el.fontSize, lineHeight: el.lineHeight };
+  return !el.autoResize && el.width > 0
+    ? { measured: measureText({ ...input, maxWidth: el.width }), wrapWidth: el.width }
+    : measureAutoWidthText(input, el.width, measureText);
 }
 
 /**
@@ -360,15 +300,8 @@ export function computeTextEditorBox(
     const containerDef = container ? registry.get(container.type) : undefined;
 
     if (el.labelPosition !== undefined && container && hasLinearPoints(container)) {
-      const shouldWrap = !el.autoResize && el.width > 0;
-      const maxWidth = shouldWrap ? el.width : undefined;
-      const measured = measureText({
-        text: draftText,
-        font: el.font,
-        fontSize: el.fontSize,
-        lineHeight: el.lineHeight,
-        maxWidth
-      });
+      const { measured, wrapWidth: maxWidth } = measureFreeText(el, draftText, measureText);
+      const shouldWrap = maxWidth !== undefined;
       const anchor = computeArrowPointAtPosition(
         getRenderedLinearPoints(container),
         { x: container.x, y: container.y },
@@ -421,16 +354,9 @@ export function computeTextEditorBox(
     }
   }
 
-  const shouldWrap = !el.autoResize && el.width > 0;
-  const maxWidth = shouldWrap ? el.width : undefined;
-  const measured = measureText({
-    text: draftText,
-    font: el.font,
-    fontSize: el.fontSize,
-    lineHeight: el.lineHeight,
-    maxWidth
-  });
-  const width = shouldWrap ? Math.max(minWidth, el.width) : Math.max(minWidth, measured.width);
+  const { measured, wrapWidth: maxWidth } = measureFreeText(el, draftText, measureText);
+  const shouldWrap = maxWidth !== undefined;
+  const width = Math.max(minWidth, maxWidth ?? measured.width);
   const height = Math.max(lineHeightPx, measured.height);
   return {
     x: el.x,
@@ -461,24 +387,18 @@ export function buildCommittedTextElement(
     const containerDef = container ? registry.get(container.type) : undefined;
 
     if (initialEl.labelPosition !== undefined && container && hasLinearPoints(container)) {
-      const maxWidth = !initialEl.autoResize && initialEl.width > 0 ? initialEl.width : undefined;
-      const measured = measureText({
-        text: finalText,
-        font: initialEl.font,
-        fontSize: initialEl.fontSize,
-        lineHeight: initialEl.lineHeight,
-        maxWidth
-      });
+      const { measured, wrapWidth } = measureFreeText(initialEl, finalText, measureText);
       const anchor = computeArrowPointAtPosition(
         getRenderedLinearPoints(container),
         { x: container.x, y: container.y },
         initialEl.labelPosition
       );
-      const width = Math.max(1, maxWidth ?? measured.width);
+      const width = Math.max(1, wrapWidth ?? measured.width);
       const height = Math.max(lineHeightPx, measured.height);
       return roundElementCoords({
         ...initialEl,
         text: finalText,
+        autoResize: initialEl.autoResize && wrapWidth === undefined,
         x: anchor.x - width / 2,
         y: anchor.y - height / 2,
         width,
@@ -512,15 +432,8 @@ export function buildCommittedTextElement(
     }
   }
 
-  const maxWidth = !initialEl.autoResize && initialEl.width > 0 ? initialEl.width : undefined;
-  const measured = measureText({
-    text: finalText,
-    font: initialEl.font,
-    fontSize: initialEl.fontSize,
-    lineHeight: initialEl.lineHeight,
-    maxWidth
-  });
-  const width = initialEl.autoResize ? Math.max(1, measured.width) : initialEl.width;
+  const { measured, wrapWidth } = measureFreeText(initialEl, finalText, measureText);
+  const width = wrapWidth ?? (initialEl.autoResize ? Math.max(1, measured.width) : initialEl.width);
   const height = Math.max(lineHeightPx, measured.height);
 
   let x = initialEl.x;
@@ -535,6 +448,7 @@ export function buildCommittedTextElement(
   return roundElementCoords({
     ...initialEl,
     text: finalText,
+    autoResize: initialEl.autoResize && wrapWidth === undefined,
     x,
     width,
     height

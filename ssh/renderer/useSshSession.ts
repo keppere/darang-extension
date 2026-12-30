@@ -153,7 +153,11 @@ export function useSshSession({ tab, kind, ...handlers }: Options) {
       if (generation.current !== mine) {
         // Unmounted while the session was opening (the tab closed, or React
         // remounted it): nothing will ever show this session, so end it.
-        void bestEffort(sshApi.closeSession(sessionId), 'close overtaken session', log);
+        void bestEffort(
+          useSshStore.getState().closeSession(sessionId),
+          'close overtaken session',
+          log
+        );
         return;
       }
       setTabSessionId(tabId, kind, sessionId);
@@ -200,7 +204,11 @@ export function useSshSession({ tab, kind, ...handlers }: Options) {
     portRef.current = null;
     if (sessionId) {
       setTabSessionId(tabId, kind, undefined);
-      void bestEffort(sshApi.closeSession(sessionId), 'close session before reconnect', log);
+      void bestEffort(
+        useSshStore.getState().closeSession(sessionId),
+        'close session before reconnect',
+        log
+      );
     }
     void connect();
   }, [connect, kind, tabId]);

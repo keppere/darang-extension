@@ -1,6 +1,6 @@
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
 import { DialectJobTable } from '@host/shared/dialects';
-import { D as DatabaseAdapter } from '../../chunks/types-CaHh9qBV.js';
+import { D as DatabaseAdapter } from '../../chunks/types-DhPactF8.js';
 import { ExportCapabilities } from '@host/shared/dialects/export';
 import { ColumnInfo, EventDefinition, QueryResult } from '@shared/types/query.types';
 import { BackupDialect } from './backup.js';
@@ -49,7 +49,7 @@ declare function stripGo(sql: string): string;
 interface ExportObjectRef {
     schema: string;
     name: string;
-    /** Of a trigger: the table it is on, since in PostgreSQL its name says it only together with that. */
+    /** Of a trigger: the table it is on, without which its name may not say which one it is. */
     table?: string;
 }
 interface ExportView extends ExportObjectRef {
@@ -60,7 +60,7 @@ interface ExportRoutine extends ExportObjectRef {
     returnType: string;
     argTypes: string;
     definition?: string;
-    /** MySQL: the mode the routine was made under. */
+    /** The SQL mode the routine was made under. */
     sqlMode?: string;
 }
 interface ExportSequence extends ExportObjectRef {
@@ -215,6 +215,8 @@ interface ExportDialectStrategy {
         suspend: string;
         /** Without one the key was dropped, and is added again. */ resume?: string;
     } | undefined;
+    /** Constraints that `tableDdl` leaves out since the rows of the table may break them (a check that is `NOT VALID`). */
+    constraintsAfterRowsSql?(source: DatabaseAdapter, database: string, table: ExportObjectRef): Promise<string[]>;
     /** `setval` statements that move identity sequences past the loaded rows. */
     identityResetSql?(source: DatabaseAdapter, database: string, table: ExportObjectRef): Promise<string[]>;
     tableDdl: Partial<Record<DialectId, TableDdlBuilder>>;

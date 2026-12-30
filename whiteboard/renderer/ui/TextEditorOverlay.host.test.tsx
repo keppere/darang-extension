@@ -31,6 +31,7 @@ import {
   handleCanvasPointerUp
 } from './pointerDispatch';
 import { TextEditorOverlay } from './TextEditorOverlay';
+import { WhiteboardNotice } from './WhiteboardNotice';
 
 function createOverlayHarness(
   options: {
@@ -202,6 +203,28 @@ describe('<TextEditorOverlay> (StrictMode)', () => {
     fireEvent.keyDown(emptyBox, { key: 'Escape' });
     expect(harness.session.getElements()).toHaveLength(0);
     expect(harness.session.getDirtyRevision()).toBe(3);
+  });
+
+  it('refuses a text over the limit with a notice, and keeps what was there', () => {
+    const harness = createOverlayHarness({});
+    const { canvasArea } = renderHarness(harness);
+    render(
+      <WhiteboardNotice session={harness.session} interactionStore={harness.interactionStore} />
+    );
+    fireEvent.doubleClick(canvasArea, { clientX: 150, clientY: 130, button: 0 });
+    const textarea = screen.getByTestId('whiteboard-text-editor') as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'before' } });
+    fireEvent.change(textarea, { target: { value: 'x'.repeat(100_001) } });
+    expect(textarea.value).toBe('before');
+    expect(screen.getByRole('alert').textContent).toContain('100,001 characters');
+    fireEvent.keyDown(textarea, { key: 'Escape' });
+    expect(harness.session.getElements()).toMatchObject([{ text: 'before' }]);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    const [element] = harness.session.getElements();
+    const elements = Array.from({ length: 10_001 }, (_, i) => ({ ...element, id: `t${i}` }));
+    act(() => void harness.session.commit(scene => ({ ...scene, elements })));
+    expect(screen.getByRole('alert').textContent).toContain('10,001 elements');
   });
 
   it('respects IME composition (Enter/Escape during composition do not end editing)', () => {

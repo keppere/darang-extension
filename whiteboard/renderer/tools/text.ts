@@ -2,9 +2,9 @@ import type { EditorContext, ScenePointerEvent } from '@ext/whiteboard/renderer/
 import { distanceBetween, normalizeBounds } from '@ext/whiteboard/renderer/core/geometry';
 import {
   beginStandaloneTextEdit,
-  beginTextEditForElement,
-  findTextToolHitTarget
+  beginTextEditForElement
 } from '@ext/whiteboard/renderer/core/textEditing';
+import { findTextTarget } from '@ext/whiteboard/renderer/core/textTarget';
 import { elementRegistry, type ElementRegistry } from '@ext/whiteboard/renderer/elements/registry';
 import { resolveElementDef } from './helpers';
 import type { Gesture, ToolDefinition } from './types';
@@ -88,7 +88,7 @@ export function createTextTool(options: TextToolOptions = {}): ToolDefinition {
 
           if (!started) {
             const tolerance = TEXT_HIT_TOLERANCE_PX / ctx.getViewport().zoom;
-            const hit = findTextToolHitTarget(ctx, upEvent.point, tolerance, fallbackElements);
+            const hit = findTextTarget(ctx, upEvent.point, tolerance, fallbackElements);
             if (hit) {
               started = beginTextEditForElement(hit, ctx, fallbackElements);
             }

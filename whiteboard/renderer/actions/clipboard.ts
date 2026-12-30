@@ -61,13 +61,14 @@ export function pasteClipboardText(
     if (ctx.getEditingGroupId() !== undefined) {
       ctx.setEditingGroupId(undefined);
     }
-    ctx.commit(
+    const isPasted = ctx.commit(
       scene => ({
         ...scene,
         elements: [...scene.elements, ...rounded]
       }),
       'Paste'
     );
+    if (!isPasted) return false;
     ctx.setSelection(remapped.primaryIds);
     return true;
   }
@@ -95,17 +96,19 @@ export function pasteClipboardText(
     if (ctx.getEditingGroupId() !== undefined) {
       ctx.setEditingGroupId(undefined);
     }
-    ctx.commit(
+    const isPasted = ctx.commit(
       scene => ({
         ...scene,
         elements: [...scene.elements, element]
       }),
       'Paste text'
     );
+    if (!isPasted) return false;
     ctx.setSelection([element.id]);
     return true;
   }
 
+  if (parsed.kind === 'error') ctx.showNotice?.(`Nothing was pasted. ${parsed.error}`);
   return false;
 }
 

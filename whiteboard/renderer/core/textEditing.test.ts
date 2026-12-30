@@ -11,6 +11,7 @@ import {
   ellipseElement,
   rectangleElement,
   registerBuiltInElements,
+  textElement,
   triangleElement
 } from '@ext/whiteboard/renderer/elements/index';
 import { createElementRegistry } from '@ext/whiteboard/renderer/elements/registry';
@@ -21,9 +22,9 @@ import {
   computeTextEditorBox,
   createPendingStandaloneText,
   createPendingTextForElement,
-  findBoundLabelForContainer,
-  findTextToolHitTarget
+  findBoundLabelForContainer
 } from './textEditing';
+import { findTextTarget } from './textTarget';
 
 function makeRegistry() {
   const registry = createElementRegistry();
@@ -74,12 +75,12 @@ describe('textEditing core helpers', () => {
     });
     ctx.getElementDefinition = type => registry.get(type);
 
-    // Interior of transparent shapes is hit by findTextToolHitTarget
-    expect(findTextToolHitTarget(ctx, { x: 160, y: 140 }, 6, registry)?.id).toBe('r1');
-    expect(findTextToolHitTarget(ctx, { x: 360, y: 140 }, 6, registry)?.id).toBe('d1');
-    expect(findTextToolHitTarget(ctx, { x: 560, y: 140 }, 6, registry)?.id).toBe('e1');
+    // Interior of transparent shapes is hit by findTextTarget
+    expect(findTextTarget(ctx, { x: 160, y: 140 }, 6, registry)?.id).toBe('r1');
+    expect(findTextTarget(ctx, { x: 360, y: 140 }, 6, registry)?.id).toBe('d1');
+    expect(findTextTarget(ctx, { x: 560, y: 140 }, 6, registry)?.id).toBe('e1');
     // Corner outside diamond polygon is NOT hit
-    expect(findTextToolHitTarget(ctx, { x: 305, y: 105 }, 2, registry)).toBeUndefined();
+    expect(findTextTarget(ctx, { x: 305, y: 105 }, 2, registry)).toBeUndefined();
 
     // Pending label for box shape is wrapped & centred inside textBox
     const boxPending = createPendingTextForElement(rect, ctx, registry);
@@ -233,5 +234,41 @@ describe('textEditing core helpers', () => {
     expect(committed.angle).toBeCloseTo(Math.PI / 2, 6);
     expect(committed.x + committed.width / 2).toBeCloseTo(expectedCenter.x, 5);
     expect(committed.y + committed.height / 2).toBeCloseTo(expectedCenter.y, 5);
+  });
+
+  describe('a text no shape holds', () => {
+    const ctx = createMockEditorContext({});
+    const long = 'word '.repeat(200).trim();
+    const text = (over: Partial<TextElement> = {}) =>
+      textElement.createDefault({ id: 't', x: 10, y: 20, text: '', ...over });
+    const commit = (el: TextElement, value: string) =>
+      buildCommittedTextElement(el, value, [], makeRegistry(), ctx.measureText);
+
+    it('wraps at 40 times its font size when it is longer', () => {
+      const committed = commit(text({ fontSize: 20 }), long);
+      expect(committed).toMatchObject({ width: 800, autoResize: false, x: 10, y: 20 });
+      expect(committed.height).toBeGreaterThan(25);
+      const box = computeTextEditorBox(
+        text({ fontSize: 20 }),
+        long,
+        [],
+        makeRegistry(),
+        ctx.measureText
+      );
+      expect(box).toMatchObject({ width: 800, shouldWrap: true });
+    });
+
+    it('stays as wide as its longest line when that fits', () => {
+      const committed = commit(text(), 'short');
+      expect(committed.autoResize).toBe(true);
+      expect(committed.width).toBeLessThan(200);
+    });
+
+    it('keeps a width the user chose, and one that was wider already', () => {
+      expect(commit(text({ autoResize: false, width: 1500 }), long).width).toBe(1500);
+      const wide = commit(text({ autoResize: true, width: 2000 }), long);
+      expect(wide.autoResize).toBe(true);
+      expect(wide.width).toBeGreaterThan(800);
+    });
   });
 });

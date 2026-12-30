@@ -33,6 +33,15 @@ export interface ExtendedPageBlockOptions extends PageBlockNodeOptions {
 
 const PAGE_GUARD_PLUGIN_KEY = new PluginKey('notebookPagePlacementGuard');
 
+/** An image as a file, or as HTML with the image written into it: only an image with a web address can be kept. */
+function isImagePaste(clipboard: DataTransfer | null): boolean {
+  if (!clipboard || clipboard.getData('text/plain').trim()) return false;
+  return (
+    [...clipboard.files].some(file => file.type.startsWith('image/')) ||
+    /<img\b/i.test(clipboard.getData('text/html'))
+  );
+}
+
 function isPageRefNode(node: ProseMirrorNode | null | undefined): boolean {
   return Boolean(node && isPageRefNodeTypeName(node.type.name));
 }
@@ -207,7 +216,13 @@ function createPagePlacementGuardExtension(options: NotebookEditorExtensionsOpti
             return countPageBlocksInsideTables(tr.doc) <= countPageBlocksInsideTables(state.doc);
           },
           props: {
-            handlePaste: (view, _event, slice: Slice) => {
+            handlePaste: (view, event, slice: Slice) => {
+              if (slice.size === 0 && isImagePaste(event.clipboardData)) {
+                options.onBlockedPagePaste?.(
+                  'An image cannot be pasted. Type ![name](https://…) with its web address instead.'
+                );
+                return true;
+              }
               const { pageBlockIds, pageLinkIds } = inspectFragmentPageRefs(slice.content);
               if (pageBlockIds.length === 0 && pageLinkIds.length === 0) return false;
 

@@ -73,7 +73,7 @@ interface QueryExecOptions {
      */
     isFileText?: boolean;
 }
-/** What a server keeps with a routine beside its text (MySQL). */
+/** What a server keeps with a routine beside its text. */
 interface RoutineSettings {
     sqlMode?: string;
 }
@@ -132,7 +132,7 @@ interface DatabaseAdapter {
     dropMaterializedView?(database: string, viewName: string, schema?: string): Promise<void>;
     renameMaterializedView?(database: string, oldName: string, newName: string, schema?: string): Promise<void>;
     getTriggers(database: string, schema?: string): Promise<TriggerInfo[]>;
-    /** `table`: which one of several of that name, where a name is a trigger's only on its table (PostgreSQL). */
+    /** `table`: which one of several of that name, where a name is a trigger's only on its table. */
     getTrigger(database: string, triggerName: string, schema?: string, table?: string): Promise<TriggerDefinition>;
     createTrigger(database: string, definition: TriggerDefinition, schema?: string): Promise<void>;
     dropTrigger(database: string, triggerName: string, schema?: string, table?: string): Promise<void>;
@@ -215,7 +215,7 @@ interface DatabaseAdapter {
     /** Commit or roll back the open transaction of a tab. Rejects when it could not be committed. */
     resolveSessionTransaction?(sessionKey: string, commit: boolean): Promise<void>;
     /** Retrieve estimated or actual query execution plan (SQL Server). */
-    getQueryPlan?(sql: string, params: unknown[] | undefined, database: string | undefined, mode: 'estimated' | 'actual', sessionKey: string, paramTypes?: (string | undefined)[]): Promise<QueryResult>;
+    getQueryPlan?(sql: string, params: unknown[] | undefined, database: string | undefined, mode: 'estimated' | 'actual', sessionKey: string, paramTypes?: (string | undefined)[], queryId?: string): Promise<QueryResult>;
     /**
      * Execute a single-row UPDATE statement.
      * All identifiers are properly quoted to prevent injection.

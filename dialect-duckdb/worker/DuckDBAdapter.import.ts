@@ -12,44 +12,100 @@ import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/worker/log';
 import {
   buildNativeImportStatement,
-  describeJsonStatement,
+  decimalScalesStatement,
+  describeStatement,
   detectImportFormat,
+  roundedNumbersStatement,
   wholeNumbersStatement,
-  type JsonColumnTypes
+  type ColumnTypes
 } from './duckdbNativeImport';
 
 const log = rootLog.child('duckdb');
 
-/**
- * DuckDB takes a JSON number beyond 64 bits for a DOUBLE and rounds it. Such a column gets the HUGEINT type it has in the table,
- * and in a new table when it holds only whole numbers. The engine reads a fraction through a DOUBLE whatever the type. Undefined when the guessed types are right.
- */
-async function exactJsonColumns(
+const isDecimal = (type: string) => /^DECIMAL\b/i.test(type);
+
+/** Table types a JSON column is read as directly: through the guessed type a number is rounded, a date in text is rewritten, and a MAP or UNION is refused. */
+const READ_AS_TABLE_TYPE = /^U?HUGEINT$|^VARCHAR$|\b(?:MAP|UNION)\s*\(/i;
+
+interface FileColumns {
+  /** Undefined when the guessed types are right. */
+  types?: ColumnTypes;
+  warning?: string;
+}
+
+/** The type of a column of the table, by the name a file has for it. */
+type TableType = (column: string) => string | undefined;
+
+async function jsonColumns(
   adapter: DuckDBAdapter,
-  req: NativeImportRequest
-): Promise<JsonColumnTypes | undefined> {
-  const guessed = await adapter.metaRows<{ column_name: string; column_type: string }>(
-    describeJsonStatement(req.path)
-  );
-  const rounded = guessed.filter(c => c.column_type === 'DOUBLE').map(c => c.column_name);
-  if (rounded.length === 0) return undefined;
+  { path }: NativeImportRequest,
+  guessed: Map<string, string>,
+  tableType: TableType | undefined
+): Promise<FileColumns> {
+  const doubles = [...guessed].filter(([, type]) => type === 'DOUBLE').map(([name]) => name);
   const exact = new Map<string, string>();
-  if (req.mode === 'append') {
-    const columns = await adapter.getColumns(req.database, req.table, req.schema);
-    for (const { name, type } of columns) {
-      const source = rounded.find(column => column.toLowerCase() === name.toLowerCase());
-      if (source && /^U?HUGEINT$/i.test(type)) exact.set(source, type);
+  let warning: string | undefined;
+  if (tableType) {
+    for (const [name, type] of guessed) {
+      const target = tableType(name);
+      if (target && target !== type && READ_AS_TABLE_TYPE.test(target)) exact.set(name, target);
     }
-  } else {
+    // The engine reads a fraction through a DOUBLE whatever the type.
+    const decimals = doubles.filter(name => isDecimal(tableType(name) ?? ''));
+    if (decimals.length > 0) {
+      const [counts] = await adapter.metaRows<Record<string, number>>(
+        roundedNumbersStatement(path, decimals)
+      );
+      const rounded = decimals.filter(name => Number(counts[name]) > 0);
+      if (rounded.length > 0) {
+        warning = `DuckDB reads about 15 digits of a number in a JSON file, so longer ones in ${rounded.join(', ')} were rounded. Import a CSV or Parquet file to keep every digit.`;
+      }
+    }
+  } else if (doubles.length > 0) {
     const [isWhole] = await adapter.metaRows<Record<string, boolean | null>>(
-      wholeNumbersStatement(req.path, rounded)
+      wholeNumbersStatement(path, doubles)
     );
-    for (const column of rounded) if (isWhole[column]) exact.set(column, 'HUGEINT');
+    for (const name of doubles) if (isWhole[name]) exact.set(name, 'HUGEINT');
   }
-  if (exact.size === 0) return undefined;
-  return Object.fromEntries(
-    guessed.map(c => [c.column_name, exact.get(c.column_name) ?? c.column_type])
+  if (exact.size === 0) return { warning };
+  const types = Object.fromEntries(
+    [...guessed].map(([name, type]) => [name, exact.get(name) ?? type])
   );
+  return { types, warning };
+}
+
+/** Appending needs nothing here: the engine reads a CSV file with the types of the table. */
+async function newCsvColumns(
+  adapter: DuckDBAdapter,
+  req: NativeImportRequest,
+  guessed: Map<string, string>
+): Promise<FileColumns> {
+  const doubles = [...guessed].filter(([, type]) => type === 'DOUBLE').map(([name]) => name);
+  if (doubles.length === 0) return {};
+  const [scales] = await adapter.metaRows<Record<string, number | null>>(
+    decimalScalesStatement(req, doubles)
+  );
+  const exact = doubles.filter(name => scales[name] !== null);
+  if (exact.length === 0) return {};
+  return { types: Object.fromEntries(exact.map(name => [name, `DECIMAL(38,${scales[name]})`])) };
+}
+
+/** The types that keep what the file holds, where the ones DuckDB guesses do not. */
+async function fileColumns(
+  adapter: DuckDBAdapter,
+  req: NativeImportRequest,
+  format: 'json' | 'csv'
+): Promise<FileColumns> {
+  if (format === 'csv' && req.mode === 'append') return {};
+  const described = await adapter.metaRows<{ column_name: string; column_type: string }>(
+    describeStatement(req, format)
+  );
+  const guessed = new Map(described.map(c => [c.column_name, c.column_type]));
+  if (format === 'csv') return newCsvColumns(adapter, req, guessed);
+  if (req.mode !== 'append') return jsonColumns(adapter, req, guessed, undefined);
+  const columns = await adapter.getColumns(req.database, req.table, req.schema);
+  const byName = new Map(columns.map(({ name, type }) => [name.toLowerCase(), type]));
+  return jsonColumns(adapter, req, guessed, name => byName.get(name.toLowerCase()));
 }
 
 export interface DuckDBAdapterImportMixin {
@@ -67,16 +123,17 @@ export const duckdbAdapterImportMixin: DuckDBAdapterImportMixin = {
       if ((err as { code?: string }).code === 'DUCKDB_BAD_OPTION') throw err;
     }
 
-    const isJson = (req.format ?? detectImportFormat(req.path)) === 'json';
-    const jsonColumns = isJson
-      ? await bestEffort(exactJsonColumns(this, req), 'find the numbers a JSON file has', log)
-      : undefined;
-    const statement = buildNativeImportStatement(req, jsonColumns);
+    const format = req.format ?? detectImportFormat(req.path);
+    const file =
+      format === 'json' || format === 'csv'
+        ? await bestEffort(fileColumns(this, req, format), 'find the types a file needs', log)
+        : undefined;
+    const statement = buildNativeImportStatement(req, file?.types);
     const result = await this.query(statement.sql, [], req.database);
     const columns = await this.getColumns(req.database, req.table, req.schema);
     const rows = result.affectedRows ?? 0;
 
-    let warning: string | undefined;
+    let warning = file?.warning;
     if (statement.format === 'csv') {
       try {
         const sniffRes = await this.metaRows<{

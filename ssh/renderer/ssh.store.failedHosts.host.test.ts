@@ -7,7 +7,11 @@ vi.hoisted(() => {
   w.window.electron = new Proxy({}, { get: () => ({}) });
 });
 
-import { hostServerVersion, useSshStore } from './ssh.store';
+vi.mock('./ssh.api', () => ({
+  sshApi: { closeSession: () => Promise.resolve(), onSessionStatus: () => () => {} }
+}));
+
+import { hostServerVersion, hostStatus, useSshStore } from './ssh.store';
 
 describe('ssh.store failedHosts', () => {
   beforeEach(() => {
@@ -32,6 +36,20 @@ describe('ssh.store failedHosts', () => {
 
     useSshStore.getState().setSessionStatus('s3', 'h1', { state: 'ready' });
     expect(useSshStore.getState().failedHosts).toEqual({});
+  });
+});
+
+describe('closing a session', () => {
+  it('leaves the host disconnected: main reports no status for a session that was closed on request', async () => {
+    useSshStore.setState({ sessions: {}, failedHosts: {} });
+    useSshStore.getState().setSessionStatus('s1', 'h1', { state: 'ready' });
+    useSshStore.getState().setSessionStatus('s2', 'h2', { state: 'ready' });
+
+    await useSshStore.getState().closeSession('s1');
+
+    const { sessions } = useSshStore.getState();
+    expect(hostStatus(sessions, 'h1')).toBe('disconnected');
+    expect(hostStatus(sessions, 'h2')).toBe('connected');
   });
 });
 

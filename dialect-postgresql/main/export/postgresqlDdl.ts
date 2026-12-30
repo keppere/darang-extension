@@ -47,8 +47,7 @@ function identityOptions(row: IdentityRow): string {
 }
 
 /**
- * The `GENERATED … AS IDENTITY` clause of each identity column. Empty on a pre-10 server or when the catalog
- * cannot be read.
+ * The `GENERATED … AS IDENTITY` clause of each identity column.
  */
 export async function getPgIdentityColumns(
   adapter: DatabaseAdapter,
@@ -257,6 +256,7 @@ interface TableConstraint {
   /** The index that comes with a key. */
   index_name: string | null;
   is_inherited: boolean;
+  is_not_valid: boolean;
 }
 
 /** The keys, exclusions and checks of a table. Its foreign keys are added later, and NOT NULL is of the column. */
@@ -268,7 +268,8 @@ async function loadConstraints(
 ): Promise<TableConstraint[]> {
   const { rows } = await source.query<TableConstraint>(
     `SELECT con.conname AS name, pg_catalog.pg_get_constraintdef(con.oid) AS definition,
-            i.relname AS index_name, con.coninhcount > 0 AS is_inherited
+            i.relname AS index_name, con.coninhcount > 0 AS is_inherited,
+            NOT con.convalidated AS is_not_valid
        FROM pg_catalog.pg_constraint con
        JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -279,6 +280,24 @@ async function loadConstraints(
     database
   );
   return rows;
+}
+
+const constraintSql = ({ name, definition }: TableConstraint) =>
+  `CONSTRAINT ${quoteDouble(name)} ${definition}`;
+const addConstraintSql = (schema: string, table: string, constraint: TableConstraint) =>
+  `ALTER TABLE ${quoteDouble(schema)}.${quoteDouble(table)} ADD ${constraintSql(constraint)};`;
+
+/** The checks that are `NOT VALID`: rows from before them may break them, and `CREATE TABLE` would check those too. */
+export async function buildNotValidChecksSql(
+  source: DatabaseAdapter,
+  database: string,
+  table: string,
+  schema: string
+): Promise<string[]> {
+  const constraints = await loadConstraints(source, database, table, schema);
+  return constraints
+    .filter(c => c.is_not_valid && !c.is_inherited)
+    .map(c => addConstraintSql(schema, table, c));
 }
 
 async function loadPartitionInfo(
@@ -398,7 +417,7 @@ async function loadIndexDefinitions(
 
 /**
  * PostgreSQL → PostgreSQL `CREATE TABLE`: identity, owned sequences, generated columns, checks, exclusions,
- * partitions, indexes, comments. `exportedSequences` (`schema.name`) are the sequences the export creates
+ * partitions, indexes, comments; without the checks of `buildNotValidChecksSql`. `exportedSequences` (`schema.name`) are the sequences the export creates
  * before its tables; a column that owns one reads it and the table makes it the owner.
  */
 export async function buildPostgresTableDdl(
@@ -422,9 +441,9 @@ export async function buildPostgresTableDdl(
     postgresColumnLine(col, identityCols, ownedSequences.get(col.name))
   );
 
-  const constraints = await loadConstraints(source, database, table, schema);
-  const constraintSql = ({ name, definition }: TableConstraint) =>
-    `CONSTRAINT ${q(name)} ${definition}`;
+  const constraints = (await loadConstraints(source, database, table, schema)).filter(
+    c => !c.is_not_valid
+  );
   lines.push(...constraints.map(constraint => `  ${constraintSql(constraint)}`));
 
   const partInfo = await loadPartitionInfo(source, database, table, schema);
@@ -435,7 +454,7 @@ export async function buildPostgresTableDdl(
     const subPartitionClause = partInfo.partkeydef ? ` PARTITION BY ${partInfo.partkeydef}` : '';
     ddl = `CREATE TABLE ${qSchema}.${q(table)} PARTITION OF ${quoteDouble(parentTargetSchema)}.${q(partInfo.parent_name)} ${partInfo.partbound}${subPartitionClause};`;
     for (const constraint of constraints.filter(c => !c.is_inherited)) {
-      ddl += `\nALTER TABLE ${qSchema}.${q(table)} ADD ${constraintSql(constraint)};`;
+      ddl += `\n${addConstraintSql(schema, table, constraint)}`;
     }
   } else {
     const partitionClause = partInfo?.partkeydef ? ` PARTITION BY ${partInfo.partkeydef}` : '';

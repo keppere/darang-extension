@@ -470,6 +470,10 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
         con.condeferrable AS "isDeferrable",
         con.condeferred AS "isDeferred",
         con.convalidated AS "isValidated",
+        -- Through jsonb, since the column is not there before PostgreSQL 15.
+        (SELECT string_agg(quote_ident(d.attname), ', ' ORDER BY d.attnum)
+           FROM jsonb_array_elements_text(nullif(to_jsonb(con) -> 'confdelsetcols', 'null')) AS col
+           JOIN pg_attribute d ON d.attrelid = con.conrelid AND d.attnum = col::int) AS "deleteSets",
         parent.oid IS NOT NULL AS "isInherited"
       FROM pg_constraint con
       JOIN pg_class c ON c.oid = con.conrelid
@@ -500,6 +504,7 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
       isDeferrable: boolean;
       isDeferred: boolean;
       isValidated: boolean;
+      deleteSets: string | null;
       isInherited: boolean;
     }>(sql, [schema, table], database);
 
@@ -515,6 +520,7 @@ export const postgresqlAdapterSchemaMixin: PostgreSQLAdapterSchemaMixin = {
       isInherited: r.isInherited || undefined,
       attributes:
         [
+          r.deleteSets && `(${r.deleteSets})`,
           r.isDeferrable && 'DEFERRABLE',
           r.isDeferred && 'INITIALLY DEFERRED',
           !r.isValidated && 'NOT VALID'
