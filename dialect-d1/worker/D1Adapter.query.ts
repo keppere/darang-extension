@@ -16,8 +16,17 @@ import {
   isExecutableSql
 } from '@ext/dialect-sqlite/shared/family/sqliteStatements';
 import type { D1Adapter } from './D1Adapter';
-import type { D1RawResult } from './D1Adapter.core';
-import { applyExact, exactRead, roundedColumns, roundedReason, withBytes } from './exactRead';
+import { exactRowId, type D1RawResult } from './D1Adapter.core';
+import {
+  applyExact,
+  exactRead,
+  infinityProbe,
+  infinityReason,
+  nullColumns,
+  roundedColumns,
+  roundedReason,
+  withBytes
+} from './exactRead';
 import { columnSources, readSelect, type SelectShape } from './selectList';
 import { bindStatement, isTransactionControl, NO_TRANSACTIONS } from './statement';
 
@@ -42,6 +51,8 @@ interface ReadResult {
   rows: unknown[][];
   /** The columns, by index, whose values may be rounded. */
   rounded: number[];
+  /** The columns, by index, with a null that is an infinity. */
+  infinite: number[];
 }
 
 /** The rows of a result with every value as it is stored, as far as the text of the query allows to read them so. */
@@ -51,34 +62,46 @@ async function readExactly(
   shape: SelectShape | undefined,
   run: (sql: string) => Promise<D1RawResult>
 ): Promise<ReadResult> {
-  const { columns, rows } = first.results;
-  const exact = shape && exactRead(sql, shape, columns, rows);
-  if (exact) {
-    const second = await run(exact.sql).catch((err: unknown) => {
-      if (errorCode(err) === 'ECANCEL') throw err;
-      // The longer text was refused, and the first answer still stands.
-      return undefined;
-    });
-    if (second) {
-      const rounded = roundedColumns(columns, second.results.rows);
-      return {
-        columns,
-        rows: withBytes(applyExact(second.results.rows, exact)),
-        rounded: rounded.filter(i => !exact.columns.includes(i))
-      };
-    }
-  }
-  return { columns, rows: withBytes(rows), rounded: roundedColumns(columns, rows) };
+  const { columns } = first.results;
+  const exact = shape && exactRead(sql, shape, columns, first.results.rows);
+  const second = exact && (await unlessRefused(run(exact.sql)));
+  const rows = second ? applyExact(second.results.rows, exact) : first.results.rows;
+  const known = second ? exact.columns : [];
+  return {
+    columns,
+    rows: withBytes(rows),
+    rounded: roundedColumns(columns, rows).filter(i => !known.includes(i)),
+    infinite: await findInfinities(sql, columns.length, nullColumns(sql, rows, known), run)
+  };
+}
+
+/** The answer, or nothing when D1 refused the longer text: the first answer still stands. */
+const unlessRefused = (answer: Promise<D1RawResult>): Promise<D1RawResult | undefined> =>
+  answer.catch((err: unknown) => {
+    if (errorCode(err) === 'ECANCEL') throw err;
+    return undefined;
+  });
+
+/** Those of `columns` that have an infinity, or all of them when D1 does not say. */
+async function findInfinities(
+  sql: string,
+  columnCount: number,
+  columns: number[],
+  run: (sql: string) => Promise<D1RawResult>
+): Promise<number[]> {
+  if (columns.length === 0) return [];
+  const probe = await unlessRefused(run(infinityProbe(sql, columnCount, columns)));
+  const [found] = probe?.results.rows ?? [];
+  return found ? columns.filter((_, i) => found[i] === 1) : columns;
 }
 
 function fieldsOf(
-  { columns, rounded }: ReadResult,
+  { columns, rounded, infinite }: ReadResult,
   names: string[],
   shape: SelectShape | undefined,
   database: string | undefined
 ): FieldInfo[] {
   const sources = shape && columnSources(shape, columns);
-  const lossyReason = roundedReason(rounded.map(i => names[i]));
   return names.map((name, i) => {
     const column = sources?.[i].column;
     const isStored = shape?.table !== undefined && column !== undefined;
@@ -90,7 +113,14 @@ function fieldsOf(
       orgTable: isStored ? shape.table : '',
       database: database ?? '',
       ...(!isStored && { isExpression: true }),
-      ...(rounded.includes(i) && { isLossy: true, lossyReason })
+      ...(rounded.includes(i) && {
+        isLossy: true,
+        lossyReason: roundedReason(rounded.map(at => names[at]))
+      }),
+      ...(infinite.includes(i) && {
+        isLossy: true,
+        lossyReason: infinityReason(infinite.map(at => names[at]))
+      })
     };
   });
 }
@@ -147,7 +177,7 @@ export const d1AdapterQueryMixin: D1AdapterQueryMixin = {
         throw withStopNotice(err, statement);
       });
       if (first.results.columns.length === 0) {
-        return withoutRows(first.meta?.changes ?? 0, first.meta?.last_row_id);
+        return withoutRows(first.meta?.changes ?? 0, exactRowId(first.meta?.last_row_id));
       }
 
       const shape = readSelect(statement);
@@ -156,14 +186,14 @@ export const d1AdapterQueryMixin: D1AdapterQueryMixin = {
       // The whole result has come already: a limit spares the window, not the worker.
       const isTruncated = opts?.maxRows !== undefined && read.rows.length > opts.maxRows;
       const rows = isTruncated ? read.rows.slice(0, opts.maxRows) : read.rows;
+      const fields = fieldsOf(read, names, shape, database);
+      const lossyReasons = new Set(fields.flatMap(field => field.lossyReason ?? []));
       return {
         ...withoutRows(),
         rows: rows.map(values => rowFromValues(names, values) as T),
-        fields: fieldsOf(read, names, shape, database),
+        fields,
         rowCount: rows.length,
-        ...(read.rounded.length > 0 && {
-          messages: [roundedReason(read.rounded.map(i => names[i]))]
-        }),
+        ...(lossyReasons.size > 0 && { messages: [...lossyReasons] }),
         ...(isTruncated && { truncated: true })
       };
     };

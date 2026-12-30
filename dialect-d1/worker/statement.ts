@@ -1,6 +1,7 @@
 // One statement as D1's API takes it, with its values.
 
 import { tokenize } from '@host/shared/sql';
+import { placeholderSlots } from '@ext/dialect-sqlite/shared/family/sqliteStatements';
 
 export interface D1Statement {
   sql: string;
@@ -20,8 +21,10 @@ function valueSql(value: unknown): string | null {
   if (typeof value === 'boolean') return value ? '1' : '0';
   if (typeof value === 'bigint') return value < 0n ? `(${value})` : String(value);
   // Boxed: a REAL that has to stay one (`asReal`), which is what a parameter becomes.
-  if (value instanceof Number && Number.isFinite(value.valueOf())) return null;
-  if (value instanceof Number) return valueSql(value.valueOf());
+  if (value instanceof Number) {
+    const isSentAsIs = Number.isFinite(value.valueOf()) && !Object.is(value.valueOf(), -0);
+    return isSentAsIs ? null : valueSql(value.valueOf());
+  }
   if (typeof value !== 'number') return null;
   if (value === Infinity) return '9e999';
   if (value === -Infinity) return '(-9e999)';
@@ -37,32 +40,24 @@ function jsonValue(value: unknown): unknown {
 }
 
 /**
- * The statement with its values: `?` stays for text, bytes and REALs, and an integer is written into the text. Working on
+ * The statement with its values: a placeholder, named or not, is a `?` for text, bytes and REALs, and an integer is written into the text. Working on
  * tokens leaves a `?` in a string, a comment or a name alone.
  */
 export function bindStatement(sql: string, values: readonly unknown[] = []): D1Statement {
   const tokens = tokenize(sql, 'd1');
   const placeholders = tokens.filter(t => t.type === 'parameter');
   if (placeholders.length === 0 && values.length === 0) return { sql };
-  if (placeholders.some(t => !t.value.startsWith('?'))) {
-    return {
-      sql,
-      params: values.map(v => (typeof v === 'boolean' ? Number(v) : jsonValue(v)))
-    };
-  }
-
+  const slots = placeholderSlots(placeholders.map(t => t.value)).values();
   const params: unknown[] = [];
-  let nextIndex = 0;
   let out = '';
   for (const token of tokens) {
     if (token.type !== 'parameter') {
       out += token.value;
       continue;
     }
-    const index = token.value === '?' ? nextIndex : Number(token.value.slice(1)) - 1;
-    nextIndex = index + 1;
+    const index = slots.next().value ?? 0;
     if (index < 0 || index >= values.length) {
-      throw new Error(`The statement has more "?" placeholders than values (${values.length}).`);
+      throw new Error(`The statement has more placeholders than values (${values.length}).`);
     }
     const literal = valueSql(values[index]);
     if (literal === null) params.push(jsonValue(values[index]));

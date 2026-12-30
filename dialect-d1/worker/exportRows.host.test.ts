@@ -19,11 +19,12 @@ describe('d1ExportRows', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  const exported = async (tableName: string, format: Context['format']) => {
+  const exported = async (tableName: string, format: Context['format'], keyCols: string[] = []) => {
     const plan = await d1ExportRows({
       adapter: adapter,
       database: 'my-db',
       tableName,
+      keyCols,
       quote: name => adapter.quoteIdentifier(name),
       format
     });
@@ -43,6 +44,17 @@ describe('d1ExportRows', () => {
       { id: 1, v: asReal(5), b: 5, g: 1 },
       { id: lowest, v: asReal(Infinity), b: null, g: lowest },
       { id: 2, v: id, b: '5', g: 2 }
+    ]);
+  });
+
+  it('gives an integer key of a column that converts nothing as one, for the next page', async () => {
+    api.exec(`
+      CREATE TABLE k (id ANY PRIMARY KEY, v ANY) STRICT;
+      INSERT INTO k VALUES (9007199254740993, 5.0), ('9', 1);
+    `);
+    expect(await exported('k', 'csv', ['id'])).toEqual([
+      { id: 9007199254740993n, v: 5 },
+      { id: '9', v: 1 }
     ]);
   });
 

@@ -111,6 +111,7 @@ describe.runIf(D1_TEST_ACCOUNT_FILE && D1_TEST_TOKEN_FILE)('D1Adapter on Cloudfl
         adapter: adapter,
         database,
         tableName: 't',
+        keyCols: ['id'],
         quote: name => adapter.quoteIdentifier(name),
         format: 'connection'
       });
