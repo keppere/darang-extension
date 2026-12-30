@@ -21,6 +21,7 @@ import type { ConnectionConfig, DbServerStats } from '@shared/types/connection.t
 import type { QueryResult, FieldInfo } from '@shared/types/query.types';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import { splitStatements } from '@host/shared/sql';
+import { closeIdleClients } from './idleClients';
 import { pgTemporalKind, pgUserQueryTypes } from './pgValues';
 import { TabSessions } from '@host/worker/tabSessions';
 import { leavesSessionState } from './sessionState';
@@ -1213,7 +1214,8 @@ export class PostgreSQLAdapterCore {
     if (dbName && dbName.includes('::')) {
       physicalDb = dbName.split('::')[0];
     }
-    let targetDb = this.currentDatabase || this.config!.database || 'postgres';
+    const currentDb = this.currentDatabase || this.config!.database || 'postgres';
+    let targetDb = currentDb;
     if (physicalDb && this.physicalDatabases.has(physicalDb)) {
       targetDb = physicalDb;
     }
@@ -1242,8 +1244,12 @@ export class PostgreSQLAdapterCore {
           log.warn('A connection was lost', { database: targetDb, reason: errorMessage(err) });
         });
       });
-      this.pools.set(targetDb, pool);
+      const others = [...this.pools].filter(([name]) => name !== currentDb).map(([, p]) => p);
+      void bestEffort(closeIdleClients([...others, pool]), 'close idle connections', log);
     }
+    // In the order of use, which `closeIdleClients` goes by.
+    this.pools.delete(targetDb);
+    this.pools.set(targetDb, pool);
     return pool;
   }
 
