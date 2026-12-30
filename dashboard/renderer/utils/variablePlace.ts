@@ -16,8 +16,16 @@ export type VariablePlace =
   | { kind: 'bare' };
 
 const COMPARES =
-  /(?:[=<>~]|~\*|\b(?:like|ilike|rlike|regexp|similar\s+to)|\bin\s*\((?:[^()]*,)?)\s*$/i;
-const REQUEST_LINE = /^\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD)\s/i;
+  /(?:[=<>~]|\|\||~\*|\b(?:like|ilike|rlike|regexp|similar\s+to|between)|\bin\s*\((?:[^()]*,)?|\bbetween\s(?:(?!\band\b)[\s\S])+\band)\s*$/i;
+const CLOSED_PARENTHESES = /\([^()]*\)/g;
+/** The request line of the REST console up to its body, which may start on the same line. */
+const REQUEST_PATH = /^\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD)\s[^{[]*$/i;
+
+interface Span {
+  start: number;
+  end: number;
+  place: Extract<VariablePlace, { kind: 'quoted' | 'comment' }>;
+}
 
 /** The place of each offset in `query`; `offsets` is in ascending order. */
 export function variablePlaces(
@@ -27,32 +35,42 @@ export function variablePlaces(
   dialect?: string
 ): VariablePlace[] {
   const spans = syntax === 'sql' ? sqlSpans(query, dialect) : stringSpans(query, syntax);
+  const code = withoutText(query, spans);
   let at = 0;
   return offsets.map(offset => {
     while (at < spans.length && spans[at].end <= offset) at++;
     const span = spans[at];
-    return span && span.start < offset ? span.place : outside(query, offset, syntax);
+    return span && span.start < offset ? span.place : outside(code.slice(0, offset), syntax);
   });
 }
 
-function outside(query: string, offset: number, syntax: TextSyntax): VariablePlace {
-  const before = query.slice(0, offset);
+/** The query with an `x` for each character of a string or name, and a blank for each of a comment. */
+function withoutText(query: string, spans: readonly Span[]): string {
+  let code = '';
+  for (const { start, end, place } of spans) {
+    code += query.slice(code.length, start);
+    code += (place.kind === 'comment' ? ' ' : 'x').repeat(end - start);
+  }
+  return code + query.slice(code.length);
+}
+
+function outside(before: string, syntax: TextSyntax): VariablePlace {
   switch (syntax) {
     case 'dsl':
-      return REQUEST_LINE.test(before.slice(before.lastIndexOf('\n') + 1))
+      return REQUEST_PATH.test(before.slice(before.lastIndexOf('\n') + 1))
         ? { kind: 'path' }
         : { kind: 'value' };
     case 'objects':
       return before.endsWith('.') ? { kind: 'bare' } : { kind: 'value' };
-    default:
-      return COMPARES.test(before) ? { kind: 'value' } : { kind: 'bare' };
+    default: {
+      let open = before;
+      for (let last = ''; last !== open;) {
+        last = open;
+        open = open.replace(CLOSED_PARENTHESES, ' ');
+      }
+      return COMPARES.test(open) ? { kind: 'value' } : { kind: 'bare' };
+    }
   }
-}
-
-interface Span {
-  start: number;
-  end: number;
-  place: VariablePlace;
 }
 
 function sqlSpans(query: string, dialect?: string): Span[] {
@@ -64,19 +82,30 @@ function sqlSpans(query: string, dialect?: string): Span[] {
   });
 }
 
-/** Strings that a backslash escapes in, and line comments. */
-function stringSpans(query: string, syntax: TextSyntax): Span[] {
-  const pattern =
-    syntax === 'objects'
-      ? /"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g
-      : syntax === 'dsl'
-        ? /"""[\s\S]*?(?:"""|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|^\s*(?:#|\/\/).*/gm
-        : /"""[\s\S]*?(?:"""|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|`[^`]*(?:`|$)|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g;
-  return Array.from(query.matchAll(pattern), ({ 0: text, index: start }) => ({
-    start,
-    end: start + text.length,
-    place: /^["'`]/.test(text)
-      ? { kind: 'quoted', quote: text[0], prefix: '' }
-      : { kind: 'comment' }
-  }));
+const RAW_STRING = /"""[\s\S]*?(?:"""|$)/;
+const DOUBLE_QUOTED = /"(?:\\[\s\S]|[^"\\])*(?:"|$)/;
+const SINGLE_QUOTED = /'(?:\\[\s\S]|[^'\\])*(?:'|$)/;
+const TEMPLATE = /`(?:\\[\s\S]|[^`\\])*(?:`|$)/;
+const COMMENT = /\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/;
+/** A `/` where a value starts, which is no division. */
+const PATTERN = /(?<=[:(,=[]\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+(?:\/|$)/;
+
+const oneOf = (flags: string, ...parts: RegExp[]) =>
+  new RegExp(parts.map(part => part.source).join('|'), flags);
+
+const TEXTS: Record<Exclude<TextSyntax, 'sql'>, RegExp> = {
+  esql: oneOf('g', RAW_STRING, DOUBLE_QUOTED, /`[^`]*(?:`|$)/, COMMENT),
+  dsl: oneOf('g', RAW_STRING, DOUBLE_QUOTED, /(?<![^\n])[ \t]*(?:#|\/\/).*/),
+  objects: oneOf('g', DOUBLE_QUOTED, SINGLE_QUOTED, TEMPLATE, COMMENT, PATTERN)
+};
+
+function stringSpans(query: string, syntax: Exclude<TextSyntax, 'sql'>): Span[] {
+  return Array.from(query.matchAll(TEXTS[syntax]), ({ 0: text, index: start }): Span => {
+    const quote = /^(?:"""|["'`]|\/(?![/*]))/.exec(text)?.[0];
+    return {
+      start,
+      end: start + text.length,
+      place: quote ? { kind: 'quoted', quote, prefix: '' } : { kind: 'comment' }
+    };
+  });
 }

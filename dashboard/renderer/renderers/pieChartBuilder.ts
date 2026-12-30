@@ -67,7 +67,8 @@ export function buildPieChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
         ? {
             text: `${leftOut.toLocaleString()} not shown: empty, below zero or no number`,
             left: 'center',
-            top: 0,
+            // Opposite a legend above the chart.
+            ...(options?.legend?.placement === 'top' ? { bottom: 0 } : { top: 0 }),
             textStyle: { color: 'var(--color-text-muted)', fontSize: 10, fontWeight: 'normal' }
           }
         : undefined,

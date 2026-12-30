@@ -21,7 +21,12 @@ export function toInstant(val: unknown): number | null {
   if (typeof val !== 'string') return null;
   const text = val.trim();
   const day = LOCAL_DAY_RE.exec(text);
-  if (day) return new Date(Number(day[1]), Number(day[2] ?? 1) - 1, Number(day[3] ?? 1)).getTime();
+  if (day) {
+    const [year, month, date] = [Number(day[1]), Number(day[2] ?? 1) - 1, Number(day[3] ?? 1)];
+    const local = new Date(year, month, date);
+    // `new Date` makes the 2nd of March of the 30th of February.
+    return local.getMonth() === month && local.getDate() === date ? local.getTime() : null;
+  }
   if (!/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(text)) return null;
   const instant = Date.parse(text);
   return Number.isNaN(instant) ? null : instant;
@@ -38,15 +43,12 @@ function toDate(val: Date | string): Date | null {
   return instant === null ? null : new Date(instant);
 }
 
-/** A long category, cut for the axis (the tooltip has all of it): one of 100 characters leaves no room for the chart. */
+/** A long category, cut in the middle for the axis: 100 characters leave no room for the chart, and names often differ at the end. */
 export function shortenLabel(label: string, max = 24): string {
   const characters = Array.from(label);
-  return characters.length > max
-    ? `${characters
-        .slice(0, max - 1)
-        .join('')
-        .trimEnd()}…`
-    : label;
+  if (characters.length <= max) return label;
+  const end = Math.floor((max - 1) / 2);
+  return `${characters.slice(0, max - 1 - end).join('')}…${characters.slice(-end).join('')}`;
 }
 
 export type AxisDateFormat = 'auto' | 'date' | 'time' | 'datetime' | 'iso';
