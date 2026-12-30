@@ -47,7 +47,7 @@
       "count": 1
     },
     "no-useless-escape": {
-      "count": 2
+      "count": 1
     }
   },
   "dashboard/renderer/utils/dashboardVariables.ts": {
