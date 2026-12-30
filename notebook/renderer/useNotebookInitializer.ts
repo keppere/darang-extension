@@ -132,9 +132,9 @@ async function reconcileLoadedCloudTab({
     documentName: cloudDoc.name
   });
 
-  // Saved again while this waited: the run for that version compares it, and this one would take it for a foreign edit.
+  // Saved again or deleted while this waited: the run for that version compares it, and this one would take it for a foreign edit.
   const stored = getHostCloudDocuments().find(d => d.id === cloudDoc.id);
-  if (stored && (stored.updatedAt !== cloudDoc.updatedAt || stored.content !== cloudDoc.content)) {
+  if (stored?.updatedAt !== cloudDoc.updatedAt || stored.content !== cloudDoc.content) {
     return;
   }
 
