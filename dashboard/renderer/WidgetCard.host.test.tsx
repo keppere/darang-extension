@@ -204,7 +204,8 @@ describe('WidgetCard export menu', () => {
     };
 
     render(<WidgetCard {...defaultProps} widget={truncatedWidget} />);
-    const badge = screen.getByText('first 10,000 rows (more available)');
+    const badge = screen.getByText('first 10,000 rows');
+    expect(badge.textContent).toBe('first 10,000 rows (more available)');
     expect(badge).toBeDefined();
     expect(badge.getAttribute('title')).toBe(
       'Showing the first 10,000 rows. The database stopped reading at the row limit, so there are more.'

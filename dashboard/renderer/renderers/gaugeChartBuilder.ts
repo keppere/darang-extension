@@ -124,6 +124,22 @@ export function buildGaugeChartOption(ctx: ChartBuilderContext): echarts.ECharts
         },
         data: [{ value: rawVal, name: title || valCol }]
       }
+    ],
+    // On a small card the scale's numbers would lie under the value.
+    media: [
+      {
+        query: { maxWidth: 200 },
+        option: {
+          series: [
+            {
+              axisLabel: { show: false },
+              splitLine: { show: false },
+              title: { show: false },
+              detail: { fontSize: 18, offsetCenter: [0, 0] }
+            }
+          ]
+        }
+      }
     ]
   };
 }

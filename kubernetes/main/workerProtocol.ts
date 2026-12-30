@@ -115,7 +115,9 @@ export type KubeWorkerRequest =
       method: 'stream-resize';
       params: { streamId: string; cols: number; rows: number };
     }
-  | { id: number; method: 'stream-stop'; params: { streamId: string } };
+  | { id: number; method: 'stream-stop'; params: { streamId: string } }
+  /** Stops every stream, and answers when the shells among them are ended in their containers. */
+  | { id: number; method: 'streams-stop' };
 
 /** The result type of each method, so the manager's `request` is typed end to end. */
 export interface KubeWorkerResults {
@@ -153,6 +155,7 @@ export interface KubeWorkerResults {
   'stream-write': void;
   'stream-resize': void;
   'stream-stop': void;
+  'streams-stop': void;
 }
 
 export type KubeWorkerMethod = KubeWorkerRequest['method'];

@@ -32,8 +32,11 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
   /** The last thing that went wrong on each tunnel, so a database error can say why its connection closed. */
   const tunnelProblems = new Map<string, { message: string; at: number }>();
   const forwardProblems = new Map<string, { message: string; at: number }>();
-  const streamsStarting = new Set<string>();
+  /** Streams that are opening, with what resolves once each is open, refused or cancelled. */
+  const streamsStarting = new Map<string, Promise<void>>();
   const streamsCancelled = new Set<string>();
+  /** Streams being stopped: a shell takes a call to its container, which the worker must live to see answered. */
+  const streamsEnding = new Set<Promise<void>>();
   /** Changes that report progress, by the stream id they report on: stopping that stream cancels the wait. */
   const jobs = new Map<string, AbortController>();
   let readOnly = false;
@@ -50,7 +53,7 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
       case 'open':
         for (const handle of watches.values()) handle.stop();
         watches.clear();
-        stopStreams();
+        void stopStreams();
         stopTunnels();
         stopForwards();
         stopJobs();
@@ -218,8 +221,10 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
           );
         }
         const c = requireClient();
-        streams.get(streamId)?.stop();
-        streamsStarting.add(streamId);
+        const earlier = streams.get(streamId);
+        if (earlier) void endStream(earlier);
+        const { promise: settled, resolve: settle } = Promise.withResolvers<void>();
+        streamsStarting.set(streamId, settled);
         // A short log can end before the call that started it returns: it must not be filed as running.
         const finished = new Set<string>();
         try {
@@ -236,11 +241,12 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
               : spec.type === 'logs-selector'
                 ? await c.mergedLogs(spec, onSignal)
                 : await c.exec(spec.pod, spec.options, onSignal);
-          if (streamsCancelled.delete(streamId) || finished.has(streamId)) handle.stop();
+          if (streamsCancelled.delete(streamId) || finished.has(streamId)) await endStream(handle);
           else streams.set(streamId, handle);
         } finally {
           streamsStarting.delete(streamId);
           streamsCancelled.delete(streamId);
+          settle();
         }
         return;
       }
@@ -253,11 +259,19 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
       case 'stream-stop': {
         const { streamId } = request.params;
         jobs.get(streamId)?.abort();
-        streams.get(streamId)?.stop();
+        const handle = streams.get(streamId);
         streams.delete(streamId);
-        if (streamsStarting.has(streamId)) streamsCancelled.add(streamId);
+        if (handle) await endStream(handle);
+        const opening = streamsStarting.get(streamId);
+        if (opening) {
+          streamsCancelled.add(streamId);
+          await opening;
+        }
         return;
       }
+      case 'streams-stop':
+        await stopStreams();
+        return;
       case 'watch-stop': {
         const { watchId } = request.params;
         watches.get(watchId)?.stop();
@@ -286,9 +300,25 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
     tunnels.clear();
   }
 
-  function stopStreams(): void {
-    for (const handle of streams.values()) handle.stop();
+  async function stopStreams(): Promise<void> {
+    const handles = [...streams.values()];
     streams.clear();
+    for (const streamId of streamsStarting.keys()) streamsCancelled.add(streamId);
+    await Promise.allSettled([
+      ...handles.map(endStream),
+      ...streamsEnding,
+      ...streamsStarting.values()
+    ]);
+  }
+
+  async function endStream(handle: StreamHandle): Promise<void> {
+    const ending = Promise.resolve(handle.stop());
+    streamsEnding.add(ending);
+    try {
+      await ending;
+    } finally {
+      streamsEnding.delete(ending);
+    }
   }
 
   return {
@@ -311,7 +341,7 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
     close(): void {
       for (const handle of watches.values()) handle.stop();
       watches.clear();
-      stopStreams();
+      void stopStreams();
       stopTunnels();
       stopForwards();
       stopJobs();

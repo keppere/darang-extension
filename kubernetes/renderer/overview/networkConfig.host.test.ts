@@ -641,6 +641,14 @@ describe('NETWORK_CONFIG_OVERVIEWS', () => {
       ]);
     });
 
+    it('leaves out the sizes of a stored Secret, whose values come redacted', () => {
+      const sections = ov.summarize(
+        { metadata: { name: 's' }, type: 'Opaque', data: { password: '<redacted>' } } as KubeObject,
+        mockCtx
+      );
+      expect(sections.find(section => section.title === 'Data')).toBeUndefined();
+    });
+
     it('handles stripped/empty secret safely', () => {
       const obj: KubeObject = {
         metadata: { name: 'empty-secret' },

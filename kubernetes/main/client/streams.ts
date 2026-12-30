@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { Writable, Readable } from 'node:stream';
 import { Exec, type KubeConfig } from '@kubernetes/client-node';
@@ -5,6 +6,10 @@ import type { KubeExecOptions, KubeLogOptions, KubePodRef } from '@ext/kubernete
 import { KubeApiError } from './errors';
 import { apiError, type KubeHttp } from './http';
 import { errorMessage } from '@shared/utils/errors';
+import { bestEffort } from '@shared/utils/async';
+import { log as rootLog } from '@host/main/log';
+
+const log = rootLog.child('kube-streams');
 
 /** What a stream tells its owner. */
 export type StreamSignal =
@@ -12,7 +17,8 @@ export type StreamSignal =
   | { kind: 'end'; reason?: string; exitCode?: number };
 
 export interface StreamHandle {
-  stop(): void;
+  /** Resolves when what it ran is over too: a shell in a container has to be hung up. */
+  stop(): void | Promise<void>;
   /** Send keystrokes to a shell. A log has no input. */
   write?(data: string): void;
   resize?(cols: number, rows: number): void;
@@ -104,6 +110,55 @@ class TerminalOutput extends Writable {
   }
 }
 
+/** How long stopping a shell waits for the container to answer. */
+const HANG_UP_MS = 2_000;
+
+/** Runs `command` with `id` in its environment, which everything started from it inherits. */
+function markedCommand(id: string, command: string[]): string[] {
+  return ['sh', '-c', 'export DARANG_SHELL="$0"; exec "$@"', id, ...command];
+}
+
+/** Hangs up every process of the shell marked `id`, as closing a terminal does. It needs only `sh` and `cat`. */
+function hangUpCommand(id: string): string[] {
+  const script =
+    'for dir in /proc/[0-9]*; do case "$(cat "$dir/environ" 2>/dev/null)" in ' +
+    '*"DARANG_SHELL=$0"*) kill -HUP "${dir#/proc/}" 2>/dev/null;; esac; done; exit 0';
+  return ['sh', '-c', script, id];
+}
+
+/** The container runtime leaves a command running when its connection closes, so a closed shell is ended in the container. */
+async function hangUp(
+  config: KubeConfig,
+  pod: PodRef,
+  container: string,
+  id: string
+): Promise<void> {
+  const { promise: answered, resolve, reject } = Promise.withResolvers<void>();
+  const timer = setTimeout(
+    () => reject(new KubeApiError('The container did not answer in time.')),
+    HANG_UP_MS
+  );
+  const call = startExecPlain(
+    config,
+    pod,
+    { container, command: hangUpCommand(id), cols: 80, rows: 24, tty: false },
+    signal => {
+      if (signal.kind === 'end') resolve();
+    }
+  );
+  call.catch(reject);
+  try {
+    await answered;
+  } finally {
+    clearTimeout(timer);
+    // An answer that comes too late still has a connection to close.
+    void call.then(
+      handle => handle.stop(),
+      () => undefined
+    );
+  }
+}
+
 /**
  * A shell in a container, over the API's WebSocket. Output of both stdout and stderr arrive as one stream (a
  * TTY has only one); the stream ends with the command's exit code when the server reports one.
@@ -115,6 +170,7 @@ export async function startExec(
   onSignal: (signal: StreamSignal) => void
 ): Promise<StreamHandle> {
   if (options.tty === false) return startExecPlain(config, pod, options, onSignal);
+  const shellId = randomUUID();
   const decoder = new StringDecoder('utf8');
   const stdout = new TerminalOutput({ cols: options.cols, rows: options.rows }, chunk => {
     const data = decoder.write(chunk);
@@ -137,7 +193,7 @@ export async function startExec(
       pod.namespace,
       pod.name,
       options.container,
-      options.command,
+      markedCommand(shellId, options.command),
       stdout,
       null,
       stdin,
@@ -161,10 +217,12 @@ export async function startExec(
   socket.on('error', err => end({ kind: 'end', reason: err.message }));
 
   return {
-    stop: () => {
+    stop: async () => {
+      if (ended) return;
       ended = true;
       stdin.push(null);
       socket.close();
+      await bestEffort(hangUp(config, pod, options.container, shellId), 'end a shell', log);
     },
     write: data => {
       // A socket that is closing refuses to send, and that would throw out of the input's own handler.

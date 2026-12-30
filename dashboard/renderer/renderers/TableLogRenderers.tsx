@@ -6,6 +6,7 @@ import {
   thresholdColorFor,
   toNumberOrNull
 } from '@ext/dashboard/renderer/utils/fieldDisplay';
+import { MarkdownText } from './MarkdownText';
 import type { DashboardWidgetField } from './types';
 
 function getContainerStyle(options?: DashboardWidgetOptions): React.CSSProperties {
@@ -315,25 +316,24 @@ export function LogsRenderer({ rows, options }: LogsRendererProps) {
 }
 
 interface TextRendererProps {
-  title?: string;
   rows: Record<string, unknown>[];
   fields: DashboardWidgetField[];
   options?: DashboardWidgetOptions;
 }
 
-export function TextCardRenderer({ title, rows, fields, options }: TextRendererProps) {
-  const textContent = String(
-    options?.markdownText || rows[0]?.[fields[0]?.name || ''] || title || 'Text Card'
-  );
-
-  const containerStyle = getContainerStyle(options);
+export function TextCardRenderer({ rows, fields, options }: TextRendererProps) {
+  const text = options?.markdownText || String(rows[0]?.[fields[0]?.name ?? ''] ?? '');
 
   return (
     <div
-      className="bg-bg-panel text-text-primary flex h-full w-full flex-col overflow-y-auto rounded p-4 text-xs leading-relaxed transition-all"
-      style={containerStyle}
+      className="bg-bg-panel text-text-primary h-full w-full overflow-y-auto rounded p-4 text-xs"
+      style={getContainerStyle(options)}
     >
-      <div className="whitespace-pre-wrap">{textContent}</div>
+      {text ? (
+        <MarkdownText text={text} />
+      ) : (
+        <span className="text-text-muted">No text yet. Write it in the widget&apos;s Setup.</span>
+      )}
     </div>
   );
 }

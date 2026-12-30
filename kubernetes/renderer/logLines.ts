@@ -1,3 +1,28 @@
+/** What is kept of a log: the last lines, so a chatty pod cannot take the window's memory. */
+export const MAX_LOG_LINES = 20_000;
+/** What is drawn of the kept lines. */
+export const SHOWN_LOG_LINES = 2_000;
+
+/** What the foot of a log says about its lines: how many there are, how many are drawn, and that older ones are gone. */
+export function logCountText(count: {
+  matched: number;
+  kept: number;
+  isFiltered: boolean;
+}): string {
+  const lines = (n: number) => n.toLocaleString('en-US');
+  const isCut = count.kept >= MAX_LOG_LINES;
+  const kept = `${isCut ? `the last ${lines(count.kept)}` : lines(count.kept)} lines`;
+  const total = count.isFiltered ? `${lines(count.matched)} of ${kept}` : kept;
+  const notes = [
+    ...(count.matched > SHOWN_LOG_LINES
+      ? [`showing the last ${lines(SHOWN_LOG_LINES)}, Copy and Save take all`]
+      : []),
+    ...(isCut ? ['older lines are not kept'] : [])
+  ];
+  const text = notes.length > 0 ? `${total} (${notes.join('; ')})` : total;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** The colour classes a pod's name cycles through in merged logs (semantic tokens only). */
 // Tier 3 tokens made for it: the semantic ones are too faint on a white background (amber) or say "failure" (red).
 const COLOURS = ['text-log-1', 'text-log-2', 'text-log-3', 'text-log-4', 'text-log-5'] as const;

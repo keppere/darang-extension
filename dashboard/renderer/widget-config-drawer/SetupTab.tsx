@@ -167,6 +167,30 @@ export function SetupTab({
         <ChartTypeOption type={type} setType={setType} output={output} />
       </div>
 
+      {effectiveType === 'text' && setOptions && (
+        <div className="border-border bg-bg-surface flex flex-col gap-2 rounded border p-3">
+          <label
+            htmlFor="widget-markdown-text"
+            className="text-text-secondary text-xs font-semibold"
+          >
+            Text
+          </label>
+          <textarea
+            id="widget-markdown-text"
+            rows={8}
+            className="border-border bg-bg-base text-text-primary focus:ring-accent rounded border p-2 font-mono text-[11px] focus:ring-1 focus:outline-none"
+            value={options?.markdownText ?? ''}
+            onChange={e =>
+              setOptions({ ...(options ?? {}), markdownText: e.target.value || undefined })
+            }
+            placeholder={'## Heading\n**Bold**, a [link](https://…), a list'}
+          />
+          <span className="text-text-muted text-[10px]">
+            Markdown. Left empty, the widget shows the first value of its query.
+          </span>
+        </div>
+      )}
+
       {/* 3. Data mappings: only the columns this chart type reads, named for what they do */}
       {mappingFields.length > 0 && (
         <div className="border-border bg-bg-surface flex flex-col gap-3 rounded border p-3">

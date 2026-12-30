@@ -1,5 +1,6 @@
 import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
+import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
 
 export function buildPieChartOption(ctx: ChartBuilderContext): echarts.EChartsOption {
   const {
@@ -50,8 +51,26 @@ export function buildPieChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
       ? 'var(--color-bg-surface)'
       : options.pieBorderColor;
 
+  const slices = rows.flatMap((r, i) => {
+    const name = String(r[labelCol] !== undefined ? r[labelCol] : '');
+    const value = toNumberOrNull(r[valCol]);
+    // A share of a whole is a number from zero up; the rest is counted in the note.
+    if (value === null || value < 0) return [];
+    return [{ name, value, itemStyle: { color: getSeriesColor(name, i) } }];
+  });
+  const leftOut = rows.length - slices.length;
+
   return {
     ...baseOption,
+    title:
+      leftOut > 0
+        ? {
+            text: `${leftOut.toLocaleString()} not shown: empty, below zero or no number`,
+            left: 'center',
+            top: 0,
+            textStyle: { color: 'var(--color-text-muted)', fontSize: 10, fontWeight: 'normal' }
+          }
+        : undefined,
     series: [
       {
         name: title,
@@ -75,14 +94,7 @@ export function buildPieChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
           fontSize: 11
         },
         emphasis: { label: { show: true, fontSize: 12, fontWeight: 'bold' } },
-        data: rows.map((r, i) => {
-          const name = String(r[labelCol] !== undefined ? r[labelCol] : '');
-          return {
-            name,
-            value: Number(r[valCol]) || 0,
-            itemStyle: { color: getSeriesColor(name, i) }
-          };
-        })
+        data: slices
       }
     ]
   };

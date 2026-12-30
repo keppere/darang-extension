@@ -5,11 +5,16 @@ import { kubeApi } from '../kube.api';
 import type { KubeTab } from '../kubeTabs';
 import { useKubeStream } from '../useKubeStream';
 import { useLogBuffer } from '../useLogBuffer';
-import { filterLines, nameColour, splitMergedLine } from '../logLines';
+import {
+  SHOWN_LOG_LINES,
+  filterLines,
+  logCountText,
+  nameColour,
+  splitMergedLine
+} from '../logLines';
 import { HighlightedText, LogToolbarActions } from './LogToolbarActions';
 import { errorMessage } from '@shared/utils/errors';
 
-const SHOWN_LINES = 2_000;
 const TAILS = [
   { value: '100', label: 'Last 100 lines each' },
   { value: '500', label: 'Last 500 lines each' },
@@ -68,7 +73,7 @@ export function KubeMergedLogsTab({ tab }: { tab: KubeTab }) {
     void version;
     const kept = all();
     const matched = filterLines(kept, filter);
-    return { text: matched.slice(-SHOWN_LINES), matched: matched.length, kept: kept.length };
+    return { text: matched.slice(-SHOWN_LOG_LINES), matched, kept: kept.length };
   }, [version, filter, all]);
 
   useEffect(() => {
@@ -81,7 +86,7 @@ export function KubeMergedLogsTab({ tab }: { tab: KubeTab }) {
 
   return (
     <div className="bg-bg-base flex h-full w-full min-w-0 flex-col">
-      <div className="border-border flex min-h-(--header-height) shrink-0 flex-nowrap items-center gap-2 overflow-x-auto border-b px-2 py-1">
+      <div className="border-border flex min-h-(--header-height) shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1 whitespace-nowrap">
         <span className="text-text-primary text-xs font-medium">{selector?.label}</span>
         <div className="w-44 shrink-0">
           <Select
@@ -111,7 +116,7 @@ export function KubeMergedLogsTab({ tab }: { tab: KubeTab }) {
           onChange={e => setTimestamps(e.target.checked)}
         />
         <LogToolbarActions
-          lines={shown.text}
+          lines={shown.matched}
           fileName={defaultFileName}
           wrap={wrap}
           onWrapChange={setWrap}
@@ -182,8 +187,11 @@ export function KubeMergedLogsTab({ tab }: { tab: KubeTab }) {
 
       <div className="border-border bg-bg-surface text-text-muted flex h-6 shrink-0 items-center gap-4 border-t px-3 text-[11px]">
         <span>
-          {filter.trim() ? `${shown.matched} of ${shown.kept} lines` : `${shown.kept} lines`}
-          {shown.matched > SHOWN_LINES ? ` (showing the last ${SHOWN_LINES})` : ''}
+          {logCountText({
+            matched: shown.matched.length,
+            kept: shown.kept,
+            isFiltered: !!filter.trim()
+          })}
         </span>
         <span className="ml-auto">
           {selector?.namespace}/{selector?.labelSelector}

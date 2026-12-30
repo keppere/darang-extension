@@ -26,6 +26,8 @@ export interface OverviewGaugesProps {
     capacity?: number;
   };
   error?: string;
+  /** No reading will come: metrics are not installed, or not allowed. */
+  isWithoutMetrics?: boolean;
 }
 
 interface LegendItem {
@@ -51,7 +53,8 @@ function GaugeCard({
   rings,
   centre,
   legend,
-  error
+  error,
+  emptyText
 }: {
   title: string;
   unit: string;
@@ -60,6 +63,7 @@ function GaugeCard({
   centre?: string;
   legend: LegendItem[];
   error?: string;
+  emptyText?: string;
 }) {
   return (
     <div className="border-border bg-bg-surface flex flex-col rounded-lg border p-3">
@@ -76,10 +80,11 @@ function GaugeCard({
           rings={rings}
           centre={centre}
           showLegend={false}
+          emptyText={emptyText}
           height={150}
         />
       )}
-      <div className="border-border-subtle mt-2 grid grid-cols-2 gap-x-2 gap-y-1 border-t pt-2 text-[11px]">
+      <div className="border-border-subtle mt-2 grid grid-cols-[repeat(auto-fit,minmax(118px,1fr))] gap-x-3 gap-y-1 border-t pt-2 text-[11px]">
         {legend.map(item => (
           <div key={item.name} className="flex items-center justify-between gap-1">
             <span className="text-text-muted flex items-center gap-1.5 truncate">
@@ -99,7 +104,14 @@ function GaugeCard({
   );
 }
 
-export function OverviewGauges({ cpu, memory, pods, error }: OverviewGaugesProps) {
+export function OverviewGauges({
+  cpu,
+  memory,
+  pods,
+  error,
+  isWithoutMetrics
+}: OverviewGaugesProps) {
+  const emptyText = isWithoutMetrics ? 'Not available' : undefined;
   // CPU in cores (milli / 1000)
   const cpuAllocatable = cpu.allocatableMilli ?? 0;
   const cpuCapacity = cpu.capacityMilli ?? 0;
@@ -281,6 +293,7 @@ export function OverviewGauges({ cpu, memory, pods, error }: OverviewGaugesProps
         centre={cpuCentre}
         legend={cpuLegend}
         error={error}
+        emptyText={emptyText}
       />
       <GaugeCard
         title="Memory"
@@ -290,6 +303,7 @@ export function OverviewGauges({ cpu, memory, pods, error }: OverviewGaugesProps
         centre={memCentre}
         legend={memLegend}
         error={error}
+        emptyText={emptyText}
       />
       <GaugeCard
         title="Pods"
@@ -299,6 +313,7 @@ export function OverviewGauges({ cpu, memory, pods, error }: OverviewGaugesProps
         centre={podsCentre}
         legend={podsLegend}
         error={error}
+        emptyText={podsTotal > 0 ? 'No pods' : emptyText}
       />
     </div>
   );

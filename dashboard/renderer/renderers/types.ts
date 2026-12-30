@@ -2,12 +2,6 @@ import type * as echarts from 'echarts';
 import type { DashboardWidgetOptions, FieldConfig } from '@shared/types/query.types';
 import type { UnifiedChartDataset } from '../dataset/dataset.types';
 
-/** One scalar of a chart data point: ECharts' own `OptionDataValue`, which it does not export. */
-export type ChartDataValue = Extract<
-  echarts.DefaultLabelFormatterCallbackParams['value'],
-  unknown[]
->[number];
-
 export interface DashboardWidgetField {
   name: string;
   type?: string;

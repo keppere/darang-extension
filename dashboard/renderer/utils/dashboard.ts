@@ -10,6 +10,8 @@ import type {
   GlobalTimeRange
 } from '@shared/types/query.types';
 import { getSqlSyntaxCapabilities } from '@host/renderer/dialects';
+import { variablePlaces, type TextSyntax } from './variablePlace';
+import { formatVariableValue } from './variableValue';
 
 /**
  * Normalizes a time zone identifier. Returns `undefined` for undefined, empty string,
@@ -839,105 +841,9 @@ export function parseIntervalToSeconds(interval: string): number {
   }
 }
 
-/**
- * Escapes a string value for safe inclusion in SQL queries.
- * Replaces single quotes `'` with `''`.
- * If dialect has backslashEscapes capability (MySQL), escapes backslashes `\` with `\\` first.
- * Removes NUL characters (\u0000) always.
- */
-function escapeSqlString(value: string, dialect?: string): string {
-  let cleaned = String(value).replace(/\0/g, '');
-
-  let backslashEscapes = false;
-  // A dialect that is not installed reads with the ANSI rules.
-  if (dialect) {
-    backslashEscapes = getSqlSyntaxCapabilities(dialect).valueEscape.backslashEscapes;
-  }
-
-  if (backslashEscapes) {
-    cleaned = cleaned.replace(/\\/g, '\\\\');
-  }
-
-  return cleaned.replace(/'/g, "''");
-}
-
-/**
- * Escapes a string value for safe inclusion in double-quoted ES|QL strings.
- * Backslashes \ and double quotes " are escaped with a leading backslash, line breaks and tabs as \n \r \t.
- * Removes NUL characters (\u0000) always.
- */
-function escapeEsqlString(value: string): string {
-  const cleaned = String(value).replace(/\0/g, '');
-  // An ES|QL string literal cannot contain a raw line break.
-  return cleaned
-    .replace(/\\/g, '\\\\')
-    .replace(/"/g, '\\"')
-    .replace(/\n/g, '\\n')
-    .replace(/\r/g, '\\r')
-    .replace(/\t/g, '\\t');
-}
-
-/**
- * Formats a variable value according to requested format specifier or multi-select state.
- * All formats escape the value(s) with escapeSqlString (or escapeEsqlString in ES|QL mode) except 'raw', which stays unescaped (explicit opt-in).
- * Formats supported:
- * - csv: val1,val2,val3 (escaped)
- * - sqlquote: 'val1', 'val2', 'val3' (escaped and single-quoted in SQL, double-quoted in ES|QL)
- * - regex: (val1|val2|val3) (regex-escaped then SQL/ES|QL-escaped)
- * - pipe: val1|val2|val3 (escaped)
- * - raw: val1,val2 (unescaped, raw text spliced directly — explicit opt-in)
- */
-function formatVariableValue(
-  value: string | string[],
-  format?: string,
-  includeAll?: boolean,
-  allValue: string = '*',
-  dialect?: string,
-  mode?: WidgetQueryMode
-): string {
-  let valArray: string[] = Array.isArray(value)
-    ? value.map(v => String(v ?? ''))
-    : [String(value ?? '')];
-
-  if (includeAll && valArray.includes('$__all')) {
-    if (allValue && allValue !== '*') {
-      return allValue;
-    }
-    valArray = valArray.filter(v => v !== '$__all');
-    if (valArray.length === 0) {
-      return '*';
-    }
-  }
-
-  const fmt = (format || '').toLowerCase();
-  const quotesAsJson = mode === 'esql' || mode === 'dsl';
-  const escapeFn = (v: string) =>
-    quotesAsJson ? escapeEsqlString(v) : escapeSqlString(v, dialect);
-  const quoteFn = (v: string) =>
-    quotesAsJson ? `"${escapeEsqlString(v)}"` : `'${escapeSqlString(v, dialect)}'`;
-
-  switch (fmt) {
-    case 'csv':
-      return valArray.map(escapeFn).join(',');
-    case 'sqlquote':
-      return valArray.map(quoteFn).join(', ');
-    case 'regex':
-      return `(${valArray
-        .map(v => {
-          const rx = v.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
-          return escapeFn(rx);
-        })
-        .join('|')})`;
-    case 'pipe':
-      return valArray.map(escapeFn).join('|');
-    case 'raw':
-      return valArray.join(',');
-    default:
-      if (Array.isArray(value) && value.length > 1) {
-        return valArray.map(quoteFn).join(', ');
-      }
-      return valArray.map(escapeFn).join(',');
-  }
+function textSyntax(dialect: string | undefined, mode: WidgetQueryMode | undefined): TextSyntax {
+  if (mode === 'esql' || mode === 'dsl') return mode;
+  return dialect && getSqlSyntaxCapabilities(dialect).timeMacros ? 'objects' : 'sql';
 }
 
 /**
@@ -952,8 +858,12 @@ function substituteVariables(
   mode?: WidgetQueryMode
 ): { sql: string; placeholders: Map<string, string> } {
   let expanded = sql;
-  const placeholders = new Map<string, string>();
-  let placeholderCounter = 0;
+  const uses: { token: string; variable: DashboardVariable; format?: string }[] = [];
+  const tokenFor = (variable: DashboardVariable, format?: string) => {
+    const token = `\u0000V${uses.length}\u0000`;
+    uses.push({ token, variable, format });
+    return token;
+  };
 
   // 1. Replace raw $__from and $__to numeric timestamps (millisecond epoch)
   expanded = expanded
@@ -969,31 +879,40 @@ function substituteVariables(
 
     // Pattern A: ${var_name:format} or ${var_name}
     const bracketRegex = new RegExp('\\$\\{' + escapedName + '(?:\\:([a-zA-Z0-9_]+))?\\}', 'g');
-    expanded = expanded.replace(bracketRegex, (_, formatSpecifier) => {
-      const val = formatVariableValue(
-        v.value,
-        formatSpecifier,
-        v.includeAll,
-        v.allValue,
-        dialect,
-        mode
-      );
-      const token = `\u0000V${placeholderCounter++}\u0000`;
-      placeholders.set(token, val);
-      return token;
-    });
+    expanded = expanded.replace(bracketRegex, (_, format?: string) => tokenFor(v, format));
 
     // Pattern B: $var_name (plain dollar prefix)
     // Not preceded by a word character or `$` (Oracle `v$session`, `$tag$` dollar quoting), not
     // followed by one: only a bare `$name` is a variable.
     const plainRegex = new RegExp('(?<![\\w$])\\$' + escapedName + '(?![\\w$])', 'g');
-    expanded = expanded.replace(plainRegex, () => {
-      const val = formatVariableValue(v.value, undefined, v.includeAll, v.allValue, dialect, mode);
-      const token = `\u0000V${placeholderCounter++}\u0000`;
-      placeholders.set(token, val);
-      return token;
-    });
+    expanded = expanded.replace(plainRegex, () => tokenFor(v));
   }
+
+  // 4. Write each value for the place it stands in
+  const syntax = textSyntax(dialect, mode);
+  const ordered = uses
+    .map(use => ({ ...use, offset: expanded.indexOf(use.token) }))
+    .sort((a, b) => a.offset - b.offset);
+  const places = variablePlaces(
+    expanded,
+    ordered.map(use => use.offset),
+    syntax,
+    dialect
+  );
+  const placeholders = new Map(
+    ordered.map(({ token, variable, format }, i): [string, string] => [
+      token,
+      formatVariableValue({
+        value: variable.value,
+        format,
+        includeAll: variable.includeAll,
+        allValue: variable.allValue,
+        place: places[i],
+        syntax,
+        dialect
+      })
+    ])
+  );
 
   return { sql: expanded, placeholders };
 }
@@ -1052,7 +971,8 @@ export function expandTimeGroupMacro(
       resolvedInterval = restorePlaceholders(resolvedInterval, placeholders);
       resolvedColumn = restorePlaceholders(resolvedColumn, placeholders);
     }
-    const seconds = parseIntervalToSeconds(resolvedInterval);
+    // A variable's interval comes as a quoted text.
+    const seconds = parseIntervalToSeconds(resolvedInterval.replace(/^'(.*)'$/, '$1'));
     return timeGroupExpr(resolvedColumn, seconds);
   });
 }

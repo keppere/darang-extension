@@ -18,6 +18,21 @@ export interface KubeStreamControls {
   stop: () => void;
 }
 
+interface StreamRun {
+  streamId: string | null;
+  stop: () => void;
+  /** The size the terminal took while its shell was still opening. */
+  resizedTo?: { cols: number; rows: number };
+}
+
+function resizeStream(
+  clusterId: string,
+  streamId: string,
+  size: { cols: number; rows: number }
+): void {
+  void bestEffort(kubeApi.streamResize({ id: clusterId, streamId, ...size }), 'resize stream', log);
+}
+
 /**
  * One log or shell of one cluster, tied to the component's life: it stops when the component unmounts, and
  * when a new one starts in its place. `onEvent` is read through a ref, so it may change on every render.
@@ -30,7 +45,7 @@ export function useKubeStream(
   useEffect(() => {
     handler.current = onEvent;
   }, [onEvent]);
-  const current = useRef<{ streamId: string | null; stop: () => void } | null>(null);
+  const current = useRef<StreamRun | null>(null);
   /** Bumped by every start and stop, so a start that is overtaken does not leave a stream behind. */
   const generation = useRef(0);
 
@@ -46,10 +61,7 @@ export function useKubeStream(
       stop();
       const mine = generation.current;
       const queued: KubeStreamEvent[] = [];
-      const run: { streamId: string | null; stop: () => void } = {
-        streamId: null,
-        stop: () => undefined
-      };
+      const run: StreamRun = { streamId: null, stop: () => undefined };
       const off = kubeApi.onStreamEvent(event => {
         if (event.id !== clusterId) return;
         if (run.streamId === null) queued.push(event);
@@ -70,6 +82,7 @@ export function useKubeStream(
           return;
         }
         run.streamId = streamId;
+        if (run.resizedTo) resizeStream(clusterId, streamId, run.resizedTo);
         for (const event of queued.splice(0)) {
           if (event.streamId === streamId) handler.current(event);
         }
@@ -96,14 +109,9 @@ export function useKubeStream(
   );
   const resize = useCallback(
     (cols: number, rows: number) => {
-      const id = current.current?.streamId;
-      if (id) {
-        void bestEffort(
-          kubeApi.streamResize({ id: clusterId, streamId: id, cols, rows }),
-          'resize stream',
-          log
-        );
-      }
+      const run = current.current;
+      if (run?.streamId) resizeStream(clusterId, run.streamId, { cols, rows });
+      else if (run) run.resizedTo = { cols, rows };
     },
     [clusterId]
   );

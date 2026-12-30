@@ -3,7 +3,7 @@ import { manifest } from '../manifest';
 import { kubeKindCore } from '../shared/kindCore';
 
 /** What quit stops: the local kubectl runs and the cluster terminals (set once the extension activated). */
-let stopOnQuit: (() => void) | undefined;
+let stopOnQuit: (() => Promise<void>) | undefined;
 
 export const kubernetesMain = defineMainExtension({
   kind: 'connection-kind',
@@ -32,7 +32,7 @@ export const kubernetesMain = defineMainExtension({
     ctx.tunnels.register(kubeTunnelProvider);
     // A reset master key or a workspace switch: the clusters were opened with credentials, or for an owner, now gone.
     ctx.sessions.onCloseAll(() => {
-      kubeSessions.closeAll();
+      void kubeSessions.closeAll();
       terminalManager.closeAll();
     });
     // The assistant's own view of a cluster, and its Kubernetes tools.
@@ -40,15 +40,16 @@ export const kubernetesMain = defineMainExtension({
     ctx.ai.registerTools(kubeTools, KUBE_PROMPT_HINT);
     // A local kubectl keeps a kubeconfig on disk for one command; one that a crash left behind goes now.
     sweepStaleKubeconfigs();
-    stopOnQuit = () => {
+    stopOnQuit = async () => {
       // Closed here, before the workers die with the app, so a request still in flight (a metrics poll) ends as
       // closed on purpose rather than as a worker that stopped unexpectedly (UAT G-3).
-      kubeSessions.closeAll();
+      const closed = kubeSessions.closeAll();
       kubectlRunner.stopAll();
       terminalManager.closeAll();
+      await closed;
     };
   },
-  deactivate() {
-    stopOnQuit?.();
+  async deactivate() {
+    await stopOnQuit?.();
   }
 });

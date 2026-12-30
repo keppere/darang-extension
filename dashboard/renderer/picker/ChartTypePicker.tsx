@@ -157,7 +157,11 @@ export function ChartTypePicker({ value, onChange }: ChartTypePickerProps) {
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === 'Escape') close();
+                  if (e.key === 'Escape') {
+                    // The drawer behind the picker listens for Escape too.
+                    e.stopPropagation();
+                    close();
+                  }
                   if (e.key === 'Enter' && matches && matches.length > 0) pick(matches[0]);
                 }}
                 placeholder="Search visualizations…"

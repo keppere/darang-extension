@@ -183,6 +183,7 @@ export function CustomizeTab({
         setOptions={setOptions}
         themeSwatches={themeSwatches}
         colorPalettes={colorPalettes}
+        isChart={effectiveType !== 'text'}
       />
 
       {/* ── 2. Chart & axis titles ─────────────────────────── */}

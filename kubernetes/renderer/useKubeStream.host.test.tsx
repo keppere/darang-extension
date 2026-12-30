@@ -101,6 +101,21 @@ describe('useKubeStream', () => {
     });
   });
 
+  it('sends the size the terminal took while its shell was opening', async () => {
+    bridge.api.streamResize.mockClear();
+    const { result } = renderHook(() => useKubeStream('k1', () => undefined));
+    await act(() =>
+      result.current.start(async () => {
+        result.current.resize(90, 20);
+        result.current.resize(140, 40);
+        return { streamId: 's1' };
+      })
+    );
+    expect(bridge.api.streamResize.mock.calls).toEqual([
+      [{ id: 'k1', streamId: 's1', cols: 140, rows: 40 }]
+    ]);
+  });
+
   it('leaves nothing running after a StrictMode mount cycle', async () => {
     const { result, unmount } = renderHook(() => useKubeStream('k1', () => undefined), {
       wrapper: StrictMode

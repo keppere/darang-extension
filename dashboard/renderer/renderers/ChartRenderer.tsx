@@ -195,6 +195,8 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
     const legendConfig = legendVisible
       ? {
           show: true,
+          // One line with arrows: a legend of 40 names would cover the chart.
+          type: 'scroll' as const,
           formatter: legendFormatter,
           orient:
             legendPlacement === 'left' || legendPlacement === 'right'
@@ -400,6 +402,11 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
     );
   }
 
+  // ── TEXT CARD: its own text, or the first value of its query ─────
+  if (effectiveType === 'text') {
+    return <TextCardRenderer rows={rows} fields={fields} options={options} />;
+  }
+
   // ── Empty / No Data state ─────────────────────────────────────
   if (!output || !hasData) {
     return (
@@ -460,11 +467,6 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
   // ── LOGS VIEW ─────────────────────────────────────────────────
   if (effectiveType === 'logs') {
     return <LogsRenderer rows={rows} options={options} />;
-  }
-
-  // ── TEXT CARD ─────────────────────────────────────────────────
-  if (effectiveType === 'text') {
-    return <TextCardRenderer title={title} rows={rows} fields={fields} options={options} />;
   }
 
   // ── DATA TABLE ────────────────────────────────────────────────

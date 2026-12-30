@@ -136,6 +136,20 @@ describe('CustomizeTab - section titles gating per widget type', () => {
     return spans.map(s => s.textContent?.trim() || '').filter(Boolean);
   }
 
+  it('offers a stat its calculation', () => {
+    renderCustomizeTab('stat');
+    expect(screen.getByText('Calculation')).toBeTruthy();
+    expect(screen.getByText('Last (default)')).toBeTruthy();
+  });
+
+  it('offers a text widget nothing that only a chart has', () => {
+    renderCustomizeTab('text');
+    expect(screen.queryByText('Color Palette')).toBeNull();
+    expect(screen.queryByText('Compare mode (crosshair)')).toBeNull();
+    expect(screen.queryByText('Chart & axis titles')).toBeNull();
+    expect(screen.getByText('Title')).toBeTruthy();
+  });
+
   it('renders correct sections for line-type widgets', () => {
     const { container } = renderCustomizeTab('line');
     expect(getRenderedSectionTitles(container)).toEqual([
@@ -314,6 +328,7 @@ describe('Extracted customize accordion sections structural tests', () => {
         setOptions={vi.fn()}
         themeSwatches={mockSwatches}
         colorPalettes={[{ value: 'default', label: 'Default' }]}
+        isChart
       />
     );
     expect(screen.getByText('Chart style')).toBeDefined();
