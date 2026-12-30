@@ -82,6 +82,7 @@ var defaultSchemaCapabilities = {
   attachedDatabasesAreSchemas: false,
   managesOwnTables: false,
   supportsTriggerToggle: false,
+  triggerNamesPerTable: false,
   entities: {
     tables: false,
     views: false,

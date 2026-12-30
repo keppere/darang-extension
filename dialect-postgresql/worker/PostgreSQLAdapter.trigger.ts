@@ -27,7 +27,8 @@ export interface PostgreSQLAdapterTriggerMixin {
     database: string,
     oldName: string,
     definition: PgTriggerDefinition,
-    schema?: string
+    schema?: string,
+    oldTable?: string
   ): Promise<void>;
 }
 
@@ -41,6 +42,24 @@ function withUpdateOfColumns(
   if (!cols || cols.length === 0) return event;
   const list = cols.map(q).join(', ');
   return event.replace(/\bUPDATE\b(?!\s+OF)/i, `UPDATE OF ${list}`);
+}
+
+function createTriggerSql(
+  q: (n: string) => string,
+  definition: PgTriggerDefinition,
+  schema: string
+): string {
+  const level = definition.level === 'STATEMENT' ? 'FOR EACH STATEMENT' : 'FOR EACH ROW';
+  const when = definition.condition?.trim() ? `WHEN (${definition.condition}) ` : '';
+  const event = withUpdateOfColumns(definition.event, definition.updateOfColumns, q);
+  return `CREATE TRIGGER ${q(definition.name)} ${definition.timing} ${event} ON ${q(schema)}.${q(definition.table)} ${level} ${when}${definition.body}`;
+}
+
+/** A name is a trigger's on its table only: without the table, one of several must not be picked by chance. */
+function refuseSeveral(triggerName: string, rows: readonly { table: string }[]): void {
+  if (rows.length < 2) return;
+  const tables = rows.map(row => row.table).join(', ');
+  throw new Error(`More than one table has a trigger "${triggerName}": ${tables}.`);
 }
 
 export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
@@ -111,6 +130,7 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
       JOIN pg_class tbl ON trg.tgrelid = tbl.oid
       JOIN pg_namespace ns ON tbl.relnamespace = ns.oid
       WHERE ns.nspname = $1 AND trg.tgname = $2 AND ($3::text IS NULL OR tbl.relname = $3)
+      ORDER BY tbl.relname
     `;
     const result = await this.query<{
       name: string;
@@ -119,6 +139,7 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
       definition: string;
       update_of_columns: string[] | null;
     }>(sql, [schema, triggerName, table ?? null], database);
+    refuseSeveral(triggerName, result.rows);
     const row = result.rows[0];
     if (!row) throw new Error(`Trigger ${triggerName} not found`);
 
@@ -172,18 +193,7 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
     definition: PgTriggerDefinition,
     schema: string = 'public'
   ): Promise<void> {
-    const q = (n: string) => this.quoteIdentifier(n);
-    try {
-      await this.dropTrigger(database, definition.name, schema);
-    } catch {
-      /* ignore */
-    }
-    const schemaAndTable = `${q(schema)}.${q(definition.table)}`;
-    const trgLevel = definition.level === 'STATEMENT' ? 'FOR EACH STATEMENT' : 'FOR EACH ROW';
-    const whenClause =
-      definition.condition && definition.condition.trim() ? `WHEN (${definition.condition}) ` : '';
-    const event = withUpdateOfColumns(definition.event, definition.updateOfColumns, q);
-    const sql = `CREATE TRIGGER ${q(definition.name)} ${definition.timing} ${event} ON ${schemaAndTable} ${trgLevel} ${whenClause}${definition.body}`;
+    const sql = createTriggerSql(n => this.quoteIdentifier(n), definition, schema);
     await this.query(sql, [], database);
   },
 
@@ -201,10 +211,11 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
          JOIN pg_class tbl ON trg.tgrelid = tbl.oid
          JOIN pg_namespace ns ON tbl.relnamespace = ns.oid
         WHERE ns.nspname = $1 AND trg.tgname = $2 AND ($3::text IS NULL OR tbl.relname = $3)
-        LIMIT 1`,
+        ORDER BY tbl.relname`,
       [schema, triggerName, table ?? null],
       database
     );
+    refuseSeveral(triggerName, rows);
     if (!rows[0]) return;
     await this.query(
       `DROP TRIGGER IF EXISTS ${q(triggerName)} ON ${q(schema)}.${q(rows[0].table)}`,
@@ -218,23 +229,16 @@ export const postgresqlAdapterTriggerMixin: PostgreSQLAdapterTriggerMixin = {
     database: string,
     oldName: string,
     definition: PgTriggerDefinition,
-    schema: string = 'public'
+    schema: string = 'public',
+    oldTable?: string
   ): Promise<void> {
     await this.beginTransaction(database);
     if (database && this.physicalDatabases.has(database)) {
       this.currentDatabase = database;
     }
     try {
-      await this.dropTrigger(database, oldName, schema);
-      const q = (n: string) => this.quoteIdentifier(n);
-      const schemaAndTable = `${q(schema)}.${q(definition.table)}`;
-      const trgLevel = definition.level === 'STATEMENT' ? 'FOR EACH STATEMENT' : 'FOR EACH ROW';
-      const whenClause =
-        definition.condition && definition.condition.trim()
-          ? `WHEN (${definition.condition}) `
-          : '';
-      const event = withUpdateOfColumns(definition.event, definition.updateOfColumns, q);
-      const sql = `CREATE TRIGGER ${q(definition.name)} ${definition.timing} ${event} ON ${schemaAndTable} ${trgLevel} ${whenClause}${definition.body}`;
+      await this.dropTrigger(database, oldName, schema, oldTable);
+      const sql = createTriggerSql(n => this.quoteIdentifier(n), definition, schema);
       await this.query(sql, [], database);
       await this.commit();
     } catch (err) {

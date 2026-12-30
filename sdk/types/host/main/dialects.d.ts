@@ -1,6 +1,6 @@
 import { DialectId, ConnectionConfig } from '@shared/types/connection.types';
 import { DialectJobTable } from '@host/shared/dialects';
-import { D as DatabaseAdapter } from '../../chunks/types-Box8uT8c.js';
+import { D as DatabaseAdapter } from '../../chunks/types-DTa0vbdQ.js';
 import { ExportCapabilities } from '@host/shared/dialects/export';
 import { ColumnInfo, EventDefinition, QueryResult } from '@shared/types/query.types';
 import { BackupDialect } from './backup.js';
@@ -18,6 +18,7 @@ interface GroupedForeignKey {
     onUpdate: string;
     onDelete: string;
     isDisabled?: boolean;
+    isNotTrusted?: boolean;
     isMatchFull?: boolean;
     attributes?: string;
 }

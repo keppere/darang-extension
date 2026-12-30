@@ -315,6 +315,8 @@ export interface ForeignKeyInfo {
   referencedSchema?: string;
   /** SQL Server only: whether foreign key constraint is disabled */
   isDisabled?: boolean;
+  /** SQL Server only: the key was added `WITH NOCHECK`, so rows may break it. */
+  isNotTrusted?: boolean;
   /** A partition has the key from its parent table. */
   isInherited?: boolean;
   /** `MATCH FULL`. */

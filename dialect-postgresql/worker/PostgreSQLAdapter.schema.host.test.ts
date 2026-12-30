@@ -388,10 +388,7 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
     });
 
     it('createTrigger folds updateOfColumns into the UPDATE event', async () => {
-      querySpy
-        .mockResolvedValueOnce(fakeQueryResult([{ table: 'orders' }]))
-        .mockResolvedValueOnce(fakeQueryResult([]))
-        .mockResolvedValueOnce(fakeQueryResult([]));
+      querySpy.mockResolvedValueOnce(fakeQueryResult([]));
 
       await adapter.createTrigger('db', {
         name: 'trg_orders_au',
@@ -402,20 +399,15 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
         updateOfColumns: ['status', 'total']
       } as TriggerDefinition);
 
-      expect(querySpy).toHaveBeenNthCalledWith(
-        3,
+      expect(querySpy).toHaveBeenCalledWith(
         'CREATE TRIGGER "trg_orders_au" AFTER UPDATE OF "status", "total" ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION public.on_status()',
         [],
         'db'
       );
     });
 
-    it('createTrigger drops existing trigger and runs CREATE TRIGGER', async () => {
-      // Mock findTableSql in dropTrigger and execution calls
-      querySpy
-        .mockResolvedValueOnce(fakeQueryResult([{ table: 'users' }])) // findTableSql in dropTrigger
-        .mockResolvedValueOnce(fakeQueryResult([])) // DROP TRIGGER query
-        .mockResolvedValueOnce(fakeQueryResult([])); // CREATE TRIGGER query
+    it('createTrigger only creates: it drops no trigger of that name', async () => {
+      querySpy.mockResolvedValueOnce(fakeQueryResult([]));
 
       const definition: TriggerDefinition = {
         name: 'trg_audit_users',
@@ -427,22 +419,8 @@ describe('PostgreSQLAdapter Schema CRUD (Views, Triggers)', () => {
 
       await adapter.createTrigger('darang_test_db', definition);
 
-      // Verify drop trigger attempt
-      expect(querySpy).toHaveBeenNthCalledWith(
-        1,
-        expect.any(String),
-        ['public', 'trg_audit_users', null],
-        'darang_test_db'
-      );
-      expect(querySpy).toHaveBeenNthCalledWith(
-        2,
-        'DROP TRIGGER IF EXISTS "trg_audit_users" ON "public"."users"',
-        [],
-        'darang_test_db'
-      );
-      // Verify create trigger execution
-      expect(querySpy).toHaveBeenNthCalledWith(
-        3,
+      expect(querySpy).toHaveBeenCalledTimes(1);
+      expect(querySpy).toHaveBeenCalledWith(
         'CREATE TRIGGER "trg_audit_users" AFTER INSERT ON "public"."users" FOR EACH ROW EXECUTE FUNCTION public.log_changes()',
         [],
         'darang_test_db'
