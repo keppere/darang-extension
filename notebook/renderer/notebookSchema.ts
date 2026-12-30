@@ -468,7 +468,7 @@ export const NotebookLink = BaseLink.extend({
 
 /** `![alt](https://… "title")`, typed. */
 const TYPED_IMAGE =
-  /(?:^|\s)(!\[([^\]]*)]\((https?:\/\/[^\s)]+)(?:\s+(?:"([^"]*)"|'([^']*)'))?\))$/i;
+  /(?:^|\s)(!\[([^\]]*)]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)(?:\s+(?:"([^"]*)"|'([^']*)'))?\))$/i;
 
 /**
  * Image restricted to `http:` / `https:`, whether it comes from Markdown, pasted HTML or typing.

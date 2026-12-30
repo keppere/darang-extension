@@ -18,7 +18,7 @@ const Fingerprint = ({ label, value }: { label: string; value: string }) => (
 );
 
 const hostAndPort = ({ host, port }: { host: string; port: number }) =>
-  port === 22 ? host : `${host}:${port}`;
+  port === 22 ? host : `${host.includes(':') ? `[${host}]` : host}:${port}`;
 
 /**
  * A question an SSH login asks: whether to trust a host key, or a password,
