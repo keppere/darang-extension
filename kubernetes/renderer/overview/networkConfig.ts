@@ -1115,7 +1115,8 @@ export const NETWORK_CONFIG_OVERVIEWS: KindOverview[] = [
         }
       });
 
-      if (lines.length > 0) {
+      // The values of a stored Secret come redacted, so no size is known: its keys are listed with their actions instead.
+      if (lines.some(([, size]) => size !== '—')) {
         sections.push({
           title: 'Data',
           rows: [],

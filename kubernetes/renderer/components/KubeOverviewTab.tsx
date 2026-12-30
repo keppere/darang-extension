@@ -416,6 +416,7 @@ export function KubeOverviewTab({ tab }: { tab: KubeTab }) {
             capacity: overview.nodes?.capacityPods
           }}
           error={tableErrors.nodes}
+          isWithoutMetrics={nodeMetrics.available === false}
         />
 
         {/* 3. Summary cards */}

@@ -118,7 +118,7 @@ export function OverviewSummaryCards({
                 showLegend={false}
               />
             </div>
-            <div className="grid flex-1 grid-cols-2 gap-x-2 gap-y-0.5 text-[10.5px]">
+            <div className="grid flex-1 grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-x-2 gap-y-0.5 text-[10.5px]">
               <div className="flex items-center gap-1.5 truncate">
                 <span
                   className="inline-block size-1.5 shrink-0 rounded-full"

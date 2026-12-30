@@ -148,7 +148,7 @@ export function KubeDetailPane({ clusterId, node }: { clusterId: string; node: K
               <dd className="m-0 font-mono">{info.shortNames.join(', ')}</dd>
             </>
           )}
-          <dt className="text-text-muted">Can</dt>
+          <dt className="text-text-muted">API verbs</dt>
           <dd className="m-0">{info.verbs.join(', ')}</dd>
         </dl>
         <Button

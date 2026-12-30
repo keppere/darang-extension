@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { filterLines, nameColour, splitHighlight, splitMergedLine } from './logLines';
+import { filterLines, logCountText, nameColour, splitHighlight, splitMergedLine } from './logLines';
 
 describe('splitMergedLine', () => {
   it('splits the pod from the text', () => {
@@ -76,5 +76,20 @@ describe('splitHighlight', () => {
       { text: ' and ', match: false },
       { text: 'foo', match: true }
     ]);
+  });
+});
+
+describe('logCountText', () => {
+  it('says how many lines there are, how many are drawn and that older ones are gone', () => {
+    const count = (matched: number, kept: number, isFiltered = false) =>
+      logCountText({ matched, kept, isFiltered });
+    expect(count(12, 12)).toBe('12 lines');
+    expect(count(3, 12, true)).toBe('3 of 12 lines');
+    expect(count(2_500, 2_500)).toBe(
+      '2,500 lines (showing the last 2,000, Copy and Save take all)'
+    );
+    expect(count(20_000, 20_000)).toBe(
+      'The last 20,000 lines (showing the last 2,000, Copy and Save take all; older lines are not kept)'
+    );
   });
 });

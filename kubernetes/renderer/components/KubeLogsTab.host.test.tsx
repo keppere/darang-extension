@@ -206,5 +206,6 @@ describe('KubeLogsTab', () => {
     // Lines rendered should not exceed SHOWN_LINES (2,000)
     expect(logContainer.children.length).toBeLessThanOrEqual(2_000);
     expect(logContainer.children.length).toBe(2_000);
+    expect(screen.getByText(/older lines are not kept/)).toBeTruthy();
   });
 });

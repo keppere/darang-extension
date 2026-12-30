@@ -7,14 +7,11 @@ import type { KubeTab } from '../kubeTabs';
 import { useKubeStream } from '../useKubeStream';
 import { podContainers } from '../podContainers';
 import { stripAnsi } from '../ansi';
+import { MAX_LOG_LINES, SHOWN_LOG_LINES, logCountText } from '../logLines';
 import type { KubeStreamEvent } from '@ext/kubernetes/shared/types';
 import { HighlightedText, LogToolbarActions } from './LogToolbarActions';
 import { errorMessage } from '@shared/utils/errors';
 
-/** What is kept of a log: the last lines, so a chatty pod cannot take the window's memory. */
-const MAX_LINES = 20_000;
-/** What is drawn of the kept lines. */
-const SHOWN_LINES = 2_000;
 const FLUSH_MS = 100;
 
 const TAILS = [
@@ -36,7 +33,9 @@ class LogLines {
     this.partial = parts.pop() ?? '';
     // A loop, not a spread: one chunk of a big log can hold more lines than a call can take as arguments.
     for (const part of parts) this.kept.push(stripAnsi(part.replace(/\r$/, '')));
-    if (this.kept.length > MAX_LINES) this.kept.splice(0, this.kept.length - MAX_LINES);
+    if (this.kept.length > MAX_LOG_LINES) {
+      this.kept.splice(0, this.kept.length - MAX_LOG_LINES);
+    }
   }
 
   /** The stream ended: what was half written is a line now. */
@@ -217,7 +216,7 @@ export function KubeLogsTab({ tab }: { tab: KubeTab }) {
           return terms.every(t => text.includes(t));
         })
       : all;
-    return { text: matched.slice(-SHOWN_LINES), matched: matched.length, kept: all.length };
+    return { text: matched.slice(-SHOWN_LOG_LINES), matched, kept: all.length };
   }, [buffer, version, filter]);
 
   // New lines follow the bottom, unless the reader scrolled up.
@@ -230,7 +229,7 @@ export function KubeLogsTab({ tab }: { tab: KubeTab }) {
 
   return (
     <div className="bg-bg-base flex h-full w-full min-w-0 flex-col">
-      <div className="border-border flex min-h-(--header-height) shrink-0 flex-nowrap items-center gap-2 overflow-x-auto border-b px-2 py-1">
+      <div className="border-border flex min-h-(--header-height) shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1 whitespace-nowrap">
         <div className="w-36 min-w-28 shrink-0">
           <Select
             size="sm"
@@ -273,7 +272,7 @@ export function KubeLogsTab({ tab }: { tab: KubeTab }) {
           onChange={e => setTimestamps(e.target.checked)}
         />
         <LogToolbarActions
-          lines={shown.text}
+          lines={shown.matched}
           fileName={defaultFileName}
           wrap={wrap}
           onWrapChange={setWrap}
@@ -359,8 +358,11 @@ export function KubeLogsTab({ tab }: { tab: KubeTab }) {
 
       <div className="border-border bg-bg-surface text-text-muted flex h-6 shrink-0 items-center gap-4 border-t px-3 text-[11px]">
         <span>
-          {filter.trim() ? `${shown.matched} of ${shown.kept} lines` : `${shown.kept} lines`}
-          {shown.matched > SHOWN_LINES ? ` (showing the last ${SHOWN_LINES})` : ''}
+          {logCountText({
+            matched: shown.matched.length,
+            kept: shown.kept,
+            isFiltered: !!filter.trim()
+          })}
         </span>
         <span className="ml-auto">
           {pod?.namespace}/{pod?.name}

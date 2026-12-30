@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KubeStreamEvent } from '@ext/kubernetes/shared/types';
+import { MAX_LOG_LINES } from './logLines';
 
-/** What is kept of a log: the last lines, so a chatty pod cannot take the window's memory. */
-export const MAX_LOG_LINES = 20_000;
 const FLUSH_MS = 100;
 
 export type LogStatus = 'idle' | 'streaming' | 'ended' | 'error';
