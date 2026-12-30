@@ -1,7 +1,7 @@
 // Pure helpers for proving whether an object is absent or inaccessible, and checking
 // whether MySQL/MariaDB grants cover an object kind.
 
-import type { ObjectKind } from '@host/main/backup';
+import type { ObjectKind, ObjectRef } from '@host/main/backup';
 
 export const ERRNO_ABSENT_TABLE = 1146; // ER_NO_SUCH_TABLE
 export const ERRNO_ABSENT_TRIGGER = 1360; // ER_TRG_DOES_NOT_EXIST
@@ -137,6 +137,57 @@ export function grantsCover(grantRows: string[], database: string, privileges: s
   }
 
   return false;
+}
+
+/** Whether the account may `CREATE DATABASE` this one (null: the grants could not be read). */
+export function mayCreateDatabase(grantRows: string[] | null, database: string): boolean | null {
+  if (grantRows === null) return null;
+  // MySQL 8 with partial_revokes: a right on every database, taken back for one.
+  const revoked = grantRows
+    .filter(row => /^REVOKE\s/i.test(row.trim()))
+    .map(row =>
+      row
+        .trim()
+        .replace(/^REVOKE\s/i, 'GRANT ')
+        .replace(/\sFROM\s/i, ' TO ')
+    );
+  return (
+    grantsCover(grantRows, database, ['CREATE']) && !grantsCover(revoked, database, ['CREATE'])
+  );
+}
+
+/**
+ * The kinds of object the source shows none of and the account has no right to see. The server hides them without an
+ * error, so a database that has some looks like one that has none.
+ */
+export function unseenKindWarnings(
+  grantRows: string[] | null,
+  database: string,
+  sourceRefs: readonly ObjectRef[]
+): string[] {
+  const has = (...kinds: ObjectKind[]) => sourceRefs.some(r => kinds.includes(r.kind));
+  if (grantRows === null) {
+    return [
+      'It could not be checked whether the source account can see every trigger, event and routine.'
+    ];
+  }
+  const everywhere = grantRows.filter(row => /\sON\s+\*\.\*\s/i.test(row));
+  const said: string[] = [];
+  if (
+    !has('procedure', 'function') &&
+    !grantsCover(grantRows, database, ROUTINE_PRIVILEGES) &&
+    // SELECT on every database shows routines too.
+    !grantsCover(everywhere, database, ['SELECT'])
+  ) {
+    said.push('The source account cannot see routines (needs EXECUTE or ALTER ROUTINE privilege).');
+  }
+  if (!has('event') && !grantsCover(grantRows, database, EVENT_PRIVILEGES)) {
+    said.push('The source account cannot see events (needs the EVENT privilege).');
+  }
+  if (!has('trigger') && !grantsCover(grantRows, database, TRIGGER_PRIVILEGES)) {
+    said.push('The source account cannot see triggers (needs the TRIGGER privilege).');
+  }
+  return said;
 }
 
 export function unprovenDropWarning(kind: ObjectKind, count: number): string {

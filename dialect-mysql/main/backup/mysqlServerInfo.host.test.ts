@@ -109,19 +109,24 @@ describe('mirrorVersionNote', () => {
 describe('preflightBackup privilege gaps', () => {
   function makeAdapter(
     uuid: string,
-    onQuery: (sql: string) => Record<string, unknown>[]
+    onQuery: (sql: string) => Record<string, unknown>[],
+    version = '8.0.46'
   ): DatabaseAdapter {
+    const query = async (sql: string) => {
+      if (/VERSION\(\)/.test(sql)) {
+        return { rows: [{ version, packet: 67108864, host: 'h', port: 3306 }] };
+      }
+      if (/server_uuid/.test(sql)) {
+        return { rows: [{ uuid }] };
+      }
+      return { rows: onQuery(sql) };
+    };
     return {
       quoteIdentifier: (n: string) => `\`${n}\``,
-      query: async (sql: string) => {
-        if (/VERSION\(\)/.test(sql)) {
-          return { rows: [{ version: '8.0.46', packet: 67108864, host: 'h', port: 3306 }] };
-        }
-        if (/server_uuid/.test(sql)) {
-          return { rows: [{ uuid }] };
-        }
-        return { rows: onQuery(sql) };
-      }
+      query,
+      beginReadSnapshot: async () => ({ snapshotId: 's', warnings: [], nonSnapshotTables: [] }),
+      querySnapshot: (_id: string, sql: string) => query(sql),
+      endReadSnapshot: async () => {}
     } as unknown as DatabaseAdapter;
   }
 
@@ -196,6 +201,41 @@ describe('preflightBackup privilege gaps', () => {
     const res = await preflightBackup(src, dst, 'shop');
     expect(res.privilegeGaps).toHaveLength(0);
   });
+
+  it('says nothing about the releases, the fit or the rights of a pair it refuses', async () => {
+    const answers = (sql: string): Record<string, unknown>[] => {
+      if (/information_schema\.SCHEMATA/.test(sql)) return [{ x: 1 }];
+      if (/information_schema\.TABLES/.test(sql) && !/SUM/.test(sql)) {
+        return [{ name: 'users', kind: 'BASE TABLE' }];
+      }
+      if (/SHOW CREATE TABLE/.test(sql)) {
+        return [{ 'Create Table': 'CREATE TABLE `users` (`a` text COLLATE utf8mb4_0900_ai_ci)' }];
+      }
+      return [];
+    };
+    const res = await preflightBackup(
+      makeAdapter('a', answers, '8.4.11'),
+      makeAdapter('b', answers, '11.4.13-MariaDB'),
+      'shop'
+    );
+    expect(res.compatibilityError).toMatch(/kind of server/);
+    expect(res).toMatchObject({ versionNote: null, fitWarnings: [], privilegeGaps: [] });
+  });
+
+  it('says when it cannot be known whether the account may create the database', async () => {
+    const src = makeAdapter('a', sql =>
+      /information_schema\.SCHEMATA/.test(sql) ? [{ x: 1 }] : []
+    );
+    const dst = makeAdapter('b', sql => {
+      if (/SHOW GRANTS/.test(sql)) throw new Error('no grants here');
+      return [];
+    });
+    const res = await preflightBackup(src, dst, 'shop');
+    expect(res.compatibilityError).toBeNull();
+    expect(res.privilegeGaps).toContainEqual(
+      expect.stringMatching(/could not be checked.*may create the database "shop"/)
+    );
+  });
 });
 
 describe('findInaccessibleTables', () => {
@@ -233,23 +273,30 @@ describe('preflightBackup check steps', () => {
     sourceDb: boolean,
     tables: string[],
     denied?: string
-  ): DatabaseAdapter =>
-    ({
-      quoteIdentifier: (n: string) => `\`${n}\``,
-      query: async (sql: string) => {
-        if (denied && sql.includes(`\`${denied}\``)) throw new Error('SELECT command denied');
-        if (/VERSION\(\)/.test(sql)) {
-          return { rows: [{ version: '8.0.46', packet: 67108864, host: 'h', port: 3306 }] };
-        }
-        if (/server_uuid/.test(sql)) return { rows: [{ uuid }] };
-        if (/information_schema\.SCHEMATA/.test(sql)) return { rows: sourceDb ? [{ x: 1 }] : [] };
-        if (/SUM\(DATA_LENGTH/.test(sql)) return { rows: [{ bytes: 10 }] };
-        if (/information_schema\.TABLES/.test(sql)) {
-          return { rows: tables.map(name => ({ name, kind: 'BASE TABLE' })) };
-        }
-        return { rows: [] };
+  ): DatabaseAdapter => {
+    const query = async (sql: string): Promise<{ rows: Record<string, unknown>[] }> => {
+      if (denied && sql.includes(`\`${denied}\``)) throw new Error('SELECT command denied');
+      if (/VERSION\(\)/.test(sql)) {
+        return { rows: [{ version: '8.0.46', packet: 67108864, host: 'h', port: 3306 }] };
       }
-    }) as unknown as DatabaseAdapter;
+      if (/server_uuid/.test(sql)) return { rows: [{ uuid }] };
+      if (/information_schema\.SCHEMATA/.test(sql)) return { rows: sourceDb ? [{ x: 1 }] : [] };
+      if (/SUM\(DATA_LENGTH/.test(sql)) return { rows: [{ bytes: 10 }] };
+      if (/information_schema\.TABLES/.test(sql)) {
+        return { rows: tables.map(name => ({ name, kind: 'BASE TABLE' })) };
+      }
+      if (/SHOW GRANTS/.test(sql))
+        return { rows: [{ g: 'GRANT ALL PRIVILEGES ON *.* TO `u`@`%`' }] };
+      return { rows: [] };
+    };
+    return {
+      quoteIdentifier: (n: string) => `\`${n}\``,
+      query,
+      beginReadSnapshot: async () => ({ snapshotId: 's', warnings: [], nonSnapshotTables: [] }),
+      querySnapshot: (_id: string, sql: string) => query(sql),
+      endReadSnapshot: async () => {}
+    } as unknown as DatabaseAdapter;
+  };
 
   const record = () => {
     const steps: Step[] = [];

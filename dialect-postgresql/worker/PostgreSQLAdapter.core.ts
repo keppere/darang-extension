@@ -1235,6 +1235,13 @@ export class PostgreSQLAdapterCore {
       pool.on('error', err => {
         log.error('Unexpected error on idle client', err, { database: targetDb });
       });
+      // The pool only listens to idle clients. One that is checked out and between two statements (a backup session, an
+      // open transaction) would raise an uncaught error when its connection drops, and end the whole worker.
+      pool.on('connect', client => {
+        client.on('error', err => {
+          log.warn('A connection was lost', { database: targetDb, reason: errorMessage(err) });
+        });
+      });
       this.pools.set(targetDb, pool);
     }
     return pool;

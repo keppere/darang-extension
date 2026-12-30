@@ -50,9 +50,9 @@ export const MYSQL_FIT_RULES: readonly FitRule[] = [
     missingOn: t => isMysql(t) && releaseBefore(t, 8)
   },
   {
-    feature: 'the uca1400 collations (MariaDB 11.5)',
+    feature: 'the uca1400 collations (MariaDB 10.10)',
     uses: /uca1400/i,
-    missingOn: t => !isMaria(t) || releaseBefore(t, 11, 5)
+    missingOn: t => !isMaria(t) || releaseBefore(t, 10, 10)
   },
   {
     feature: 'VECTOR columns (MySQL 9.0, MariaDB 11.7)',

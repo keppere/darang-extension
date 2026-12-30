@@ -4,39 +4,61 @@
 import type { FinalizeContext, SqlQuery } from '@host/main/backup';
 import { pgLiteral } from './pgSql';
 import { errorMessage } from '@shared/utils/errors';
-
-const NOT_SYSTEM = `n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'`;
-const notExt = (catalog: string, alias: string): string =>
-  `NOT EXISTS (SELECT 1 FROM pg_depend ed WHERE ed.classid = '${catalog}'::regclass AND ed.objid = ${alias}.oid AND ed.deptype = 'e')`;
+import { syncLooseComments } from './pgLooseComments';
+import { reportUnsupported } from './pgUnsupported';
 
 const text = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
 
 const qi = (name: string): string => `"${name.replace(/"/g, '""')}"`;
 
-/** Which column owns each serial/standalone sequence (`ALTER SEQUENCE ... OWNED BY`), keyed by `schema.sequence`. */
-async function sequenceOwners(
-  query: SqlQuery
-): Promise<Map<string, { table: string; column: string }>> {
+interface SequenceName {
+  schema: string;
+  name: string;
+}
+
+const keyOf = (schema: string, name: string): string => JSON.stringify([schema, name]);
+const sequenceSql = (s: SequenceName): string => `${qi(s.schema)}.${qi(s.name)}`;
+const sequenceLabel = (s: SequenceName): string => `${s.schema}.${s.name}`;
+
+interface SequenceOwner {
+  sequence: SequenceName;
+  /** Quoted, as `OWNED BY` takes it. */
+  column: string;
+  /** The sequence behind an identity column: the column's own, never tied or released by hand. */
+  identity: boolean;
+}
+
+/** Which column each sequence belongs to: a serial column, `ALTER SEQUENCE ... OWNED BY`, or an identity column. */
+async function sequenceOwners(query: SqlQuery): Promise<Map<string, SequenceOwner>> {
   const res = await query(
-    `SELECT sn.nspname AS seq_schema, s.relname AS seq, tn.nspname AS t_schema, t.relname AS tbl, a.attname AS col
+    `SELECT sn.nspname AS seq_schema, s.relname AS seq, tn.nspname AS t_schema, t.relname AS tbl, a.attname AS col,
+            d.deptype = 'i' AS identity
        FROM pg_depend d
        JOIN pg_class s ON s.oid = d.objid
        JOIN pg_namespace sn ON sn.oid = s.relnamespace
        JOIN pg_class t ON t.oid = d.refobjid
        JOIN pg_namespace tn ON tn.oid = t.relnamespace
        JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
-      WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.deptype = 'a'
+      WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')
         AND s.relkind = 'S' AND sn.nspname !~ '^pg_' AND sn.nspname <> 'information_schema'`
   );
   return new Map(
-    res.rows.map(r => [
-      `${text(r.seq_schema)}.${text(r.seq)}`,
-      { table: `${qi(text(r.t_schema))}.${qi(text(r.tbl))}`, column: qi(text(r.col)) }
-    ])
+    res.rows.map(r => {
+      const sequence = { schema: text(r.seq_schema), name: text(r.seq) };
+      return [
+        keyOf(sequence.schema, sequence.name),
+        {
+          sequence,
+          column: `${qi(text(r.t_schema))}.${qi(text(r.tbl))}.${qi(text(r.col))}`,
+          identity: r.identity === true || r.identity === 't'
+        }
+      ];
+    })
   );
 }
 
 interface SequenceState {
+  sequence: SequenceName;
   last: string;
   called: boolean;
 }
@@ -51,20 +73,25 @@ async function sequenceStates(query: SqlQuery): Promise<Map<string, SequenceStat
     `SELECT schemaname AS schema, sequencename AS name FROM pg_sequences
       WHERE schemaname !~ '^pg_' AND schemaname <> 'information_schema' ORDER BY 1, 2`
   );
-  const names = listed.rows.map(r => [text(r.schema), text(r.name)] as const);
+  const sequences = listed.rows.map(r => ({ schema: text(r.schema), name: text(r.name) }));
   const out = new Map<string, SequenceState>();
-  for (let i = 0; i < names.length; i += 100) {
-    const batch = names.slice(i, i + 100);
+  for (let i = 0; i < sequences.length; i += 100) {
+    const batch = sequences.slice(i, i + 100);
     const res = await query(
       batch
         .map(
-          ([schema, name]) =>
-            `SELECT ${pgLiteral(`${schema}.${name}`)} AS key, last_value::text AS last, is_called AS called FROM ${qi(schema)}.${qi(name)}`
+          (s, n) =>
+            `SELECT ${n}::text AS n, last_value::text AS last, is_called AS called FROM ${sequenceSql(s)}`
         )
         .join(' UNION ALL ')
     );
     for (const r of res.rows) {
-      out.set(text(r.key), { last: text(r.last), called: r.called === true || r.called === 't' });
+      const sequence = batch[Number(r.n)];
+      out.set(keyOf(sequence.schema, sequence.name), {
+        sequence,
+        last: text(r.last),
+        called: r.called === true || r.called === 't'
+      });
     }
   }
   return out;
@@ -83,77 +110,44 @@ async function syncSequences(ctx: FinalizeContext): Promise<void> {
     sequenceStates(ctx.source),
     sequenceStates(ctx.target)
   ]);
-  const alter = async (key: string, owned: string, label: string) => {
-    const [schema, ...name] = key.split('.');
+  const setOwner = async (sequence: SequenceName, owned: string) => {
     try {
-      await ctx.target(`ALTER SEQUENCE ${qi(schema)}.${qi(name.join('.'))} OWNED BY ${owned}`);
+      await ctx.target(`ALTER SEQUENCE ${sequenceSql(sequence)} OWNED BY ${owned}`);
     } catch (err) {
-      problems.push(`${key} (${label}): ${errorMessage(err)}`);
+      problems.push(`${sequenceLabel(sequence)} (ownership): ${errorMessage(err)}`);
     }
   };
   for (const [key, owner] of sourceOwners) {
-    const have = targetOwners.get(key);
-    if (have && have.table === owner.table && have.column === owner.column) continue;
-    await alter(key, `${owner.table}.${owner.column}`, 'ownership');
+    if (owner.identity || targetOwners.get(key)?.column === owner.column) continue;
+    await setOwner(owner.sequence, owner.column);
   }
   // A sequence the source no longer ties to a column must not stay tied to one here: rebuilding that table would drop it.
-  for (const key of targetOwners.keys()) {
-    if (!sourceOwners.has(key) && source.has(key)) await alter(key, 'NONE', 'ownership');
+  for (const [key, owner] of targetOwners) {
+    if (!owner.identity && !sourceOwners.has(key) && source.has(key)) {
+      await setOwner(owner.sequence, 'NONE');
+    }
   }
 
+  // An identity column's sequence is named by its server when the table is made, so a table that was renamed since has
+  // another name for it here: it is the same column's.
+  const identityOnTarget = new Map(
+    [...targetOwners].filter(([, o]) => o.identity).map(([key, o]) => [o.column, key])
+  );
   for (const [key, value] of source) {
-    const there = target.get(key);
+    const owner = sourceOwners.get(key);
+    const there = target.get(owner?.identity ? (identityOnTarget.get(owner.column) ?? key) : key);
     if (!there || (there.last === value.last && there.called === value.called)) continue;
-    const [schema, ...rest] = key.split('.');
     if (!INTEGER.test(value.last)) continue;
-    const regclass = pgLiteral(`${qi(schema)}.${qi(rest.join('.'))}`);
+    const regclass = pgLiteral(sequenceSql(there.sequence));
     try {
       await ctx.target(`SELECT setval(${regclass}::regclass, ${value.last}, ${value.called})`);
     } catch (err) {
-      problems.push(`${key}: ${errorMessage(err)}`);
+      problems.push(`${sequenceLabel(value.sequence)}: ${errorMessage(err)}`);
     }
   }
   if (problems.length > 0) {
     ctx.warn(
       `${problems.length} sequence${problems.length === 1 ? '' : 's'} could not be set to the source's value: ${problems.slice(0, 3).join('; ')}${problems.length > 3 ? '; …' : ''}`
-    );
-  }
-}
-
-/** Things a database can hold that this mirror does not copy. */
-async function reportUnsupported(ctx: FinalizeContext): Promise<void> {
-  let rows: { what: string; n: number }[];
-  try {
-    const res = await ctx.source(
-      `SELECT 'aggregates' AS what, count(*)::int AS n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE p.prokind IN ('a', 'w') AND ${NOT_SYSTEM} AND ${notExt('pg_proc', 'p')}
-       UNION ALL SELECT 'rules', count(*)::int FROM pg_rewrite r JOIN pg_class c ON c.oid = r.ev_class
-         JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND ${NOT_SYSTEM}
-       UNION ALL SELECT 'foreign tables', count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.relkind = 'f' AND ${NOT_SYSTEM}
-       UNION ALL SELECT 'operators', count(*)::int FROM pg_operator o JOIN pg_namespace n ON n.oid = o.oprnamespace
-        WHERE ${NOT_SYSTEM} AND ${notExt('pg_operator', 'o')}
-       UNION ALL SELECT 'collations', count(*)::int FROM pg_collation o JOIN pg_namespace n ON n.oid = o.collnamespace
-        WHERE ${NOT_SYSTEM} AND ${notExt('pg_collation', 'o')}
-       UNION ALL SELECT 'statistics objects', count(*)::int FROM pg_statistic_ext e JOIN pg_namespace n ON n.oid = e.stxnamespace
-        WHERE ${NOT_SYSTEM}
-       UNION ALL SELECT 'range types', count(*)::int FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-        WHERE t.typtype IN ('r', 'm') AND ${NOT_SYSTEM} AND ${notExt('pg_type', 't')}
-       UNION ALL SELECT 'tables with INHERITS', count(*)::int FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
-         JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT c.relispartition AND ${NOT_SYSTEM}
-       UNION ALL SELECT 'event triggers', count(*)::int FROM pg_event_trigger
-       UNION ALL SELECT 'publications', count(*)::int FROM pg_publication
-       UNION ALL SELECT 'large objects', count(*)::int FROM pg_largeobject_metadata`
-    );
-    rows = res.rows.map(r => ({ what: text(r.what), n: Number(r.n) || 0 }));
-  } catch {
-    // A catalog this account cannot read: nothing to report.
-    return;
-  }
-  const found = rows.filter(r => r.n > 0).map(r => `${r.n} ${r.what}`);
-  if (found.length > 0) {
-    ctx.warn(
-      `Not mirrored (the source has ${found.join(', ')}): this mirror copies tables, data and the objects around them, not these.`
     );
   }
 }
@@ -189,6 +183,7 @@ async function compareMaterializedViews(ctx: FinalizeContext): Promise<void> {
 
 export async function finalizePg(ctx: FinalizeContext): Promise<void> {
   await syncSequences(ctx);
+  await syncLooseComments(ctx);
   await compareMaterializedViews(ctx);
   await reportUnsupported(ctx);
 }

@@ -117,7 +117,10 @@ export async function listObjects(query: SqlQuery, _database?: string): Promise<
         `SELECT n.nspname AS schema, c.relname AS name
            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE c.relkind IN ('r', 'p') AND ${USER_NS} AND ${notExt('pg_class', 'c')}
-            AND (EXISTS (SELECT 1 FROM pg_description d WHERE d.classoid = 'pg_class'::regclass AND d.objoid = c.oid))
+            AND (EXISTS (SELECT 1 FROM pg_description d WHERE d.classoid = 'pg_class'::regclass AND d.objoid = c.oid)
+                 OR EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype IN ('p', 'u')
+                      AND (obj_description(k.oid, 'pg_constraint') IS NOT NULL
+                           OR obj_description(k.conindid, 'pg_class') IS NOT NULL)))
           ORDER BY 1, 2`
       )
     ]);
@@ -177,6 +180,22 @@ function define(
 const commentOn = (what: string, comment: string | null): string =>
   `COMMENT ON ${what} IS ${comment === null ? 'NULL' : pgLiteral(comment)}`;
 
+interface Note {
+  /** What the comment is on, as `COMMENT ON` takes it. */
+  on: string;
+  comment: string | null;
+}
+
+const noteStatements = (notes: Note[]): string[] => notes.map(n => commentOn(n.on, n.comment));
+
+/** The comments of a type that is changed in place: the wanted ones, and NULL for those the source does not have. */
+function levelNotes(def: ObjectDefinition, existing: ObjectDefinition): string[] {
+  const wanted = (def.meta?.notes as Note[]) ?? [];
+  const have = (existing.meta?.notes as Note[]) ?? [];
+  const gone = have.filter(h => !wanted.some(w => w.on === h.on));
+  return [...noteStatements(wanted), ...gone.map(g => commentOn(g.on, null))];
+}
+
 /** `{a=1,b=2}` (a reloptions array printed as text) → `WITH (a=1, b=2)`. */
 function withOptions(raw: unknown): string {
   const body = text(raw).replace(/^\{|\}$/g, '');
@@ -231,7 +250,7 @@ const readExtensions: Reader = async query => {
 };
 
 const readTypes: Reader = async query => {
-  const [types, labels, attrs, domains] = await Promise.all([
+  const [types, labels, attrs, domains, checks] = await Promise.all([
     query(
       `SELECT t.oid::text AS oid, n.nspname AS schema, t.typname AS name, t.typtype AS kind,
               obj_description(t.oid, 'pg_type') AS comment
@@ -244,7 +263,8 @@ const readTypes: Reader = async query => {
       `SELECT e.enumtypid::text AS oid, e.enumlabel AS label FROM pg_enum e ORDER BY e.enumtypid, e.enumsortorder`
     ),
     query(
-      `SELECT t.oid::text AS oid, a.attname AS name, format_type(a.atttypid, a.atttypmod) AS typ
+      `SELECT t.oid::text AS oid, a.attname AS name, format_type(a.atttypid, a.atttypmod) AS typ,
+              col_description(c.oid, a.attnum) AS comment
          FROM pg_type t
          JOIN pg_class c ON c.oid = t.typrelid AND c.relkind = 'c'
          JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
@@ -262,6 +282,11 @@ const readTypes: Reader = async query => {
          LEFT JOIN pg_collation co ON co.oid = t.typcollation AND t.typcollation <> b.typcollation
          LEFT JOIN pg_namespace cn ON cn.oid = co.collnamespace
         WHERE t.typtype = 'd'`
+    ),
+    query(
+      `SELECT c.contypid::text AS oid, c.conname AS name, obj_description(c.oid, 'pg_constraint') AS comment
+         FROM pg_constraint c
+        WHERE c.contypid <> 0 AND obj_description(c.oid, 'pg_constraint') IS NOT NULL ORDER BY c.contypid, c.conname`
     )
   ]);
   const labelsOf = new Map<string, string[]>();
@@ -271,7 +296,17 @@ const readTypes: Reader = async query => {
     labelsOf.set(text(r.oid), list);
   }
   const attrsOf = new Map<string, string[]>();
+  /** The comments on a type's parts, by type: the part, and its text. */
+  const partNotesOf = new Map<string, { part: string; comment: string }[]>();
+  const addPartNote = (r: Record<string, unknown>) => {
+    if (nullable(r.comment) === null) return;
+    const list = partNotesOf.get(text(r.oid)) ?? [];
+    list.push({ part: qi(text(r.name)), comment: text(r.comment) });
+    partNotesOf.set(text(r.oid), list);
+  };
+  checks.rows.forEach(addPartNote);
   for (const r of attrs.rows) {
+    addPartNote(r);
     const list = attrsOf.get(text(r.oid)) ?? [];
     list.push(`${qi(text(r.name))} ${text(r.typ)}`);
     attrsOf.set(text(r.oid), list);
@@ -307,16 +342,33 @@ const readTypes: Reader = async query => {
       ].join('');
       const body = `CREATE DOMAIN ${name} AS ${text(d?.base)}${clauses}`;
       // The comment is always written (NULL when there is none), so a comment removed on the source is removed here too.
-      const note = commentOn(`DOMAIN ${name}`, comment);
-      out.set(refKey(ref), define(ref, [body, note], { meta: { type: 'domain', body, note } }));
-    } else {
-      const attributes = attrsOf.get(oid) ?? [];
-      const note = commentOn(`TYPE ${name}`, comment);
+      const notes = [
+        { on: `DOMAIN ${name}`, comment },
+        ...(partNotesOf.get(oid) ?? []).map(p => ({
+          on: `CONSTRAINT ${p.part} ON DOMAIN ${name}`,
+          comment: p.comment
+        }))
+      ];
       out.set(
         refKey(ref),
-        define(ref, [`CREATE TYPE ${name} AS (${attributes.join(', ')})`, note], {
-          meta: { type: 'composite', attributes, note }
-        })
+        define(ref, [body, ...noteStatements(notes)], { meta: { type: 'domain', body, notes } })
+      );
+    } else {
+      const attributes = attrsOf.get(oid) ?? [];
+      const notes = [
+        { on: `TYPE ${name}`, comment },
+        ...(partNotesOf.get(oid) ?? []).map(p => ({
+          on: `COLUMN ${name}.${p.part}`,
+          comment: p.comment
+        }))
+      ];
+      out.set(
+        refKey(ref),
+        define(
+          ref,
+          [`CREATE TYPE ${name} AS (${attributes.join(', ')})`, ...noteStatements(notes)],
+          { meta: { type: 'composite', attributes, notes } }
+        )
       );
     }
   }
@@ -568,7 +620,8 @@ const readIndexes: Reader = async query => {
 const readConstraints: Reader = async query => {
   const res = await query(
     `SELECT n.nspname AS schema, t.relname AS tbl, c.conname AS name, c.contype AS kind,
-            pg_get_constraintdef(c.oid, true) AS def, obj_description(c.oid, 'pg_constraint') AS comment
+            pg_get_constraintdef(c.oid, true) AS def, obj_description(c.oid, 'pg_constraint') AS comment,
+            CASE WHEN c.contype = 'x' THEN obj_description(c.conindid, 'pg_class') END AS index_comment
        FROM pg_constraint c
        JOIN pg_class t ON t.oid = c.conrelid
        JOIN pg_namespace n ON n.oid = t.relnamespace
@@ -590,6 +643,10 @@ const readConstraints: Reader = async query => {
       statements.push(
         commentOn(`CONSTRAINT ${qi(ref.name)} ON ${tableOf(ref)}`, nullable(r.comment))
       );
+    }
+    const indexComment = nullable(r.index_comment);
+    if (indexComment !== null) {
+      statements.push(commentOn(`INDEX ${qualified(ref.schema, ref.name)}`, indexComment));
     }
     out.set(refKey(ref), define(ref, statements));
   }
@@ -684,7 +741,7 @@ const readPolicies: Reader = async query => {
 };
 
 const readComments: Reader = async query => {
-  const [tables, columns] = await Promise.all([
+  const [tables, columns, keys] = await Promise.all([
     query(
       `SELECT n.nspname AS schema, c.relname AS name, obj_description(c.oid, 'pg_class') AS comment
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -697,6 +754,16 @@ const readComments: Reader = async query => {
          JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
         WHERE ${rel('c', `'r', 'p'`)} AND col_description(c.oid, a.attnum) IS NOT NULL
         ORDER BY 1, 2, a.attnum`
+    ),
+    // A primary or unique key is part of its table's definition. Its comment is not: a table is copied again when its
+    // definition changes.
+    query(
+      `SELECT n.nspname AS schema, c.relname AS name, k.conname AS con,
+              obj_description(k.oid, 'pg_constraint') AS comment, obj_description(k.conindid, 'pg_class') AS index_comment
+         FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE ${rel('c', `'r', 'p'`)} AND k.contype IN ('p', 'u')
+          AND (obj_description(k.oid, 'pg_constraint') IS NOT NULL OR obj_description(k.conindid, 'pg_class') IS NOT NULL)
+        ORDER BY 1, 2, 3`
     )
   ]);
   const out: DefMap = new Map();
@@ -713,13 +780,10 @@ const readComments: Reader = async query => {
       define(ref, [commentOn(`TABLE ${qualified(ref.schema, ref.name)}`, nullable(r.comment))])
     );
   }
-  for (const r of columns.rows) {
-    const ref = refOf(r);
+  const add = (ref: ObjectRef, on: string, comment: string | null) => {
+    if (comment === null) return;
     const existing = out.get(refKey(ref));
-    const statement = commentOn(
-      `COLUMN ${qualified(ref.schema, ref.name)}.${qi(text(r.col))}`,
-      nullable(r.comment)
-    );
+    const statement = commentOn(on, comment);
     if (existing) {
       existing.statements!.push(statement);
       existing.ddl = existing.statements!.join(';\n');
@@ -727,6 +791,17 @@ const readComments: Reader = async query => {
     } else {
       out.set(refKey(ref), define(ref, [statement]));
     }
+  };
+  for (const r of columns.rows) {
+    const ref = refOf(r);
+    add(ref, `COLUMN ${qualified(ref.schema, ref.name)}.${qi(text(r.col))}`, nullable(r.comment));
+  }
+  for (const r of keys.rows) {
+    const ref = refOf(r);
+    const key = qi(text(r.con));
+    add(ref, `CONSTRAINT ${key} ON ${qualified(ref.schema, ref.name)}`, nullable(r.comment));
+    // The index of a constraint has its name and its table's schema.
+    add(ref, `INDEX ${qi(ref.schema ?? '')}.${key}`, nullable(r.index_comment));
   }
   return out;
 };
@@ -772,7 +847,7 @@ export async function readDefinitions(
 
 // ── drop and create ─────────────────────────────────
 
-/** A statement that removes the comments of a table and of all its columns (a stale one would otherwise stay). */
+/** A statement that removes the comments of a table, its columns and its keys (a stale one would otherwise stay). */
 function resetComments(ref: ObjectRef): string {
   const schema = pgLiteral(ref.schema ?? '');
   const table = pgLiteral(ref.name);
@@ -781,7 +856,11 @@ function resetComments(ref: ObjectRef): string {
     `EXECUTE format('COMMENT ON TABLE %I.%I IS NULL', ${schema}, ${table}); ` +
     `FOR r IN SELECT a.attname AS n FROM pg_attribute a WHERE a.attrelid = format('%I.%I', ${schema}, ${table})::regclass ` +
     `AND a.attnum > 0 AND NOT a.attisdropped LOOP ` +
-    `EXECUTE format('COMMENT ON COLUMN %I.%I.%I IS NULL', ${schema}, ${table}, r.n); END LOOP; END $bk$`
+    `EXECUTE format('COMMENT ON COLUMN %I.%I.%I IS NULL', ${schema}, ${table}, r.n); END LOOP; ` +
+    `FOR r IN SELECT k.conname AS n FROM pg_constraint k WHERE k.conrelid = format('%I.%I', ${schema}, ${table})::regclass ` +
+    `AND k.contype IN ('p', 'u') LOOP ` +
+    `EXECUTE format('COMMENT ON CONSTRAINT %I ON %I.%I IS NULL', r.n, ${schema}, ${table}); ` +
+    `EXECUTE format('COMMENT ON INDEX %I.%I IS NULL', ${schema}, r.n); END LOOP; END $bk$`
   );
 }
 
@@ -914,7 +993,7 @@ export async function createObject(
         if (kind === 'enum') return alterEnum(query, def, existing);
         // A type in use cannot be dropped, so whatever can be changed in place is.
         if (kind === 'domain' && existing.meta?.body === def.meta?.body) {
-          return run([text(def.meta?.note)]);
+          return run(levelNotes(def, existing));
         }
         if (kind === 'composite') {
           const have = (existing.meta?.attributes as string[]) ?? [];
@@ -926,7 +1005,7 @@ export async function createObject(
               ...wanted
                 .slice(have.length)
                 .map(a => `ALTER TYPE ${name} ADD ATTRIBUTE ${a} CASCADE`),
-              text(def.meta?.note)
+              ...levelNotes(def, existing)
             ]);
           }
         }

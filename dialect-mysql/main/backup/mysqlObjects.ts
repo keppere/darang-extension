@@ -43,7 +43,7 @@ export async function listObjects(query: SqlQuery, database: string): Promise<Ob
     ),
     query(
       `SELECT TRIGGER_NAME AS name, EVENT_OBJECT_TABLE AS tbl FROM information_schema.TRIGGERS
-        WHERE TRIGGER_SCHEMA = ? ORDER BY TRIGGER_NAME`,
+        WHERE TRIGGER_SCHEMA = ? ORDER BY ACTION_ORDER, TRIGGER_NAME`,
       [database]
     ),
     query(

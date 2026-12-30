@@ -233,6 +233,17 @@ export async function canSetReplicationRole(query: SqlQuery): Promise<boolean | 
   return null;
 }
 
+/** Whether the account may `CREATE DATABASE` (null: the catalog did not say). */
+export async function canCreateDatabase(query: SqlQuery): Promise<boolean | null> {
+  const role = await query(
+    `SELECT (r.rolsuper OR r.rolcreatedb) AS ok FROM pg_roles r WHERE r.rolname = current_user`
+  )
+    .then(r => r.rows[0])
+    .catch(() => undefined);
+  if (role?.ok === undefined || role.ok === null) return null;
+  return role.ok === true || role.ok === 't' || role.ok === 'true';
+}
+
 // ── the preflight ───────────────────────────────────
 
 export async function preflightPg(
@@ -289,6 +300,16 @@ export async function preflightPg(
 
   const privilegeGaps: string[] = [];
 
+  if (!compatibilityError && !targetExists) {
+    const allowed = await canCreateDatabase(plain(target));
+    if (allowed === false) {
+      compatibilityError = `The destination account may not create the database "${database}", which does not exist there. Give it the right (ALTER ROLE <the account> CREATEDB), or create the database first.`;
+    } else if (allowed === null) {
+      privilegeGaps.push(
+        `It could not be checked that the destination account may create the database "${database}".`
+      );
+    }
+  }
   if (!compatibilityError) {
     const able = await canSetReplicationRole(plain(target));
     if (able === null) {
@@ -322,7 +343,7 @@ export async function preflightPg(
   }
 
   let fit: string[] = [];
-  if (sourceExists && srcId.series !== dstId.series) {
+  if (!compatibilityError && sourceExists && srcId.series !== dstId.series) {
     const defs = await readDefinitions(
       sq,
       sourceObjects.filter(o => o.kind === 'table' || o.kind === 'view' || o.kind === 'matview'),
@@ -343,13 +364,14 @@ export async function preflightPg(
     source: srcId,
     target: dstId,
     compatibilityError,
-    versionNote: pgVersionNote(srcId, dstId),
+    // What a run would do says nothing about a pair that will not run.
+    versionNote: compatibilityError ? null : pgVersionNote(srcId, dstId),
     fitWarnings: fit,
     sourceDatabaseExists: sourceExists,
     targetDatabaseExists: targetExists,
     sourceTables: sourceTables.map(t => `${t.schema}.${t.name}`),
     inaccessibleTables: inaccessible,
-    privilegeGaps,
+    privilegeGaps: compatibilityError ? [] : privilegeGaps,
     targetOnlyCount: targetCounted.filter(o => !sourceKeys.has(refKey(o))).length,
     targetObjectCount: targetCounted.length,
     sourceObjectCount: sourceObjects.length,

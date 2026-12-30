@@ -36,6 +36,7 @@ import { bestEffort } from '@shared/utils/async';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import { log as rootLog } from '@host/worker/log';
 import { TabSessions, type LeftOnSession } from '@host/worker/tabSessions';
+import { fullTableOf, isServerFull } from './fullTable';
 import { readLatLongSrids } from './geometry';
 import { splitMysqlScript, type MysqlScriptPlan } from './mysqlScript';
 import { changesDatabase, leavesSessionState, mayOpenTransaction } from './sessionState';
@@ -1477,7 +1478,23 @@ export class MySQLAdapterCore {
     if (!session) {
       throw new Error(`Write session "${sessionId}" not found or has expired.`);
     }
-    return this.executeOnConnection<T>(session.conn, sql, params);
+    try {
+      return await this.executeOnConnection<T>(session.conn, sql, params);
+    } catch (err) {
+      const table = fullTableOf(err);
+      if (table === null) throw err;
+      const engine = await bestEffort(
+        session.conn
+          .query(
+            'SELECT ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+            [table]
+          )
+          .then(([rows]) => (rows as { engine?: string }[])[0]?.engine),
+        'read the engine of a full table',
+        log
+      );
+      throw isServerFull(engine ?? undefined) ? Object.assign(err as Error, { fatal: true }) : err;
+    }
   }
 
   /**

@@ -3,6 +3,8 @@ import {
   extractErrno,
   matchDatabasePattern,
   grantsCover,
+  mayCreateDatabase,
+  unseenKindWarnings,
   unprovenDropWarning,
   ROUTINE_PRIVILEGES,
   EVENT_PRIVILEGES,
@@ -173,5 +175,51 @@ describe('unprovenDropWarning', () => {
     expect(unprovenDropWarning('view', 2)).toBe(
       '2 views on the destination were left in place: the source account cannot be shown to see them (it needs the SHOW VIEW or SELECT privilege).'
     );
+  });
+});
+
+describe('mayCreateDatabase', () => {
+  it('reads the right from the server, the database or a pattern', () => {
+    expect(mayCreateDatabase(['GRANT CREATE ON *.* TO `u`@`%`'], 'shop')).toBe(true);
+    expect(mayCreateDatabase(['GRANT ALL PRIVILEGES ON `sho%`.* TO `u`@`%`'], 'shop')).toBe(true);
+    expect(mayCreateDatabase(['GRANT CREATE ON `other`.* TO `u`@`%`'], 'shop')).toBe(false);
+    expect(mayCreateDatabase(['GRANT USAGE ON *.* TO `u`@`%`'], 'shop')).toBe(false);
+  });
+
+  it('honours a right taken back for one database', () => {
+    const grants = [
+      'GRANT SELECT, CREATE ON *.* TO `u`@`%`',
+      'REVOKE CREATE ON `shop`.* FROM `u`@`%`'
+    ];
+    expect(mayCreateDatabase(grants, 'shop')).toBe(false);
+    expect(mayCreateDatabase(grants, 'other')).toBe(true);
+  });
+
+  it('does not know without the grants', () => {
+    expect(mayCreateDatabase(null, 'shop')).toBeNull();
+  });
+});
+
+describe('unseenKindWarnings', () => {
+  const reader = ['GRANT SELECT ON `shop`.* TO `u`@`%`'];
+
+  it('names the kinds that are hidden, and not one the source shows', () => {
+    expect(unseenKindWarnings(reader, 'shop', [])).toHaveLength(3);
+    const said = unseenKindWarnings(reader, 'shop', [{ kind: 'event', name: 'e' }]);
+    expect(said).toHaveLength(2);
+    expect(said.join()).not.toMatch(/events/);
+  });
+
+  it('knows that SELECT on every database shows routines', () => {
+    const said = unseenKindWarnings(['GRANT SELECT ON *.* TO `u`@`%`'], 'shop', []).join();
+    expect(said).not.toMatch(/routines/);
+    expect(said).toMatch(/triggers/);
+  });
+
+  it('says nothing to an account with every right, and that it is unknown without the grants', () => {
+    expect(unseenKindWarnings(['GRANT ALL PRIVILEGES ON `shop`.* TO `u`@`%`'], 'shop', [])).toEqual(
+      []
+    );
+    expect(unseenKindWarnings(null, 'shop', []).join()).toMatch(/could not be checked/);
   });
 });

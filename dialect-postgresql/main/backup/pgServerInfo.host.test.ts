@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ServerIdentity } from '@host/main/backup';
 import {
+  canCreateDatabase,
   checkPgCompatibility,
   findPgInaccessibleTables,
   majorOf,
@@ -82,5 +83,19 @@ describe('findPgInaccessibleTables', () => {
     let asked = false;
     await findPgInaccessibleTables(async () => ((asked = true), { rows: [] }), []);
     expect(asked).toBe(false);
+  });
+});
+
+describe('canCreateDatabase', () => {
+  const answering = (rows: Record<string, unknown>[]) => async () => ({ rows });
+
+  it('reads the right from the catalog', async () => {
+    expect(await canCreateDatabase(answering([{ ok: true }]))).toBe(true);
+    expect(await canCreateDatabase(answering([{ ok: 'f' }]))).toBe(false);
+  });
+
+  it('does not know when the catalog does not say', async () => {
+    expect(await canCreateDatabase(answering([]))).toBeNull();
+    expect(await canCreateDatabase(() => Promise.reject(new Error('denied')))).toBeNull();
   });
 });
