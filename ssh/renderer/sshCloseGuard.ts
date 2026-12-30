@@ -54,10 +54,25 @@ export function guardSshClose(
   const names = [
     ...new Set(asking.map(t => ssh.hosts.find(h => h.id === t.payload.hostId)?.name ?? t.title))
   ];
+  const [shell] = liveShells;
+  // The other tabs of the host stay connected, so closing one of them is no disconnect.
+  const isOneOfSeveral =
+    asking.length === 1 &&
+    shell !== undefined &&
+    Object.entries(ssh.sessions).some(
+      ([id, s]) =>
+        id !== shell.payload.sessionId &&
+        s.hostId === shell.payload.hostId &&
+        isLiveStatus(s.status)
+    );
   const transfers = transferring.reduce((n, t) => n + (ssh.activeTransfers[t.tabId] ?? 0), 0);
   const parts: string[] = [];
   if (liveShells.length === 1) {
-    parts.push('Closing ends its SSH session. Anything still running in it may be stopped.');
+    parts.push(
+      isOneOfSeveral
+        ? 'Anything still running in it may be stopped. The other tabs of this host stay connected.'
+        : 'Closing ends its SSH session. Anything still running in it may be stopped.'
+    );
   } else if (liveShells.length > 1) {
     parts.push(
       `Closing ends ${liveShells.length} SSH sessions (${names.join(', ')}). ` +
@@ -78,10 +93,13 @@ export function guardSshClose(
           liveShells.length === 0
             ? `Close and stop ${transfers} transfer${transfers === 1 ? '' : 's'}?`
             : asking.length === 1
-              ? `Disconnect ${names[0]}?`
+              ? isOneOfSeveral
+                ? `Close this terminal of ${names[0]}?`
+                : `Disconnect ${names[0]}?`
               : `Disconnect ${asking.length} sessions?`,
         message: parts.join(' '),
-        confirmText: liveShells.length === 0 ? 'Close and stop' : 'Disconnect',
+        confirmText:
+          liveShells.length === 0 ? 'Close and stop' : isOneOfSeveral ? 'Close' : 'Disconnect',
         cancelText: 'Keep open',
         isDangerous: true,
         // The setting is about terminals only; it's offered when only terminals are asked about.

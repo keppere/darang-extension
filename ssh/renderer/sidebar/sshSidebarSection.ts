@@ -3,6 +3,7 @@ import type { SidebarSectionDef } from '@host/renderer/sidebarSections';
 import { hostStatus, useSshStore } from '../ssh.store';
 import { editSshHost, sshOpenItems } from '../sshHostMenu';
 import { sshSectionKey } from '../sshTabs';
+import { hostAndPort } from '@ext/ssh/shared/hostAddress';
 
 /** One SSH host in the sidebar, with every tab open on it beneath: the SSH counterpart of a database session. */
 export const sshSidebarSection: SidebarSectionDef = {
@@ -15,9 +16,7 @@ export const sshSidebarSection: SidebarSectionDef = {
     return {
       // The tabs' own titles ("Terminal") aren't a name for the host.
       name: host?.name ?? 'SSH host',
-      detail: host
-        ? `${host.user}@${host.host}${host.port && host.port !== 22 ? `:${host.port}` : ''}`
-        : '',
+      detail: host ? `${host.user}@${hostAndPort(host)}` : '',
       status,
       Icon: TerminalIcon,
       exists: !!host

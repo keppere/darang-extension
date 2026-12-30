@@ -2,12 +2,13 @@ import type { SshHostConfig } from '@ext/ssh/shared/types';
 import type { KindItem, KindItemsDef } from '@host/renderer/kindItems';
 import { useSshStore } from './ssh.store';
 import { hostMatchesQuery } from './home/hostMatch';
+import { hostAndPort } from '@ext/ssh/shared/hostAddress';
 
 function toItem(host: SshHostConfig): KindItem {
   return {
     id: host.id,
     name: host.name,
-    detail: `${host.user}@${host.host}${host.port && host.port !== 22 ? `:${host.port}` : ''}`,
+    detail: `${host.user}@${hostAndPort(host)}`,
     projects: host.projects,
     environment: host.environment,
     locked: host.decryptionRequired,

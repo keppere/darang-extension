@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { SshPrompt, SshPromptAnswer } from '@ext/ssh/shared/types';
 import { Button, Checkbox, Dialog, Input } from '@host/renderer/ui';
 import { showAppWindow } from '@host/renderer/uiState';
+import { hostAndPort } from '@ext/ssh/shared/hostAddress';
 
 interface Props {
   prompt: SshPrompt;
@@ -16,9 +17,6 @@ const Fingerprint = ({ label, value }: { label: string; value: string }) => (
     </code>
   </div>
 );
-
-const hostAndPort = ({ host, port }: { host: string; port: number }) =>
-  port === 22 ? host : `${host.includes(':') ? `[${host}]` : host}:${port}`;
 
 /**
  * A question an SSH login asks: whether to trust a host key, or a password,

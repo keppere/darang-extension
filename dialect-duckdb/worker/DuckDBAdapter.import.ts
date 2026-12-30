@@ -36,6 +36,20 @@ interface FileColumns {
 /** The type of a column of the table, by the name a file has for it. */
 type TableType = (column: string) => string | undefined;
 
+async function roundingWarning(
+  adapter: DuckDBAdapter,
+  path: string,
+  fractions: string[]
+): Promise<string | undefined> {
+  if (fractions.length === 0) return undefined;
+  const [counts] = await adapter.metaRows<Record<string, number>>(
+    roundedNumbersStatement(path, fractions)
+  );
+  const rounded = fractions.filter(name => Number(counts[name]) > 0);
+  if (rounded.length === 0) return undefined;
+  return `DuckDB reads about 15 digits of a number in a JSON file, so longer ones in ${rounded.join(', ')} were rounded. Import a CSV or Parquet file to keep every digit.`;
+}
+
 async function jsonColumns(
   adapter: DuckDBAdapter,
   { path }: NativeImportRequest,
@@ -44,29 +58,22 @@ async function jsonColumns(
 ): Promise<FileColumns> {
   const doubles = [...guessed].filter(([, type]) => type === 'DOUBLE').map(([name]) => name);
   const exact = new Map<string, string>();
-  let warning: string | undefined;
+  let fractions: string[] = [];
   if (tableType) {
     for (const [name, type] of guessed) {
       const target = tableType(name);
       if (target && target !== type && READ_AS_TABLE_TYPE.test(target)) exact.set(name, target);
     }
     // The engine reads a fraction through a DOUBLE whatever the type.
-    const decimals = doubles.filter(name => isDecimal(tableType(name) ?? ''));
-    if (decimals.length > 0) {
-      const [counts] = await adapter.metaRows<Record<string, number>>(
-        roundedNumbersStatement(path, decimals)
-      );
-      const rounded = decimals.filter(name => Number(counts[name]) > 0);
-      if (rounded.length > 0) {
-        warning = `DuckDB reads about 15 digits of a number in a JSON file, so longer ones in ${rounded.join(', ')} were rounded. Import a CSV or Parquet file to keep every digit.`;
-      }
-    }
+    fractions = doubles.filter(name => isDecimal(tableType(name) ?? ''));
   } else if (doubles.length > 0) {
     const [isWhole] = await adapter.metaRows<Record<string, boolean | null>>(
       wholeNumbersStatement(path, doubles)
     );
     for (const name of doubles) if (isWhole[name]) exact.set(name, 'HUGEINT');
+    fractions = doubles.filter(name => !isWhole[name]);
   }
+  const warning = await roundingWarning(adapter, path, fractions);
   if (exact.size === 0) return { warning };
   const types = Object.fromEntries(
     [...guessed].map(([name, type]) => [name, exact.get(name) ?? type])

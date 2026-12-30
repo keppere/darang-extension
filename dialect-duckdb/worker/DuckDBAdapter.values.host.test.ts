@@ -204,6 +204,11 @@ describe('numbers of a JSON file', () => {
     )
   );
 
+  it('are named when a new table holds them rounded', async () => {
+    writeFileSync(join(dir, 'n.json'), '[{"d":12345678901234567.123,"f":0.1},{"d":1.5,"f":2.25}]');
+    expect((await load('create')).warning).toMatch(/longer ones in d were rounded/);
+  });
+
   it('are exact in a new table', async () => {
     await load('create');
     expect(await one('SELECT big, ratio, typeof(big) AS type FROM t WHERE id = 1')).toEqual({
