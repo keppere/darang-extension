@@ -39,6 +39,7 @@ import type { ExtensionCatalog } from '../extension-api/catalog';
 import type { QueryMode } from '../extension-api/dialects/queryExecution';
 export type { MasterKeyStatus };
 import type { RoutineIdentity } from '../utils/routineLabels';
+import type { TriggerIdentity } from '../utils/triggerLabels';
 import type { FileListing } from './files.types';
 import type { CloudDocument } from './document.types';
 import type {
@@ -109,6 +110,8 @@ export interface SchemaIndexHit {
     text?: string;
     /** A function or procedure, whose row is named by the label its list shows. */
     routine?: RoutineIdentity;
+    /** A trigger, whose row is named the same way. */
+    trigger?: TriggerIdentity;
   } | null;
   /** When this row was last read from the server. */
   indexedAt: number;
@@ -440,7 +443,14 @@ export interface IpcChannels {
     res: TriggerInfo[];
   };
   'schema:get-trigger': {
-    req: { connectionId: string; database: string; triggerName: string; schema?: string };
+    req: {
+      connectionId: string;
+      database: string;
+      triggerName: string;
+      schema?: string;
+      /** The table it is on: two tables can each have a trigger of one name. */
+      table?: string;
+    };
     res: TriggerDefinition;
   };
   'schema:create-trigger': {
@@ -454,6 +464,8 @@ export interface IpcChannels {
       oldName: string;
       definition: TriggerDefinition;
       schema?: string;
+      /** The table the trigger was on before the edit. */
+      oldTable?: string;
     };
     res: void;
   };
@@ -468,7 +480,13 @@ export interface IpcChannels {
     res: void;
   };
   'schema:drop-trigger': {
-    req: { connectionId: string; database: string; triggerName: string; schema?: string };
+    req: {
+      connectionId: string;
+      database: string;
+      triggerName: string;
+      schema?: string;
+      table?: string;
+    };
     res: void;
   };
 
@@ -1069,6 +1087,11 @@ export interface IpcChannels {
   'file:write': {
     req: { filePath: string; content: string | Uint8Array };
     res: void;
+  };
+  /** Whether writing there would replace a file; a folder is not one. */
+  'file:exists': {
+    req: { filePath: string };
+    res: boolean;
   };
   'file:open-path': {
     req: { filePath: string };

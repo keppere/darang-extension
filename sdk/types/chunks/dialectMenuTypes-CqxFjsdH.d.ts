@@ -200,9 +200,10 @@ type ModalId = keyof ModalPayloads;
  * it is rendered from.
  */
 type StateSetter<T> = React__default.Dispatch<React__default.SetStateAction<T>>;
-/** What the per-schema caches are filtered by: every kind has a name, routines also their argument types. */
+/** What the per-schema caches are filtered by: every kind has a name, routines also their argument types, triggers their table. */
 interface NamedEntry {
     name: string;
+    table?: string;
     argTypes?: string;
 }
 type ConnectionConfig = ReturnType<typeof useConnectionsStore.getState>['configs'][number];
@@ -223,7 +224,7 @@ interface ObjectMenuDeps {
     refreshDatabase: (db: string) => Promise<void>;
     loadSchemaData: (db: string, schema: string) => Promise<void>;
     handleTableClick: (db: string, tableName: string, schema?: string) => Promise<void>;
-    handleEditTrigger: (db: string, name: string, schema?: string) => Promise<void>;
+    handleEditTrigger: (db: string, name: string, schema?: string, table?: string) => Promise<void>;
     handleEditSequence: (db: string, name: string, schema?: string) => Promise<void>;
     handleEditEvent: (db: string, name: string) => Promise<void>;
     handleEditFunction: (db: string, name: string, schema?: string, argTypes?: string) => Promise<void>;

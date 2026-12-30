@@ -44,3 +44,6 @@
   open transaction of a query tab. `tabSessions.integration.test.ts` checks it live.
 - **Read `getTransactionStatus()` only after the server is done.** `pg` rejects a failed statement before the "ready" message that carries the new
   status, so right after an error the status is the old one, and a `COMMIT` sent then is a silent rollback. `awaitStatus` waits for it.
+- **A trigger is known by its table** (`triggerNamesPerTable`): two tables of a schema can each have an `audit`. Every call passes the table; without it the
+  adapter takes a trigger only when it is the one of that name, and else names the tables. `createTrigger` never drops: the server refuses a taken name.
+  `PostgreSQLAdapter.triggerByTable.integration.test.ts` checks it live.

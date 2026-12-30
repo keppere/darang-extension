@@ -17,6 +17,7 @@ export const defaultSchemaCapabilities: SchemaCapabilities = {
   attachedDatabasesAreSchemas: false,
   managesOwnTables: false,
   supportsTriggerToggle: false,
+  triggerNamesPerTable: false,
   entities: {
     tables: false,
     views: false,

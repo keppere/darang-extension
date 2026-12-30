@@ -138,7 +138,8 @@ interface DatabaseAdapter {
     dropTrigger(database: string, triggerName: string, schema?: string, table?: string): Promise<void>;
     /** SQL Server: ENABLE / DISABLE TRIGGER. Optional: only dialects with a disabled-trigger state implement it. */
     setTriggerEnabled?(database: string, triggerName: string, enabled: boolean, schema?: string): Promise<void>;
-    updateTrigger(database: string, oldName: string, definition: TriggerDefinition, schema?: string): Promise<void>;
+    /** `oldTable`: the table the trigger was on before the edit, for the same reason as `getTrigger`'s `table`. */
+    updateTrigger(database: string, oldName: string, definition: TriggerDefinition, schema?: string, oldTable?: string): Promise<void>;
     getEvents(database: string): Promise<EventInfo[]>;
     getEvent(database: string, eventName: string): Promise<EventDefinition>;
     /** Saves the event `originalName`, or makes a new one without it, whose name must be free. */

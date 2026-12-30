@@ -47,6 +47,8 @@ export interface SchemaCapabilities {
   managesOwnTables: boolean;
   /** Whether a trigger can be disabled and enabled without being dropped (SQL Server). */
   supportsTriggerToggle: boolean;
+  /** Whether a trigger's name is unique on its table only, so a statement that drops one names the table. */
+  triggerNamesPerTable: boolean;
 
   /** Which object types this dialect exposes — drives both which folders render under a
    *  database/schema node and which items appear in the "Create" submenu. */

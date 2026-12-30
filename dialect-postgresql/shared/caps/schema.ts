@@ -22,6 +22,7 @@ export const postgresSchemaCapabilities: CapsInput<'schema'> = {
   fixedDatabaseName: null,
   attachedDatabasesAreSchemas: false,
   supportsTriggerToggle: false,
+  triggerNamesPerTable: true,
   entities: {
     tables: true,
     views: true,
