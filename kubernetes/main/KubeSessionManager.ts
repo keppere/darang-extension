@@ -55,6 +55,8 @@ interface WorkerEntry {
    * one-shot logs and exec): its events go to the sink and never to a window.
    */
   streams: Map<string, { ownerId: number; sink?: (event: KubeStreamEvent) => void }>;
+  /** Streams that are a shell in a container: kept until it is ended there, which is after its window let go of it. */
+  shells: Set<string>;
   /** Database tunnels this worker listens on: a tunnel lives and dies with the worker that opened it. */
   tunnels: Set<string>;
   lastUsed: number;
@@ -79,6 +81,8 @@ type ParamsOf<M extends KubeWorkerMethod> = 'params' extends keyof Request<M>
 const REQUEST_TIMEOUT_MS = 90_000;
 /** A worker nobody has asked anything of, and that has no watch, is stopped after this long. */
 const IDLE_MS = 30 * 60 * 1000;
+/** How long a closed cluster's process stays to end the shells that were open in containers. */
+const SHELLS_END_MS = 3_000;
 
 export interface KubeSessionManagerOptions {
   now?: () => number;
@@ -101,6 +105,8 @@ export class KubeSessionManager {
   private onWorkerLost?: (key: string) => void;
   private readonly restoring = new Map<string, Promise<void>>();
   private sweeper?: NodeJS.Timeout;
+  /** Closed clusters whose shells are still being ended. */
+  private readonly ending = new Set<Promise<void>>();
   private readonly now: () => number;
   private deliverReachability?: (key: string, state: KubeReachability) => void;
   readonly tracker: ReachabilityTracker;
@@ -190,6 +196,7 @@ export class KubeSessionManager {
       nextId: 1,
       watches: new Map(),
       streams: new Map(),
+      shells: new Set(),
       tunnels: new Set(),
       lastUsed: this.now()
     };
@@ -356,6 +363,7 @@ export class KubeSessionManager {
     if (!entry) throw new KubeApiError('This cluster is not open.');
     const streamId = randomUUID();
     entry.streams.set(streamId, { ownerId, ...(sink ? { sink } : {}) });
+    if (spec.type === 'exec' && spec.options.tty !== false) entry.shells.add(streamId);
     try {
       await this.request(key, 'stream-start', { streamId, spec });
     } catch (err) {
@@ -497,8 +505,10 @@ export class KubeSessionManager {
 
   async stopStream(key: string, ownerId: number, streamId: string): Promise<void> {
     if (!this.ownedStream(key, ownerId, streamId)) return;
-    this.workers.get(key)?.streams.delete(streamId);
+    const entry = this.workers.get(key);
+    entry?.streams.delete(streamId);
     await bestEffort(this.request(key, 'stream-stop', { streamId }), 'stop a stream', log);
+    entry?.shells.delete(streamId);
   }
 
   /** A window went away: stop what it was watching and reading. */
@@ -538,15 +548,39 @@ export class KubeSessionManager {
         code: CLOSED_ON_PURPOSE
       })
     );
-    entry.channel.kill();
+    if (entry.shells.size === 0) {
+      entry.channel.kill();
+      return;
+    }
+    const ending = this.endShells(entry).finally(() => {
+      this.ending.delete(ending);
+      entry.channel.kill();
+    });
+    this.ending.add(ending);
   }
 
-  closeAll(): void {
+  /** Ends the shells of a worker that is no longer listed, in their containers. */
+  private endShells(entry: WorkerEntry): Promise<void> {
+    return new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, SHELLS_END_MS);
+      const id = entry.nextId++;
+      entry.pending.set(id, { resolve: done, reject: done, timer });
+      entry.channel.post({ id, method: 'streams-stop' });
+    });
+  }
+
+  /** Closes every cluster. Resolves when the shells that were open are ended in their containers. */
+  async closeAll(): Promise<void> {
     for (const key of [...this.workers.keys()]) this.close(key);
     this.heartbeat.stopAll();
     this.visibility.clear();
     if (this.sweeper) clearInterval(this.sweeper);
     this.sweeper = undefined;
+    await Promise.all(this.ending);
   }
 
   // ── internals ─────────────────────────────
@@ -599,7 +633,10 @@ export class KubeSessionManager {
     if ('type' in message && message.type === 'stream') {
       const stream = entry.streams.get(message.streamId);
       if (!stream) return;
-      if (message.signal.kind === 'end') entry.streams.delete(message.streamId);
+      if (message.signal.kind === 'end') {
+        entry.streams.delete(message.streamId);
+        entry.shells.delete(message.streamId);
+      }
       const event = { id: key, streamId: message.streamId, ...message.signal };
       if (stream.sink) stream.sink(event);
       else this.deliver(stream.ownerId, event);
@@ -671,10 +708,14 @@ export class KubeSessionManager {
     if (this.sweeper) return;
     this.sweeper = setInterval(() => {
       for (const [key, entry] of this.workers) {
-        // A forward is a listener someone may be using from another program, whatever the window does.
-        const forwarding = (this.forwards.get(key)?.size ?? 0) > 0;
-        if (entry.watches.size === 0 && !forwarding && this.now() - entry.lastUsed > IDLE_MS)
-          this.close(key);
+        // In use without asking the worker anything: a forward (perhaps from another program), a database behind a
+        // tunnel, a shell nobody types in and a quiet log.
+        const isHeld =
+          entry.watches.size > 0 ||
+          entry.streams.size > 0 ||
+          entry.tunnels.size > 0 ||
+          (this.forwards.get(key)?.size ?? 0) > 0;
+        if (!isHeld && this.now() - entry.lastUsed > IDLE_MS) this.close(key);
       }
     }, 60_000);
     this.sweeper.unref();

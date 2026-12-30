@@ -1,5 +1,5 @@
 import net from 'net';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import type {
   KubeReachability,
   KubeStreamEvent,
@@ -33,7 +33,7 @@ let delivered: Array<{ ownerId: number; batch: KubeWatchBatch }>;
 let streamed: Array<{ ownerId: number; event: KubeStreamEvent }>;
 let channels: Array<ReturnType<typeof inProcessChannel>>;
 
-async function setup(options = {}) {
+async function setup(options = {}, now?: () => number) {
   server = new FakeApiServer(options);
   await server.start();
   delivered = [];
@@ -48,7 +48,8 @@ async function setup(options = {}) {
     (ownerId, message) =>
       'streamId' in message
         ? streamed.push({ ownerId, event: message })
-        : delivered.push({ ownerId, batch: message })
+        : delivered.push({ ownerId, batch: message }),
+    now
   );
 }
 
@@ -313,6 +314,52 @@ describe('logs and shells', () => {
     expect(server.execs[0].stdin.join('')).toBe('ls\n');
     await manager.stopStream('c1', 7, streamId);
     await until(() => server.execs[0].socket.readyState >= 2);
+  });
+
+  it('ends the open shells in their containers before the process of a closed cluster goes', async () => {
+    await setup();
+    await manager.open('c1', server.kubeconfig());
+    await manager.startStream('c1', 7, { type: 'exec', pod, options: shell });
+    let isKilled = false;
+    let hungUpBeforeKill = false;
+    const kill = channels[0].kill;
+    channels[0].kill = () => {
+      isKilled = true;
+      hungUpBeforeKill = server.execs.length === 2;
+      kill();
+    };
+    const closed = manager.closeAll();
+    expect(manager.has('c1')).toBe(false);
+    expect(isKilled).toBe(false);
+    await closed;
+    expect(isKilled).toBe(true);
+    expect(hungUpBeforeKill).toBe(true);
+  });
+
+  it('closes an idle cluster, but not one with a shell nobody types in or a database tunnel', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let now = 0;
+      await setup({}, () => now);
+      for (const id of ['idle', 'shell', 'tunnel']) await manager.open(id, server.kubeconfig());
+      await manager.startStream('shell', 7, { type: 'exec', pod, options: shell });
+      server.add('pods', {
+        metadata: { name: 'db', namespace: 'data' },
+        spec: { containers: [{ name: 'db', ports: [{ containerPort: 5432 }] }] },
+        status: { phase: 'Running' }
+      });
+      const target = { namespace: 'data', kind: 'pod' as const, name: 'db', port: 5432 };
+      const { tunnelId } = await manager.openTunnel('tunnel', target);
+      now = 31 * 60_000;
+      vi.advanceTimersByTime(60_000);
+      expect(['idle', 'shell', 'tunnel'].filter(id => manager.has(id))).toEqual([
+        'shell',
+        'tunnel'
+      ]);
+      await manager.closeTunnel('tunnel', tunnelId);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops a window's streams when it goes away, and ends them when the worker dies", async () => {

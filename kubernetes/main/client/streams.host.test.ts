@@ -116,7 +116,7 @@ describe('exec', () => {
       container: 'api',
       tty: 'true',
       stdin: 'true',
-      command: '/bin/sh'
+      command: expect.arrayContaining(['/bin/sh'])
     });
     // Authenticated like any other request.
     expect(server.requests.at(-1)?.authorization).toBe('Bearer tok');
@@ -160,8 +160,30 @@ describe('exec', () => {
     const out = collect();
     const handle = await c.exec(pod, shell, out.on);
     await vi.waitFor(() => expect(server.execs).toHaveLength(1));
-    handle.stop();
+    void handle.stop();
     await vi.waitFor(() => expect(server.execs[0].socket.readyState).toBeGreaterThanOrEqual(2));
+  });
+
+  it('hangs up what a stopped session left running in the container, and nothing after one that ended', async () => {
+    const c = await start();
+    const out = collect();
+    const handle = await c.exec(pod, shell, out.on);
+    await handle.stop();
+    expect(server.execs).toHaveLength(2);
+    const [opened, hungUp] = server.execs;
+    expect(hungUp).toMatchObject({ namespace: 'payments', pod: 'api-1' });
+    expect(hungUp.query).toMatchObject({ container: 'api', tty: 'false' });
+    // The mark the shell was started with is what the hang-up looks for.
+    const mark = opened.query.command[3];
+    expect(mark).toMatch(/^[0-9a-f-]{36}$/);
+    expect(hungUp.query.command[3]).toBe(mark);
+    expect(hungUp.query.command[2]).toContain('kill -HUP');
+
+    const ended = await c.exec(pod, shell, out.on);
+    ended.write!('exit\n');
+    await vi.waitFor(() => expect(out.signals.at(-1)).toMatchObject({ kind: 'end', exitCode: 0 }));
+    await ended.stop();
+    expect(server.execs).toHaveLength(3);
   });
 
   it('says why it could not open when the cluster refuses', async () => {

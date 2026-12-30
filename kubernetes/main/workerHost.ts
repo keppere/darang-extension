@@ -236,7 +236,7 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
               : spec.type === 'logs-selector'
                 ? await c.mergedLogs(spec, onSignal)
                 : await c.exec(spec.pod, spec.options, onSignal);
-          if (streamsCancelled.delete(streamId) || finished.has(streamId)) handle.stop();
+          if (streamsCancelled.delete(streamId) || finished.has(streamId)) await handle.stop();
           else streams.set(streamId, handle);
         } finally {
           streamsStarting.delete(streamId);
@@ -253,11 +253,15 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
       case 'stream-stop': {
         const { streamId } = request.params;
         jobs.get(streamId)?.abort();
-        streams.get(streamId)?.stop();
+        const handle = streams.get(streamId);
         streams.delete(streamId);
         if (streamsStarting.has(streamId)) streamsCancelled.add(streamId);
+        await handle?.stop();
         return;
       }
+      case 'streams-stop':
+        await stopStreams();
+        return;
       case 'watch-stop': {
         const { watchId } = request.params;
         watches.get(watchId)?.stop();
@@ -286,9 +290,10 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
     tunnels.clear();
   }
 
-  function stopStreams(): void {
-    for (const handle of streams.values()) handle.stop();
+  async function stopStreams(): Promise<void> {
+    const handles = [...streams.values()];
     streams.clear();
+    await Promise.all(handles.map(handle => handle.stop()));
   }
 
   return {
@@ -311,7 +316,7 @@ export function createKubeWorkerHost(send: (message: KubeWorkerMessage) => void)
     close(): void {
       for (const handle of watches.values()) handle.stop();
       watches.clear();
-      stopStreams();
+      void stopStreams();
       stopTunnels();
       stopForwards();
       stopJobs();
