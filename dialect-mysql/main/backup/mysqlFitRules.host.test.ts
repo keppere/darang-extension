@@ -48,8 +48,8 @@ describe('fitWarnings (MySQL and MariaDB)', () => {
     const uca = table('t', 'CREATE TABLE t (a varchar(1) COLLATE utf8mb4_uca1400_ai_ci)');
     const maria = (series: string) =>
       id({ flavor: 'mariadb', version: `${series}.1-MariaDB`, series });
-    expect(fitWarnings(MYSQL_FIT_RULES, maria('11.8'), maria('10.11'), [uca])).toHaveLength(1);
-    expect(fitWarnings(MYSQL_FIT_RULES, maria('11.8'), maria('11.5'), [uca])).toEqual([]);
+    expect(fitWarnings(MYSQL_FIT_RULES, maria('11.8'), maria('10.6'), [uca])).toHaveLength(1);
+    expect(fitWarnings(MYSQL_FIT_RULES, maria('11.8'), maria('10.11'), [uca])).toEqual([]);
   });
 
   it('names INVISIBLE columns only on a table, and counts objects', () => {

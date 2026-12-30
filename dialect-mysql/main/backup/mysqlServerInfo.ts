@@ -19,12 +19,7 @@ import {
 import { bestEffort } from '@shared/utils/async';
 import { MYSQL_FIT_RULES } from './mysqlFitRules';
 import { listObjects, readDefinition } from './mysqlObjects';
-import {
-  EVENT_PRIVILEGES,
-  ROUTINE_PRIVILEGES,
-  TRIGGER_PRIVILEGES,
-  grantsCover
-} from './privileges';
+import { mayCreateDatabase, unseenKindWarnings } from './privileges';
 
 const log = rootLog.child('backup');
 
@@ -111,6 +106,17 @@ async function databaseExists(query: SqlQuery, database: string): Promise<boolea
   return r.rows.length > 0;
 }
 
+/** What the account was granted (with the roles that are active), or null when the server does not say. */
+export async function readGrants(query: SqlQuery): Promise<string[] | null> {
+  try {
+    const res = await query('SHOW GRANTS');
+    return res.rows.map(r => Object.values(r)[0]).filter((v): v is string => typeof v === 'string');
+  } catch (err) {
+    if (isFatal(err)) throw err;
+    return null;
+  }
+}
+
 /** Tables the account lists but cannot select from. A table with no readable rows is not a deleted table. */
 export async function findInaccessibleTables(
   query: SqlQuery,
@@ -140,6 +146,39 @@ export async function findInaccessibleTables(
   return blocked;
 }
 
+/**
+ * The size of the database as it is now. MySQL 8 answers from statistics it keeps for a day, so a table filled since
+ * reads as empty. The setting that turns this off is the session's own: it is made on a reserved connection, and put back
+ * before that connection returns to the pool.
+ */
+async function readSize(
+  source: DatabaseAdapter,
+  id: ServerIdentity,
+  database: string
+): Promise<number> {
+  const { snapshotId } = await source.beginReadSnapshot!(database);
+  const query: SqlQuery = (sql, params = []) => source.querySnapshot!(snapshotId, sql, params);
+  const keepsStatistics = id.flavor === 'mysql' && majorOf(id.series) >= 8;
+  try {
+    if (keepsStatistics) await query('SET SESSION information_schema_stats_expiry = 0');
+    const res = await query(
+      `SELECT COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS bytes
+         FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?`,
+      [database]
+    );
+    return Number(res.rows[0]?.bytes ?? 0);
+  } finally {
+    if (keepsStatistics) {
+      await bestEffort(
+        query('SET SESSION information_schema_stats_expiry = DEFAULT'),
+        'restore the statistics expiry',
+        log
+      );
+    }
+    await source.endReadSnapshot!(snapshotId);
+  }
+}
+
 export async function preflightBackup(
   source: DatabaseAdapter,
   target: DatabaseAdapter,
@@ -152,8 +191,9 @@ export async function preflightBackup(
   const [srcId, dstId] = await checkStep(report, 'versions', () =>
     Promise.all([readServerIdentity(source), readServerIdentity(target)])
   );
-  const compatibilityError = checkMirrorCompatibility(srcId, dstId);
-  if (compatibilityError) report?.('versions', 'failed');
+  const identityError = checkMirrorCompatibility(srcId, dstId);
+  let compatibilityError = identityError;
+  if (identityError) report?.('versions', 'failed');
   const [sourceExists, targetExists] = await checkStep(report, 'database', () =>
     Promise.all([databaseExists(sq, database), databaseExists(tq, database)])
   );
@@ -178,73 +218,27 @@ export async function preflightBackup(
   if (!sourceExists) report?.('tables', 'skipped');
   if (inaccessible.length > 0) warnStep(report, 'tables');
   report?.('size', sourceExists ? 'running' : 'skipped');
-  const size = sourceExists
-    ? await sq(
-        `SELECT COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS bytes
-           FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?`,
-        [database]
-      )
-    : { rows: [] };
+  const estimatedBytes = sourceExists ? await readSize(source, srcId, database) : 0;
   const sourceKeys = new Set(sourceObjects.map(o => `${o.kind}:${o.name}`));
 
-  const privilegeGaps: string[] = [];
-  if (sourceExists) {
-    if (targetExists) {
-      const dstHasRoutines = targetObjects.some(
-        o => o.kind === 'procedure' || o.kind === 'function'
+  const privilegeGaps =
+    sourceExists && !compatibilityError
+      ? unseenKindWarnings(await readGrants(sq), database, sourceObjects)
+      : [];
+  if (!compatibilityError && !targetExists) {
+    const allowed = mayCreateDatabase(await readGrants(tq), database);
+    if (allowed === false) {
+      compatibilityError = `The destination account may not create the database "${database}", which does not exist there. Grant it CREATE (with the other rights a mirror needs) on that database, or create the database first.`;
+    } else if (allowed === null) {
+      privilegeGaps.push(
+        `It could not be checked that the destination account may create the database "${database}".`
       );
-      const srcHasRoutines = sourceObjects.some(
-        o => o.kind === 'procedure' || o.kind === 'function'
-      );
-      const dstHasEvents = targetObjects.some(o => o.kind === 'event');
-      const srcHasEvents = sourceObjects.some(o => o.kind === 'event');
-      const dstHasTriggers = targetObjects.some(o => o.kind === 'trigger');
-      const srcHasTriggers = sourceObjects.some(o => o.kind === 'trigger');
-
-      const needGrants =
-        (dstHasRoutines && !srcHasRoutines) ||
-        (dstHasEvents && !srcHasEvents) ||
-        (dstHasTriggers && !srcHasTriggers);
-
-      if (needGrants) {
-        let grantRows: string[] = [];
-        try {
-          const res = await sq('SHOW GRANTS');
-          grantRows = res.rows
-            .map(r => Object.values(r)[0])
-            .filter((v): v is string => typeof v === 'string');
-        } catch {
-          grantRows = [];
-        }
-
-        if (
-          dstHasRoutines &&
-          !srcHasRoutines &&
-          !grantsCover(grantRows, database, ROUTINE_PRIVILEGES)
-        ) {
-          privilegeGaps.push(
-            'The source account cannot see routines (needs EXECUTE or ALTER ROUTINE privilege).'
-          );
-        }
-        if (dstHasEvents && !srcHasEvents && !grantsCover(grantRows, database, EVENT_PRIVILEGES)) {
-          privilegeGaps.push('The source account cannot see events (needs the EVENT privilege).');
-        }
-        if (
-          dstHasTriggers &&
-          !srcHasTriggers &&
-          !grantsCover(grantRows, database, TRIGGER_PRIVILEGES)
-        ) {
-          privilegeGaps.push(
-            'The source account cannot see triggers (needs the TRIGGER privilege).'
-          );
-        }
-      }
     }
   }
 
   // Only when the releases differ: reading every table's definition is not free, and the mirror reads them again anyway.
   let fit: string[] = [];
-  if (sourceExists && (srcId.series !== dstId.series || srcId.flavor !== dstId.flavor)) {
+  if (!compatibilityError && sourceExists && srcId.series !== dstId.series) {
     const defs: ObjectDefinition[] = [];
     for (const ref of sourceObjects.filter(o => o.kind === 'table' || o.kind === 'view')) {
       const def = await bestEffort(
@@ -256,23 +250,29 @@ export async function preflightBackup(
     }
     fit = fitWarnings(MYSQL_FIT_RULES, srcId, dstId, defs);
   }
-  if (sourceExists)
-    report?.('size', privilegeGaps.length > 0 || fit.length > 0 ? 'warning' : 'done');
+  if (sourceExists) {
+    const blocked = compatibilityError && !identityError;
+    report?.(
+      'size',
+      blocked ? 'failed' : privilegeGaps.length > 0 || fit.length > 0 ? 'warning' : 'done'
+    );
+  }
 
   return {
     source: srcId,
     target: dstId,
     compatibilityError,
-    versionNote: mirrorVersionNote(srcId, dstId),
+    // What a run would do says nothing about a pair that will not run.
+    versionNote: compatibilityError ? null : mirrorVersionNote(srcId, dstId),
     fitWarnings: fit,
     sourceDatabaseExists: sourceExists,
     targetDatabaseExists: targetExists,
     sourceTables,
     inaccessibleTables: inaccessible,
-    privilegeGaps,
+    privilegeGaps: compatibilityError ? [] : privilegeGaps,
     targetOnlyCount: targetObjects.filter(o => !sourceKeys.has(`${o.kind}:${o.name}`)).length,
     targetObjectCount: targetObjects.length,
     sourceObjectCount: sourceObjects.length,
-    estimatedBytes: Number(size.rows[0]?.bytes ?? 0)
+    estimatedBytes
   };
 }

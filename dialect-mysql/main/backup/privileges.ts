@@ -1,7 +1,7 @@
 // Pure helpers for proving whether an object is absent or inaccessible, and checking
 // whether MySQL/MariaDB grants cover an object kind.
 
-import type { ObjectKind } from '@host/main/backup';
+import type { ObjectKind, ObjectRef } from '@host/main/backup';
 
 export const ERRNO_ABSENT_TABLE = 1146; // ER_NO_SUCH_TABLE
 export const ERRNO_ABSENT_TRIGGER = 1360; // ER_TRG_DOES_NOT_EXIST
@@ -66,15 +66,18 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function unquoteName(name: string): string {
+  if (name.startsWith('`') && name.endsWith('`')) return name.slice(1, -1).replace(/``/g, '`');
+  if (name.startsWith('"') && name.endsWith('"')) return name.slice(1, -1).replace(/""/g, '"');
+  return name;
+}
+
 /**
  * Matches MySQL database pattern from a GRANT statement against an actual database name.
  * In MySQL grants, `_` and `%` are wildcards unless escaped with `\_` and `\%`.
  */
 export function matchDatabasePattern(pattern: string, database: string): boolean {
-  let p = pattern.trim();
-  if ((p.startsWith('`') && p.endsWith('`')) || (p.startsWith('"') && p.endsWith('"'))) {
-    p = p.slice(1, -1).replace(/``/g, '`').replace(/""/g, '"');
-  }
+  const p = unquoteName(pattern.trim());
   let regexStr = '^';
   for (let i = 0; i < p.length; i++) {
     const ch = p[i];
@@ -98,45 +101,103 @@ export function matchDatabasePattern(pattern: string, database: string): boolean
   return new RegExp(regexStr, 'i').test(database);
 }
 
+interface GrantRow {
+  revoked: boolean;
+  privileges: ReadonlySet<string>;
+  /** As written, with its quotes; `*` for every database. */
+  database: string;
+}
+
+const QUOTED_NAME = '`(?:[^`]|``)*`|"(?:[^"]|"")*"';
+const GRANT_ROW = new RegExp(
+  `^(GRANT|REVOKE)\\s+(.+?)\\s+ON\\s+(${QUOTED_NAME}|[^\\s.]+)\\.\\*\\s+(?:TO|FROM)\\s`,
+  'i'
+);
+
+/** The rows of `SHOW GRANTS` about a whole database or every one. Those about one table or routine are left out. */
+function parseGrants(rows: readonly string[]): GrantRow[] {
+  return rows.flatMap(row => {
+    const match = GRANT_ROW.exec(row.trim());
+    if (!match) return [];
+    const listed = match[2].replace(/\([^)]*\)/g, '').split(',');
+    return [
+      {
+        revoked: match[1].toUpperCase() === 'REVOKE',
+        privileges: new Set(listed.map(p => p.trim().toUpperCase())),
+        database: match[3]
+      }
+    ];
+  });
+}
+
+const holds = (row: GrantRow, privilege: string): boolean =>
+  row.privileges.has(privilege) ||
+  row.privileges.has('ALL PRIVILEGES') ||
+  row.privileges.has('ALL');
+
 /**
- * Parses SHOW GRANTS rows to determine if the account holds any of the requested
- * privileges globally (*.*) or on the specified database.
+ * Whether the account holds any of these privileges on this database, through it or through every database (`*.*`). MySQL 8
+ * can take a right on every database back for one (`partial_revokes`): that leaves a right given on the database itself, and
+ * `%` and `_` in a name are plain characters on such a server.
  */
 export function grantsCover(grantRows: string[], database: string, privileges: string[]): boolean {
-  const targetPrivs = new Set(privileges.map(p => p.toUpperCase().trim()));
-  targetPrivs.add('ALL PRIVILEGES');
-  targetPrivs.add('ALL');
+  const rows = parseGrants(grantRows);
+  const literal = rows.some(row => row.revoked);
+  const names = (row: GrantRow) =>
+    literal
+      ? unquoteName(row.database).toLowerCase() === database.toLowerCase()
+      : matchDatabasePattern(row.database, database);
+  const everywhere = rows.filter(row => !row.revoked && row.database === '*');
+  const here = rows.filter(row => row.database !== '*' && names(row));
+  return privileges.some(privilege => {
+    if (here.some(row => !row.revoked && holds(row, privilege))) return true;
+    const takenBack = here.some(row => row.revoked && holds(row, privilege));
+    return !takenBack && everywhere.some(row => holds(row, privilege));
+  });
+}
 
-  for (const row of grantRows) {
-    const match = /^GRANT\s+(.+?)\s+ON\s+(.+?)\s+TO\b/i.exec(row.trim());
-    if (!match) continue;
+/** Whether the account may `CREATE DATABASE` this one (null: the grants could not be read). */
+export function mayCreateDatabase(grantRows: string[] | null, database: string): boolean | null {
+  return grantRows === null ? null : grantsCover(grantRows, database, ['CREATE']);
+}
 
-    const privPart = match[1];
-    const target = match[2].trim();
-
-    // Check scope: must be global (*.*) or database-level (`db`.* or db.*)
-    let scopeMatches = false;
-    if (target === '*.*') {
-      scopeMatches = true;
-    } else if (target.endsWith('.*')) {
-      const dbPart = target.slice(0, -2).trim();
-      if (dbPart === '*' || matchDatabasePattern(dbPart, database)) {
-        scopeMatches = true;
-      }
-    }
-
-    if (!scopeMatches) continue;
-
-    // Extract granted privileges
-    const cleanedPrivPart = privPart.replace(/\([^)]*\)/g, '');
-    const grantedList = cleanedPrivPart.split(',').map(s => s.trim().toUpperCase());
-
-    for (const g of grantedList) {
-      if (targetPrivs.has(g)) return true;
-    }
+/**
+ * The kinds of object the account has no right to see all of. The server leaves the hidden ones out without an error, so a
+ * database that has some looks like one that has none, or fewer.
+ */
+export function unseenKindWarnings(
+  grantRows: string[] | null,
+  database: string,
+  sourceRefs: readonly ObjectRef[]
+): string[] {
+  const has = (...kinds: ObjectKind[]) => sourceRefs.some(r => kinds.includes(r.kind));
+  if (grantRows === null) {
+    return [
+      'It could not be checked whether the source account can see every trigger, event and routine.'
+    ];
   }
-
-  return false;
+  const said: string[] = [];
+  // SELECT on every database shows routines too, SELECT on this one does not.
+  const readsEverywhere = grantsCover(
+    grantRows.filter(row => !/^GRANT\s/i.test(row.trim()) || /\sON\s+\*\.\*\s/i.test(row)),
+    database,
+    ['SELECT']
+  );
+  if (!grantsCover(grantRows, database, ROUTINE_PRIVILEGES) && !readsEverywhere) {
+    said.push(
+      `The source account ${has('procedure', 'function') ? 'may not see every routine' : 'cannot see routines'} (needs EXECUTE or ALTER ROUTINE privilege).`
+    );
+  }
+  // The right to see events is on a whole database: one that is seen means all are.
+  if (!has('event') && !grantsCover(grantRows, database, EVENT_PRIVILEGES)) {
+    said.push('The source account cannot see events (needs the EVENT privilege).');
+  }
+  if (!grantsCover(grantRows, database, TRIGGER_PRIVILEGES)) {
+    said.push(
+      `The source account ${has('trigger') ? 'may not see every trigger' : 'cannot see triggers'} (needs the TRIGGER privilege).`
+    );
+  }
+  return said;
 }
 
 export function unprovenDropWarning(kind: ObjectKind, count: number): string {

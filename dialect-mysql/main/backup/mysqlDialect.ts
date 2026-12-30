@@ -16,6 +16,7 @@ import {
   type TableShape
 } from '@host/main/backup';
 import { errorMessage } from '@shared/utils/errors';
+import { finalizeMysql } from './mysqlFinalize';
 import { MYSQL_FIT_RULES } from './mysqlFitRules';
 import {
   DROP_ORDER,
@@ -30,6 +31,7 @@ import {
   findInaccessibleTables,
   mirrorVersionNote,
   preflightBackup,
+  readGrants,
   readServerIdentity
 } from './mysqlServerInfo';
 import { TARGET_SESSION_MYSQL } from './mysqlSession';
@@ -205,15 +207,7 @@ export const mysqlDialect: BackupDialect = {
   createDropProver(sq, database, q) {
     let cachedGrantRows: string[] | null = null;
     const getGrantRows = async (): Promise<string[]> => {
-      if (cachedGrantRows !== null) return cachedGrantRows;
-      try {
-        const res = await sq('SHOW GRANTS');
-        cachedGrantRows = res.rows
-          .map(r => Object.values(r)[0])
-          .filter((v): v is string => typeof v === 'string');
-      } catch {
-        cachedGrantRows = [];
-      }
+      cachedGrantRows ??= (await readGrants(sq)) ?? [];
       return cachedGrantRows;
     };
     return async (candidate: ObjectRef): Promise<boolean> => {
@@ -300,5 +294,7 @@ export const mysqlDialect: BackupDialect = {
     if (autoIncrementOf(String(printed?.['Create Table'] ?? '')) !== sourceCounter) {
       await target(`ALTER TABLE ${q(ref.name)} AUTO_INCREMENT = ${sourceCounter}`);
     }
-  }
+  },
+
+  finalize: finalizeMysql
 };

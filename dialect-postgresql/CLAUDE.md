@@ -42,6 +42,8 @@
   leaves a transaction open, or something `leavesSessionState` knows (`SET`, a temporary table, an advisory lock), its tab keeps that client
   until the transaction ends or the tab closes. A client never goes back to the pool in a transaction: a save in another tab once committed the
   open transaction of a query tab. `tabSessions.integration.test.ts` checks it live.
+- **Every client has an `'error'` listener from the moment it connects** (`getPoolForDatabase`). `pg-pool` listens to idle clients only: a
+  checked-out one whose connection dropped between two statements raised an uncaught error and ended the whole worker.
 - **Read `getTransactionStatus()` only after the server is done.** `pg` rejects a failed statement before the "ready" message that carries the new
   status, so right after an error the status is the old one, and a `COMMIT` sent then is a silent rollback. `awaitStatus` waits for it.
 - **A trigger is known by its table** (`triggerNamesPerTable`): two tables of a schema can each have an `audit`. Every call passes the table; without it the
