@@ -195,6 +195,38 @@ describe('mayCreateDatabase', () => {
     expect(mayCreateDatabase(grants, 'other')).toBe(true);
   });
 
+  it('reads the name of the database whole, whatever words are in it', () => {
+    const grants = [
+      'GRANT CREATE ON *.* TO `u`@`%`',
+      'REVOKE CREATE ON `orders from 2025`.* FROM `u`@`%`'
+    ];
+    expect(mayCreateDatabase(grants, 'orders from 2025')).toBe(false);
+    expect(mayCreateDatabase(['GRANT CREATE ON `go to x`.* TO `u`@`%`'], 'go to x')).toBe(true);
+  });
+
+  // As MySQL 8.0 answers with partial_revokes on: `%` and `_` in a name are then those characters.
+  it('takes names literally on a server that takes rights back', () => {
+    const grants = [
+      'GRANT CREATE ON *.* TO `u`@`%`',
+      'GRANT CREATE ON `nop%`.* TO `u`@`%`',
+      'REVOKE CREATE ON `ax_b`.* FROM `u`@`%`',
+      'REVOKE CREATE ON `nope`.* FROM `u`@`%`'
+    ];
+    expect(mayCreateDatabase(grants, 'nope')).toBe(false);
+    expect(mayCreateDatabase(grants, 'ax_b')).toBe(false);
+    expect(mayCreateDatabase(grants, 'axxb')).toBe(true);
+  });
+
+  it('lets a right on the database itself stand beside one taken back from the server-wide right', () => {
+    const grants = [
+      'GRANT SELECT, CREATE ON *.* TO `u`@`%`',
+      'GRANT CREATE ON `shop`.* TO `u`@`%`',
+      'REVOKE SELECT ON `shop`.* FROM `u`@`%`'
+    ];
+    expect(mayCreateDatabase(grants, 'shop')).toBe(true);
+    expect(grantsCover(grants, 'shop', ['SELECT'])).toBe(false);
+  });
+
   it('does not know without the grants', () => {
     expect(mayCreateDatabase(null, 'shop')).toBeNull();
   });
@@ -203,11 +235,29 @@ describe('mayCreateDatabase', () => {
 describe('unseenKindWarnings', () => {
   const reader = ['GRANT SELECT ON `shop`.* TO `u`@`%`'];
 
-  it('names the kinds that are hidden, and not one the source shows', () => {
+  it('names the kinds that are hidden', () => {
     expect(unseenKindWarnings(reader, 'shop', [])).toHaveLength(3);
-    const said = unseenKindWarnings(reader, 'shop', [{ kind: 'event', name: 'e' }]);
-    expect(said).toHaveLength(2);
-    expect(said.join()).not.toMatch(/events/);
+  });
+
+  it('names a kind of which only some can be seen, and not events, which are all seen or none', () => {
+    const said = unseenKindWarnings(reader, 'shop', [
+      { kind: 'trigger', name: 'tr', table: 't' },
+      { kind: 'procedure', name: 'p' },
+      { kind: 'event', name: 'e' }
+    ]);
+    expect(said).toEqual([
+      expect.stringMatching(/may not see every routine/),
+      expect.stringMatching(/may not see every trigger/)
+    ]);
+  });
+
+  it('knows a right that was taken back for this database', () => {
+    const grants = [
+      'GRANT SELECT, EXECUTE, ALTER ROUTINE, EVENT, TRIGGER ON *.* TO `u`@`%`',
+      'REVOKE SELECT, EXECUTE, ALTER ROUTINE, EVENT, TRIGGER ON `shop`.* FROM `u`@`%`'
+    ];
+    expect(unseenKindWarnings(grants, 'shop', [])).toHaveLength(3);
+    expect(unseenKindWarnings(grants, 'other', [])).toEqual([]);
   });
 
   it('knows that SELECT on every database shows routines', () => {

@@ -98,4 +98,9 @@ describe('canCreateDatabase', () => {
     expect(await canCreateDatabase(answering([]))).toBeNull();
     expect(await canCreateDatabase(() => Promise.reject(new Error('denied')))).toBeNull();
   });
+
+  it('is not an answer when the server is gone', async () => {
+    const gone = new Error('Connection terminated unexpectedly');
+    await expect(canCreateDatabase(() => Promise.reject(gone))).rejects.toBe(gone);
+  });
 });

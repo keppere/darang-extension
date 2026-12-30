@@ -1,6 +1,6 @@
 // What a PostgreSQL database can hold that the mirror does not copy: counted on every run, so nothing is left out unsaid.
 
-import type { FinalizeContext } from '@host/main/backup';
+import { isFatal, type FinalizeContext } from '@host/main/backup';
 import { errorMessage } from '@shared/utils/errors';
 
 const NOT_SYSTEM = `n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'`;
@@ -118,6 +118,7 @@ export async function reportUnsupported(ctx: FinalizeContext): Promise<void> {
       .sort((a, b) => Number(a.i) - Number(b.i))
       .map(r => `${Number(r.n)} ${UNSUPPORTED[Number(r.i)][0]}`);
   } catch (err) {
+    if (isFatal(err)) throw err;
     ctx.warn(
       `It could not be checked whether the source holds something this mirror does not copy: ${errorMessage(err)}`
     );

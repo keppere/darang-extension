@@ -35,9 +35,9 @@
 - **Events (`mysqlObjects.ts`):** `ENABLE` on source becomes `DISABLE ON SLAVE` on replica (`mirrorEventStatus` is its own inverse). `splitEventStatus` reads both `DISABLE ON SLAVE` and MySQL 8.2+'s `DISABLE ON REPLICA`.
 - **Compatibility (`mysqlServerInfo.ts`, `mysqlFitRules.ts`):** MySQL 5.7, 8.0, 8.4, 9.x and any two MariaDB releases mirror in either direction; MySQL ↔ MariaDB is refused. `MYSQL_FIT_RULES` warns about release-specific features. `createDropProver` probes tables/views/triggers and checks `SHOW GRANTS` (`privileges.ts`) for events/routines.
 - **Trigger order (`mysqlFinalize.ts`):** triggers of one event fire in the order they were made, and `SHOW CREATE TRIGGER` leaves out `FOLLOWS`/`PRECEDES`. They are listed by `ACTION_ORDER`, and those after the first difference are made again at the end of a run.
-- **Hidden objects (`privileges.ts`):** the server hides triggers, events and routines from an account without the right, with no error. `unseenKindWarnings` says so in the check and in every run.
+- **Hidden objects (`privileges.ts`):** the server hides triggers, events and routines from an account without the right, with no error. `unseenKindWarnings` says so in the check and in every run, also when only some are hidden. `grantsCover` honours `REVOKE` rows (`partial_revokes`): they take back a right on `*.*` only, and names are literal on such a server.
 - **Size (`mysqlServerInfo.ts`):** MySQL 8 keeps table statistics for a day. The size is read with `information_schema_stats_expiry = 0` set on a reserved session and put back before it is released (`SET_VAR` does not take this variable).
-- **A full table (`worker/fullTable.ts`):** error 1114 means a full server, except for a `MEMORY` table at its own limit. The worker looks at the engine and marks the first `fatal`.
+- **A full table (`worker/fullTable.ts`):** error 1114 means a full server, except for a `MEMORY` table at its own limit. The worker looks at the engine and marks the first `fatal`; a table it cannot find (`/tmp/#sql...`, the dictionary) is a full server too.
 - **Database creation (`mysqlDialect.ts`):** `ensureTargetDatabase` falls back to charset default when the destination lacks the source's collation (e.g. `utf8mb4_0900_ai_ci` on 5.7 or MariaDB).
 
 ## Rules

@@ -1,7 +1,7 @@
 // What a MySQL/MariaDB mirror does once every object is in place: the order triggers fire in and the database's comment,
 // which no object's definition holds, and a note of what the source has that was not copied.
 
-import { type FinalizeContext, type ObjectRef, type SqlQuery } from '@host/main/backup';
+import { isFatal, type FinalizeContext, type ObjectRef, type SqlQuery } from '@host/main/backup';
 import { errorMessage } from '@shared/utils/errors';
 import { createOnTarget, readDefinition } from './mysqlObjects';
 import { readGrants } from './mysqlServerInfo';
@@ -45,6 +45,7 @@ async function levelTriggerOrder(ctx: FinalizeContext): Promise<void> {
         if (!def) throw new Error('its definition is hidden from this account');
         await createOnTarget(ctx.target, def, ctx.q);
       } catch (err) {
+        if (isFatal(err)) throw err;
         ctx.warn(
           `The triggers of ${trigger.table} fire in another order than on the source: ${trigger.name}: ${errorMessage(err)}`
         );
@@ -68,10 +69,17 @@ async function levelDatabaseComment(ctx: FinalizeContext): Promise<void> {
     databaseComment(ctx.source, ctx.database),
     databaseComment(ctx.target, ctx.database)
   ]);
-  if (source === undefined || target === undefined || source === target) return;
+  if (source === undefined || source === (target ?? '')) return;
+  if (target === undefined) {
+    ctx.warn(
+      'Not mirrored: the comment of the database. The release of the destination keeps none.'
+    );
+    return;
+  }
   try {
     await ctx.target(`ALTER DATABASE ${ctx.q(ctx.database)} COMMENT = ?`, [source]);
   } catch (err) {
+    if (isFatal(err)) throw err;
     ctx.warn(`The comment of the database could not be copied: ${errorMessage(err)}`);
   }
 }

@@ -1,7 +1,7 @@
 // What a PostgreSQL mirror does once every object is in place: sequences, which are not part of any table's rows, and a
 // note of what the source holds that this mirror does not copy.
 
-import type { FinalizeContext, SqlQuery } from '@host/main/backup';
+import { isFatal, type FinalizeContext, type SqlQuery } from '@host/main/backup';
 import { pgLiteral } from './pgSql';
 import { errorMessage } from '@shared/utils/errors';
 import { syncLooseComments } from './pgLooseComments';
@@ -114,6 +114,7 @@ async function syncSequences(ctx: FinalizeContext): Promise<void> {
     try {
       await ctx.target(`ALTER SEQUENCE ${sequenceSql(sequence)} OWNED BY ${owned}`);
     } catch (err) {
+      if (isFatal(err)) throw err;
       problems.push(`${sequenceLabel(sequence)} (ownership): ${errorMessage(err)}`);
     }
   };
@@ -135,13 +136,16 @@ async function syncSequences(ctx: FinalizeContext): Promise<void> {
   );
   for (const [key, value] of source) {
     const owner = sourceOwners.get(key);
-    const there = target.get(owner?.identity ? (identityOnTarget.get(owner.column) ?? key) : key);
+    // Never by its name alone: here that can be another table's.
+    const keyThere = owner?.identity ? identityOnTarget.get(owner.column) : key;
+    const there = keyThere === undefined ? undefined : target.get(keyThere);
     if (!there || (there.last === value.last && there.called === value.called)) continue;
     if (!INTEGER.test(value.last)) continue;
     const regclass = pgLiteral(sequenceSql(there.sequence));
     try {
       await ctx.target(`SELECT setval(${regclass}::regclass, ${value.last}, ${value.called})`);
     } catch (err) {
+      if (isFatal(err)) throw err;
       problems.push(`${sequenceLabel(value.sequence)}: ${errorMessage(err)}`);
     }
   }
@@ -168,7 +172,8 @@ async function compareMaterializedViews(ctx: FinalizeContext): Promise<void> {
       if (text(a.rows[0]?.n) !== text(b.rows[0]?.n) || text(a.rows[0]?.x) !== text(b.rows[0]?.x)) {
         differing.push(`${view.schema}.${view.name}`);
       }
-    } catch {
+    } catch (err) {
+      if (isFatal(err)) throw err;
       // Unpopulated on one side, or not readable: nothing to compare.
     }
   }

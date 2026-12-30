@@ -6,7 +6,7 @@ import type { DatabaseAdapter } from '@host/main/backup';
 import type { DatabaseInfo, SqlQuery } from '@host/main/backup';
 import type { ObjectRef } from '@host/main/backup';
 import { listObjects, readDefinitions } from './pgObjects';
-import { fitWarnings } from '@host/main/backup';
+import { fitWarnings, isFatal } from '@host/main/backup';
 import { PG_FIT_RULES } from './pgFitRules';
 import type { BackupPreflight, ServerIdentity } from '@host/main/backup';
 import { checkStep, warnStep, type CheckReport } from '@host/main/backup';
@@ -239,7 +239,10 @@ export async function canCreateDatabase(query: SqlQuery): Promise<boolean | null
     `SELECT (r.rolsuper OR r.rolcreatedb) AS ok FROM pg_roles r WHERE r.rolname = current_user`
   )
     .then(r => r.rows[0])
-    .catch(() => undefined);
+    .catch(err => {
+      if (isFatal(err)) throw err;
+      return undefined;
+    });
   if (role?.ok === undefined || role.ok === null) return null;
   return role.ok === true || role.ok === 't' || role.ok === 'true';
 }

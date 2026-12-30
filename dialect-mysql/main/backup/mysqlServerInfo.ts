@@ -221,9 +221,10 @@ export async function preflightBackup(
   const estimatedBytes = sourceExists ? await readSize(source, srcId, database) : 0;
   const sourceKeys = new Set(sourceObjects.map(o => `${o.kind}:${o.name}`));
 
-  const privilegeGaps = sourceExists
-    ? unseenKindWarnings(await readGrants(sq), database, sourceObjects)
-    : [];
+  const privilegeGaps =
+    sourceExists && !compatibilityError
+      ? unseenKindWarnings(await readGrants(sq), database, sourceObjects)
+      : [];
   if (!compatibilityError && !targetExists) {
     const allowed = mayCreateDatabase(await readGrants(tq), database);
     if (allowed === false) {
