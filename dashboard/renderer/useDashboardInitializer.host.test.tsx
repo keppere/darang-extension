@@ -548,4 +548,42 @@ describe('useDashboardInitializer', () => {
       unmount();
     }
   });
+
+  it('shows what another window saved, unless it has edits of its own or the list is an old one', async () => {
+    const stored = (title: string, second: number) =>
+      ({
+        id: 'd1',
+        type: 'dashboard',
+        name: 'Sales',
+        content: JSON.stringify({
+          version: 2,
+          metadata: { title, createdAt: 'x', updatedAt: 'x' },
+          widgets: []
+        }),
+        createdAt: '2026-12-30T00:00:00.000Z',
+        updatedAt: `2026-12-30T00:00:0${second}.000Z`
+      }) as CloudDocument;
+    const show = (document: CloudDocument) =>
+      act(async () => useCloudStore.setState({ documents: [document], hasLoaded: true }));
+    const shown = () => useDashboardStore.getState().dashboards['tab-1']?.metadata.title;
+    const tab = {
+      id: 'tab-1',
+      title: 'Sales',
+      cloudDocumentId: 'd1',
+      extension: { kind: 'dashboard', payload: { docId: 'd1', mode: 'view' } }
+    } as unknown as EditorTab;
+    useTabsStore.setState({ tabs: [tab], activeTabId: tab.id });
+    render(<Probe />);
+
+    await show(stored('first', 1));
+    await vi.waitFor(() => expect(shown()).toBe('first'));
+    await show(stored('second', 3));
+    expect(shown()).toBe('second');
+    await show(stored('first', 1));
+    expect(shown()).toBe('second');
+
+    act(() => useDashboardStore.getState().setDashboardTitle('tab-1', 'mine'));
+    await show(stored('third', 4));
+    expect(shown()).toBe('mine');
+  });
 });

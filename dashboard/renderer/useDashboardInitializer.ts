@@ -10,7 +10,9 @@ import { readLocalFile } from '@host/renderer/files';
 import { validateDashboardJson } from '@ext/dashboard/shared/dashboardSerialization';
 import { useDashboardStore } from '@ext/dashboard/renderer/dashboard.store';
 import { startDashboardAutosave } from '@ext/dashboard/renderer/dashboardAutosave';
+import { followStoredDashboards } from '@ext/dashboard/renderer/followStoredDashboards';
 import { dashboardTabDocId, dashboardTabFilePath } from '@ext/dashboard/renderer/dashboardTabRef';
+import type { CloudDocument } from '@shared/types/document.types';
 import { errorMessage } from '@shared/utils/errors';
 import { log as rootLog } from '@host/renderer/log';
 
@@ -33,6 +35,9 @@ export function useDashboardInitializer(authInitialized: boolean) {
   const inFlightRef = useRef<Set<string>>(new Set());
 
   useEffect(() => startDashboardAutosave(), []);
+
+  const newestSeenRef = useRef(new Map<string, CloudDocument>());
+  useEffect(() => followStoredDashboards(cloudDocs, newestSeenRef.current), [cloudDocs]);
 
   // Re-load/initialize dashboard documents reactively when dashboard tabs are added or restored
   useEffect(() => {
