@@ -24,10 +24,11 @@ function mapTypes(type: string): [key: string, value: string] | null {
   const inner = /^\s*MAP\s*\(([\s\S]*)\)\s*$/i.exec(type)?.[1];
   if (inner === undefined) return null;
   let depth = 0;
-  let isQuoted = false;
+  let quote: string | undefined;
   for (const [at, char] of [...inner].entries()) {
-    if (char === '"' || char === "'") isQuoted = !isQuoted;
-    else if (isQuoted) continue;
+    if (quote) {
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") quote = char;
     else if (char === '(') depth++;
     else if (char === ')') depth--;
     else if (char === ',' && depth === 0) {

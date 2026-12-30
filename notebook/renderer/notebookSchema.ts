@@ -467,7 +467,8 @@ export const NotebookLink = BaseLink.extend({
 });
 
 /** `![alt](https://… "title")`, typed. */
-const TYPED_IMAGE = /(?:^|\s)(!\[([^\]]*)]\((https?:\S+)(?:\s+["'](\S+)["'])?\))$/i;
+const TYPED_IMAGE =
+  /(?:^|\s)(!\[([^\]]*)]\((https?:\/\/[^\s)]+)(?:\s+(?:"([^"]*)"|'([^']*)'))?\))$/i;
 
 /**
  * Image restricted to `http:` / `https:`, whether it comes from Markdown, pasted HTML or typing.
@@ -487,7 +488,7 @@ export const NotebookImage = Image.extend({
       nodeInputRule({
         find: TYPED_IMAGE,
         type: this.type,
-        getAttributes: ([, , alt, src, title]) => ({ src, alt, title })
+        getAttributes: ([, , alt, src, title, quoted]) => ({ src, alt, title: title ?? quoted })
       })
     ];
   },

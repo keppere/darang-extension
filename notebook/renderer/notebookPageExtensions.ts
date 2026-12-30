@@ -35,7 +35,7 @@ const PAGE_GUARD_PLUGIN_KEY = new PluginKey('notebookPagePlacementGuard');
 
 /** An image as a file, or as HTML with the image written into it: only an image with a web address can be kept. */
 function isImagePaste(clipboard: DataTransfer | null): boolean {
-  if (!clipboard || clipboard.getData('text/plain')) return false;
+  if (!clipboard || clipboard.getData('text/plain').trim()) return false;
   return (
     [...clipboard.files].some(file => file.type.startsWith('image/')) ||
     /<img\b/i.test(clipboard.getData('text/html'))

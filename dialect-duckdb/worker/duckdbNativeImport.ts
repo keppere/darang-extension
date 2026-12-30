@@ -87,21 +87,29 @@ export function wholeNumbersStatement(path: string, columns: string[]): string {
 /** The digits a DOUBLE holds of any decimal number. */
 const DOUBLE_DIGITS = 15;
 
-/** How many numbers of each column a DOUBLE did not hold in full, in one row. */
+/**
+ * How many numbers of each column a DOUBLE does not hold in full, in one row. They are read from the text of the file:
+ * every type of `read_json`, JSON and VARCHAR too, gives the rounded number.
+ */
 export function roundedNumbersStatement(path: string, columns: string[]): string {
   const counts = columns.map(name => {
-    const digits = `regexp_replace(split_part(${q(name)}::VARCHAR, 'e', 1), '[^0-9]', '', 'g')`;
-    return `count(*) FILTER (length(ltrim(${digits}, '0')) > ${DOUBLE_DIGITS}) AS ${q(name)}`;
+    const key = JSON.stringify(name).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+    const written = `regexp_extract(json, ${lit(`${key}\\s*:\\s*(-?[0-9]+(\\.[0-9]+)?)`)}, 1)`;
+    const digits = `trim(replace(${written}, '.', ''), '-0')`;
+    const kept = `TRY_CAST(${written} AS DOUBLE)::VARCHAR`;
+    return (
+      `count(*) FILTER (length(${digits}) > ${DOUBLE_DIGITS} ` +
+      `AND ${kept} NOT IN (${written}, ${written} || '.0')) AS ${q(name)}`
+    );
   });
-  const types = Object.fromEntries(columns.map(name => [name, 'DOUBLE']));
-  return `SELECT ${counts.join(', ')} FROM ${jsonReader(path, types)}`;
+  return `SELECT ${counts.join(', ')} FROM read_json_objects(${lit(path)}, format = 'auto')`;
 }
 
 /** For each column of a CSV file the scale of a DECIMAL that keeps digits a DOUBLE would lose, or null when none are lost or no DECIMAL holds them. */
 export function decimalScalesStatement(req: NativeImportRequest, columns: string[]): string {
   const scales = columns.map(name => {
     const text = q(name);
-    const whole = `max(length(ltrim(split_part(${text}, '.', 1), '-')))`;
+    const whole = `max(length(ltrim(split_part(${text}, '.', 1), '-0')))`;
     const scale = `max(length(split_part(${text}, '.', 2)))`;
     const isLost =
       `length(ltrim(replace(${text}, '.', ''), '-0')) > ${DOUBLE_DIGITS} ` +

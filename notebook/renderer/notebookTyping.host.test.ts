@@ -70,6 +70,17 @@ describe('images in a notebook', () => {
     expect(images()).toEqual(['https://example.com/c.png']);
   });
 
+  it.each([
+    ['![x](https://example.com/a.png "my title")', ['https://example.com/a.png']],
+    ["![x](https://example.com/a.png 'mine')", ['https://example.com/a.png']],
+    ['![x](https:not-a-url)', []],
+    ['![x](https://example.com/a.png "mine\')', []]
+  ])('typed: %s', (typed, expected) => {
+    open();
+    type(typed);
+    expect(images()).toEqual(expected);
+  });
+
   it('says why a pasted image does not appear', () => {
     open();
     paste('', [new File(['x'], 'a.png', { type: 'image/png' })]);

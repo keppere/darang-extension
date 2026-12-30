@@ -40,6 +40,9 @@ export const EmojiSuggestionMenu = forwardRef<EmojiSuggestionMenuHandle, EmojiSu
     }, [activeIndex, items.length]);
 
     const picksWhenLoaded = useRef(false);
+    useEffect(() => {
+      picksWhenLoaded.current = false;
+    }, [query]);
     useImperativeHandle(
       ref,
       () => ({
@@ -48,6 +51,8 @@ export const EmojiSuggestionMenu = forwardRef<EmojiSuggestionMenuHandle, EmojiSu
             return false;
           }
           if (items.length === 0 && !loading) return false;
+
+          if (items.length === 0 && event.key.startsWith('Arrow')) return false;
 
           if (event.key === 'ArrowUp') {
             event.preventDefault();

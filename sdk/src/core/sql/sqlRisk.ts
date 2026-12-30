@@ -86,12 +86,16 @@ function significantTokens(sql: string, dialect: DialectId): string[] {
     .map(t => t.value.toLowerCase());
 }
 
+const DELETE_WHAT_SOURCE_LACKS = ['when', 'not', 'matched', 'by', 'source', 'then', 'delete'];
+
 /**
  * Whether a MERGE has `WHEN NOT MATCHED BY SOURCE THEN DELETE` with no condition: like a DELETE without WHERE, for every
  * row the source lacks.
  */
 function deletesWhatSourceLacks(tokens: string[]): boolean {
-  return tokens.join(' ').includes('when not matched by source then delete');
+  return tokens.some((_, at) =>
+    DELETE_WHAT_SOURCE_LACKS.every((word, i) => tokens[at + i] === word)
+  );
 }
 
 const NUMBER_LITERAL = /^[+-]?\d+(\.\d+)?$/;

@@ -139,13 +139,23 @@ describe('what a file import keeps', () => {
       '[{"d":1234567890123456789.5,"short":1234.5678,"f":0.30000000000000004}]'
     );
     expect((await load('d.json', 'append')).warning).toMatch(/longer ones in d were rounded/);
-    writeFileSync(join(dir, 'd.json'), '[{"d":12.5,"short":0.1,"f":0.30000000000000004}]');
+    writeFileSync(join(dir, 'd.json'), '[{"d":1000000000000000000.00001,"short":1.5,"f":1.5}]');
+    expect((await load('d.json', 'append')).warning).toMatch(/longer ones in d were rounded/);
+    writeFileSync(
+      join(dir, 'd.json'),
+      '[{"d":12.5,"short":0.1,"f":0.30000000000000004},{"d":123456789012345.5,"short":1.10,"f":1.5e3}]'
+    );
     expect((await load('d.json', 'append')).warning).toBeUndefined();
   });
 
   it.each([
     ['1234567890123456789.0123456789\n-0.5', 'DECIMAL(38,10)', '1234567890123456789.0123456789'],
     ['0.30000000000000004\n1.10', 'DOUBLE', 0.30000000000000004],
+    [
+      '0.12345678901234567890123456789012345678\n0.5',
+      'DECIMAL(38,38)',
+      '0.12345678901234567890123456789012345678'
+    ],
     ['1234567890123456789.5\n1e30', 'DOUBLE', 1234567890123456800],
     ['1234567890123456789012345678901234567.05\n1', 'DOUBLE', 1.2345678901234568e36]
   ])(
