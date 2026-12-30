@@ -218,10 +218,10 @@ describe('AI notebook actions and context reader (v2 Markdown)', () => {
       createdAt: '2026-12-08T00:00:00.000Z',
       updatedAt: '2026-12-08T00:00:00.000Z'
     }));
-    updateDocApiMock.mockImplementation(async (id: string, name: string, content: string) => ({
+    updateDocApiMock.mockImplementation(async (id: string, name?: string, content = '') => ({
       id,
       userId: 'u1',
-      name,
+      name: name ?? 'Parent Note',
       type: 'notebook',
       content,
       createdAt: '2026-12-08T00:00:00.000Z',

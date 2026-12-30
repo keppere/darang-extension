@@ -300,7 +300,7 @@ describe('useNotebookInitializer', () => {
     expect(updateDocumentMock).not.toHaveBeenCalled();
   });
 
-  it('remote sync forks a local conflict copy before replacing an open dirty notebook', async () => {
+  it('saves unsaved edits into a version that arrived from elsewhere, and shows the merged notebook', async () => {
     const initial = JSON.stringify({
       version: 2,
       title: 'Team Note',
@@ -321,14 +321,16 @@ describe('useNotebookInitializer', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T02:00:00.000Z'
     });
-    createDocumentMock.mockResolvedValueOnce({
-      id: 'fork-doc-1',
-      userId: 'u1',
-      name: 'Team Note (conflict 20260101-0200)',
-      type: 'notebook',
-      content: initial,
-      createdAt: '2026-01-01T02:00:00.000Z',
-      updatedAt: '2026-01-01T02:00:00.000Z'
+    // Main merges the save, since it names the text it was made from.
+    updateDocumentMock.mockImplementation(async (_id, name, content, _c, _d, baseContent) => {
+      expect(name).toBeUndefined();
+      expect(String(baseContent)).toContain('"base"');
+      return {
+        ...cloudDoc(
+          String(content).replace('my unsaved typing', 'remote change, my unsaved typing')
+        ),
+        updatedAt: '2026-01-01T03:00:00.000Z'
+      };
     });
 
     useTabsStore.setState({ tabs: [cloudTab('tab-dirty', 'doc-1')], activeTabId: 'tab-dirty' });
@@ -361,11 +363,51 @@ describe('useNotebookInitializer', () => {
     });
     await settle();
 
-    expect(createDocumentMock).toHaveBeenCalledTimes(1);
-    expect(String(createDocumentMock.mock.calls[0][2])).toContain('my unsaved typing');
-    expect(JSON.stringify(state().notebooks['tab-dirty'].doc)).toContain('remote change');
+    await act(() => flushNotebookAutosave('tab-dirty'));
+    await settle();
+
+    expect(updateDocumentMock).toHaveBeenCalledTimes(1);
+    expect(createDocumentMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(state().notebooks['tab-dirty'].doc)).toContain(
+      'remote change, my unsaved typing'
+    );
     expect(state().isDirty('tab-dirty')).toBe(false);
-    expect(useDocumentConflictStore.getState().notices).toHaveLength(1);
+    expect(useDocumentConflictStore.getState().notices).toEqual([]);
+  });
+
+  it('takes a version of its own that was saved again meanwhile for no foreign edit', async () => {
+    const saved = (text: string) =>
+      JSON.stringify({
+        version: 2,
+        title: 'Team Note',
+        doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z'
+      });
+    const type = (text: string) =>
+      state().setNotebookDoc('tab-new', {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }]
+      });
+    useTabsStore.setState({ tabs: [cloudTab('tab-new', 'doc-1')], activeTabId: 'tab-new' });
+    state().loadNotebook('tab-new', JSON.parse(saved('BLOCK')));
+    useCloudStore.setState({
+      hasLoaded: true,
+      documents: [{ ...cloudDoc(saved('BLOCK')), updatedAt: '2026-01-01T00:00:01.000Z' }]
+    });
+    render(<Probe />);
+    // The first version is still being read when the second is saved and the user types on.
+    type('BLOCK_A');
+    state().markSaved('tab-new');
+    useCloudStore.setState({
+      documents: [{ ...cloudDoc(saved('BLOCK_A')), updatedAt: '2026-01-01T00:00:02.000Z' }]
+    });
+    type('BLOCK_A_INIT');
+    await settle();
+
+    expect(createDocumentMock).not.toHaveBeenCalled();
+    expect(useDocumentConflictStore.getState().notices).toEqual([]);
+    expect(JSON.stringify(state().notebooks['tab-new'].doc)).toContain('BLOCK_A_INIT');
   });
 
   it('a failing read of one tab does not stop later tabs from loading', async () => {

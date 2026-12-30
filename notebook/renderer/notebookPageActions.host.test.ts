@@ -140,10 +140,10 @@ describe('notebookPageActions', () => {
       createdAt: '2026-11-27T00:00:00.000Z',
       updatedAt: '2026-11-27T00:00:00.000Z'
     }));
-    updateDocApiMock.mockImplementation(async (id: string, name: string, content: string) => ({
+    updateDocApiMock.mockImplementation(async (id: string, name?: string, content = '') => ({
       id,
       userId: 'u1',
-      name,
+      name: name ?? 'Draft Parent',
       type: 'notebook',
       content,
       createdAt: '2026-11-27T00:00:00.000Z',
@@ -165,8 +165,11 @@ describe('notebookPageActions', () => {
     expect(opened).toBe(true);
     expect(updateDocApiMock).toHaveBeenCalledWith(
       'doc-1',
-      'Draft Parent',
-      expect.stringContaining('"pageId":"doc-2"')
+      undefined,
+      expect.stringContaining('"pageId":"doc-2"'),
+      undefined,
+      undefined,
+      expect.not.stringContaining('"pageId":"doc-2"')
     );
 
     expect(useTabsStore.getState().tabs).toHaveLength(1);
@@ -368,8 +371,11 @@ describe('notebookPageActions', () => {
     );
     expect(updateDocApiMock).toHaveBeenCalledWith(
       'p-open',
-      'Parent Open',
-      expect.stringContaining('c-orphan-1')
+      undefined,
+      expect.stringContaining('c-orphan-1'),
+      undefined,
+      undefined,
+      expect.not.stringContaining('c-orphan-1')
     );
     expect(deleteDocApiMock).not.toHaveBeenCalled();
 

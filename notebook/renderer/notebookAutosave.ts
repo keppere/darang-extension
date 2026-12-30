@@ -16,6 +16,7 @@ import { log as rootLog } from '@host/renderer/log';
 import { errorMessage } from '@shared/utils/errors';
 import { canonicalNotebookHash, serializeNotebookV2 } from '@ext/notebook/shared/notebookDocument';
 import { recordKnownPageTitle } from '@ext/notebook/renderer/notebookPageTitleCache';
+import { notebookSaveBase } from '@ext/notebook/renderer/notebookSaveBase';
 import { markSiblingTabsSaved } from '@ext/notebook/renderer/notebookSiblingSync';
 import {
   isNotebookHostTab,
@@ -80,10 +81,13 @@ async function writeNotebookSnapshot(tabId: string): Promise<void> {
     if (filePath) {
       await notebookFileApi.save(filePath, serialized);
     } else if (boundDocId) {
+      const base = notebookSaveBase(tabId, boundDocId);
       const savedDoc = await updateCloudDocumentRecord({
         id: boundDocId,
-        name: title,
-        content: serialized
+        // A title nobody changed here may have been changed elsewhere since.
+        name: base?.title === title ? undefined : title,
+        content: serialized,
+        baseContent: base?.content
       });
       const latestDoc = useNotebookStore.getState().notebooks[tabId];
       if (latestDoc) {

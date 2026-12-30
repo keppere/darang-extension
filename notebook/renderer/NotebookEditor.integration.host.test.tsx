@@ -21,7 +21,8 @@ const cloudBackend = new Map<string, CloudRecord>();
 let idCounter = 1;
 let tick = 1;
 let mockUpdateBehavior:
-  ((id: string, name: string, content?: string) => Promise<CloudDocument>) | null = null;
+  ((id: string, name: string | undefined, content?: string) => Promise<CloudDocument>) | null =
+  null;
 let mockCreateBehavior:
   ((name: string, type: string, content: string) => Promise<CloudDocument>) | null = null;
 
@@ -56,7 +57,7 @@ const createDocumentMock = vi.fn(
 );
 
 const updateDocumentMock = vi.fn(
-  async (id: string, name: string, content?: string): Promise<CloudDocument> => {
+  async (id: string, name: string | undefined, content?: string): Promise<CloudDocument> => {
     if (mockUpdateBehavior) {
       return mockUpdateBehavior(id, name, content);
     }
@@ -67,7 +68,7 @@ const updateDocumentMock = vi.fn(
     const now = `2026-11-26T10:00:${String(tick++).padStart(2, '0')}.000Z`;
     const updated: CloudRecord = {
       ...existing,
-      name,
+      name: name ?? existing.name,
       content: content !== undefined ? content : existing.content,
       updatedAt: now
     };
@@ -137,7 +138,7 @@ vi.mock('@renderer/bridge/api', () => ({
         );
       }
       if (req?.__kind === 'updateDocument') {
-        return updateDocumentMock(req.id ?? '', req.name ?? '', req.content);
+        return updateDocumentMock(req.id ?? '', req.name, req.content);
       }
       if (Array.isArray(req)) return req;
       return req;
@@ -338,7 +339,8 @@ describe('NotebookEditor integration — persistence, close, blur, unmount', () 
     vi.useRealTimers();
 
     expect(updateDocumentMock).toHaveBeenCalledTimes(1);
-    expect(updateDocumentMock.mock.calls[0][1]).toBe('Runbook A');
+    // Its title was not changed here: another window's rename must not be undone.
+    expect(updateDocumentMock.mock.calls[0][1]).toBeUndefined();
     expect(String(updateDocumentMock.mock.calls[0][2])).toContain('typed via integration');
     expect(useNotebookStore.getState().isDirty(tabId)).toBe(false);
   });
@@ -451,7 +453,7 @@ describe('NotebookEditor integration — sync, conflicts, v1 open, undo, errors'
     expect(updateDocumentMock).not.toHaveBeenCalled();
   });
 
-  it('remote change on dirty tab forks conflict copy whose name is shown when opened', async () => {
+  it('remote change of the old format on dirty tab forks conflict copy whose name is shown when opened', async () => {
     const initial = createEmptyNotebookV2('Design Doc', '2026-11-26T08:00:00.000Z');
     const doc = seedCloudDoc('Design Doc', JSON.stringify(initial), 'doc-conflict-src');
     const { tabId, bodyEl } = await mountInitializedNotebook(doc);
@@ -461,17 +463,11 @@ describe('NotebookEditor integration — sync, conflicts, v1 open, undo, errors'
     });
     expect(useNotebookStore.getState().isDirty(tabId)).toBe(true);
 
+    // Written by an old release: a notebook of that format cannot be merged.
     const remote = {
-      ...initial,
-      doc: {
-        type: 'doc' as const,
-        content: [
-          {
-            type: 'paragraph' as const,
-            content: [{ type: 'text' as const, text: 'remote winning copy' }]
-          }
-        ]
-      }
+      version: 1,
+      metadata: { title: 'Design Doc', createdAt: '2026-11-26T08:00:00.000Z' },
+      cells: [{ id: 'c1', type: 'markdown', source: 'remote winning copy' }]
     };
     await act(async () => {
       useCloudStore.setState({
@@ -679,7 +675,7 @@ describe('NotebookEditor integration — hot eviction undo, save errors, rename 
       const prev = cloudBackend.get(id)!;
       const updated = {
         ...prev,
-        name,
+        name: name ?? prev.name,
         content: content ?? prev.content,
         updatedAt: `2026-11-26T10:00:${String(tick++).padStart(2, '0')}.000Z`
       };

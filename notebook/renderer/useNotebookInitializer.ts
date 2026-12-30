@@ -8,6 +8,7 @@ import {
   pushDocumentConflictNotice,
   renameHostTab,
   setHostTabCloudDocumentId,
+  updateCloudDocumentRecord,
   upsertCloudDocument,
   useAuthLoading,
   useCloudDocuments,
@@ -24,6 +25,7 @@ import {
   suppressNotebookAutosave,
   waitForPendingNotebookFlush
 } from '@ext/notebook/renderer/notebookAutosave';
+import { notebookSaveBase } from '@ext/notebook/renderer/notebookSaveBase';
 import { log as rootLog } from '@host/renderer/log';
 import { canonicalNotebookHash, serializeNotebookV2 } from '@ext/notebook/shared/notebookDocument';
 import type { validateNotebookJson as ValidateNotebookJsonType } from '@ext/notebook/renderer/notebookSerialization';
@@ -130,6 +132,12 @@ async function reconcileLoadedCloudTab({
     documentName: cloudDoc.name
   });
 
+  // Saved again while this waited: the run for that version compares it, and this one would take it for a foreign edit.
+  const stored = getHostCloudDocuments().find(d => d.id === cloudDoc.id);
+  if (stored && (stored.updatedAt !== cloudDoc.updatedAt || stored.content !== cloudDoc.content)) {
+    return;
+  }
+
   const nbStore = useNotebookStore.getState();
   const currentDoc = nbStore.notebooks[tabId];
   if (!currentDoc) return;
@@ -179,6 +187,12 @@ async function reconcileLoadedCloudTab({
     return;
   }
 
+  if (notebookSaveBase(tabId, cloudDoc.id)) {
+    // The save merges both edits, and the merged notebook comes back here once nothing is left to save.
+    scheduleNotebookAutosave(tabId);
+    return;
+  }
+
   if (inFlight.has(tabId)) return;
   inFlight.add(tabId);
   cancelNotebookAutosave(tabId);
@@ -187,16 +201,30 @@ async function reconcileLoadedCloudTab({
     currentDoc.title || cloudDoc.name || tabTitle,
     new Date()
   );
-  const conflictContent = serializeNotebookV2(currentDoc);
+  let keptContent = serializeNotebookV2(currentDoc);
   try {
-    const conflictDoc = await createCloudDocumentRecord({
+    let conflictDoc = await createCloudDocumentRecord({
       name: conflictName,
       type: 'notebook',
-      content: conflictContent,
+      content: keptContent,
       connectionId: cloudDoc.connectionId,
       database: cloudDoc.database
     });
     if (isUnmounted() || !getHostDocumentTab(tabId)) return;
+
+    // What was typed while the copy was written is only in the notebook that is replaced below.
+    for (;;) {
+      const newest = useNotebookStore.getState().notebooks[tabId];
+      const newestContent = newest && serializeNotebookV2(newest);
+      if (!newestContent || newestContent === keptContent) break;
+      conflictDoc = await updateCloudDocumentRecord({
+        id: conflictDoc.id,
+        content: newestContent,
+        baseContent: keptContent
+      });
+      keptContent = newestContent;
+      if (isUnmounted() || !getHostDocumentTab(tabId)) return;
+    }
 
     upsertCloudDocument(conflictDoc);
     pushDocumentConflictNotice({

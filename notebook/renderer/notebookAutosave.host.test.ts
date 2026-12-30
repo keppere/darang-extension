@@ -109,10 +109,10 @@ beforeEach(() => {
   useNotebookStore.setState({ notebooks: {}, savedHashes: {}, loadErrors: {}, editorStates: {} });
   useTabsStore.setState({ tabs: [], activeTabId: null });
   useCloudStore.setState({ documents: [], hasLoaded: false, error: null });
-  updateDocumentMock.mockImplementation(async (id: string, name: string, content: string) => ({
+  updateDocumentMock.mockImplementation(async (id: string, name?: string, content = '') => ({
     id,
     userId: 'u1',
-    name,
+    name: name ?? useCloudStore.getState().documents.find(d => d.id === id)?.name ?? 'Note',
     type: 'notebook',
     content,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -190,8 +190,11 @@ describe('notebookAutosave', () => {
     expect(createDocumentMock).toHaveBeenCalledTimes(1);
     expect(updateDocumentMock).toHaveBeenCalledWith(
       'new-doc-id',
-      'Scratch Note',
-      expect.any(String)
+      undefined,
+      expect.stringContaining('second draft'),
+      undefined,
+      undefined,
+      expect.stringContaining('first draft')
     );
   });
 
