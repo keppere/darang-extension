@@ -871,6 +871,8 @@ export interface AIAppContext {
     title: string;
     isDashboardTab: boolean;
     documentKind?: DocumentKind;
+    /** What a tab without a document is: `query`, `table`, `schema`, … */
+    tabKind?: string;
     isBrowseTab: boolean;
     sql: string;
     error?: string;
@@ -904,6 +906,8 @@ export interface AIAppContext {
     title: string;
     isDashboardTab: boolean;
     documentKind?: DocumentKind;
+    /** As on `activeTab`. */
+    tabKind?: string;
     connectionId: string;
     database?: string;
   }[];

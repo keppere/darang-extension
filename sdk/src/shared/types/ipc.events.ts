@@ -74,6 +74,8 @@ export interface IpcEvents {
   'job:settled': JobSettledEvent;
 
   // AI assistant. Every push names its chat: a window can have several chats working at once.
+  /** The assistant's settings were saved, in this window or another. */
+  'ai:settings-changed': undefined;
   'ai:progress': { chatId: string; step: AIThinkingStep };
   'ai:text': { chatId: string; chunk: string };
   'ai:context-usage': { chatId: string; usage: AIContextUsage };

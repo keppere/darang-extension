@@ -22,7 +22,8 @@ export const AI_DATA_POLICIES: { id: AIDataPolicy; label: string; description: s
   {
     id: 'full',
     label: 'Full',
-    description: 'Also lets the assistant run read-only queries and read their results.'
+    description:
+      'Also lets the assistant run read-only queries and read their results. Values are sent as they are, with no secrets masked.'
   }
 ];
 
