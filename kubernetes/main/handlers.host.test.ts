@@ -59,7 +59,11 @@ vi.mock('@electron/services/LocalOwnerService', () => ({ localOwner: ownerMock }
 const { syncMock } = vi.hoisted(() => ({
   syncMock: { triggerSync: vi.fn(), waitForSyncIdle: vi.fn(async () => {}) }
 }));
-vi.mock('@electron/services/SyncService', () => ({ syncService: syncMock }));
+vi.mock('@electron/services/SyncService', () => ({
+  syncService: syncMock,
+  currentSyncProblem: () => undefined,
+  onSyncCycleEnd: vi.fn()
+}));
 
 const { delivered, workers } = vi.hoisted(() => ({
   delivered: [] as Array<{ ownerId: number; batch: KubeWatchBatch | KubeStreamEvent }>,
@@ -179,6 +183,11 @@ function makeDb() {
     CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, isDeleted INTEGER DEFAULT 0);
     CREATE TABLE project_connections (projectId TEXT NOT NULL, connectionId TEXT NOT NULL);
     CREATE TABLE tab_sessions (connectionId TEXT NOT NULL, userId TEXT NOT NULL);
+    CREATE TABLE query_history (connectionId TEXT);
+    CREATE TABLE erd_cache (connectionId TEXT);
+    CREATE TABLE erd_node_positions (connectionId TEXT);
+    CREATE TABLE schema_index (connectionId TEXT);
+    CREATE TABLE schema_index_runs (connectionId TEXT);
     CREATE TABLE kube_index (userId TEXT NOT NULL, connectionId TEXT NOT NULL, grp TEXT NOT NULL, version TEXT NOT NULL, resource TEXT NOT NULL, kind TEXT NOT NULL, namespace TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, indexedAt INTEGER NOT NULL, PRIMARY KEY (userId, connectionId, grp, resource, namespace, name));
     CREATE TABLE kube_index_runs (userId TEXT NOT NULL, connectionId TEXT NOT NULL, indexedAt INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (userId, connectionId));
     CREATE TABLE kube_forwards (userId TEXT NOT NULL, connectionId TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, target TEXT NOT NULL, pairs TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY (userId, connectionId, id));

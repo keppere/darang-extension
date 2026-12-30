@@ -42,7 +42,11 @@ vi.mock('@electron/services/secureStore', () => ({
 }));
 vi.mock('@electron/utils/LocalDatabase', () => ({ getLocalDb: () => dbRef.db }));
 vi.mock('@electron/services/LocalOwnerService', () => ({ localOwner: ownerMock }));
-vi.mock('@electron/services/SyncService', () => ({ syncService: syncMock }));
+vi.mock('@electron/services/SyncService', () => ({
+  syncService: syncMock,
+  currentSyncProblem: () => undefined,
+  onSyncCycleEnd: vi.fn()
+}));
 
 import { createExtensionIpc } from '@host/main/ipc';
 import { secretKeyService } from '@host/main/sealedConnections';
