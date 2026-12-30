@@ -4,6 +4,7 @@
 
 import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/types/query.types';
 import { literalColumnDefault, type ColumnDefault } from '@shared/utils/columnDefault';
+import { requireChange } from './changeGuard';
 import type { D1Adapter } from './D1Adapter';
 
 export interface D1AdapterDmlMixin {
@@ -29,6 +30,12 @@ export interface D1AdapterDmlMixin {
   ): Promise<EditabilityContext>;
 }
 
+function describeKey(pkValues: Record<string, unknown>): string {
+  return Object.entries(pkValues)
+    .map(([name, value]) => `${name} = ${value instanceof Uint8Array ? 'a BLOB' : String(value)}`)
+    .join(', ');
+}
+
 export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
   async updateRow(
     this: D1Adapter,
@@ -51,7 +58,14 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
 
     if (this.inTransaction) {
       this.bufferWrite(database, sql, params);
-      // Real count is unknown until commit() — a PK-keyed WHERE affects at most one row.
+      this.bufferWrite(
+        database,
+        requireChange(
+          `The row ${describeKey(pkValues)} in ${table} no longer exists, or its key was changed. Refresh to see the current data.`
+        ),
+        []
+      );
+      // The count is known only when commit() has sent it, and the guard refuses a save that changes no row.
       return { affectedRows: 1 };
     }
 
@@ -107,7 +121,10 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
     const [result] = await this.execute(database, sql, params);
     return {
       affectedRows: result?.meta?.changes ?? 0,
-      insertId: result?.meta?.last_row_id
+      // A rounded key would lead the next edit to another row.
+      insertId: Number.isSafeInteger(result?.meta?.last_row_id)
+        ? result.meta?.last_row_id
+        : undefined
     };
   },
 
@@ -164,7 +181,7 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
 
       const typeMap: Record<string, string> = {};
       rows.forEach(r => {
-        typeMap[r.name] = r.type || 'TEXT';
+        typeMap[r.name] = r.type || 'ANY';
       });
       tableTypes[tbl] = typeMap;
 
@@ -183,7 +200,9 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
 
       const dbName = databaseContext || this.defaultDatabaseName() || 'main';
 
+      const roundedField = fields.find(f => f.isLossy);
       const pkInResult =
+        !roundedField &&
         pkColumns.length > 0 &&
         pkColumns.every(pk => fields.some(f => f.orgTable === tbl && f.orgName === pk));
 
@@ -192,7 +211,8 @@ export const d1AdapterDmlMixin: D1AdapterDmlMixin = {
         pkColumns,
         pkInResult,
         autoIncrementColumns,
-        generatedColumns
+        generatedColumns,
+        ...(roundedField?.lossyReason && { readOnlyReason: roundedField.lossyReason })
       };
     }
 

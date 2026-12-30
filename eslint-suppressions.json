@@ -80,11 +80,6 @@
       "count": 1
     }
   },
-  "dialect-d1/worker/D1Adapter.query.ts": {
-    "no-useless-escape": {
-      "count": 2
-    }
-  },
   "dialect-elasticsearch/renderer/completion/dslCompletion.ts": {
     "max-lines-per-function": {
       "count": 2

@@ -37,7 +37,7 @@ interface MockDbState {
 
 function attachMockExecute(adapter: D1Adapter, state: MockDbState) {
   const executedWrites: Array<{ db: string | undefined; sql: string }> = [];
-  const spy = vi.spyOn(adapter, 'execute').mockImplementation(async (db, sql, params) => {
+  const spy = vi.spyOn(adapter, 'execute').mockImplementation(async (_db, sql, params) => {
     const trimmed = sql.trim();
     if (/^SELECT name, type, sql FROM sqlite_master/i.test(trimmed)) {
       return [
@@ -55,10 +55,10 @@ function attachMockExecute(adapter: D1Adapter, state: MockDbState) {
       const row = state.master.find(r => r.type === 'table' && r.name === name);
       return [{ success: true, results: row ? [{ sql: row.sql }] : [] }];
     }
-    if (/^SELECT seq FROM sqlite_sequence WHERE name = \?/i.test(trimmed)) {
+    if (/^SELECT CAST\(seq AS TEXT\) AS seq FROM sqlite_sequence WHERE name = \?/i.test(trimmed)) {
       const name = String(params?.[0] ?? '');
       const seq = state.sequence?.[name];
-      return [{ success: true, results: seq !== undefined ? [{ seq }] : [] }];
+      return [{ success: true, results: seq !== undefined ? [{ seq: String(seq) }] : [] }];
     }
     if (/^PRAGMA table_list/i.test(trimmed)) {
       return [{ success: true, results: [] }];
@@ -78,11 +78,11 @@ function attachMockExecute(adapter: D1Adapter, state: MockDbState) {
       const tbl = idxMatch[1].replace(/""/g, '"');
       return [{ success: true, results: state.indexes?.[tbl] ?? [] }];
     }
-    if (/^BEGIN TRANSACTION/i.test(trimmed)) {
-      executedWrites.push({ db, sql: trimmed });
-      return [{ success: true, results: [] }];
-    }
     return [{ success: true, results: [] }];
+  });
+  vi.spyOn(adapter, 'executeAtomically').mockImplementation(async (db, statements) => {
+    executedWrites.push({ db, sql: statements.map(({ sql }) => sql).join(';\n') });
+    return [];
   });
   return { spy, executedWrites };
 }
@@ -418,8 +418,6 @@ describe('D1Adapter.editTable', () => {
     expect(script).toContain('flex,');
     expect(script).toContain('code TEXT UNIQUE ON CONFLICT IGNORE');
     expect(script).toContain("note TEXT DEFAULT 'b'");
-    expect(script).toContain('PRAGMA legacy_alter_table = ON');
-    expect(script).toContain('PRAGMA legacy_alter_table = OFF');
     expect(script).toContain('500');
   });
 });

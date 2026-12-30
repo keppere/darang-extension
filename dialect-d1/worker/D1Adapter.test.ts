@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { D1Adapter } from './D1Adapter';
 import { cloudflareApiBase } from './D1Adapter.core';
-import { escapeSqlLiteral } from './D1Adapter.transaction';
+import { withRawAnswers, type FetchMock } from './testing/rawAnswers';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 
 function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {}) {
@@ -35,7 +35,7 @@ describe('D1Adapter', () => {
   beforeEach(() => {
     adapter = new D1Adapter();
     fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('fetch', withRawAnswers(fetchMock as unknown as FetchMock));
   });
 
   it('keeps the condition, direction and expression of an index through an edit', async () => {
@@ -52,7 +52,8 @@ describe('D1Adapter', () => {
       ],
       [/SELECT sql FROM sqlite_master/, [{ sql: createIndex }]]
     ];
-    const execute = vi.spyOn(adapter, 'execute').mockImplementation(async (_db, sql) => [
+    const save = vi.spyOn(adapter, 'executeAtomically').mockResolvedValue([]);
+    vi.spyOn(adapter, 'execute').mockImplementation(async (_db, sql) => [
       {
         success: true,
         results: (answers.find(([statement]) => statement.test(sql))?.[1] ?? []) as Record<
@@ -67,7 +68,7 @@ describe('D1Adapter', () => {
       columns: [],
       indexes: [{ ...index, indexType: 'BTREE', isPrimary: false }]
     });
-    expect(execute.mock.calls.at(-1)?.[1]).toContain(createIndex);
+    expect(save.mock.calls[0][1]).toContainEqual({ sql: createIndex });
   });
 
   describe('connect', () => {
@@ -105,6 +106,19 @@ describe('D1Adapter', () => {
       );
       expect(await adapter.getDatabases()).toEqual(['my-db']);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('says that a token is wrong, not that it lacks a permission', async () => {
+      const refused = (message: string) =>
+        jsonResponse(
+          { success: false, result: null, errors: [{ code: 9109, message }], messages: [] },
+          { ok: false, status: 403 }
+        );
+      const tokenOnly = { ...CONFIG, accountId: undefined, databaseId: undefined };
+      fetchMock.mockResolvedValueOnce(refused('Invalid access token'));
+      await expect(adapter.connect(tokenOnly, '')).rejects.toThrow(/does not know this API token/);
+      fetchMock.mockResolvedValueOnce(refused('Unauthorized to access requested resource'));
+      await expect(adapter.connect(tokenOnly, '')).rejects.toThrow(/cannot list Cloudflare/);
     });
 
     it('surfaces Cloudflare API errors', async () => {
@@ -193,8 +207,7 @@ describe('D1Adapter', () => {
 
       const [, init] = fetchMock.mock.calls[0];
       expect(JSON.parse(init.body)).toEqual({
-        sql: 'SELECT * FROM users WHERE id = ?',
-        params: [1]
+        sql: 'SELECT * FROM users WHERE id = 1'
       });
     });
   });
@@ -206,6 +219,32 @@ describe('D1Adapter', () => {
       );
       await adapter.connect(CONFIG, '');
       fetchMock.mockClear();
+    });
+
+    it('says that a stopped write may have run', async () => {
+      fetchMock.mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) =>
+            init.signal?.addEventListener('abort', () =>
+              reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+            )
+          )
+      );
+      const run = adapter.query(
+        'INSERT INTO t VALUES (1)',
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { queryId: 'w' }
+      );
+      await adapter.cancelQuery('w');
+      await expect(run).rejects.toMatchObject({
+        code: 'ESTOPUNCONFIRMED',
+        message: expect.stringMatching(/D1 may have run it/)
+      });
     });
 
     it('abort by id rejects with ECANCEL and touches only that request', async () => {
@@ -708,10 +747,9 @@ describe('D1Adapter', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [, init] = fetchMock.mock.calls[0];
       const body = JSON.parse(init.body);
-      expect(body.sql).toBe(
-        `BEGIN TRANSACTION;\nINSERT INTO "users" ("name") VALUES ('O''Brien');\nCOMMIT`
-      );
-      expect(body.params).toBeUndefined();
+      expect(body).toEqual({
+        batch: [{ sql: 'INSERT INTO "users" ("name") VALUES (?)', params: ["O'Brien"] }]
+      });
     });
 
     it('discards buffered writes on rollback without any network call', async () => {
@@ -792,7 +830,7 @@ describe('D1Adapter', () => {
       api({
         '/accounts': [{ id: ACCOUNT_A, name: 'Acme' }],
         [A]: [{ id: U1, name: 'orders' }, { name: 'ghost' }],
-        [`${A}/${U1}/query`]: queryOk([{ n: 1 }])
+        [`${A}/${U1}/raw`]: queryOk([{ n: 1 }])
       });
       await adapter.connect(TOKEN_ONLY, '');
 
@@ -955,9 +993,10 @@ describe('D1Adapter', () => {
             { uuid: U2, name: 'billing' },
             { uuid: U3, name: 'orders' }
           ],
-          [`${A}/${U1}/query`]: queryOk(),
           [`${B}/${U2}/query`]: queryOk(),
-          [`${B}/${U3}/query`]: queryOk()
+          [`${A}/${U1}/raw`]: queryOk(),
+          [`${B}/${U2}/raw`]: queryOk(),
+          [`${B}/${U3}/raw`]: queryOk()
         });
         await adapter.connect(TOKEN_ONLY, '');
         fetchMock.mockClear();
@@ -968,9 +1007,9 @@ describe('D1Adapter', () => {
 
       it('sends a query to the account and database it names', async () => {
         await adapter.query('SELECT 1', [], 'billing (Beta)');
-        expect(lastPath()).toBe(`${B}/${U2}/query`);
+        expect(lastPath()).toBe(`${B}/${U2}/raw`);
         await adapter.query('SELECT 1', [], 'orders (Acme)');
-        expect(lastPath()).toBe(`${A}/${U1}/query`);
+        expect(lastPath()).toBe(`${A}/${U1}/raw`);
       });
 
       it('routes every schema, table, view, trigger and row call by its database argument', async () => {
@@ -1017,11 +1056,11 @@ describe('D1Adapter', () => {
 
       it('resolves a bare name only when it is unique across the accounts', async () => {
         await adapter.query('SELECT 1', [], 'billing');
-        expect(lastPath()).toBe(`${B}/${U2}/query`);
+        expect(lastPath()).toBe(`${B}/${U2}/raw`);
 
         fetchMock.mockClear();
         await expect(adapter.query('SELECT 1', [], 'orders')).rejects.toThrow(/was not found/);
-        expect(calls('/query')).toHaveLength(0);
+        expect(calls('/raw')).toHaveLength(0);
       });
 
       it('asks for a database when none is given and several are reachable', async () => {
@@ -1063,10 +1102,10 @@ describe('D1Adapter', () => {
             { uuid: U3, name: 'fresh' }
           ],
           [B]: [{ uuid: U2, name: 'billing' }],
-          [`${A}/${U3}/query`]: queryOk()
+          [`${A}/${U3}/raw`]: queryOk()
         });
         await adapter.query('SELECT 1', [], 'fresh (Acme)');
-        expect(lastPath()).toBe(`${A}/${U3}/query`);
+        expect(lastPath()).toBe(`${A}/${U3}/raw`);
       });
     });
 
@@ -1112,7 +1151,7 @@ describe('D1Adapter', () => {
         api({
           '/accounts': [{ id: ACCOUNT_A, name: 'Acme' }],
           [A]: [{ uuid: U1, name: 'orders' }],
-          [`${A}/${U1}/query`]: queryOk()
+          [`${A}/${U1}/raw`]: queryOk()
         });
         await adapter.connect(TOKEN_ONLY, '');
         fetchMock.mockClear();
@@ -1121,7 +1160,7 @@ describe('D1Adapter', () => {
       it('uses it when no database is named, and for the legacy "main"', async () => {
         await adapter.query('SELECT 1');
         await adapter.query('SELECT 1', [], 'main');
-        expect(calls('/query')).toHaveLength(2);
+        expect(calls('/raw')).toHaveLength(2);
         // 'main' needed no listing: it is not an unknown name when there is only one database.
         expect(calls('/accounts')).toHaveLength(0);
         expect(calls('/d1/database')).toHaveLength(0);
@@ -1129,7 +1168,7 @@ describe('D1Adapter', () => {
 
       it('never sends a write for an unknown name to the one database', async () => {
         await expect(adapter.query('DELETE FROM t', [], 'other')).rejects.toThrow(/was not found/);
-        expect(calls('/query')).toHaveLength(0);
+        expect(calls('/raw')).toHaveLength(0);
       });
     });
 
@@ -1296,37 +1335,5 @@ describe('D1Adapter', () => {
     it('returns SQLite-flavoured type keywords', () => {
       expect(adapter.getTypeKeywords()).toContain('INTEGER');
     });
-  });
-});
-
-describe('escapeSqlLiteral', () => {
-  it('escapes strings and doubles embedded quotes', () => {
-    expect(escapeSqlLiteral("O'Brien")).toBe("'O''Brien'");
-  });
-
-  it('passes through finite numbers', () => {
-    expect(escapeSqlLiteral(-3.5)).toBe('-3.5');
-  });
-
-  it('rejects non-finite numbers', () => {
-    expect(() => escapeSqlLiteral(Infinity)).toThrow(/non-finite/);
-  });
-
-  it('renders booleans as 1/0', () => {
-    expect(escapeSqlLiteral(true)).toBe('1');
-    expect(escapeSqlLiteral(false)).toBe('0');
-  });
-
-  it('renders null/undefined as NULL', () => {
-    expect(escapeSqlLiteral(null)).toBe('NULL');
-    expect(escapeSqlLiteral(undefined)).toBe('NULL');
-  });
-
-  it('renders buffers as hex blob literals', () => {
-    expect(escapeSqlLiteral(Buffer.from([0xde, 0xad, 0xbe, 0xef]))).toBe("X'deadbeef'");
-  });
-
-  it('rejects unsupported types', () => {
-    expect(() => escapeSqlLiteral({ nope: true })).toThrow(/Cannot inline/);
   });
 });

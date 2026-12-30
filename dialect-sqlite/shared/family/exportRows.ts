@@ -8,7 +8,13 @@ interface ExportRowsPlan {
 }
 
 /** A column that converts nothing it is given: without a type, `ANY` or `BLOB`. */
-const keepsEveryType = (type: string) => /^(?:|any|.*blob.*)$/i.test(type.trim());
+export const keepsEveryType = (type: string) => /^(?:|any|.*blob.*)$/i.test(type.trim());
+
+/** The value with the type it has in the table, which a number or the text of a large integer does not say. */
+export function storedValue(value: unknown, type: unknown): unknown {
+  if (type === 'integer' && typeof value === 'string') return BigInt(value);
+  return type === 'real' && typeof value === 'number' ? asReal(value) : value;
+}
 
 /**
  * How the rows of a table are read for a script or a copy. A column that converts nothing would get the text of an integer
@@ -38,9 +44,7 @@ export async function sqliteExportRows(context: {
     formatRows(rows) {
       for (const row of rows) {
         for (const { name, typeKey } of typed) {
-          const value = row[name];
-          if (row[typeKey] === 'integer' && typeof value === 'string') row[name] = BigInt(value);
-          if (row[typeKey] === 'real' && typeof value === 'number') row[name] = asReal(value);
+          row[name] = storedValue(row[name], row[typeKey]);
           delete row[typeKey];
         }
       }

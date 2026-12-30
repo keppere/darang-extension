@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { D1Adapter } from './D1Adapter';
+import { withRawAnswers, type FetchMock } from './testing/rawAnswers';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import type { FieldInfo } from '@shared/types/query.types';
 
@@ -30,11 +31,11 @@ const CONFIG: ConnectionConfig = {
 
 describe('D1Adapter transactions with query()', () => {
   let adapter: D1Adapter;
-  let fetchMock: ReturnType<typeof vi.fn>;
+  let fetchMock: ReturnType<typeof vi.fn<FetchMock>>;
 
   beforeEach(async () => {
-    fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    fetchMock = vi.fn<FetchMock>();
+    vi.stubGlobal('fetch', withRawAnswers(fetchMock));
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ success: true, result: { name: 'my-db' }, errors: [], messages: [] })
     );
@@ -79,7 +80,7 @@ describe('D1Adapter transactions with query()', () => {
     expect(adapter.txBuffer).toEqual([]);
   });
 
-  it('commits buffered query() writes together with DML methods in one script', async () => {
+  it('commits buffered query() writes together with DML methods in one request', async () => {
     await adapter.beginTransaction('my-db');
     const params: unknown[] = [1, "O'Brien"];
     await adapter.query('INSERT INTO users (id, name) VALUES (?, ?);', params, 'my-db');
@@ -95,17 +96,13 @@ describe('D1Adapter transactions with query()', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
-    const body = JSON.parse(init.body) as { sql: string; params?: unknown[] };
-    expect(body.sql).toBe(
-      [
-        'BEGIN TRANSACTION',
-        `INSERT INTO users (id, name) VALUES (1, 'O''Brien')`,
-        `INSERT INTO "users" ("id", "name") VALUES (2, 'Ada')`,
-        `UPDATE users SET name = 'Grace' WHERE id = 2`,
-        'COMMIT'
-      ].join(';\n')
-    );
-    expect(body.params).toBeUndefined();
+    expect(JSON.parse(init.body)).toEqual({
+      batch: [
+        { sql: 'INSERT INTO users (id, name) VALUES (1, ?)', params: ["O'Brien"] },
+        { sql: 'INSERT INTO "users" ("id", "name") VALUES (2, ?)', params: ['Ada'] },
+        { sql: 'UPDATE users SET name = ? WHERE id = 2', params: ['Grace'] }
+      ]
+    });
   });
 
   it('preserves "?" inside string literals and comments and keeps trailing line comments safe', async () => {
@@ -122,16 +119,13 @@ describe('D1Adapter transactions with query()', () => {
     await adapter.commit();
 
     const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
-    const body = JSON.parse(init.body) as { sql: string };
-    expect(body.sql).toBe(
-      [
-        'BEGIN TRANSACTION',
-        "INSERT INTO notes (body) VALUES ('why?') -- keep?\n",
-        "INSERT INTO notes (body, tag) VALUES ('what?', 'ok')",
-        "INSERT INTO notes (body, tag) VALUES ('second', 'first')",
-        'COMMIT'
-      ].join(';\n')
-    );
+    expect(JSON.parse(init.body)).toEqual({
+      batch: [
+        { sql: "INSERT INTO notes (body) VALUES ('why?') -- keep?" },
+        { sql: "INSERT INTO notes (body, tag) VALUES ('what?', ?)", params: ['ok'] },
+        { sql: 'INSERT INTO notes (body, tag) VALUES (?, ?)', params: ['second', 'first'] }
+      ]
+    });
   });
 
   it('executes reads immediately inside an open transaction without buffering them', async () => {
@@ -223,15 +217,12 @@ describe('D1Adapter transactions with query()', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
-    const body = JSON.parse(init.body) as { sql: string };
-    expect(body.sql).toBe(
-      [
-        'BEGIN TRANSACTION',
-        'CREATE TABLE tmp (id INTEGER)',
-        'WITH s AS (SELECT 1 AS id) INSERT INTO tmp SELECT id FROM s',
-        'COMMIT'
-      ].join(';\n')
-    );
+    expect(JSON.parse(init.body)).toEqual({
+      batch: [
+        { sql: 'CREATE TABLE tmp (id INTEGER)' },
+        { sql: 'WITH s AS (SELECT 1 AS id) INSERT INTO tmp SELECT id FROM s' }
+      ]
+    });
   });
 
   it('handles multi-statement query() inside a transaction per statement', async () => {
@@ -260,16 +251,13 @@ describe('D1Adapter transactions with query()', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [, init] = fetchMock.mock.calls[1] as [string, { body: string }];
-    const body = JSON.parse(init.body) as { sql: string };
-    expect(body.sql).toBe(
-      [
-        'BEGIN TRANSACTION',
-        'INSERT INTO ct VALUES (1)',
-        'INSERT INTO ct VALUES (2)',
-        'INSERT INTO ct VALUES (3)',
-        'COMMIT'
-      ].join(';\n')
-    );
+    expect(JSON.parse(init.body)).toEqual({
+      batch: [
+        { sql: 'INSERT INTO ct VALUES (1)' },
+        { sql: 'INSERT INTO ct VALUES (2)' },
+        { sql: 'INSERT INTO ct VALUES (3)' }
+      ]
+    });
   });
 
   it('rejects a query() write targeting another database inside an open transaction', async () => {

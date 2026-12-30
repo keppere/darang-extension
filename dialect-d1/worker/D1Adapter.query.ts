@@ -1,20 +1,25 @@
 // ──────────────────────────────────────────────
 // D1Adapter — SQL execution engine (query()).
 //
-// D1's HTTP query endpoint returns the full result set as one JSON payload (no server-side
-// cursor), so onRowBatch/onFields fire once with everything — the same limitation SQLiteAdapter
-// already has relative to MySQL's cursor streaming. Multi-statement SQL is split client-side
-// (matching SQLiteAdapter) and each statement is POSTed as its own request, so `?` params bind
-// unambiguously — D1's endpoint doesn't cleanly support per-statement params within one
-// concatenated multi-statement call.
+// D1's HTTP endpoint returns the full result set as one JSON payload (no server-side cursor), so onRowBatch/onFields fire once
+// with everything. Several statements are split here, and each one is a request of its own, saved when it has run.
+// Rows are read from `/raw`, which names the columns of an empty result and keeps two of one name apart.
 // ──────────────────────────────────────────────
 
 import { assessReadOnlySql, splitStatements } from '@host/shared/sql';
-import type { DialectId } from '@shared/types/connection.types';
 import type { QueryResult, FieldInfo } from '@shared/types/query.types';
 import type { QueryExecOptions } from '@host/worker/dialect';
+import { errorCode } from '@shared/utils/errors';
+import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
+import {
+  countPlaceholders,
+  isExecutableSql
+} from '@ext/dialect-sqlite/shared/family/sqliteStatements';
 import type { D1Adapter } from './D1Adapter';
-import type { D1QueryResult } from './D1Adapter.core';
+import type { D1RawResult } from './D1Adapter.core';
+import { applyExact, exactRead, roundedColumns, roundedReason, withBytes } from './exactRead';
+import { columnSources, readSelect, type SelectShape } from './selectList';
+import { bindStatement, isTransactionControl, NO_TRANSACTIONS } from './statement';
 
 export interface D1AdapterQueryMixin {
   query<T = Record<string, unknown>>(
@@ -29,91 +34,79 @@ export interface D1AdapterQueryMixin {
   ): Promise<QueryResult<T>>;
 }
 
-function extractTableFromSql(sql: string): string | null {
-  let cleanSql = sql.replace(/\/\*[\s\S]*?\*\//g, '');
-  cleanSql = cleanSql.replace(/--.*$/gm, '');
-  cleanSql = cleanSql.trim().replace(/\s+/g, ' ');
-
-  const match = cleanSql.match(
-    /SELECT\s+[\s\S]+?\s+FROM\s+(?:(["'`]?)[a-zA-Z0-9_\-]+\1\.)?(["'`]?)([a-zA-Z0-9_\-]+)\2(?:\s+|$|WHERE|ORDER|LIMIT|GROUP|HAVING|JOIN)/i
-  );
-  return match ? match[3] : null;
-}
-
-/** Statements whose D1 `results` array holds rows to display, rather than DML metadata only. */
-function isReaderStatement(sql: string): boolean {
-  return /^\s*(SELECT|WITH|PRAGMA|EXPLAIN)\b/i.test(sql);
-}
-
 /** Whether a single statement writes data or schema, using the shared read-only classifier. */
-function isWriteStatement(sql: string, dialect: DialectId): boolean {
-  return !assessReadOnlySql(sql, dialect, 'widget').allowed;
+const isWrite = (sql: string): boolean => !assessReadOnlySql(sql, 'd1', 'widget').allowed;
+
+interface ReadResult {
+  columns: string[];
+  rows: unknown[][];
+  /** The columns, by index, whose values may be rounded. */
+  rounded: number[];
 }
 
-function withTrailingSemicolon(sql: string): string {
-  return sql.endsWith(';') ? sql : `${sql};`;
-}
-
-/** Empty result for a statement buffered into an open transaction (nothing ran on D1 yet). */
-function bufferedWriteResult<T>(sql: string, startTime: number): QueryResult<T> {
-  return {
-    rows: [],
-    fields: [],
-    affectedRows: 0,
-    insertId: undefined,
-    executionTimeMs: Date.now() - startTime,
-    sql
-  };
-}
-
-function mapD1Result<T>(
+/** The rows of a result with every value as it is stored, as far as the text of the query allows to read them so. */
+async function readExactly(
+  first: D1RawResult,
   sql: string,
-  d1Result: D1QueryResult | undefined,
-  startTime: number,
-  database: string | undefined,
-  maxRows?: number
-): QueryResult<T> {
-  const rawRows = (d1Result?.results ?? []) as T[];
-  const isCapped = typeof maxRows === 'number' && maxRows >= 0;
-  const isTruncated = isCapped && rawRows.length > maxRows;
-  // D1's HTTP API returns the whole result in one JSON payload: maxRows can only cut
-  // after the response. This limit protects the renderer and IPC, not the worker.
-  const rows = isTruncated ? rawRows.slice(0, maxRows) : rawRows;
-
-  if (isReaderStatement(sql)) {
-    const parsedTable = extractTableFromSql(sql) || '';
-    const firstRow = (rawRows[0] ?? rows[0]) as Record<string, unknown> | undefined;
-    const fields: FieldInfo[] = firstRow
-      ? Object.keys(firstRow).map(name => ({
-          name,
-          type: 'TEXT',
-          nullable: true,
-          orgName: name,
-          orgTable: parsedTable,
-          database: database || ''
-        }))
-      : [];
-
-    return {
-      rows,
-      fields,
-      affectedRows: 0,
-      rowCount: rows.length,
-      insertId: undefined,
-      executionTimeMs: Date.now() - startTime,
-      sql,
-      ...(isTruncated ? { truncated: true } : {})
-    };
+  shape: SelectShape | undefined,
+  run: (sql: string) => Promise<D1RawResult>
+): Promise<ReadResult> {
+  const { columns, rows } = first.results;
+  const exact = shape && exactRead(sql, shape, columns, rows);
+  if (exact) {
+    const second = await run(exact.sql).catch((err: unknown) => {
+      if (errorCode(err) === 'ECANCEL') throw err;
+      // The longer text was refused, and the first answer still stands.
+      return undefined;
+    });
+    if (second) {
+      const rounded = roundedColumns(columns, second.results.rows);
+      return {
+        columns,
+        rows: withBytes(applyExact(second.results.rows, exact)),
+        rounded: rounded.filter(i => !exact.columns.includes(i))
+      };
+    }
   }
+  return { columns, rows: withBytes(rows), rounded: roundedColumns(columns, rows) };
+}
 
-  return {
-    rows: [],
-    fields: [],
-    affectedRows: d1Result?.meta?.changes ?? 0,
-    insertId: d1Result?.meta?.last_row_id,
-    executionTimeMs: Date.now() - startTime,
-    sql
-  };
+function fieldsOf(
+  { columns, rounded }: ReadResult,
+  names: string[],
+  shape: SelectShape | undefined,
+  database: string | undefined
+): FieldInfo[] {
+  const sources = shape && columnSources(shape, columns);
+  const lossyReason = roundedReason(rounded.map(i => names[i]));
+  return names.map((name, i) => {
+    const column = sources?.[i].column;
+    const isStored = shape?.table !== undefined && column !== undefined;
+    return {
+      name,
+      type: 'TEXT',
+      nullable: true,
+      orgName: column ?? columns[i],
+      orgTable: isStored ? shape.table : '',
+      database: database ?? '',
+      ...(!isStored && { isExpression: true }),
+      ...(rounded.includes(i) && { isLossy: true, lossyReason })
+    };
+  });
+}
+
+/** Stopping a request does not stop D1: a statement that was sent may have run. */
+function withStopNotice(err: unknown, sql: string): unknown {
+  const wasSent = err instanceof Error && errorCode(err) === 'ECANCEL' && err.cause !== undefined;
+  if (!wasSent || !isWrite(sql)) return err;
+  return Object.assign(
+    new Error(
+      'Darang stopped waiting, but the statement had already been sent and D1 may have run it. Check the data before you run it again.',
+      { cause: err }
+    ),
+    // The code whose message the tab shows.
+    { code: 'ESTOPUNCONFIRMED' }
+  );
 }
 
 export const d1AdapterQueryMixin: D1AdapterQueryMixin = {
@@ -128,63 +121,74 @@ export const d1AdapterQueryMixin: D1AdapterQueryMixin = {
     _targetIndex?: string,
     opts?: QueryExecOptions
   ): Promise<QueryResult<T>> {
-    const trimmed = sql.trim();
     const startTime = Date.now();
-    const queryId = opts?.queryId;
     const controller = new AbortController();
+    const queryId = opts?.queryId;
+    const joinsTransaction = this.inTransaction && !opts?.background && !opts?.readOnly;
+    const statements = splitStatements(sql.trim(), this.dialect).filter(isExecutableSql);
+    if (statements.some(isTransactionControl)) throw new Error(NO_TRANSACTIONS);
 
-    if (queryId) {
-      this.activeQueries.set(queryId, controller);
-    }
+    const runOne = async (statement: string, values: unknown[]): Promise<QueryResult<T>> => {
+      const withoutRows = (affectedRows = 0, insertId?: number): QueryResult<T> => ({
+        rows: [],
+        fields: [],
+        affectedRows,
+        insertId,
+        executionTimeMs: Date.now() - startTime,
+        sql: statement
+      });
+      if (joinsTransaction && isWrite(statement)) {
+        this.bufferWrite(database, statement, values);
+        return withoutRows();
+      }
+      const run = (text: string) =>
+        this.executeRaw(database, bindStatement(text, values), controller);
+      const first = await run(statement).catch((err: unknown) => {
+        throw withStopNotice(err, statement);
+      });
+      if (first.results.columns.length === 0) {
+        return withoutRows(first.meta?.changes ?? 0, first.meta?.last_row_id);
+      }
 
+      const shape = readSelect(statement);
+      const read = await readExactly(first, statement, shape, run);
+      const names = dedupeColumnNames(read.columns);
+      // The whole result has come already: a limit spares the window, not the worker.
+      const isTruncated = opts?.maxRows !== undefined && read.rows.length > opts.maxRows;
+      const rows = isTruncated ? read.rows.slice(0, opts.maxRows) : read.rows;
+      return {
+        ...withoutRows(),
+        rows: rows.map(values => rowFromValues(names, values) as T),
+        fields: fieldsOf(read, names, shape, database),
+        rowCount: rows.length,
+        ...(read.rounded.length > 0 && {
+          messages: [roundedReason(read.rounded.map(i => names[i]))]
+        }),
+        ...(isTruncated && { truncated: true })
+      };
+    };
+
+    if (queryId) this.activeQueries.set(queryId, controller);
     try {
-      const statements = splitStatements(trimmed, this.dialect);
-      const joinsTransaction = this.inTransaction && !opts?.background && !opts?.readOnly;
-
-      if (statements.length > 1) {
-        // Run all but last with no params (matches SQLiteAdapter's multi-statement semantics —
-        // params only bind unambiguously to a single statement), return the last one's result.
-        for (let i = 0; i < statements.length - 1; i++) {
-          const stmt = statements[i];
-          if (joinsTransaction && isWriteStatement(stmt, this.dialect)) {
-            this.bufferWrite(database, stmt, []);
-          } else {
-            await this.execute(database, withTrailingSemicolon(stmt), [], controller);
-          }
-        }
-        const lastStmt = statements[statements.length - 1];
-        if (joinsTransaction && isWriteStatement(lastStmt, this.dialect)) {
-          this.bufferWrite(database, lastStmt, params);
-          const result = bufferedWriteResult<T>(lastStmt, startTime);
-          if (onFields) onFields(result.fields);
-          if (onRowBatch) onRowBatch(result.rows);
-          return result;
-        }
-        const lastWithSemi = withTrailingSemicolon(lastStmt);
-        const [lastResult] = await this.execute(database, lastWithSemi, params, controller);
-        const result = mapD1Result<T>(lastWithSemi, lastResult, startTime, database, opts?.maxRows);
-        if (onFields) onFields(result.fields);
-        if (onRowBatch) onRowBatch(result.rows);
-        return result;
+      let result: QueryResult<T> = {
+        rows: [],
+        fields: [],
+        affectedRows: 0,
+        executionTimeMs: 0,
+        sql: sql.trim()
+      };
+      let affectedRows = 0;
+      let paramCursor = 0;
+      for (const [i, statement] of statements.entries()) {
+        const isLast = i === statements.length - 1;
+        const end = isLast ? params.length : paramCursor + countPlaceholders(statement);
+        result = await runOne(statement, params.slice(paramCursor, end));
+        paramCursor = end;
+        affectedRows += result.affectedRows ?? 0;
       }
-
-      if (
-        joinsTransaction &&
-        statements.length === 1 &&
-        isWriteStatement(statements[0], this.dialect)
-      ) {
-        this.bufferWrite(database, statements[0], params);
-        const result = bufferedWriteResult<T>(trimmed, startTime);
-        if (onFields) onFields(result.fields);
-        if (onRowBatch) onRowBatch(result.rows);
-        return result;
-      }
-
-      const [d1Result] = await this.execute(database, trimmed, params, controller);
-      const result = mapD1Result<T>(trimmed, d1Result, startTime, database, opts?.maxRows);
-      if (onFields) onFields(result.fields);
-      if (onRowBatch) onRowBatch(result.rows);
-      return result;
+      onFields?.(result.fields);
+      onRowBatch?.(result.rows);
+      return result.fields.length > 0 ? result : { ...result, affectedRows };
     } finally {
       if (queryId && this.activeQueries.get(queryId) === controller) {
         this.activeQueries.delete(queryId);

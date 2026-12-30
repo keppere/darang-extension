@@ -93,9 +93,9 @@ export const d1AdapterTriggerMixin: D1AdapterTriggerMixin = {
     definition: TriggerDefinition,
     _schema?: string
   ): Promise<void> {
-    await this.execute(
-      database,
-      [`DROP TRIGGER IF EXISTS ${q(oldName)}`, resolveTriggerDdl(definition)].join(';\n')
-    );
+    await this.executeAtomically(database, [
+      { sql: `DROP TRIGGER IF EXISTS ${q(oldName)}` },
+      { sql: resolveTriggerDdl(definition) }
+    ]);
   }
 };

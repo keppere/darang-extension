@@ -9,7 +9,7 @@ import {
   sqliteMasterTableDdl,
   sqliteMasterViewDdl
 } from '@ext/dialect-sqlite/shared/family/exportDdl';
-import { sqliteExportRows } from '@ext/dialect-sqlite/shared/family/exportRows';
+import { d1ExportRows } from '../shared/exportRows';
 
 export const d1Main: DialectMain = {
   exportDialect: {
@@ -30,7 +30,7 @@ export const d1Main: DialectMain = {
     // D1's transaction buffer covers only insertRow/updateRow, not query(): no live transaction.
     liveTransaction: false
   },
-  exportSelect: sqliteExportRows,
+  exportSelect: d1ExportRows,
   runFileDbOps: defaultRunFileDbOps,
   aiProfile: {
     label: 'Cloudflare D1 (SQLite)',

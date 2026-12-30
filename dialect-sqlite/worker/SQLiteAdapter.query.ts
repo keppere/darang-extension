@@ -4,36 +4,18 @@
 
 import type Database from 'better-sqlite3';
 import { basename } from 'path';
-import { splitStatements, tokenize } from '@host/shared/sql';
+import { splitStatements } from '@host/shared/sql';
 import { toNativeBindValues } from '@ext/dialect-sqlite/shared/family/sqliteBind';
+import {
+  countPlaceholders,
+  isExecutableSql
+} from '@ext/dialect-sqlite/shared/family/sqliteStatements';
 import type { QueryResult, FieldInfo } from '@shared/types/query.types';
 import { dedupeColumnNames, rowFromValues } from '@shared/utils/resultColumns';
 import type { QueryExecOptions } from '@host/worker/dialect';
 import type { SQLiteAdapter } from './SQLiteAdapter';
 import type { TabRun } from './tabSessions';
 import { isAboutWait } from './tabStatement';
-
-/**
- * Counts bind placeholders (`?`, `?NNN`, `:name`, `$name`, `@name`) in one statement, so the
- * flat `params` array — the renderer concatenates every statement's values in document order —
- * can be sliced per statement. better-sqlite3 binds each prepared statement individually.
- * Delegates to the shared tokenizer's `parameter` token, same as `extractPlaceholders`.
- */
-function countPlaceholders(sql: string): number {
-  return tokenize(sql, 'sqlite').filter(t => t.type === 'parameter').length;
-}
-
-/**
- * True if a split fragment carries an actual statement — not just a trailing comment or
- * stray `;`. `splitStatements` emits `SELECT 1; -- note` as `['SELECT 1', '-- note']`, and
- * `db.prepare('-- note;')` throws "contains no statements", so comment-only fragments must be
- * dropped before execution.
- */
-function isExecutableSql(sql: string): boolean {
-  return tokenize(sql, 'sqlite').some(
-    t => t.type !== 'comment' && t.type !== 'whitespace' && t.type !== 'punctuation'
-  );
-}
 
 export interface SQLiteAdapterQueryMixin {
   query<T = Record<string, unknown>>(

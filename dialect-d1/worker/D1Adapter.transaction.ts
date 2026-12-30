@@ -7,11 +7,8 @@
 //   - insertRow/updateRow/deleteRow (see D1Adapter.dml.ts) and non-background writing statements
 //     sent through query() (see D1Adapter.query.ts) push onto that buffer instead of executing
 //     immediately while a transaction is open.
-//   - commit() wraps the buffered statements in a literal `BEGIN TRANSACTION; ...; COMMIT;`
-//     script and sends it as ONE HTTP request — real SQLite-engine atomicity, since it's one
-//     underlying connection for that single call. Parameter values are inlined as SQL literals
-//     via escapeSqlLiteral() below, since the query endpoint's `params` array doesn't support
-//     per-statement binding across a concatenated multi-statement script.
+//   - commit() sends the buffered statements, each with its own values, as ONE `batch` request, which D1 saves whole or
+//     not at all. `BEGIN TRANSACTION` itself is refused by D1.
 //   - rollback() discards the buffer — zero HTTP calls, trivially correct (nothing was sent).
 //
 // Scope: reads and background/read-only runs through query() still execute immediately against
@@ -19,79 +16,13 @@
 // uncommitted writes mid-transaction — nothing has been sent to D1 yet to read back.
 // ──────────────────────────────────────────────
 
-import { tokenize } from '@host/shared/sql';
 import type { D1Adapter } from './D1Adapter';
+import { withGuardMessage } from './changeGuard';
 
 export interface D1AdapterTransactionMixin {
   beginTransaction(database?: string): Promise<void>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
-}
-
-/** Safely inlines a bound value as a SQLite literal for the commit()-time combined script. */
-export function escapeSqlLiteral(value: unknown): string {
-  if (value === null || value === undefined) return 'NULL';
-
-  if (typeof value === 'string') {
-    return `'${value.replace(/'/g, "''")}'`;
-  }
-
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) {
-      throw new Error(`Cannot inline non-finite number ${value} into a D1 transaction script.`);
-    }
-    return String(value);
-  }
-
-  if (typeof value === 'boolean') {
-    return value ? '1' : '0';
-  }
-
-  if (value instanceof Uint8Array || Buffer.isBuffer(value)) {
-    return `X'${Buffer.from(value).toString('hex')}'`;
-  }
-
-  throw new Error(
-    `Cannot inline a value of type "${typeof value}" into a D1 transaction script. ` +
-      `Only strings, numbers, booleans, null, and binary blobs are supported.`
-  );
-}
-
-/**
- * Substitutes `?` (and `?N`) parameter tokens in `sql` with escaped literals from `params`.
- * Tokenizing keeps `?` inside string literals, comments, or quoted identifiers intact.
- */
-function inlineParams(sql: string, params: unknown[]): string {
-  const tokens = tokenize(sql, 'd1');
-  let nextIndex = 0;
-  let out = '';
-
-  for (const token of tokens) {
-    if (token.type === 'parameter' && token.value.startsWith('?')) {
-      let idx: number;
-      if (token.value === '?') {
-        idx = nextIndex++;
-      } else {
-        const numbered = Number(token.value.slice(1));
-        idx = numbered - 1;
-        nextIndex = numbered;
-      }
-      if (idx < 0 || idx >= params.length) {
-        throw new Error(`D1 transaction script has more "?" placeholders than bound params.`);
-      }
-      out += escapeSqlLiteral(params[idx]);
-      continue;
-    }
-    out += token.value;
-  }
-
-  // A trailing `--` comment without a newline would swallow the `;` separator `commit()` appends.
-  const last = tokens[tokens.length - 1];
-  if (last?.type === 'comment' && last.value.startsWith('--') && !last.value.endsWith('\n')) {
-    out += '\n';
-  }
-
-  return out;
 }
 
 export const d1AdapterTransactionMixin: D1AdapterTransactionMixin = {
@@ -113,8 +44,9 @@ export const d1AdapterTransactionMixin: D1AdapterTransactionMixin = {
 
     if (buffer.length === 0) return;
 
-    const statements = buffer.map(({ sql, params }) => inlineParams(sql, params));
-    await this.execute(database, ['BEGIN TRANSACTION', ...statements, 'COMMIT'].join(';\n'));
+    await this.executeAtomically(database, buffer).catch((err: unknown) => {
+      throw withGuardMessage(err);
+    });
   },
 
   async rollback(this: D1Adapter): Promise<void> {
