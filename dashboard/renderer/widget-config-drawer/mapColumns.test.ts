@@ -26,6 +26,37 @@ describe('mapColumns', () => {
     expect(mapColumns([], chosen)).toBe(chosen);
   });
 
+  it('takes a number as the value and what is none as the label, in any order (ES-40)', () => {
+    const picks = (type: string) => mapColumns([field('c', type), field('g', 'keyword')], NONE);
+    for (const type of ['long', 'unsigned_long', 'BIGINT', 'real']) {
+      expect(picks(type)).toEqual({
+        xAxisColumn: 'g',
+        labelColumn: 'g',
+        yAxisColumns: ['c'],
+        valueColumn: 'c'
+      });
+    }
+    expect(mapColumns([field('g', 'text'), field('c', 'long')], NONE)).toMatchObject({
+      labelColumn: 'g',
+      valueColumn: 'c'
+    });
+    expect(mapColumns([field('a', 'int'), field('b', 'int')], NONE)).toMatchObject({
+      labelColumn: 'a',
+      valueColumn: 'b'
+    });
+  });
+
+  it('goes by the rows when the type says nothing, and not by a name that only looks like a number', () => {
+    const rows = [
+      { p: 'x', c: 1 },
+      { p: 'y', c: null }
+    ];
+    expect(mapColumns([field('p', 'point'), field('c')], NONE, rows)).toMatchObject({
+      labelColumn: 'p',
+      valueColumn: 'c'
+    });
+  });
+
   it('takes the other columns when none is a number', () => {
     expect(mapColumns([field('a'), field('b')], NONE).yAxisColumns).toEqual(['b']);
     expect(mapColumns([field('a')], NONE).valueColumn).toBe('a');

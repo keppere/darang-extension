@@ -28,7 +28,8 @@ import { offersQueryModeChoice } from '@host/renderer/dialects';
 import {
   resolveTimeRange,
   expandQuery,
-  detectWidgetType
+  detectWidgetType,
+  type WidgetQueryMode
 } from '@ext/dashboard/renderer/utils/dashboard';
 import { errorMessage } from '@shared/utils/errors';
 
@@ -95,7 +96,7 @@ export function useWidgetDraft({
   const [type, setType] = useState<DashboardWidgetType>(widget.type);
   const [sql, setSql] = useState(widget.sql);
   const [widgetSource, setWidgetSource] = useState(widget.source);
-  const [queryMode, setQueryMode] = useState<'sql' | 'esql'>(widget.queryMode || 'sql');
+  const [queryMode, setQueryMode] = useState<WidgetQueryMode>(widget.queryMode || 'sql');
 
   const [source, setSource] = useState({
     connectionId: widget.connectionId || '',
@@ -105,9 +106,9 @@ export function useWidgetDraft({
   const offersQueryModes = offersQueryModeChoice(
     configs.find(c => c.id === connectionId)?.dialect || dialect
   );
-  // ES|QL is a language of an Elasticsearch connection. Pointed at another engine the widget is plain
+  // ES|QL and Query DSL are languages of an Elasticsearch connection. Pointed at another engine the widget is plain
   // SQL again, whatever the draft remembers, and nothing of it is saved.
-  const effectiveQueryMode: 'sql' | 'esql' | undefined = offersQueryModes ? queryMode : undefined;
+  const effectiveQueryMode: WidgetQueryMode | undefined = offersQueryModes ? queryMode : undefined;
 
   const [timeRange, setTimeRange] = useState(widget.timeRange ?? '');
   const [refreshInterval, setRefreshInterval] = useState(widget.refreshInterval ?? '');
@@ -388,12 +389,16 @@ export function useWidgetDraft({
   const handleRunQuery = useCallback(async () => {
     const showPreview = (output: DashboardWidgetOutput) => {
       setPreviewOutput(output);
-      const mapped = mapColumns(output.fields, {
-        xAxisColumn,
-        yAxisColumns,
-        labelColumn,
-        valueColumn
-      });
+      const mapped = mapColumns(
+        output.fields,
+        {
+          xAxisColumn,
+          yAxisColumns,
+          labelColumn,
+          valueColumn
+        },
+        output.rows
+      );
       setXAxisColumn(mapped.xAxisColumn);
       setYAxisColumns(mapped.yAxisColumns);
       setLabelColumn(mapped.labelColumn);

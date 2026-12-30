@@ -1,20 +1,35 @@
+import { isJsonObject, parseExactJson } from '@ext/dialect-elasticsearch/shared/exactJson';
+import {
+  parseConsoleRequest,
+  withQueryParameter,
+  type ConsoleRequest
+} from '@ext/dialect-elasticsearch/shared/consoleRequest';
+
 /**
- * Rewrites or inserts the top-level `sort` key on an Elasticsearch Query DSL
- * request while preserving an optional leading `METHOD /path` request line.
+ * Sets the sort of a search request, whatever it was sorted by. Its comments above the request line stay, those in the
+ * body do not. A `text` column is sorted by its `keyword` subfield in the worker, which can ask for the mapping.
  */
 export function modifyDslSort(dslText: string, colName: string, direction: 'ASC' | 'DESC'): string {
-  const firstNewline = dslText.indexOf('\n');
-  const firstLine = (firstNewline === -1 ? dslText : dslText.slice(0, firstNewline)).trim();
-  const hasRequestLine = /^(GET|POST|PUT|DELETE|HEAD)\s+\/?\S*$/i.test(firstLine);
-  const requestLine = hasRequestLine ? firstLine : null;
-  const bodyText = hasRequestLine ? dslText.slice(firstNewline + 1) : dslText;
-
-  const trimmed = bodyText.trim();
-  const body = trimmed ? JSON.parse(trimmed) : {};
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    throw new Error('DSL query body must be a JSON object');
-  }
+  const request = parseConsoleRequest(dslText);
+  const body = request.body.trim() ? parseExactJson(request.body) : {};
+  if (!isJsonObject(body)) throw new Error('DSL query body must be a JSON object');
   body.sort = [{ [colName]: { order: direction.toLowerCase() } }];
+
   const newBody = JSON.stringify(body, null, 2);
-  return requestLine ? `${requestLine}\n${newBody}` : newBody;
+  if (request.method === undefined) return newBody;
+  return `${withoutSortParameter(dslText, request)}\n${newBody}`;
+}
+
+/** The text up to the body. The server takes the `sort` of a query string before that of the body. */
+function withoutSortParameter(
+  text: string,
+  { lineStart, bodyStart, querystring }: ConsoleRequest
+): string {
+  const line = text.slice(lineStart, bodyStart).trimEnd();
+  const kept = withQueryParameter(querystring, 'sort', undefined);
+  const newLine =
+    querystring === undefined
+      ? line
+      : line.replace(`?${querystring}`, () => (kept === undefined ? '' : `?${kept}`));
+  return text.slice(0, lineStart) + newLine;
 }

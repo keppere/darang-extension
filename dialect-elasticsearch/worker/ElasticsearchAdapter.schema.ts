@@ -6,6 +6,8 @@
 
 import type { TableInfo, ColumnInfo, IndexInfo, ForeignKeyInfo } from '@shared/types/query.types';
 import type { ElasticsearchAdapter } from './ElasticsearchAdapter';
+import { ALIAS_ENGINE, DATA_STREAM_ENGINE } from '@ext/dialect-elasticsearch/shared/tableKinds';
+import { documentCounts } from './documentCounts';
 
 export interface ElasticsearchAdapterSchemaMixin {
   getDatabases(): Promise<string[]>;
@@ -135,12 +137,11 @@ export const elasticsearchAdapterSchemaMixin: ElasticsearchAdapterSchemaMixin = 
           continue;
         }
         seenAliases.add(aliasName);
-        const targetTable = a.index ? indexMap.get(a.index) : undefined;
         tables.push({
           name: aliasName,
           type: 'table' as const,
-          rowCount: targetTable?.rowCount,
-          size: targetTable?.size
+          engine: ALIAS_ENGINE,
+          size: a.index ? indexMap.get(a.index)?.size : undefined
         });
       }
     } catch {
@@ -155,13 +156,24 @@ export const elasticsearchAdapterSchemaMixin: ElasticsearchAdapterSchemaMixin = 
           if (!tables.some(t => t.name === ds.name)) {
             tables.push({
               name: ds.name,
-              type: 'table' as const
+              type: 'table' as const,
+              engine: DATA_STREAM_ENGINE
             });
           }
         }
       }
     } catch {
       // Best-effort data streams discovery
+    }
+
+    try {
+      const counts = await documentCounts(
+        client,
+        tables.map(table => table.name)
+      );
+      for (const table of tables) table.rowCount = counts.get(table.name) ?? table.rowCount;
+    } catch {
+      // A user without the right to search still gets the list, with the counts of `_cat/indices`.
     }
 
     return tables.sort((a, b) => a.name.localeCompare(b.name));

@@ -4,9 +4,14 @@
 // conditional writes on index documents.
 // ──────────────────────────────────────────────
 
+import type { Readable } from 'node:stream';
+import { text as streamText } from 'node:stream/consumers';
+import type { Client } from '@elastic/elasticsearch';
 import type { FieldInfo, EditabilityContext, TableEditContext } from '@shared/types/query.types';
 import type { ElasticsearchAdapter } from './ElasticsearchAdapter';
+import { isJsonObject, parseExactJson } from '@ext/dialect-elasticsearch/shared/exactJson';
 import { enrichEsError, type EsHttpError } from './ElasticsearchAdapter.core';
+import { applyChanges, METADATA_COLUMNS, newDocument, type FieldTypes } from './documentEdit';
 
 export interface ElasticsearchAdapterDmlMixin {
   updateRow(
@@ -14,7 +19,7 @@ export interface ElasticsearchAdapterDmlMixin {
     table: string,
     pkValues: Record<string, unknown>,
     columnValues: Record<string, unknown>,
-    options?: { seqNo?: number; primaryTerm?: number }
+    options?: { seqNo?: number; primaryTerm?: number; originalValues?: Record<string, unknown> }
   ): Promise<{ affectedRows: number; seqNo?: number; primaryTerm?: number }>;
   deleteRow(
     database: string,
@@ -31,11 +36,17 @@ export interface ElasticsearchAdapterDmlMixin {
     insertId?: number | string;
     seqNo?: number;
     primaryTerm?: number;
+    row?: Record<string, unknown>;
   }>;
   buildEditabilityContext(
     fields: FieldInfo[],
     databaseContext?: string
   ): Promise<EditabilityContext>;
+}
+
+function statusOf(err: unknown): number | undefined {
+  const e = err as EsHttpError | undefined;
+  return e?.statusCode ?? e?.meta?.statusCode;
 }
 
 function handleDmlError(err: unknown, id: string, table: string): never {
@@ -72,13 +83,14 @@ function handleDmlError(err: unknown, id: string, table: string): never {
     );
   }
 
-  // 2. HTTP 404 with document_missing_exception or result === 'not_found'
+  // 2. HTTP 404 for a document: `document_missing_exception`, `result: 'not_found'` or, for a read, `found: false`
   if (
     statusCode === 404 &&
     (esErrorType === 'document_missing_exception' ||
       rootCauseType === 'document_missing_exception' ||
       String(e?.message).includes('document_missing_exception') ||
-      parsed?.result === 'not_found')
+      parsed?.result === 'not_found' ||
+      parsed?.found === false)
   ) {
     throw Object.assign(
       new Error(`Document '${id}' in index '${table}' was deleted since it was loaded.`),
@@ -90,110 +102,54 @@ function handleDmlError(err: unknown, id: string, table: string): never {
   throw enrichEsError(err);
 }
 
-interface NestedDocument {
-  [field: string]: unknown;
-}
-
-function isNestedDocument(value: unknown): value is NestedDocument {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-const NUMERIC_TYPES = new Set([
-  'long',
-  'integer',
-  'short',
-  'byte',
-  'double',
-  'float',
-  'half_float',
-  'scaled_float',
-  'unsigned_long'
-]);
-
-/**
- * A grid cell typed as text, read as the field's mapped type (1.6.0 UAT R-5: a new document saved `"20"` into an
- * integer field). A number beyond the safe integer range stays text, which Elasticsearch takes exactly; anything that
- * does not read as the type is left as it is, for Elasticsearch to accept or refuse.
- */
-export function valueForMapping(value: unknown, type: string | undefined): unknown {
-  if (typeof value !== 'string' || !type) return value;
-  const trimmed = value.trim();
-  if (NUMERIC_TYPES.has(type)) {
-    if (trimmed === '' || !/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(trimmed)) return value;
-    const number = Number(trimmed);
-    const isExact = !Number.isInteger(number) || Number.isSafeInteger(number);
-    return Number.isFinite(number) && isExact ? number : value;
-  }
-  if (type === 'boolean' && (trimmed === 'true' || trimmed === 'false')) return trimmed === 'true';
-  return value;
-}
-
 /** The index's field types by dotted name; empty when the mapping cannot be read (the document goes as typed). */
-async function mappedTypes(
-  adapter: ElasticsearchAdapter,
-  table: string
-): Promise<Map<string, string>> {
+async function mappedTypes(adapter: ElasticsearchAdapter, table: string): Promise<FieldTypes> {
   try {
     const columns = await adapter.getColumns('', table);
     return new Map(columns.map(column => [column.name, column.type]));
   } catch {
-    // Writing still works without it; only text-to-number conversion is skipped.
+    // Writing still works without it; only the conversion of typed text is skipped.
     return new Map();
   }
 }
 
-function cleanAndUnflatten(
-  values: Record<string, unknown>,
-  types: ReadonlyMap<string, string> = new Map()
-): {
-  document: Record<string, unknown>;
-  id?: string;
-} {
-  const document: NestedDocument = {};
-  let customId: string | undefined;
+/** What a document row says about the place of its document. A search over several indexes has rows of each. */
+function documentAddress(table: string, keys: Record<string, unknown>) {
+  const text = (value: unknown) =>
+    value === undefined || value === null || value === '' ? undefined : String(value);
+  return { index: text(keys._index) ?? table, routing: text(keys._routing) };
+}
 
-  for (const [key, value] of Object.entries(values)) {
-    if (key.startsWith('_')) {
-      if (key === '_id' && value !== null && value !== undefined && String(value).trim() !== '') {
-        customId = String(value).trim();
-      }
-      continue;
-    }
+interface StoredDocument {
+  source: Record<string, unknown>;
+  seqNo: number;
+  primaryTerm: number;
+}
 
-    if (value === undefined) continue;
-
-    let parsedVal = valueForMapping(value, types.get(key));
-    if (typeof parsedVal === 'string') {
-      const trimmed = parsedVal.trim();
-      if (
-        (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-        (trimmed.startsWith('[') && trimmed.endsWith(']'))
-      ) {
-        try {
-          parsedVal = JSON.parse(trimmed);
-        } catch {
-          // not valid JSON, keep as string
-        }
-      }
-    }
-
-    const parts = key.split('.');
-    let current = document;
-    for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i];
-      const child = current[part];
-      if (isNestedDocument(child)) {
-        current = child;
-      } else {
-        const created: NestedDocument = {};
-        current[part] = created;
-        current = created;
-      }
-    }
-    current[parts[parts.length - 1]] = parsedVal;
+/** Reads a document with its numbers as they are written. The client's own parser would round them. */
+async function readStored(
+  client: Client,
+  address: { index: string; id: string; routing?: string }
+): Promise<StoredDocument> {
+  const { body, statusCode } = await client.get(address, { asStream: true, meta: true });
+  const text = await streamText(body as unknown as Readable);
+  if (statusCode !== null && statusCode !== undefined && statusCode >= 400) {
+    throw Object.assign(new Error(`Elasticsearch answered with status ${statusCode}.`), {
+      statusCode,
+      body: text
+    });
   }
-
-  return { document, id: customId };
+  const answer = parseExactJson(text);
+  if (!isJsonObject(answer) || !isJsonObject(answer._source)) {
+    throw new Error(
+      `The index "${address.index}" does not keep the source of its documents, so this one cannot be changed.`
+    );
+  }
+  return {
+    source: answer._source,
+    seqNo: Number(answer._seq_no),
+    primaryTerm: Number(answer._primary_term)
+  };
 }
 
 export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
@@ -203,7 +159,7 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
     table: string,
     pkValues: Record<string, unknown>,
     columnValues: Record<string, unknown>,
-    options?: { seqNo?: number; primaryTerm?: number }
+    options?: { seqNo?: number; primaryTerm?: number; originalValues?: Record<string, unknown> }
   ): Promise<{ affectedRows: number; seqNo?: number; primaryTerm?: number }> {
     if (pkValues._id === undefined || pkValues._id === null) {
       throw new Error(`Missing primary key '_id' for Elasticsearch update on index '${table}'.`);
@@ -219,19 +175,24 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
     const id = String(pkValues._id);
     const client = this.requireClient();
 
+    const address = { ...documentAddress(table, pkValues), id };
     try {
-      const { document: doc } = cleanAndUnflatten(columnValues, await mappedTypes(this, table));
-      const res = await client.update({
-        index: table,
-        id,
-        doc,
+      // The whole document goes back: a partial one is merged into objects, so a key could not be removed.
+      const stored = await readStored(client, address);
+      const types = await mappedTypes(this, address.index);
+      applyChanges(stored.source, columnValues, types, options.originalValues);
+      const res = await client.index({
+        ...address,
+        document: stored.source,
         refresh: 'wait_for',
+        // The default pipeline is for new documents.
+        pipeline: '_none',
         if_seq_no: options.seqNo,
         if_primary_term: options.primaryTerm
       });
       return { affectedRows: 1, seqNo: res._seq_no, primaryTerm: res._primary_term };
     } catch (err) {
-      handleDmlError(err, id, table);
+      handleDmlError(err, id, address.index);
     }
   },
 
@@ -256,17 +217,17 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
     const id = String(pkValues._id);
     const client = this.requireClient();
 
+    const address = { ...documentAddress(table, pkValues), id };
     try {
       await client.delete({
-        index: table,
-        id,
+        ...address,
         refresh: 'wait_for',
         if_seq_no: options.seqNo,
         if_primary_term: options.primaryTerm
       });
       return { affectedRows: 1 };
     } catch (err) {
-      handleDmlError(err, id, table);
+      handleDmlError(err, id, address.index);
     }
   },
 
@@ -280,26 +241,35 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
     insertId?: number | string;
     seqNo?: number;
     primaryTerm?: number;
+    row?: Record<string, unknown>;
   }> {
     const client = this.requireClient();
+    const typedId = columnValues._id;
+    const id = typedId === null || typedId === undefined ? '' : String(typedId).trim();
     try {
-      const { document, id } = cleanAndUnflatten(columnValues, await mappedTypes(this, table));
-      const indexParams: Parameters<typeof client.index>[0] = {
+      const res = await client.index({
         index: table,
-        document,
+        document: newDocument(columnValues, await mappedTypes(this, table)),
+        routing: documentAddress(table, columnValues).routing,
+        ...(id !== '' && { id }),
+        // Without it a taken id replaces the document that has it.
+        op_type: 'create',
         refresh: 'wait_for'
-      };
-      if (id) {
-        indexParams.id = id;
-      }
-      const res = await client.index(indexParams);
+      });
       return {
         affectedRows: 1,
         insertId: res._id,
         seqNo: res._seq_no,
-        primaryTerm: res._primary_term
+        primaryTerm: res._primary_term,
+        // A copied document names the index it was read from, and an alias writes to one of its own.
+        row: { _index: res._index }
       };
     } catch (err) {
+      if (id !== '' && statusOf(err) === 409) {
+        throw new Error(`The index "${table}" already has a document with the _id "${id}".`, {
+          cause: err
+        });
+      }
       throw enrichEsError(err);
     }
   },
@@ -323,13 +293,14 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
       const fieldNames = new Set(tableFields.map(f => f.orgName || f.name));
       const hasSeqNo = fieldNames.has('_seq_no');
       const hasPrimaryTerm = fieldNames.has('_primary_term');
-      const isEditable = hasSeqNo && hasPrimaryTerm;
+      const isEditable = fieldNames.has('_id') && hasSeqNo && hasPrimaryTerm;
 
       const dbName = databaseContext || this.clusterName || tableFields[0]?.database || tbl;
 
       tables[tbl] = {
         database: dbName,
-        pkColumns: ['_id'],
+        // A search may cover several indexes, and a routed document is found only with its routing.
+        pkColumns: ['_id', '_index', '_routing'].filter(name => fieldNames.has(name)),
         pkInResult: isEditable
       };
     }
@@ -340,18 +311,9 @@ export const elasticsearchAdapterDmlMixin: ElasticsearchAdapterDmlMixin = {
         continue;
       }
       const ctx = tables[field.orgTable];
-      field.isPrimaryKey = ctx?.pkColumns.includes(field.orgName) ?? false;
-      const colName = field.orgName || field.name;
-      if (
-        colName === '_seq_no' ||
-        colName === '_primary_term' ||
-        colName === '_index' ||
-        colName === '_score'
-      ) {
-        field.isEditable = false;
-      } else {
-        field.isEditable = ctx?.pkInResult ?? false;
-      }
+      field.isPrimaryKey = field.orgName === '_id';
+      // The `_id` of a stored document is fixed; a new row takes one all the same.
+      field.isEditable = !METADATA_COLUMNS.has(field.orgName) && (ctx?.pkInResult ?? false);
     }
 
     const canEdit = fields.some(f => f.isEditable === true);

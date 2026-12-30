@@ -20,6 +20,8 @@ export const elasticsearchSqlSyntaxCapabilities: CapsInput<'sqlSyntax'> = {
     booleanLiteral: value => (value ? 'TRUE' : 'FALSE')
   },
   timeGroupExpr: (column, seconds) => `HISTOGRAM(${column}, INTERVAL ${seconds} SECOND)`,
+  // Its grammar has no OFFSET.
+  rowLimitStyle: 'limit',
   quoteIdentifier: quoteDoubleQuoted,
   buildExplainStatement: sql => wrapExplain(sql, 'EXPLAIN')
 };

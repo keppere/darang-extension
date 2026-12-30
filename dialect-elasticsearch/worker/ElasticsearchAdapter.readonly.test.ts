@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import type { ElasticsearchAdapter } from './ElasticsearchAdapter';
 import { elasticsearchAdapterQueryMixin } from './ElasticsearchAdapter.query';
 
 describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b)', () => {
-  let requestMock: ReturnType<typeof vi.fn>;
-  let searchMock: ReturnType<typeof vi.fn>;
+  let requestMock: Mock<(params: { path: string }, options?: unknown) => Promise<unknown>>;
+  let searchMock: typeof requestMock;
   let adapter: ElasticsearchAdapter;
 
   beforeEach(() => {
@@ -21,13 +21,15 @@ describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b
       activeQueries: new Map(),
       untrackedControllers: new Set(),
       requireClient: () => ({
-        transport: { request: requestMock },
-        search: searchMock
+        transport: {
+          request: (params: { path: string }, options: unknown) =>
+            (/_search$/i.test(params.path) ? searchMock : requestMock)(params, options)
+        }
       })
     } as unknown as ElasticsearchAdapter;
   });
 
-  const runDsl = (text: string) =>
+  const runDsl = (text: string, targetIndex?: string) =>
     elasticsearchAdapterQueryMixin.query.call(
       adapter,
       text,
@@ -36,7 +38,7 @@ describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b
       undefined,
       undefined,
       'dsl',
-      undefined,
+      targetIndex,
       { readOnly: true }
     );
 
@@ -51,6 +53,11 @@ describe('ElasticsearchAdapter — engine-enforced read-only execution (Phase 2b
       expect(requestMock).not.toHaveBeenCalled();
       expect(searchMock).not.toHaveBeenCalled();
     });
+  });
+
+  it('refuses a toolbar index that makes a write of a bare search', async () => {
+    await expect(runDsl('{"query":{}}', 'orders/_doc')).rejects.toThrow(/read-only mode/);
+    expect(searchMock).not.toHaveBeenCalled();
   });
 
   describe('allowed read endpoints pass and execute against the client', () => {
