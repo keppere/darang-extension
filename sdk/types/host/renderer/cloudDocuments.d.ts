@@ -1,12 +1,12 @@
 import { DocumentKind, CloudDocument, CloudDocumentType, FolderTreeData } from '@shared/types/document.types';
+import { QueryMode } from '@host/shared/dialects/queryExecution';
 import { DocumentConflictEvent } from '@shared/types/ipc.events';
 import { MenuItem } from './ui.js';
-import { E as EditorTab } from '../../chunks/tabs.types-BwuLQEuk.js';
+import { E as EditorTab } from '../../chunks/tabs.types-DQwZcXlQ.js';
 import { ExtensionTabState, ExtensionTabKind, TabPayloads } from '@host/renderer/tabKinds';
 import 'react';
 import '@shared/types/query.types';
 import '@shared/types/connection.types';
-import '@host/shared/dialects/queryExecution';
 import '@shared/types/planDiff.types';
 
 /** A saved query is a document too, but no extension's kind. */
@@ -49,6 +49,10 @@ interface HostDocumentTab {
     readonly viaParentDocId?: string;
     readonly filePath?: string;
     readonly extension?: ExtensionTabState;
+    /** The language of a query tab, when it is not the first one of its dialect. */
+    readonly queryMode?: QueryMode;
+    /** The index a request of the tab works on when it names none. */
+    readonly targetIndex?: string;
 }
 interface CreateCloudDocumentInput {
     readonly name: string;

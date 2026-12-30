@@ -225,11 +225,16 @@ interface DatabaseAdapter {
      * @param pkValues  - map of PK column name → current value for the WHERE clause
      * @param columnValues - map of column name → new value to set
      */
-    updateRow(database: string, table: string, pkValues: Record<string, unknown>, columnValues: Record<string, unknown>, options?: {
+    updateRow(database: string, table: string, pkValues: Record<string, unknown>, columnValues: Record<string, unknown>, 
+    /** For a document engine: the version the document was read at, and what the changed columns held then. */
+    options?: {
         seqNo?: number;
         primaryTerm?: number;
+        originalValues?: Record<string, unknown>;
     }): Promise<{
         affectedRows: number;
+        seqNo?: number;
+        primaryTerm?: number;
     }>;
     /**
      * Execute a single-row DELETE by primary key.

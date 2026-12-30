@@ -982,8 +982,8 @@ export interface DashboardWidget {
   title: string;
   type: DashboardWidgetType;
   sql: string; // Default primary query target
-  /** Query mode for search-engine widgets ('sql' | 'esql'). Absent means 'sql'. */
-  queryMode?: 'sql' | 'esql';
+  /** Query mode for search-engine widgets . Absent means 'sql'. */
+  queryMode?: 'sql' | 'esql' | 'dsl';
   targets?: DashboardWidgetTarget[];
   connectionId?: string;
   database?: string;
