@@ -7,6 +7,7 @@ import { FontSizeOption } from './FontSizeOption';
 import { TextFormatOption } from './TextFormatOption';
 import { PrefixSuffixOption } from './PrefixSuffixOption';
 import { ThresholdStepsEditor } from './ThresholdStepsEditor';
+import { REDUCE_CALC_OPTIONS } from '@ext/dashboard/renderer/utils/fieldDisplay';
 
 interface StatCardCustomizeOptionsProps {
   title: string;
@@ -75,6 +76,25 @@ export function StatCardCustomizeOptions({
         onToggle={() => toggleAccordion('keyValue')}
       >
         <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label className="text-text-muted text-[10px] uppercase">Calculation</label>
+            <Combobox
+              options={REDUCE_CALC_OPTIONS.map(o =>
+                o.value === 'last' ? { ...o, label: 'Last (default)' } : o
+              )}
+              value={options.statCalc ?? 'last'}
+              onChange={val =>
+                opt(
+                  'statCalc',
+                  val === 'last' ? undefined : (val as DashboardWidgetOptions['statCalc'])
+                )
+              }
+            />
+            <span className="text-text-muted text-[10px]">
+              How the value column's rows become one number
+            </span>
+          </div>
+
           {/* Font & Color */}
           <div className="grid grid-cols-2 gap-3">
             <FontOption

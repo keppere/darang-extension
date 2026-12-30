@@ -24,7 +24,7 @@ export function WidgetFullscreen({
   }
 
   const rowsCount = widget.output?.rows?.length ?? 0;
-  const hasFooter = Boolean(widget.lastRunAt || widget.output?.truncated);
+  const hasFooter = Boolean((widget.lastRunAt && !widget.error) || widget.output?.truncated);
   const exportState = getWidgetExportState(widget);
 
   const headerRight = (
@@ -114,7 +114,7 @@ export function WidgetFullscreen({
             )}
           </div>
           <div className="flex items-center gap-2">
-            {widget.lastRunAt && (
+            {widget.lastRunAt && !widget.error && (
               <span
                 className="text-text-muted text-[10px]"
                 title={new Date(widget.lastRunAt).toLocaleString()}

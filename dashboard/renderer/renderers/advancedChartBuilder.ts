@@ -1,7 +1,7 @@
 import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
-import { formatAxisCategoryValue } from './dateFormat';
+import { formatAxisCategoryValue, shortenLabel } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
 import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
 import { buildStateTimelineOption, buildStatusHistoryOption } from './timelineChartBuilder';
@@ -228,6 +228,7 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
 
     return {
       ...baseOption,
+      legend: { show: false },
       series: [
         {
           name: title,
@@ -305,7 +306,7 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
     const baseGrid = (baseOption.grid ?? {}) as Record<string, unknown>;
 
     const candleSeries: echarts.SeriesOption = {
-      name: title || 'Price',
+      name: 'Price',
       type: 'candlestick' as const,
       itemStyle: {
         color: upColor,
@@ -319,6 +320,7 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
     if (!showVolume) {
       return {
         ...baseOption,
+        legend: { show: false },
         xAxis: {
           type: 'category' as const,
           data: categories,
@@ -439,6 +441,9 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
 
     return {
       ...baseOption,
+      // The scale of colors is this chart's legend, and needs the room beneath the axis.
+      legend: { show: false },
+      grid: { ...(baseOption.grid as echarts.GridComponentOption), bottom: 56 },
       visualMap: {
         min: heatMin,
         max: heatMax,
@@ -468,7 +473,8 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
         splitArea: { show: true },
         axisLabel: {
           color: options?.textColor || 'var(--color-text-muted)',
-          fontSize: 10
+          fontSize: 10,
+          formatter: (label: string) => shortenLabel(label)
         }
       },
       series: [

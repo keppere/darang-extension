@@ -980,6 +980,65 @@ describe('dashboard.ts utilities', () => {
       expect(toStr >= '2026-10-25 01:45:00').toBe(true);
     });
   });
+  describe('expandVariables: the place of a variable decides how its value is written (DB-14)', () => {
+    const expand = (
+      sql: string,
+      value: string | string[],
+      dialect = 'postgresql',
+      mode?: 'esql' | 'dsl'
+    ) => {
+      const variables = [{ name: 'v', options: [], value }];
+      return expandVariables(sql, variables, new Date(0), new Date(1000), dialect, mode);
+    };
+
+    it('quotes what a column is compared with, one value of a list too', () => {
+      expect(expand('a = $v', 'alpha')).toBe("a = 'alpha'");
+      expect(expand('a IN ($v)', ['alpha'])).toBe("a IN ('alpha')");
+      expect(expand('a IN (1, $v)', 'alpha')).toBe("a IN (1, 'alpha')");
+      expect(expand('a LIKE $v', 'al%')).toBe("a LIKE 'al%'");
+      expect(expand('a >= $v', '2026-12-30')).toBe("a >= '2026-12-30'");
+      expect(expand('a = $v AND b = 1', '12.5')).toBe('a = 12.5 AND b = 1');
+      expect(expand('zip = $v', '00123')).toBe("zip = '00123'");
+    });
+
+    it('leaves names and numbers bare elsewhere, and nothing else', () => {
+      expect(expand('ORDER BY $v LIMIT 5', 't.created_at')).toBe('ORDER BY t.created_at LIMIT 5');
+      expect(expand('LIMIT $v', '10')).toBe('LIMIT 10');
+      expect(expand('LIMIT $v', '1; DROP TABLE x')).toBe("LIMIT '1; DROP TABLE x'");
+      expect(expand('ORDER BY ${v:raw}', 'a DESC')).toBe('ORDER BY a DESC');
+    });
+
+    it('never lets a value end the string or name it stands in', () => {
+      expect(expand('a = $v', "' OR 1=1 --")).toBe("a = ''' OR 1=1 --'");
+      expect(expand("a = '$v'", "' OR 1=1 --")).toBe("a = ''' OR 1=1 --'");
+      expect(expand('SELECT "$v"', 'a" FROM x --')).toBe('SELECT "a"" FROM x --"');
+      expect(expand("a = E'$v'", "\\' OR 1=1 --")).toBe("a = E'\\\\'' OR 1=1 --'");
+      expect(expand('a = "$v"', '\\" OR 1=1 #', 'mysql')).toBe('a = "\\\\"" OR 1=1 #"');
+      expect(expand('SELECT 1 -- $v', '\nDROP TABLE x')).toBe('SELECT 1 -- ');
+    });
+
+    it('is not misled by a quote in a comment', () => {
+      expect(expand("-- don't\nSELECT 1 WHERE a = $v", 'alpha')).toBe(
+        "-- don't\nSELECT 1 WHERE a = 'alpha'"
+      );
+    });
+
+    it('writes JSON strings in ES|QL, Query DSL and MongoDB', () => {
+      const es = 'elasticsearch';
+      expect(expand('FROM $v | LIMIT 1', 'logs-*', es, 'esql')).toBe('FROM "logs-*" | LIMIT 1');
+      expect(expand('WHERE host == $v', 'a"b', es, 'esql')).toBe('WHERE host == "a\\"b"');
+      expect(expand('GET $v/_search\n{"term":{"a":$v}}', 'logs', es, 'dsl')).toBe(
+        'GET logs/_search\n{"term":{"a":"logs"}}'
+      );
+      expect(expand('db.$v.find({ a: $v })', 'users', 'mongodb')).toBe(
+        'db.users.find({ a: "users" })'
+      );
+      expect(expand("db.c.find({ a: '$v' })", "x', $where: '1", 'mongodb')).toBe(
+        "db.c.find({ a: 'x\\', $where: \\'1' })"
+      );
+    });
+  });
+
   describe('expandVariables: only a bare $name is a variable', () => {
     const vars: DashboardVariable[] = [{ name: 'session', options: [], value: 'x' }];
     const from = new Date(0);
@@ -991,7 +1050,7 @@ describe('dashboard.ts utilities', () => {
       );
       expect(expandVariables('SELECT $session', vars, from, to)).toBe('SELECT x');
       expect(expandVariables('SELECT * FROM t WHERE a = $session AND b = 1', vars, from, to)).toBe(
-        'SELECT * FROM t WHERE a = x AND b = 1'
+        "SELECT * FROM t WHERE a = 'x' AND b = 1"
       );
     });
 

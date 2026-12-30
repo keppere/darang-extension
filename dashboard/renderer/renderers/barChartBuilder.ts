@@ -1,7 +1,7 @@
 import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
-import { formatAxisCategoryValue } from './dateFormat';
+import { formatAxisCategoryValue, shortenLabel } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
 import {
   columnNumbers,
@@ -37,14 +37,15 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
 
     const { min: minVal, max: maxVal } = extent;
     // ── Use user-configured bin count (default 10) ──
-    const binCount = options?.histogramBins ?? 10;
+    // One value has no range to divide: it is one bar.
+    const binCount = maxVal > minVal ? (options?.histogramBins ?? 10) : 1;
     const step = (maxVal - minVal) / binCount || 1;
 
     const bins = Array.from({ length: binCount }, (_, i) => {
       const start = minVal + i * step;
       const end = start + step;
       return {
-        label: `${start.toFixed(1)}-${end.toFixed(1)}`,
+        label: maxVal > minVal ? `${start.toFixed(1)}-${end.toFixed(1)}` : String(minVal),
         min: start,
         max: end,
         count: 0
@@ -165,7 +166,8 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
     axisLabel: {
       color: options?.textColor || 'var(--color-text-muted)',
       fontSize: 10,
-      rotate: options?.slantLabels ?? 0
+      rotate: options?.slantLabels ?? 0,
+      formatter: (label: string) => shortenLabel(label)
     },
     splitLine: {
       show: options?.showGrid !== false,

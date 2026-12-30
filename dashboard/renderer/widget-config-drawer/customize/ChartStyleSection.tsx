@@ -10,6 +10,8 @@ interface ChartStyleSectionProps {
   setOptions: (opts: DashboardWidgetOptions) => void;
   themeSwatches: ColorSwatch[];
   colorPalettes: { value: string; label: string }[];
+  /** False for a widget that draws text: the palette, padding and crosshair change nothing there. */
+  isChart: boolean;
 }
 
 export function ChartStyleSection({
@@ -18,7 +20,8 @@ export function ChartStyleSection({
   options,
   setOptions,
   themeSwatches,
-  colorPalettes
+  colorPalettes,
+  isChart
 }: ChartStyleSectionProps) {
   const opt = <K extends keyof DashboardWidgetOptions>(key: K, val: DashboardWidgetOptions[K]) =>
     setOptions({ ...options, [key]: val });
@@ -66,27 +69,33 @@ export function ChartStyleSection({
         />
       </div>
 
-      <div className="border-border/40 flex flex-col gap-1 border-t pt-1.5">
-        <label className="text-text-muted text-[10px] font-semibold uppercase">Color Palette</label>
-        <Combobox
-          options={colorPalettes}
-          value={options.colorPalette || 'default'}
-          onChange={val => opt('colorPalette', val)}
-        />
-      </div>
+      {isChart && (
+        <>
+          <div className="border-border/40 flex flex-col gap-1 border-t pt-1.5">
+            <label className="text-text-muted text-[10px] font-semibold uppercase">
+              Color Palette
+            </label>
+            <Combobox
+              options={colorPalettes}
+              value={options.colorPalette || 'default'}
+              onChange={val => opt('colorPalette', val)}
+            />
+          </div>
 
-      <div className="flex flex-col gap-2 pt-1">
-        <Checkbox
-          checked={!!options.maximize}
-          onChange={e => opt('maximize', e.target.checked)}
-          label="Maximize (hide padding)"
-        />
-        <Checkbox
-          checked={!!options.compareMode}
-          onChange={e => opt('compareMode', e.target.checked)}
-          label="Compare mode (crosshair)"
-        />
-      </div>
+          <div className="flex flex-col gap-2 pt-1">
+            <Checkbox
+              checked={!!options.maximize}
+              onChange={e => opt('maximize', e.target.checked)}
+              label="Maximize (hide padding)"
+            />
+            <Checkbox
+              checked={!!options.compareMode}
+              onChange={e => opt('compareMode', e.target.checked)}
+              label="Compare mode (crosshair)"
+            />
+          </div>
+        </>
+      )}
 
       <div className="pt-0.5">
         <Button

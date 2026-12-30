@@ -1,6 +1,6 @@
 import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
-import { formatAxisCategoryValue, formatDateAxisLabel } from './dateFormat';
+import { formatAxisCategoryValue, formatDateAxisLabel, shortenLabel } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
 import {
   buildTimelineData,
@@ -108,7 +108,11 @@ function laneAxis(ctx: ChartBuilderContext, lanes: string[]) {
     inverse: true,
     axisTick: { show: false },
     axisLine: { show: false },
-    axisLabel: { color: ctx.options?.textColor || 'var(--color-text-secondary)', fontSize: 11 },
+    axisLabel: {
+      color: ctx.options?.textColor || 'var(--color-text-secondary)',
+      fontSize: 11,
+      formatter: (lane: string) => shortenLabel(lane)
+    },
     splitLine: { show: false }
   };
 }
@@ -128,10 +132,11 @@ function itemTooltip(ctx: ChartBuilderContext, describe: (index: number) => stri
   };
 }
 
-function legendOption(ctx: ChartBuilderContext) {
+/** Names the values only: the series that draws them all has the widget's title for a name. */
+function legendOption(ctx: ChartBuilderContext, values: echarts.SeriesOption[]) {
   const legend = ctx.baseOption.legend as echarts.LegendComponentOption | undefined;
-  if (!legend || legend.show === false) return { show: false };
-  return { ...legend, selectedMode: false as const };
+  if (!legend || legend.show === false || values.length === 0) return { show: false };
+  return { ...legend, selectedMode: false as const, data: values.map(v => String(v.name)) };
 }
 
 // ── STATE TIMELINE ─────────────────────────────────────────────────────────
@@ -141,6 +146,7 @@ export function buildStateTimelineOption(ctx: ChartBuilderContext): echarts.ECha
   const { options } = ctx;
   const data = timelineData(ctx, 'state');
   if (data.cells.length === 0) return null;
+  const valueLegend = legendSeries(ctx, data);
 
   const fill = clamp(options?.timelineRowHeight ?? 0.9, 0.1, 1);
   const textMode = options?.timelineShowValues ?? 'auto';
@@ -182,7 +188,7 @@ export function buildStateTimelineOption(ctx: ChartBuilderContext): echarts.ECha
       // Every part is query text, and ECharts writes the tooltip as HTML.
       return `${escapeHtml(data.lanes[c.lane] ?? '')}: <b>${escapeHtml(c.text)}</b><br/>${escapeHtml(positionText(c.start))}${escapeHtml(to)}`;
     }),
-    legend: legendOption(ctx),
+    legend: legendOption(ctx, valueLegend),
     xAxis: {
       // Text positions are drawn on a value axis at their index, labelled with their text.
       type: data.axis === 'time' ? ('time' as const) : ('value' as const),
@@ -192,6 +198,7 @@ export function buildStateTimelineOption(ctx: ChartBuilderContext): echarts.ECha
       axisLabel: {
         color: options?.textColor || 'var(--color-text-muted)',
         fontSize: 10,
+        hideOverlap: true,
         formatter: isCategory
           ? (v: number) => (Number.isInteger(v) ? (data.positionLabels[v] ?? '') : '')
           : data.axis === 'time' && options?.dateFormat && options.dateFormat !== 'auto'
@@ -216,7 +223,7 @@ export function buildStateTimelineOption(ctx: ChartBuilderContext): echarts.ECha
           itemStyle: { color: c.color }
         }))
       },
-      ...legendSeries(ctx, data)
+      ...valueLegend
     ]
   };
 }
@@ -227,6 +234,7 @@ export function buildStatusHistoryOption(ctx: ChartBuilderContext): echarts.ECha
   const { options } = ctx;
   const data = timelineData(ctx, 'status');
   if (data.cells.length === 0) return null;
+  const valueLegend = legendSeries(ctx, data);
 
   const rowFill = clamp(options?.timelineRowHeight ?? 0.9, 0.1, 1);
   const colFill = clamp(options?.statusColumnWidth ?? 0.9, 0.1, 1);
@@ -256,7 +264,7 @@ export function buildStatusHistoryOption(ctx: ChartBuilderContext): echarts.ECha
       if (!c) return '';
       return `${escapeHtml(data.lanes[c.lane] ?? '')}: <b>${escapeHtml(c.text)}</b><br/>${escapeHtml(data.positionLabels[c.column] ?? '')}`;
     }),
-    legend: legendOption(ctx),
+    legend: legendOption(ctx, valueLegend),
     xAxis: {
       type: 'category' as const,
       data: data.positionLabels,
@@ -281,7 +289,7 @@ export function buildStatusHistoryOption(ctx: ChartBuilderContext): echarts.ECha
           itemStyle: { color: c.color }
         }))
       },
-      ...legendSeries(ctx, data)
+      ...valueLegend
     ]
   };
 }

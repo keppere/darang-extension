@@ -14,6 +14,7 @@ import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
 import { buildBarChartOption } from './barChartBuilder';
 import { buildLineChartOption } from './lineChartBuilder';
+import { buildPieChartOption } from './pieChartBuilder';
 import { buildAdvancedChartOption, candleColumn } from './advancedChartBuilder';
 import { buildStateTimelineOption, buildStatusHistoryOption } from './timelineChartBuilder';
 
@@ -261,5 +262,81 @@ describe('timeline tooltips', () => {
       options: { timelineColorMode: 'thresholds' }
     });
     expect(seriesOf(option)).toHaveLength(1);
+  });
+});
+
+describe('values of a real database', () => {
+  it('places a PostgreSQL timestamp on the time axis', () => {
+    const rows = [
+      { at: '2026-12-30 01:23:13.294781+00', v: 1 },
+      { at: '2026-12-30 01:24:13+00', v: 2 }
+    ];
+    const option = buildLineChartOption(
+      context({ effectiveType: 'timeseries', rows, fields: [{ name: 'at' }, { name: 'v' }] })
+    );
+    expect(option.xAxis).toMatchObject({ type: 'time' });
+    expect(seriesOf(option)[0].data).toEqual([
+      [Date.UTC(2026, 11, 30, 1, 23, 13, 294), 1],
+      [Date.UTC(2026, 11, 30, 1, 24, 13), 2]
+    ]);
+  });
+
+  it('draws a time series whose column holds no times by its categories', () => {
+    const rows = [{ at: 'north', v: 1 }];
+    const option = buildLineChartOption(
+      context({ effectiveType: 'timeseries', rows, fields: [{ name: 'at' }, { name: 'v' }] })
+    );
+    expect(option.xAxis).toMatchObject({ type: 'category', data: ['north'] });
+    expect(seriesOf(option)[0].data).toEqual([1]);
+  });
+
+  it('leaves out of a pie what is no share, and says so', () => {
+    const rows = [
+      { k: 'a', v: '10.5' },
+      { k: 'b', v: null },
+      { k: 'c', v: -4 },
+      { k: 'd', v: 'text' }
+    ];
+    const option = buildPieChartOption(
+      context({ effectiveType: 'pie', rows, fields: [{ name: 'k' }, { name: 'v' }] })
+    );
+    expect(seriesOf(option)[0].data).toMatchObject([{ name: 'a', value: 10.5 }]);
+    expect(option.title).toMatchObject({ text: expect.stringContaining('3 not shown') });
+  });
+
+  it('cuts a long category on the axis of a bar chart', () => {
+    const rows = [{ k: 'x'.repeat(130), v: 1 }];
+    const option = buildBarChartOption(
+      context({ effectiveType: 'bar', rows, fields: [{ name: 'k' }, { name: 'v' }] })
+    );
+    const axis = option?.yAxis as { axisLabel: { formatter: (label: string) => string } };
+    expect(axis.axisLabel.formatter('x'.repeat(130))).toHaveLength(24);
+  });
+
+  it('draws one bar for a histogram of one value', () => {
+    const option = buildBarChartOption(
+      context({ effectiveType: 'histogram', rows: [{ v: 42.5 }], fields: [{ name: 'v' }] })
+    );
+    expect(option?.xAxis).toMatchObject({ data: ['42.5'] });
+    expect(seriesOf(option)[0].data).toEqual([1]);
+  });
+
+  it('names no series after the widget in the legend', () => {
+    const rows = [
+      { at: '2026-12-30 01:23:13+00', state: 'up' },
+      { at: '2026-12-30 01:24:13+00', state: 'down' }
+    ];
+    const option = buildStateTimelineOption(
+      context({ effectiveType: 'statetimeline', rows, fields: [{ name: 'at' }, { name: 'state' }] })
+    );
+    expect(option?.legend).toMatchObject({ data: ['up', 'down'] });
+    const heatmap = buildAdvancedChartOption(
+      context({
+        effectiveType: 'heatmap',
+        rows: [{ a: 'x', b: 'y', n: 1 }],
+        fields: [{ name: 'a' }, { name: 'b' }, { name: 'n' }]
+      })
+    );
+    expect(heatmap?.legend).toEqual({ show: false });
   });
 });

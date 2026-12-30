@@ -5,7 +5,11 @@ import type {
   ValueMapping
 } from '@shared/types/query.types';
 import { getThresholdColor } from '@ext/dashboard/renderer/utils/dashboard';
-import { applyValueMappings } from '@ext/dashboard/renderer/utils/fieldDisplay';
+import {
+  applyValueMappings,
+  columnNumbers,
+  reduceValues
+} from '@ext/dashboard/renderer/utils/fieldDisplay';
 import { resolveCssColorHex } from '@host/renderer/themeColors';
 import type { DashboardWidgetField } from './types';
 
@@ -143,50 +147,16 @@ export function StatCardRenderer({
   const valCol = valueColumn || fields[0]?.name || '';
   const calcMode = options?.statCalc || 'last';
 
-  // ── 1. Calculate Primary Stat Value based on statCalc ─────
-  const numericValues = useMemo(() => {
-    return rows.map(r => Number(r[valCol])).filter(n => typeof n === 'number' && !isNaN(n));
-  }, [rows, valCol]);
+  // Empty cells are gaps, not zeros.
+  const numericValues = useMemo(() => columnNumbers(rows, valCol), [rows, valCol]);
 
   const { calculatedValue, isNumeric } = useMemo(() => {
     if (rows.length === 0) return { calculatedValue: '-', isNumeric: false };
-
-    if (calcMode === 'count') {
-      return { calculatedValue: rows.length, isNumeric: true };
-    }
-
-    if (numericValues.length === 0) {
-      const rawVal = rows[rows.length - 1]?.[valCol] ?? rows[0]?.[valCol] ?? '-';
-      return { calculatedValue: String(rawVal), isNumeric: false };
-    }
-
-    let val = 0;
-    switch (calcMode) {
-      case 'first':
-        val = Number(rows[0]?.[valCol]) || numericValues[0] || 0;
-        break;
-      case 'max':
-        val = Math.max(...numericValues);
-        break;
-      case 'min':
-        val = Math.min(...numericValues);
-        break;
-      case 'mean': {
-        const sum = numericValues.reduce((a, b) => a + b, 0);
-        val = sum / numericValues.length;
-        break;
-      }
-      case 'sum':
-        val = numericValues.reduce((a, b) => a + b, 0);
-        break;
-      case 'last':
-      default:
-        val =
-          Number(rows[rows.length - 1]?.[valCol]) || numericValues[numericValues.length - 1] || 0;
-        break;
-    }
-
-    return { calculatedValue: val, isNumeric: true };
+    if (calcMode === 'count') return { calculatedValue: rows.length, isNumeric: true };
+    const reduced = reduceValues(numericValues, calcMode);
+    if (reduced !== null) return { calculatedValue: reduced, isNumeric: true };
+    const text = rows[rows.length - 1]?.[valCol] ?? rows[0]?.[valCol] ?? '-';
+    return { calculatedValue: String(text), isNumeric: false };
   }, [rows, valCol, calcMode, numericValues]);
 
   // ── 2. Format Value with Decimals, Prefix, Suffix ─────────

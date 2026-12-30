@@ -138,8 +138,8 @@ export function useWidgetDraft({
   );
   const [thresholdSteps, setThresholdSteps] = useState<ThresholdStep[]>(
     widget.fieldConfig?.defaults?.thresholds?.steps || [
-      { color: 'green', value: null },
-      { color: 'red', value: 80 }
+      { color: 'var(--color-success)', value: null },
+      { color: 'var(--color-error)', value: 80 }
     ]
   );
 

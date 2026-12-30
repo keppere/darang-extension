@@ -1,4 +1,5 @@
 import type { DashboardWidgetOptions, FieldConfig } from '@shared/types/query.types';
+import { isDateLikeValue, toInstant } from '../renderers/dateFormat';
 import { applyValueMappings, thresholdColorFor, toNumberOrNull } from './fieldDisplay';
 
 /**
@@ -57,15 +58,8 @@ export interface TimelineInput {
   formatPosition: (raw: unknown) => string;
 }
 
-const DATE_LIKE = /^\d{4}-\d{2}-\d{2}/;
-
 function asTime(raw: unknown): number | null {
-  if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
-  if (typeof raw === 'string' && DATE_LIKE.test(raw.trim())) {
-    const t = Date.parse(raw);
-    return Number.isNaN(t) ? null : t;
-  }
-  return null;
+  return isDateLikeValue(raw) ? toInstant(raw) : null;
 }
 
 function median(values: number[]): number {

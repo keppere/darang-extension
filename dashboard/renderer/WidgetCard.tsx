@@ -91,7 +91,7 @@ export const WidgetCard = memo(function WidgetCard({
       }}
     >
       {/* Widget Header */}
-      <div className="bg-bg-surface border-border flex items-center justify-between border-b px-3 py-1.5 select-none">
+      <div className="bg-bg-surface border-border @container flex items-center justify-between border-b px-3 py-1.5 select-none">
         <div
           role={isEditMode ? 'button' : undefined}
           tabIndex={isEditMode ? 0 : -1}
@@ -138,12 +138,13 @@ export const WidgetCard = memo(function WidgetCard({
               className="bg-bg-base text-text-muted border-border rounded border px-1.5 py-0.5 text-[9px] font-normal"
               title={`Showing the first ${widget.output.rows.length.toLocaleString()} rows. The database stopped reading at the row limit, so there are more.`}
             >
-              first {widget.output.rows.length.toLocaleString()} rows (more available)
+              first {widget.output.rows.length.toLocaleString()} rows
+              <span className="hidden @[420px]:inline"> (more available)</span>
             </span>
           )}
-          {widget.lastRunAt && (
+          {widget.lastRunAt && !widget.error && (
             <span
-              className="text-text-muted text-[10px]"
+              className="text-text-muted hidden text-[10px] @[260px]:inline"
               title={new Date(widget.lastRunAt).toLocaleString()}
             >
               updated {new Date(widget.lastRunAt).toLocaleTimeString()}

@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { isDateLikeValue, formatDateAxisLabel, formatAxisCategoryValue } from './dateFormat';
+import {
+  isDateLikeValue,
+  formatDateAxisLabel,
+  formatAxisCategoryValue,
+  toInstant
+} from './dateFormat';
 
 describe('isDateLikeValue', () => {
   it('treats a Date instance as date-like', () => {
@@ -64,5 +69,16 @@ describe('formatAxisCategoryValue', () => {
   it('returns an empty string for null/undefined', () => {
     expect(formatAxisCategoryValue(null)).toBe('');
     expect(formatAxisCategoryValue(undefined)).toBe('');
+  });
+});
+
+describe('toInstant', () => {
+  it('reads what databases write, and a day alone as a day here', () => {
+    expect(toInstant('2026-12-30 01:23:13.294781+00')).toBe(Date.UTC(2026, 11, 30, 1, 23, 13, 294));
+    expect(toInstant('2026-12-30 01:23:13+05:30')).toBe(Date.UTC(2026, 11, 29, 19, 53, 13));
+    expect(toInstant('2026-12-30')).toBe(new Date(2026, 11, 30).getTime());
+    expect(toInstant('country-12')).toBeNull();
+    expect(toInstant('infinity')).toBeNull();
+    expect(toInstant(null)).toBeNull();
   });
 });

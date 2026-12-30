@@ -1,7 +1,7 @@
 import type * as echarts from 'echarts';
-import type { ChartBuilderContext, ChartDataValue } from './types';
+import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
-import { formatAxisCategoryValue, formatDateAxisLabel } from './dateFormat';
+import { formatAxisCategoryValue, formatDateAxisLabel, toInstant } from './dateFormat';
 import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
 import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
 import { thresholdAxisBounds, withThresholds, type ThresholdScale } from './thresholdSeries';
@@ -28,7 +28,9 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
       ? yAxisColumns
       : [fields.find(f => f.name !== xCol)?.name || fields[0]?.name || ''];
 
-  const isTimeSeriesAxis = effectiveType === 'timeseries';
+  // A column without a single time gets its values as they are: on a time axis nothing would be drawn.
+  const isTimeSeriesAxis =
+    effectiveType === 'timeseries' && rows.some(r => toInstant(r[xCol]) !== null);
   const is100Percent = ['stackedarea100', 'stackedsteppedarea100'].includes(effectiveType);
 
   const isStacked =
@@ -94,7 +96,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
         }
 
         if (isTimeSeriesAxis) {
-          return [r[xCol] as ChartDataValue, finalY];
+          return [toInstant(r[xCol]), finalY];
         }
         return finalY;
       })
@@ -114,6 +116,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
           axisLabel: {
             color: options?.textColor || 'var(--color-text-muted)',
             fontSize: 10,
+            hideOverlap: true,
             rotate: options?.slantLabels || 0,
             formatter:
               options?.dateFormat && options.dateFormat !== 'auto'

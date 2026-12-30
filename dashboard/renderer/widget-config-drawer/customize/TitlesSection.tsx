@@ -30,7 +30,11 @@ export function TitlesSection({
     setOptions({ ...options, [key]: val });
 
   return (
-    <AccordionSection title="Chart & axis titles" isOpen={isOpen} onToggle={onToggle}>
+    <AccordionSection
+      title={type === 'text' ? 'Title' : 'Chart & axis titles'}
+      isOpen={isOpen}
+      onToggle={onToggle}
+    >
       <Input
         label="Widget Title"
         value={title}

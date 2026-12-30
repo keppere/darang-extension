@@ -8,18 +8,45 @@
 
 const DATE_STRING_RE = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?/;
 
+/** A day, a month or a year alone: `Date.parse` takes these as UTC, which is the day before in the Americas. */
+const LOCAL_DAY_RE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+
+/**
+ * The instant of a value on a time axis, in milliseconds, or null when it is none. A database writes a timestamp in its own
+ * way (PostgreSQL: `2026-12-30 01:23:13.294781+00`), which the time axis of ECharts does not read: give it this number.
+ */
+export function toInstant(val: unknown): number | null {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val.getTime();
+  if (typeof val !== 'string') return null;
+  const text = val.trim();
+  const day = LOCAL_DAY_RE.exec(text);
+  if (day) return new Date(Number(day[1]), Number(day[2] ?? 1) - 1, Number(day[3] ?? 1)).getTime();
+  if (!/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(text)) return null;
+  const instant = Date.parse(text);
+  return Number.isNaN(instant) ? null : instant;
+}
+
 /** True if `val` is a Date instance or a string that looks like a real date/datetime, not just a word that happens to parse. */
 export function isDateLikeValue(val: unknown): val is Date | string {
-  if (val instanceof Date) return !isNaN(val.getTime());
-  if (typeof val === 'string') {
-    return DATE_STRING_RE.test(val.trim()) && !isNaN(Date.parse(val));
-  }
-  return false;
+  if (typeof val === 'string' && !DATE_STRING_RE.test(val.trim())) return false;
+  return typeof val !== 'number' && toInstant(val) !== null;
 }
 
 function toDate(val: Date | string): Date | null {
-  const d = val instanceof Date ? val : new Date(val);
-  return isNaN(d.getTime()) ? null : d;
+  const instant = toInstant(val);
+  return instant === null ? null : new Date(instant);
+}
+
+/** A long category, cut for the axis (the tooltip has all of it): one of 100 characters leaves no room for the chart. */
+export function shortenLabel(label: string, max = 24): string {
+  const characters = Array.from(label);
+  return characters.length > max
+    ? `${characters
+        .slice(0, max - 1)
+        .join('')
+        .trimEnd()}…`
+    : label;
 }
 
 export type AxisDateFormat = 'auto' | 'date' | 'time' | 'datetime' | 'iso';
