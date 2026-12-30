@@ -272,7 +272,10 @@ export function buildStatusHistoryOption(ctx: ChartBuilderContext): echarts.ECha
       axisLabel: {
         color: options?.textColor || 'var(--color-text-muted)',
         fontSize: 10,
-        rotate: options?.slantLabels ?? 0
+        rotate: options?.slantLabels ?? 0,
+        hideOverlap: true,
+        alignMinLabel: 'left' as const,
+        alignMaxLabel: 'right' as const
       },
       splitLine: { show: false }
     },

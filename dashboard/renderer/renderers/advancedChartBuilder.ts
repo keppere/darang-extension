@@ -121,8 +121,9 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
       radar: {
         shape,
         indicator,
-        center: ['50%', '50%'],
-        radius: '65%',
+        // Room for the lowest name above the legend.
+        center: ['50%', '46%'],
+        radius: '58%',
         axisName: {
           color: options?.textColor || 'var(--color-text-muted)'
         },
@@ -234,6 +235,8 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
           name: title,
           type: 'treemap' as const,
           visibleMin,
+          // The levels to go back to: there is one, named like the widget.
+          breadcrumb: { show: false },
           label: {
             show: showLabels,
             formatter: (params: echarts.DefaultLabelFormatterCallbackParams) => {
@@ -443,7 +446,7 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
       ...baseOption,
       // The scale of colors is this chart's legend, and needs the room beneath the axis.
       legend: { show: false },
-      grid: { ...(baseOption.grid as echarts.GridComponentOption), bottom: 56 },
+      grid: { ...(baseOption.grid as echarts.GridComponentOption), bottom: 72 },
       visualMap: {
         min: heatMin,
         max: heatMax,
