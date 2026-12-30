@@ -7,6 +7,7 @@ import { CopyIcon, EditIcon, FolderIcon, TrashIcon } from '@host/renderer/icons'
 import { hostDialogs } from '@host/renderer/uiState';
 import { longBytes } from '@ext/ssh/renderer/monitorFormat';
 import { localFiles as localfsApi } from '@host/renderer/localFiles';
+import { permissions } from './permissions';
 import { DRAG_TYPE, validName, type DragPayload, type FileSource } from './fileSource';
 import { errorMessage } from '@shared/utils/errors';
 import { bestEffort } from '@shared/utils/async';
@@ -14,7 +15,7 @@ import { log as rootLog } from '@host/renderer/log';
 
 const log = rootLog.child('sftp-pane');
 
-type SortKey = 'name' | 'size' | 'mtime' | 'kind' | 'owner';
+type SortKey = 'name' | 'size' | 'mtime' | 'kind' | 'owner' | 'mode';
 
 /** Where dropped files came from: the OS file manager, or the other pane. */
 export type Received = { from: 'os' | FileSource['side']; paths: string[] };
@@ -167,6 +168,8 @@ export function FilePane({
             KIND_LABEL[a.kind].localeCompare(KIND_LABEL[b.kind]) * dir ||
             a.name.localeCompare(b.name)
           );
+        case 'mode':
+          return (a.mode - b.mode) * dir || a.name.localeCompare(b.name);
         case 'owner':
           return a.owner.localeCompare(b.owner) * dir || a.name.localeCompare(b.name);
         default:
@@ -476,8 +479,9 @@ export function FilePane({
   );
 
   // Columns give way as the pane narrows (side by side, or a small window):
-  // owner first, then kind, then the date — name and size always stay.
+  // permissions first, then owner, then kind, then the date — name and size always stay.
   const showOwner = source.side === 'remote' && width >= 580;
+  const showMode = source.side === 'remote' && width >= 680;
   const showKind = width >= 500;
   const showDate = width >= 400;
   const columns = [
@@ -485,7 +489,8 @@ export function FilePane({
     '80px',
     ...(showDate ? ['140px'] : []),
     ...(showKind ? ['60px'] : []),
-    ...(showOwner ? ['90px'] : [])
+    ...(showOwner ? ['90px'] : []),
+    ...(showMode ? ['90px'] : [])
   ].join(' ');
 
   return (
@@ -590,6 +595,7 @@ export function FilePane({
         {showDate && header('mtime', 'Modified', '')}
         {showKind && header('kind', 'Kind', '')}
         {showOwner && header('owner', 'Owner', '')}
+        {showMode && header('mode', 'Permissions', '')}
       </div>
 
       {/* ── Entries. */}
@@ -708,6 +714,15 @@ export function FilePane({
                 {showOwner && (
                   <span className="text-text-muted truncate" title={entry.owner} role="gridcell">
                     {entry.owner}
+                  </span>
+                )}
+                {showMode && (
+                  <span
+                    className="text-text-muted truncate font-mono"
+                    title={entry.mode.toString(8).padStart(4, '0')}
+                    role="gridcell"
+                  >
+                    {permissions(entry.mode)}
                   </span>
                 )}
               </div>

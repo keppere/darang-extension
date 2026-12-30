@@ -6,6 +6,7 @@ import type {
   SshPromptAnswer
 } from '@ext/ssh/shared/types';
 import { claimSessionPort, sshApi } from './ssh.api';
+import { useSshStore } from './ssh.store';
 import { bestEffort } from '@shared/utils/async';
 import { log as rootLog } from '@host/renderer/log';
 
@@ -49,7 +50,7 @@ export async function testSshHost(
       port.close();
       // The worker ends a test on its own once logged in; this also covers a
       // failed or abandoned one. Closing an ended session is a no-op.
-      void bestEffort(sshApi.closeSession(sessionId), 'close test session', log);
+      void bestEffort(useSshStore.getState().closeSession(sessionId), 'close test session', log);
       resolve(result);
     };
     const fail = (error: string) =>

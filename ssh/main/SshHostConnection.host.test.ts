@@ -443,6 +443,27 @@ describe('host-key verification', () => {
     expect(log.authAttempts).toEqual([]);
   });
 
+  it('does not keep a connection whose key was accepted once for the next tab', async () => {
+    const { port, log } = await startServer({ password: 'pw' });
+    const { connection } = makeConnection();
+    const once = () =>
+      new FakePort(p =>
+        p.kind === 'hostkey-unknown' ? { kind: 'hostkey', decision: 'accept-once' } : null
+      );
+    const config = hostConfig(port, { method: 'password', password: 'pw' });
+    const first = once();
+    connection.openSession('s1', config, 80, 24, first);
+    await first.until(() => first.hasState('ready'), 'ready');
+
+    connection.closeSession('s1');
+    await first.until(() => log.ended === 1, 'the connection to end', 3000);
+
+    const second = once();
+    connection.openSession('s2', config, 80, 24, second);
+    await second.until(() => second.hasState('ready'), 'ready');
+    expect(second.prompts.map(p => p.kind)).toEqual(['hostkey-unknown']);
+  });
+
   it('fails cleanly when the user rejects an unknown key', async () => {
     const { port, log } = await startServer({ password: 'pw' });
     const { connection, saved } = makeConnection();
@@ -481,7 +502,28 @@ describe('authentication', () => {
       tab
     );
     await tab.until(() => tab.hasState('ready'), 'ready');
-    expect(tab.prompts.filter(p => p.kind === 'password')).toHaveLength(2);
+    const asked = tab.prompts.filter(p => p.kind === 'password');
+    expect(asked.map(p => p.retry)).toEqual([false, true]);
+    expect(asked[0].port).toBe(port);
+  });
+
+  it('says that the saved password was refused when it asks for another', async () => {
+    const { port } = await startServer({ password: 'right' });
+    const { connection, known } = makeConnection();
+    trust(known, HOST_KEY);
+    const tab = new FakePort(p =>
+      p.kind === 'password' ? { kind: 'secret', value: 'right' } : null
+    );
+
+    connection.openSession(
+      's1',
+      hostConfig(port, { method: 'password', password: 'wrong' }),
+      80,
+      24,
+      tab
+    );
+    await tab.until(() => tab.hasState('ready'), 'ready');
+    expect(tab.prompts.filter(p => p.kind === 'password').map(p => p.retry)).toEqual([true]);
   });
 
   it('gives up with a clear error when the password prompt is cancelled', async () => {
