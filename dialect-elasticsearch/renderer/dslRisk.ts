@@ -89,6 +89,38 @@ export function assessDslRisk(text: string): DslRiskAssessment {
   return assess(isDestructiveWrite(path, querystring, body) ? 'destructive' : 'write');
 }
 
+/** Settings of an index that delete nothing, now or later, and whose old value can be set again. */
+const HARMLESS_INDEX_SETTINGS: ReadonlySet<string> = new Set([
+  'number_of_replicas',
+  'auto_expand_replicas',
+  'refresh_interval',
+  'max_result_window'
+]);
+
+/** The full names of all settings in a body, which may write them nested, with dots, or both. */
+function settingNames(value: unknown, prefix = ''): string[] {
+  if (!isJsonObject(value)) return [prefix];
+  return Object.entries(value).flatMap(([name, inner]) =>
+    settingNames(inner, prefix ? `${prefix}.${name}` : name)
+  );
+}
+
+/** Whether the request only changes settings of indexes that can be put back. */
+export function changesOnlyHarmlessSettings(text: string): boolean {
+  const { method, path = '', body } = parseConsoleRequest(text);
+  const [index, endpoint, ...rest] = pathParts(path) ?? [];
+  if (method !== 'PUT' || endpoint !== '_settings' || rest.length > 0) return false;
+  if (index.startsWith('_') || index.startsWith('.')) return false;
+  try {
+    const names = settingNames(parseExactJson(body)).map(name =>
+      name.replace(/^settings\./, '').replace(/^index\./, '')
+    );
+    return names.length > 0 && names.every(name => HARMLESS_INDEX_SETTINGS.has(name));
+  } catch {
+    return false;
+  }
+}
+
 /** Endpoints that make, remove, open, close or rename an index, or may do so. */
 const INDEX_LIST_ENDPOINTS: ReadonlySet<string> = new Set([
   '_aliases',

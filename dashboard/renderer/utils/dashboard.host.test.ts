@@ -29,6 +29,15 @@ import type {
 
 describe('dashboard.ts utilities', () => {
   describe('resolveTimeRange', () => {
+    // The test and the code read the clock one after the other, which a busy computer can hold up.
+    beforeEach(() => {
+      vi.useFakeTimers({ now: new Date('2026-07-06T10:07:00Z') });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it('should resolve standard quick ranges correctly', () => {
       const now = new Date();
 
@@ -464,6 +473,29 @@ describe('dashboard.ts utilities', () => {
         executionTimeMs: 15
       };
       expect(detectWidgetType(output)).toBe('statetimeline');
+    });
+
+    it.each([
+      [3, 'pie'],
+      [8, 'bar']
+    ])('draws the counts of a search for %i months as a %s chart', (count, chart) => {
+      const months = ['April', 'May', 'June', 'July', 'August', 'September', 'October', 'November'];
+      const output: DashboardWidgetOutput = {
+        rows: months.slice(0, count).map((month, i) => ({
+          aggregation: 'per_month',
+          key_as_string: `${month} 2026`,
+          key: 1775001600000 + i * 2592000000,
+          doc_count: i + 3
+        })),
+        fields: [
+          { name: 'aggregation', type: 'text', nullable: true },
+          { name: 'key_as_string', type: 'text', nullable: true },
+          { name: 'key', type: 'integer', nullable: true },
+          { name: 'doc_count', type: 'integer', nullable: true }
+        ],
+        executionTimeMs: 20
+      };
+      expect(detectWidgetType(output)).toBe(chart);
     });
 
     it('should detect pie chart if low-cardinality categorical aggregates exist', () => {

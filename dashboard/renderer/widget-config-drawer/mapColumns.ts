@@ -1,4 +1,5 @@
 import type { DashboardWidget, FieldInfo } from '@shared/types/query.types';
+import { chartableFields } from '../utils/chartableFields';
 
 export type ColumnMapping = Required<
   Pick<DashboardWidget, 'xAxisColumn' | 'yAxisColumns' | 'labelColumn' | 'valueColumn'>
@@ -32,11 +33,13 @@ export function mapColumns(
   rows: readonly Record<string, unknown>[] = []
 ): ColumnMapping {
   if (fields.length === 0) return current;
-  const names = fields.map(field => field.name);
-  const numeric = fields.filter(field => isNumeric(field, rows)).map(field => field.name);
+  const present = new Set(fields.map(field => field.name));
+  const candidates = chartableFields(fields, rows);
+  const names = candidates.map(field => field.name);
+  const numeric = candidates.filter(field => isNumeric(field, rows)).map(field => field.name);
   const measures = numeric.length > 0 ? numeric : names.slice(1);
   const kept = (column: string, otherwise: string) =>
-    column && names.includes(column) ? column : otherwise;
+    column && present.has(column) ? column : otherwise;
   const label = kept(current.labelColumn, names.find(name => !numeric.includes(name)) ?? names[0]);
   // The only measure is not drawn over itself.
   const isOnlyMeasure = numeric.length === 1 && numeric[0] === names[0];

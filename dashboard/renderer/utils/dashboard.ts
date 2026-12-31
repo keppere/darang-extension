@@ -10,6 +10,7 @@ import type {
   GlobalTimeRange
 } from '@shared/types/query.types';
 import { getSqlSyntaxCapabilities } from '@host/renderer/dialects';
+import { chartableFields } from './chartableFields';
 import { variablePlaces, type TextSyntax } from './variablePlace';
 import { formatVariableValue } from './variableValue';
 
@@ -1076,7 +1077,7 @@ export function detectWidgetType(output: DashboardWidgetOutput | null): Dashboar
   }
 
   const rows = output.rows;
-  const fields = output.fields;
+  const fields = chartableFields(output.fields, rows);
   const fieldNames = fields.map(f => f.name.toLowerCase());
 
   // 1. Stat Card (1 row, 1 column)
