@@ -906,7 +906,7 @@ export interface IpcChannels {
 
   // AI
   // Pushes to the asking window during `ai:chat` (not invoke channels, so not listed here); each carries the
-  // `chatId` of its chat: `ai:progress` ({ step }), `ai:text` ({ chunk }), `ai:context-usage` ({ usage }).
+  // `chatId` of its chat: `ai:progress` ({ step }), `ai:text` ({ chunk }).
   'ai:chat': {
     req: {
       /** The chat this turn belongs to (made by the window; several chats can work at once). */

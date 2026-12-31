@@ -301,20 +301,6 @@ export interface AIConnectionTestResult {
   error?: string;
 }
 
-/** How full the model's context window is, sent after each request of a turn. */
-export interface AIContextUsage {
-  /** Tokens in the last request. */
-  used: number;
-  /** The model's window. */
-  window: number;
-  model: string;
-  tier: 'frontier' | 'standard' | 'compact';
-  /** Where the window came from: the user, the provider, a built-in guess. */
-  source: 'override' | 'detected' | 'builtin' | 'default';
-  /** True while `used` is our own estimate (before the provider counted, or when it never does). */
-  estimated?: boolean;
-}
-
 /** Tokens billed for a turn. Zeroed rather than optional so turns can be summed. */
 export interface AITokenUsage {
   promptTokens: number;

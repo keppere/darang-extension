@@ -10,7 +10,6 @@ import type { CloudDocument } from './document.types';
 import type {
   AIAppReadRequest,
   AIApprovalRequest,
-  AIContextUsage,
   AIPlanUpdate,
   AIPresentRequest,
   AIThinkingStep,
@@ -92,7 +91,6 @@ export interface IpcEvents {
   'ai:settings-changed': undefined;
   'ai:progress': { chatId: string; step: AIThinkingStep };
   'ai:text': { chatId: string; chunk: string };
-  'ai:context-usage': { chatId: string; usage: AIContextUsage };
   'ai:client-actions': ChatScoped<{ callId: string; message: string; actions: AppAction[] }>;
   'ai:client-actions-cancelled': ChatScoped<{ callId: string }>;
   'ai:approval-request': ChatScoped<AIApprovalRequest>;

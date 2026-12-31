@@ -1,4 +1,4 @@
-import { AIToolDomain, AIDataPolicy, AIProviderConnection, AIAppContext, AppAction, AIActionOutcome, AIAppReadRequest, AIAppReadReply, AIThinkingStep, AIContextUsage, AISettings, AIChatResult } from '@shared/types/ai.types.js';
+import { AIToolDomain, AIDataPolicy, AIProviderConnection, AIAppContext, AppAction, AIActionOutcome, AIAppReadRequest, AIAppReadReply, AIThinkingStep, AISettings, AIChatResult } from '@shared/types/ai.types.js';
 import { d as Authorize, b as AuditEntry, R as RemoteAccess, O as OfferedConnection, C as ConnectionBroker, e as AuthorizeRequest, E as ExecuteCounts, D as DbAccess, i as LLMResult, h as LLMRequest, L as LLMProvider, P as PresentReply } from '../../../chunks/types-Bu3x8roo.js';
 import { AgentToolContext, AgentTool, BrokerConnection } from '../aiTools.js';
 export { k as createAuthorizer, l as createConnectionBroker } from '../../../chunks/types-Bu3x8roo.js';
@@ -198,8 +198,6 @@ interface ChatTurnRequest {
     planUpdate?: (steps: AIPlanStep[]) => void;
     onProgress?: (step: AIThinkingStep) => void;
     onText?: (delta: string) => void;
-    /** How full the model's window is, after each request. For the context meter. */
-    onContext?: (usage: AIContextUsage) => void;
 }
 interface ChatTurnDeps {
     settings: AISettings;
