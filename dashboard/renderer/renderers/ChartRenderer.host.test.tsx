@@ -250,3 +250,30 @@ describe('ChartRenderer options', () => {
     expect((option.grid as unknown[]).length).toBe(2);
   });
 });
+
+describe('ChartRenderer legend', () => {
+  beforeEach(() => {
+    mockInstances.length = 0;
+  });
+  afterEach(() => {
+    cleanup();
+  });
+
+  async function legendOf(options: DashboardWidget['options']) {
+    render(<ChartRenderer widget={{ ...makeChartWidget(), options }} theme="dark" />);
+    await waitFor(() => expect(mockInstances.at(-1)?.setOption).toHaveBeenCalled());
+    return mockInstances.at(-1)!.setOption.mock.calls.at(-1)![0].legend;
+  }
+
+  it('is hidden by the key that the assistant writes', async () => {
+    expect(await legendOf({ showLegend: false })).toMatchObject({ show: false });
+  });
+
+  it('follows the panel where both keys are stored', async () => {
+    const legend = await legendOf({
+      showLegend: false,
+      legend: { show: true }
+    } as DashboardWidget['options']);
+    expect(legend).toMatchObject({ show: true });
+  });
+});

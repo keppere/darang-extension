@@ -1,4 +1,5 @@
 import { formatNumber } from '@ext/dashboard/renderer/utils/formatNumber';
+import { isLegendShown } from '@ext/dashboard/renderer/utils/legendVisibility';
 import { useMemo, useEffect, useRef, useCallback } from 'react';
 import type * as echarts from 'echarts';
 import { LogoLoader } from '@host/renderer/ui';
@@ -165,7 +166,7 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
         : 'transparent';
 
     const legendPlacement = options?.legend?.placement || 'bottom';
-    const legendVisible = options?.legend?.show !== false;
+    const legendVisible = isLegendShown(options);
     const legendDisplayMode = options?.legend?.displayMode || 'list';
     const legendCalcs = options?.legend?.calcs || [];
     const hasHAxisTitle = !!options?.hAxisTitle;

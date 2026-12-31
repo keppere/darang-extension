@@ -6,6 +6,7 @@ import type {
   ThresholdStep,
   ValueMapping
 } from '@shared/types/query.types';
+import { isLegendShown } from '@ext/dashboard/renderer/utils/legendVisibility';
 
 type LegendCalc = 'min' | 'max' | 'avg' | 'sum' | 'last' | 'count';
 
@@ -47,7 +48,7 @@ export function displaySettingsOf({ options, fieldConfig }: StoredDisplay): Disp
     },
     mappings: defaults?.mappings || [],
     legend: {
-      show: options?.legend?.show ?? true,
+      show: isLegendShown(options),
       displayMode: options?.legend?.displayMode || 'list',
       placement: options?.legend?.placement || 'bottom',
       calcs: (options?.legend?.calcs as LegendCalc[] | undefined) || ['last']

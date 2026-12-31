@@ -228,6 +228,12 @@ describe('useWidgetDraft — live editor SQL & isDirty regression', () => {
       expect(saved.fieldConfig?.defaults?.thresholds?.steps.map(s => s.value)).toEqual([null, 80]);
     });
 
+    it('keeps a legend hidden that the assistant hid, also when another setting of it changes', () => {
+      const widget = { ...baseWidget, options: { showLegend: false } };
+      const saved = savedAfter(widget, draft => draft.setLegendPlacement('top'));
+      expect(saved.options?.legend).toMatchObject({ show: false, placement: 'top' });
+    });
+
     it('writes a changed unit, bound and legend', () => {
       const saved = savedAfter(baseWidget, draft => {
         draft.setUnit('percent');

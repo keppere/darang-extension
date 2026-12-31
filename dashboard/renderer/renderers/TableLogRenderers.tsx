@@ -73,6 +73,7 @@ function barGaugeItems({
   const range = maxVal - minVal || 1;
   const unit = fieldConfig?.unit || options?.unit;
   const decimals = fieldConfig?.decimals;
+  const hasUnit = !!unit && unit !== 'none';
   const byThresholds = options?.barGaugeColorMode === 'thresholds';
 
   return rows.map((r, i) => {
@@ -80,7 +81,9 @@ function barGaugeItems({
     const val = values[i];
     const mapped = applyValueMappings(r[valCol], fieldConfig?.mappings);
     const formatted =
-      val === null ? '-' : formatNumber(val, unit, Number.isInteger(val) ? undefined : decimals);
+      val === null
+        ? '-'
+        : formatNumber(val, unit, hasUnit || !Number.isInteger(val) ? decimals : undefined);
     const color =
       mapped?.color ??
       (byThresholds && val !== null
