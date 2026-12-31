@@ -73,6 +73,7 @@ import {
   createMiddleBendGesture,
   updateBoundArrowDraft
 } from './select/linearGestures';
+import { createResizeDrafts } from './select/resizeDrafts';
 import { createRotateGesture } from './select/rotateGesture';
 import type { Gesture, ToolDefinition } from './types';
 
@@ -126,6 +127,7 @@ function createBoxResizeGesture(
   };
   const excludeIds = collectSnapExcludeIds(ctx.getElements(), new Set([target.id]));
   const snapTargets = createSnapTargetsForContext(ctx, fallbackElements, excludeIds);
+  const draftsOf = createResizeDrafts(ctx, fallbackElements);
   let latestEvent = downEvent;
 
   const computeResized = (event: ScenePointerEvent, showGuides: boolean): WhiteboardElement => {
@@ -189,11 +191,11 @@ function createBoxResizeGesture(
   return {
     move(moveEvent) {
       latestEvent = moveEvent;
-      ctx.setDraftElements(new Map([[target.id, computeResized(moveEvent, true)]]));
+      ctx.setDraftElements(draftsOf(computeResized(moveEvent, true)));
     },
     modifiersChanged(modifiers) {
       latestEvent = { ...latestEvent, modifiers };
-      ctx.setDraftElements(new Map([[target.id, computeResized(latestEvent, true)]]));
+      ctx.setDraftElements(draftsOf(computeResized(latestEvent, true)));
     },
     up(upEvent) {
       ctx.setDraftElements(undefined);
