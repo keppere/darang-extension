@@ -134,6 +134,11 @@ interface ExportDialectStrategy {
     stepIsolation: 'savepoint' | 'save-transaction' | 'none';
     /** SQL Server: say why COMMIT failed when the transaction was already rolled back. */
     explainFailedCommit?(err: unknown, warnings: string[]): Error | undefined;
+    /**
+     * After a live transfer: which of the views, triggers, routines and events just copied cannot be used on the target,
+     * one sentence for each reason. A failure of the check is ignored.
+     */
+    liveTransferNotes?(target: DatabaseAdapter, database: string, copied: ReadonlySet<string>): Promise<string[]>;
     /** The target's `max_allowed_packet`, which caps the INSERT byte budget. */
     maxAllowedPacket?(adapter: DatabaseAdapter, database: string): Promise<number | undefined>;
     /** The collations a target server knows. */

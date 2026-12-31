@@ -15,6 +15,7 @@ import {
   sortMysqlViews
 } from './mysqlDdl';
 import { adaptMariaDbDdlForMysql } from './MariaDbToMysqlDdl';
+import { missingDefinerNotes } from './missingDefiners';
 import { mysqlObjectStrategy } from './mysqlObjectDdl';
 import { underSqlMode } from '@ext/dialect-mysql/shared/mysqlDump';
 
@@ -42,6 +43,7 @@ export const mysqlStrategy: ExportDialectStrategy = {
       return undefined;
     }
   },
+  liveTransferNotes: missingDefinerNotes,
   loadCollations: loadMysqlCollations,
   adaptMariaDbTableDdl: adaptMariaDbDdlForMysql,
 

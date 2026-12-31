@@ -76,6 +76,7 @@ const UNSUPPORTED: readonly (readonly [string, string])[] = [
     `pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND ${NOT_SYSTEM}`
   ],
+  // Only the n_distinct options are set by people: servers since late 2026 write one of their own (pg_attver) into every column.
   [
     'column storage or statistics settings',
     `pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_type t ON t.oid = a.atttypid
@@ -83,7 +84,9 @@ const UNSUPPORTED: readonly (readonly [string, string])[] = [
       WHERE c.relkind IN ('r', 'p', 'm') AND a.attnum > 0 AND NOT a.attisdropped AND ${NOT_SYSTEM}
         AND ${notExt('pg_class', 'c')}
         AND (a.attstorage <> t.typstorage OR COALESCE(a.attstattarget, -1) >= 0
-             OR COALESCE(to_jsonb(a) ->> 'attcompression', '') <> '' OR a.attoptions IS NOT NULL)`
+             OR COALESCE(to_jsonb(a) ->> 'attcompression', '') <> ''
+             OR EXISTS (SELECT 1 FROM unnest(a.attoptions) o
+                         WHERE split_part(o, '=', 1) IN ('n_distinct', 'n_distinct_inherited')))`
   ],
   [
     'replica identity settings',

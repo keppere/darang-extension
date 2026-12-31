@@ -458,8 +458,8 @@ export function SshForwardsSection({ draft, patch, errors }: Props) {
           </div>
         ))}
         <span className="field__hint">
-          Open while any terminal to this host is. Always bound to 127.0.0.1, never to the rest of
-          the network.
+          Open while a tab of this host is. Always bound to 127.0.0.1, never to the rest of the
+          network.
         </span>
       </div>
 
