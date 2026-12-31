@@ -482,6 +482,49 @@ describe('dashboard.ts utilities', () => {
       expect(detectWidgetType(output)).toBe('pie');
     });
 
+    it('compares several numbers of named rows with bars: a scatter chart has no place for names', () => {
+      const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July'];
+      const output: DashboardWidgetOutput = {
+        rows: months.map((month, i) => ({ month, iced: 40 + i * 30, hot: 430 - i * 30 })),
+        fields: [
+          { name: 'month', type: 'VARCHAR', nullable: true },
+          { name: 'iced', type: 'BIGINT', nullable: true },
+          { name: 'hot', type: 'BIGINT', nullable: true }
+        ],
+        executionTimeMs: 20
+      };
+      expect(detectWidgetType(output)).toBe('bar');
+    });
+
+    it('keeps a scatter chart when the names are not the first column, which is the one along the bottom', () => {
+      const output: DashboardWidgetOutput = {
+        rows: Array.from({ length: 8 }, (_, i) => ({
+          weight: 50 + i,
+          height: 160 + i,
+          who: `p${i}`
+        })),
+        fields: [
+          { name: 'weight', type: 'DOUBLE', nullable: true },
+          { name: 'height', type: 'DOUBLE', nullable: true },
+          { name: 'who', type: 'VARCHAR', nullable: true }
+        ],
+        executionTimeMs: 20
+      };
+      expect(detectWidgetType(output)).toBe('xy');
+    });
+
+    it('draws numbers without names as a scatter chart', () => {
+      const output: DashboardWidgetOutput = {
+        rows: Array.from({ length: 8 }, (_, i) => ({ weight: 50 + i, height: 160 + i })),
+        fields: [
+          { name: 'weight', type: 'DOUBLE', nullable: true },
+          { name: 'height', type: 'DOUBLE', nullable: true }
+        ],
+        executionTimeMs: 20
+      };
+      expect(detectWidgetType(output)).toBe('xy');
+    });
+
     it('should detect bar chart if high-cardinality categorical aggregates exist', () => {
       const output: DashboardWidgetOutput = {
         rows: Array.from({ length: 15 }, (_, i) => ({

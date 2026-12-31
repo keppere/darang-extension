@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ConnectionConfig } from '@shared/types/connection.types';
+import { formatSqlLiteral } from '@core/sql';
 import { duckdbCore, nestedValueLiteral } from '@ext/dialect-duckdb/shared';
 import { DuckDBAdapter } from './DuckDBAdapter';
 
@@ -96,6 +97,7 @@ describe('values that are saved in the form the grid has them', () => {
       u: { tag: 'num', value: 7 }
     });
     expect(literal('text', 'VARCHAR')).toBeNull();
+    expect(literal('{"a": 1}', 'MAP(VARCHAR, INTEGER)')).toContain('AS MAP(VARCHAR, INTEGER))');
   });
 });
 
@@ -112,6 +114,17 @@ describe('a script of the grid', () => {
       u: { tag: 'li', value: [9, null] }
     });
     expect(nestedValueLiteral('text', 'VARCHAR')).toBeNull();
+  });
+});
+
+describe('the SQL preview of a changed cell', () => {
+  it('writes the text of a map so that the statement runs', async () => {
+    const literal = formatSqlLiteral('{"tea": 6, "sugar": 8}', 'duckdb', 'MAP(VARCHAR, INTEGER)');
+    await run('CREATE TABLE r(grams MAP(VARCHAR, INTEGER))');
+    await run('INSERT INTO r VALUES (NULL)');
+    await run(`UPDATE r SET grams = ${literal}`);
+    expect(await one('SELECT grams FROM r')).toEqual({ grams: { tea: 6, sugar: 8 } });
+    expect(formatSqlLiteral('{"tea": 6}', 'duckdb', 'JSON')).toBe(`'{"tea": 6}'`);
   });
 });
 

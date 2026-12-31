@@ -81,6 +81,6 @@ export function nestedValueLiteral(value: unknown, type: string | undefined): st
 
 export const duckdbValueStrategy: SqlValueStrategy = {
   ...GENERIC_SQL_VALUE_STRATEGY,
-  verbatimLiteral: (value, columnType) =>
-    typeof value === 'object' ? nestedValueLiteral(value, columnType) : null
+  inlineSql: nestedValueLiteral,
+  verbatimLiteral: nestedValueLiteral
 };

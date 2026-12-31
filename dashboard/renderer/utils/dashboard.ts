@@ -1155,9 +1155,9 @@ export function detectWidgetType(output: DashboardWidgetOutput | null): Dashboar
     return 'statetimeline';
   }
 
-  // 5. XY Chart (Scatter)
+  // 5. XY Chart (Scatter). The first column goes along the bottom, and names have no place on its number axis
   if (numericCols.length >= 2 && rows.length > 5) {
-    return 'xy';
+    return colTypes[fields[0].name] === 'categorical' ? 'bar' : 'xy';
   }
 
   // 6. Pie Chart vs Bar Chart (categorical aggregates)
