@@ -183,7 +183,7 @@ export async function saveWhiteboardNow(tabId: string): Promise<void> {
 
 function triggerBackgroundFlush(tabId: string): void {
   clearTimers(tabId);
-  void flushWhiteboardAutosave(tabId).catch(err => {
+  void flushTab(tabId, { keepsTextField: true }).catch(err => {
     log.error('Whiteboard autosave failed', err, { tabId });
   });
 }
@@ -344,26 +344,35 @@ export async function saveWhiteboardForUserAction(tabId: string): Promise<void> 
 }
 
 export async function flushWhiteboardAutosave(tabId: string): Promise<void> {
+  return flushTab(tabId, { keepsTextField: false });
+}
+
+/**
+ * `keepsTextField` is for a save that nobody asked for: a text field that is open stays open, and its text is saved once it is
+ * finished. Closed in the middle of a word, the rest of the letters would go to the board, where each one is the key of a tool.
+ */
+async function flushTab(tabId: string, options: { keepsTextField: boolean }): Promise<void> {
+  const needsFlush = options.keepsTextField ? isDirtyOrErrored : needsWhiteboardFlush;
   const existing = inFlightFlushes.get(tabId);
   if (existing) {
     await existing;
-    if (!needsWhiteboardFlush(tabId)) return;
-    return flushWhiteboardAutosave(tabId);
+    if (!needsFlush(tabId)) return;
+    return flushTab(tabId, options);
   }
 
   clearTimers(tabId);
   requeuedAfterFlight.delete(tabId);
-  if (!needsWhiteboardFlush(tabId)) return;
+  if (!needsFlush(tabId)) return;
 
-  if (isWhiteboardTextEditing(tabId)) {
+  if (!options.keepsTextField && isWhiteboardTextEditing(tabId)) {
     await commitActiveWhiteboardTextEdit(tabId);
   }
   if (inFlightFlushes.has(tabId)) {
-    return flushWhiteboardAutosave(tabId);
+    return flushTab(tabId, options);
   }
   clearTimers(tabId);
   requeuedAfterFlight.delete(tabId);
-  if (!needsWhiteboardFlush(tabId)) return;
+  if (!needsFlush(tabId)) return;
 
   const work = performSave(tabId).finally(() => {
     if (inFlightFlushes.get(tabId) === work) {
@@ -374,7 +383,7 @@ export async function flushWhiteboardAutosave(tabId: string): Promise<void> {
   await work;
 
   if (requeuedAfterFlight.delete(tabId) || isDirtyOrErrored(tabId)) {
-    await flushWhiteboardAutosave(tabId);
+    await flushTab(tabId, options);
   }
 }
 

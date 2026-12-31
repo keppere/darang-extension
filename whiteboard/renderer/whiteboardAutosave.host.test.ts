@@ -114,6 +114,8 @@ const {
   releaseWhiteboardSession,
   replaceWhiteboardSceneFromRemote
 } = await import('@ext/whiteboard/renderer/tab/whiteboardSessionRegistry');
+const { registerWhiteboardEditorHooks } =
+  await import('@ext/whiteboard/renderer/tab/whiteboardEditorBridge');
 const {
   cancelWhiteboardAutosave,
   flushWhiteboardAutosave,
@@ -680,6 +682,76 @@ describe('whiteboardAutosave & documentFlusher integration', () => {
       draw('b');
       await saveWhiteboardNow(tab.id);
       expect(updateDocumentMock.mock.calls[1][5]).toBe(firstContent);
+    });
+
+    describe('while a text is being typed', () => {
+      const commitTextEdit = vi.fn();
+      let unregister: (() => void) | undefined;
+
+      async function openBoardWithTextField() {
+        const board = await openBoard();
+        updateDocumentMock.mockImplementation(async (_id, _name, content) => savedDoc(content));
+        commitTextEdit.mockReset();
+        unregister = registerWhiteboardEditorHooks(board.tab.id, {
+          isEditingText: () => true,
+          commitTextEdit
+        });
+        return board;
+      }
+      afterEach(() => {
+        unregister?.();
+        unregister = undefined;
+      });
+
+      it('saves in the background without closing the text field', async () => {
+        const { draw } = await openBoardWithTextField();
+        draw('a');
+        await vi.advanceTimersByTimeAsync(WHITEBOARD_AUTOSAVE_MAX_WAIT_MS);
+        expect(sentIds(0)).toEqual(['a']);
+        expect(commitTextEdit).not.toHaveBeenCalled();
+      });
+
+      it('leaves the text field open when more was drawn during a background save', async () => {
+        const { draw } = await openBoardWithTextField();
+        updateDocumentMock.mockImplementationOnce(async (_id, _name, content) => {
+          draw('b');
+          return savedDoc(content);
+        });
+        draw('a');
+        await vi.advanceTimersByTimeAsync(2 * WHITEBOARD_AUTOSAVE_MAX_WAIT_MS);
+        expect(sentIds(1)).toEqual(['a', 'b']);
+        expect(commitTextEdit).not.toHaveBeenCalled();
+      });
+
+      it('takes the text over first when somebody saves or closes', async () => {
+        const { tab, draw } = await openBoardWithTextField();
+        commitTextEdit.mockImplementationOnce(() => draw('text'));
+        draw('a');
+        const saving = saveWhiteboardNow(tab.id);
+        await vi.advanceTimersByTimeAsync(WHITEBOARD_AUTOSAVE_DEBOUNCE_MS);
+        await saving;
+        expect(sentIds(0)).toEqual(['a', 'text']);
+      });
+
+      it('takes the text over when somebody saves during a background save', async () => {
+        const { tab, draw } = await openBoardWithTextField();
+        let finishFirst!: () => void;
+        updateDocumentMock.mockImplementationOnce(
+          (_id, _name, content) =>
+            new Promise(resolve => {
+              finishFirst = () => resolve(savedDoc(content));
+            })
+        );
+        draw('a');
+        await vi.advanceTimersByTimeAsync(WHITEBOARD_AUTOSAVE_DEBOUNCE_MS);
+        expect(commitTextEdit).not.toHaveBeenCalled();
+        commitTextEdit.mockImplementationOnce(() => draw('text'));
+        const saving = saveWhiteboardNow(tab.id);
+        finishFirst();
+        await vi.advanceTimersByTimeAsync(WHITEBOARD_AUTOSAVE_DEBOUNCE_MS);
+        await saving;
+        expect(sentIds(1)).toEqual(['a', 'text']);
+      });
     });
 
     it('sends the pending save before a reload takes the page away', async () => {
