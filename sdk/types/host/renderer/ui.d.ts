@@ -126,12 +126,14 @@ interface MultiSelectComboboxProps {
     disabled?: boolean;
     isLoading?: boolean;
     onOpen?: () => void;
-    /** What the options are, in the singular ("database" by default): used in the count and the loading text. */
+    /** What the options are, in the singular: used in the count and the loading text. */
     itemNoun?: string;
-    /** The option that clears the selection ("All databases" by default). */
+    /** The option that clears the selection ("None" by default). */
     allLabel?: string;
+    /** The list has no option that clears the selection. The last one can still be unticked, so the form checks it. */
+    isRequired?: boolean;
 }
-declare function MultiSelectCombobox({ label, hint, error, options, selectedValues, onChange, placeholder, disabled, isLoading, onOpen, itemNoun, allLabel }: MultiSelectComboboxProps): React__default.JSX.Element;
+declare function MultiSelectCombobox({ label, hint, error, options, selectedValues, onChange, placeholder, disabled, isLoading, onOpen, itemNoun, allLabel, isRequired }: MultiSelectComboboxProps): React__default.JSX.Element;
 
 interface CheckboxProps {
     label?: string;

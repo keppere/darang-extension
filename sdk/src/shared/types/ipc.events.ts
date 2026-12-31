@@ -18,6 +18,7 @@ import type {
   ChatScoped
 } from './ai.types';
 import type { SyncStatus } from './sync.types';
+import type { UsageStatus } from './usage.types';
 import type {
   ExtensionCrash,
   ExtensionLiveRequest,
@@ -74,6 +75,8 @@ export interface IpcEvents {
   'sync:connection-conflict': ConnectionConflictEvent;
   /** Whether this workspace may sync with the signed-in account changed (sign-in, sign-out, merge, pause). */
   'sync:status-changed': SyncStatus;
+  /** The usage count was switched in this window or another. */
+  'usage:status-changed': UsageStatus;
 
   /** Main is about to close/quit/install an update; renderer flushes pending document autosaves and replies via `app:flush-complete`. */
   'app:flush-before-close': { requestId: string };

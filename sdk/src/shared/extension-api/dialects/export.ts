@@ -75,6 +75,11 @@ export interface ExportCapabilities {
    */
   maxInsertBytes: number | null;
   /**
+   * The longest statement the server runs, in bytes, when it has a fixed limit. An INSERT in a dump, or in a
+   * script saved from the grid, stays under it, whatever size the user asks for. Null for a server without one.
+   */
+  maxStatementBytes: number | null;
+  /**
    * Whether exported views, triggers, routines and events carry a `DEFINER` clause that the
    * `stripDefiner` export option can remove (so a dump loads for a user other than the original).
    */

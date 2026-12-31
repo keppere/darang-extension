@@ -22,6 +22,7 @@ import type {
 import type { UserProfile, MasterKeyStatus } from './auth.types';
 import type { MergePlan, MergeResult, SyncStatus } from './sync.types';
 import type { DeviceList } from './device.types';
+import type { UsageStatus } from './usage.types';
 import type { ActivationEvent } from '../extension-api/activation';
 import type {
   AccountExtensionOffer,
@@ -1202,6 +1203,12 @@ export interface IpcChannels {
   'device:rename': { req: { id: string; name: string }; res: void };
   /** Removing a device signs it out of the account; its data stays on that machine. */
   'device:remove': { req: { id: string }; res: void };
+
+  // The anonymous count of installs and extensions in use
+  'usage:get-status': { req: void; res: UsageStatus };
+  'usage:set-enabled': { req: { enabled: boolean }; res: UsageStatus };
+  /** The tab in front belongs to these extensions. */
+  'usage:extensions-used': { req: { ids: string[] }; res: void };
 
   // Workspace Sessions
   'session:get': { req: void; res: CloudSessionSnapshot };

@@ -1,5 +1,5 @@
 {
-  "version": "2.60.0",
+  "version": "2.61.0",
   "hostModules": [
     "@host/main/ai",
     "@host/main/aiTools",
@@ -259,6 +259,7 @@
     "shared/types/planDiff.types.ts",
     "shared/types/query.types.ts",
     "shared/types/sync.types.ts",
+    "shared/types/usage.types.ts",
     "shared/utils/aiDataPolicy.ts",
     "shared/utils/async.ts",
     "shared/utils/cleanObject.ts",

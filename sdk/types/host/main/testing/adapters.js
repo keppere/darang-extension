@@ -32,6 +32,7 @@ var defaultExportCapabilities = {
   foreignKeyLoadGuard: null,
   sessionPreamble: null,
   maxInsertBytes: null,
+  maxStatementBytes: null,
   supportsDefinerStrip: false,
   identityStrategy: "none",
   supportsSchemaExport: false,
