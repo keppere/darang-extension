@@ -2,14 +2,12 @@
 
 import { tokenize } from '@host/shared/sql';
 import { placeholderSlots } from '@ext/dialect-sqlite/shared/family/sqliteStatements';
+import { D1_MAX_STATEMENT_BYTES } from '../shared/caps/export';
 
 export interface D1Statement {
   sql: string;
   params?: unknown[];
 }
-
-/** The longest statement D1 runs, in bytes. Its values do not count. */
-const MAX_STATEMENT_BYTES = 100_000;
 
 const MAX_PARAMS = 100;
 
@@ -72,9 +70,9 @@ export function bindStatement(sql: string, values: readonly unknown[] = []): D1S
 export function assertFits(statements: readonly D1Statement[]): void {
   for (const { sql, params = [] } of statements) {
     const bytes = new TextEncoder().encode(sql).length;
-    if (bytes > MAX_STATEMENT_BYTES) {
+    if (bytes > D1_MAX_STATEMENT_BYTES) {
       throw new Error(
-        `Nothing was sent: D1 runs statements of up to ${MAX_STATEMENT_BYTES.toLocaleString('en-US')} bytes, and this one has ` +
+        `Nothing was sent: D1 runs statements of up to ${D1_MAX_STATEMENT_BYTES.toLocaleString('en-US')} bytes, and this one has ` +
           `${bytes.toLocaleString('en-US')} (${sql.trim().slice(0, 60)}…).`
       );
     }

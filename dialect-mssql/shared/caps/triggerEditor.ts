@@ -7,12 +7,13 @@ import { quoteBracketed } from '@host/shared/dialects/sqlSyntax';
 // events (`AFTER INSERT, UPDATE, DELETE`): the editor keeps the whole set, because saving only the first
 // one would silently stop the trigger firing on the others.
 function buildPreviewSql(args: TriggerPreviewArgs): string {
-  const { triggerName, timing, event, events, table, body } = args;
+  const { triggerName, timing, event, events, table, body, schema } = args;
   const fires = events && events.length > 0 ? events.join(', ') : event;
+  const owner = schema ? `${quoteBracketed(schema)}.` : '';
   return (
-    `CREATE TRIGGER ${quoteBracketed(triggerName || 'trigger_name')}\n` +
-    `  ON ${quoteBracketed(table || 'table_name')}\n` +
-    `  ${timing === 'INSTEAD OF' ? 'INSTEAD OF' : 'AFTER'} ${fires}\nAS\n${body};`
+    `CREATE TRIGGER ${owner}${quoteBracketed(triggerName || 'trigger_name')}\n` +
+    `  ON ${owner}${quoteBracketed(table || 'table_name')}\n` +
+    `  ${timing === 'INSTEAD OF' ? 'INSTEAD OF' : 'AFTER'} ${fires}\nAS\n${body.trim().replace(/;+$/, '')};`
   );
 }
 
