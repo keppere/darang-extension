@@ -353,14 +353,6 @@
       "count": 1
     }
   },
-  "ssh/main/SshHostConnection.ts": {
-    "max-lines": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "ssh/main/handlers.ts": {
     "max-lines-per-function": {
       "count": 1

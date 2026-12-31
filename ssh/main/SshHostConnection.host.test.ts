@@ -6,8 +6,7 @@
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readFile } from 'fs/promises';
-import type { Socket } from 'net';
-import { connect as netConnect, createServer as netServer, type AddressInfo } from 'net';
+import { connect as netConnect, createServer as netServer, Socket, type AddressInfo } from 'net';
 import { Client, Server, utils } from 'ssh2';
 import { generateTestKeyPair } from './testing/testKeys';
 import type { AuthContext, Connection, ServerChannel } from 'ssh2';
@@ -20,6 +19,7 @@ import type {
   SshSessionStatus
 } from '@ext/ssh/shared/types';
 import { SshHostConnection, type HostConnectionDeps } from './SshHostConnection';
+import { sleep } from '@shared/utils/async';
 import { fingerprintOf } from './hostKeys';
 import type { SessionPort } from './SessionBase';
 
@@ -106,30 +106,37 @@ async function startServer(opts: ServerOptions): Promise<{ port: number; log: Se
   const server = new Server({ hostKeys: [(opts.hostKey ?? HOST_KEY).private] }, client => {
     log.connections++;
     log.lastClient = client;
+    // As sshd does it: one request after the other, and a port can be bound once.
+    const bound = new Set<string>();
+    let lastAnswer = Promise.resolve();
+    const inTurn = (answer: () => void, delayMs = 0) => {
+      lastAnswer = lastAnswer.then(async () => {
+        if (delayMs) await sleep(delayMs);
+        answer();
+      });
+    };
     client.on('request', (accept, reject, name, info: { bindAddr: string; bindPort: number }) => {
+      const address = `${info?.bindAddr}:${info?.bindPort}`;
       if (name === 'tcpip-forward') {
         log.remoteForwards.push(info);
-        if (opts.allowForwardIn === false) {
-          reject?.();
-          return;
-        }
-        const doAccept = () => {
-          if (info.bindPort === 0) {
+        inTurn(() => {
+          if (opts.allowForwardIn === false || bound.has(address)) {
+            reject?.();
+          } else if (info.bindPort === 0) {
             accept?.(opts.assignedRemotePort ?? 45678);
           } else {
+            bound.add(address);
             accept?.();
           }
-        };
-        if (opts.delayForwardInMs) {
-          setTimeout(doAccept, opts.delayForwardInMs);
-        } else {
-          doAccept();
-        }
+        }, opts.delayForwardInMs);
         return;
       }
       if (name === 'cancel-tcpip-forward') {
         log.remoteCancels.push(info);
-        accept?.();
+        inTurn(() => {
+          bound.delete(address);
+          accept?.();
+        });
         return;
       }
       reject?.();
@@ -297,6 +304,17 @@ function makeConnection(overrides: Partial<HostConnectionDeps> = {}) {
   const connection = new SshHostConnection(deps);
   connections.push(connection);
   return { connection, known, saved };
+}
+
+/** Keeps the sockets that remote forwards open to their local targets. */
+function recordedConnect() {
+  const sockets: Socket[] = [];
+  const connectNet = ((...args: Parameters<typeof netConnect>) => {
+    const socket = netConnect(...args);
+    sockets.push(socket);
+    return socket;
+  }) as typeof netConnect;
+  return { sockets, connectNet };
 }
 
 function hostConfig(port: number, auth: SshHostConfig['auth']): SshHostConfig {
@@ -1062,6 +1080,154 @@ describe('local port forwarding', () => {
     // And tearing down a forward that never started listening is harmless.
     expect(() => connection.shutdown()).not.toThrow();
   });
+
+  /** A host with one forward and a terminal, and a way to open another terminal after the host was edited. */
+  async function connectedHost() {
+    const { port } = await startServer({ password: 'pw', allowTcpip: true });
+    const echoPort = await echoServer();
+    const { connection, known } = makeConnection();
+    trust(known, HOST_KEY);
+    const first = {
+      id: 'f1',
+      localPort: await freePort(),
+      remoteHost: '127.0.0.1',
+      remotePort: echoPort
+    };
+    const config: SshHostConfig = {
+      ...hostConfig(port, { method: 'password', password: 'pw' }),
+      forwards: [first]
+    };
+    let opened = 0;
+    const open = async (settings: Partial<SshHostConfig>) => {
+      const tab = new FakePort();
+      connection.openSession(`s${(opened += 1)}`, { ...config, ...settings }, 80, 24, tab);
+      await tab.until(() => tab.received.some(m => m.t === 'forwards'), 'the forwards report');
+      const states = () => {
+        const report = tab.received.filter(m => m.t === 'forwards').at(-1);
+        return report?.t === 'forwards' ? report.forwards.map(f => [f.id, f.state]) : [];
+      };
+      return { tab, states };
+    };
+    return { open, first, echoPort };
+  }
+
+  it('starts a forward that was added while the host is connected, and leaves the others alone', async () => {
+    const { open, first, echoPort } = await connectedHost();
+    const earlier = await open({});
+    const through = netConnect(first.localPort, '127.0.0.1');
+    await new Promise(resolve => through.once('connect', resolve));
+
+    const added = {
+      id: 'f2',
+      localPort: await freePort(),
+      remoteHost: '127.0.0.1',
+      remotePort: echoPort
+    };
+    const later = await open({ forwards: [first, added] });
+    const both = [
+      ['f1', 'listening'],
+      ['f2', 'listening']
+    ];
+    expect(later.states()).toEqual(both);
+    expect(earlier.states()).toEqual(both);
+    expect(await roundTrip(added.localPort, 'ping')).toBe('ping');
+
+    const answer = new Promise(resolve => through.once('data', d => resolve(d.toString())));
+    through.write('still here');
+    expect(await answer).toBe('still here');
+    through.destroy();
+  });
+
+  it('takes the forward of a terminal that joins while the host still logs in', async () => {
+    const { open, first, echoPort } = await connectedHost();
+    const added = {
+      id: 'f2',
+      localPort: await freePort(),
+      remoteHost: '127.0.0.1',
+      remotePort: echoPort
+    };
+    const [, joined] = await Promise.all([open({}), open({ forwards: [first, added] })]);
+    expect(joined.states().map(([id]) => id)).toEqual(['f1', 'f2']);
+    expect(await roundTrip(added.localPort, 'ping')).toBe('ping');
+  });
+
+  it('ends a forward that was removed, and moves one that was changed', async () => {
+    const { open, first } = await connectedHost();
+    await open({});
+    const through = netConnect(first.localPort, '127.0.0.1');
+    await new Promise(resolve => through.once('connect', resolve));
+    const ended = new Promise(resolve => through.once('close', resolve));
+
+    const other = netServer(sock => sock.end('the other service'));
+    servers.push(other as unknown as Server);
+    await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve));
+    const moved = { ...first, remotePort: (other.address() as AddressInfo).port };
+    expect((await open({ forwards: [moved] })).states()).toEqual([['f1', 'listening']]);
+    await ended;
+    expect(await roundTrip(first.localPort, 'ping')).toBe('the other service');
+
+    const onSamePort = { id: 'd1', localPort: first.localPort };
+    const proxied = await open({ forwards: [], dynamicForwards: [onSamePort] });
+    expect(proxied.states()).toEqual([['d1', 'listening']]);
+    // The version, one method, no login: a SOCKS5 proxy answers in kind.
+    expect(await roundTrip(first.localPort, '\x05\x01\x00')).toBe('\x05\x00');
+
+    await open({ forwards: [] });
+    await expect(roundTrip(first.localPort, 'ping')).rejects.toThrow();
+  });
+
+  it('does not answer on IPv6 for a forward that could not start', async () => {
+    const { open } = await connectedHost();
+    const busy = netServer();
+    servers.push(busy as unknown as Server);
+    await new Promise<void>(resolve => busy.listen(0, '127.0.0.1', resolve));
+    const localPort = (busy.address() as AddressInfo).port;
+    const onIpv6 = () =>
+      new Promise((resolve, reject) => {
+        const socket = netConnect(localPort, '::1', () => resolve('connected'));
+        socket.once('connect', () => socket.destroy());
+        socket.once('error', reject);
+      });
+    for (const settings of [
+      { forwards: [{ id: 'f1', localPort, remoteHost: '127.0.0.1', remotePort: 1 }] },
+      { forwards: [], dynamicForwards: [{ id: 'd1', localPort }] }
+    ]) {
+      const tab = await open(settings);
+      await tab.tab.until(() => tab.states()[0]?.[1] === 'error', 'the error report');
+      await expect(onIpv6()).rejects.toThrow();
+    }
+  });
+
+  it('tries a forward again that found its port taken', async () => {
+    const { open, echoPort } = await connectedHost();
+    const busy = netServer();
+    await new Promise<void>(resolve => busy.listen(0, '127.0.0.1', resolve));
+    const taken = (busy.address() as AddressInfo).port;
+    const forwards = [
+      { id: 'f2', localPort: taken, remoteHost: '127.0.0.1', remotePort: echoPort }
+    ];
+    const earlier = await open({ forwards });
+    await earlier.tab.until(() => earlier.states()[0]?.[1] === 'error', 'the error report');
+
+    await new Promise(resolve => busy.close(resolve));
+    await open({ forwards });
+    expect(await roundTrip(taken, 'ping')).toBe('ping');
+  });
+
+  it('does not start forwards meant for another server on this one', async () => {
+    const { open, first, echoPort } = await connectedHost();
+    await open({});
+    const added = {
+      id: 'f2',
+      localPort: await freePort(),
+      remoteHost: '127.0.0.1',
+      remotePort: echoPort
+    };
+    const later = await open({ host: '127.0.0.2', forwards: [added] });
+    expect(later.states()).toEqual([['f1', 'listening']]);
+    await expect(roundTrip(added.localPort, 'ping')).rejects.toThrow();
+    expect(await roundTrip(first.localPort, 'ping')).toBe('ping');
+  });
 });
 
 describe('remote port forwarding (-R)', () => {
@@ -1333,7 +1499,38 @@ describe('remote port forwarding (-R)', () => {
     await vi.waitFor(() => expect(channelClosed).toBe(true));
   });
 
-  it('ignores stale forwardIn reply after stop and immediately unforwards it', async () => {
+  it.each([0, 150])(
+    'moves a remote forward to another target (server answers after %i ms)',
+    async delayForwardInMs => {
+      const { port, log } = await startServer({ password: 'pw', delayForwardInMs });
+      const { sockets, connectNet } = recordedConnect();
+      const { connection, known } = makeConnection({ connectNet });
+      trust(known, HOST_KEY);
+      const rule = { id: 'rf1', remotePort: 9091, targetHost: '127.0.0.1', targetPort: 1 };
+      const config = hostConfig(port, { method: 'password', password: 'pw' });
+      const first = new FakePort();
+      connection.openSession('s1', { ...config, remoteForwards: [rule] }, 80, 24, first);
+      await first.until(() => first.hasState('ready'), 'session ready');
+
+      const targetPort = await echoServer();
+      const tab = new FakePort();
+      const remoteForwards = [{ ...rule, targetPort }];
+      connection.openSession('s2', { ...config, remoteForwards }, 80, 24, tab);
+      await tab.until(
+        () => tab.received.some(m => m.t === 'forwards' && m.forwards.length > 0),
+        'the forwards report'
+      );
+      const report = tab.received.filter(m => m.t === 'forwards').at(-1);
+      expect(report?.t === 'forwards' && report.forwards[0]).toMatchObject({
+        targetPort,
+        state: 'listening'
+      });
+      await simulateRemoteInbound(log, '127.0.0.1', 9091);
+      expect(sockets.map(socket => socket.remotePort)).toEqual([targetPort]);
+    }
+  );
+
+  it('ignores stale forwardIn reply of a removed forward and immediately unforwards it', async () => {
     const { port, log } = await startServer({ password: 'pw', delayForwardInMs: 150 });
     const echoPort = await echoServer();
     const { connection, known } = makeConnection();
@@ -1350,11 +1547,10 @@ describe('remote port forwarding (-R)', () => {
     connection.openSession('s1', config, 80, 24, tab);
     await tab.until(() => tab.hasState('ready'), 'session ready');
 
-    // Stop forwards while forwardIn request is still in flight on the server
-    (connection as unknown as { stopForwards: () => void }).stopForwards();
+    // The rule is removed while the server has not answered its request yet.
+    connection.openSession('s2', { ...config, remoteForwards: [] }, 80, 24, new FakePort());
 
-    // Wait for the delayed reply to arrive; SshHostConnection must detect stale generation,
-    // immediately call unforwardIn on the server, and NOT publish listening state.
+    // The late answer is undone on the server, and never shown as listening.
     await vi.waitFor(() =>
       expect(log.remoteCancels).toContainEqual({ bindAddr: '127.0.0.1', bindPort: 9091 })
     );
@@ -1366,7 +1562,7 @@ describe('remote port forwarding (-R)', () => {
     expect(everListening).toBe(false);
   });
 
-  it('does not leak "tcp connection" listener across stop/start forwards', async () => {
+  it('does not leak "tcp connection" listener when forwards are applied again, or end', async () => {
     const { port } = await startServer({ password: 'pw' });
     const { connection, known } = makeConnection();
     trust(known, HOST_KEY);
@@ -1383,17 +1579,16 @@ describe('remote port forwarding (-R)', () => {
     const client = (connection as unknown as { client: Client }).client;
     expect(client.listenerCount('tcp connection')).toBe(1);
 
-    // Call startForwards again; listenerCount must stay 1, not duplicate
-    (
-      connection as unknown as { startForwards: (c: Client, cfg: SshHostConfig) => void }
-    ).startForwards(client, config);
+    // Another terminal applies the forwards again, with a new one.
+    const second = { id: 'rf2', remotePort: 9093, targetHost: '127.0.0.1', targetPort: 8080 };
+    const later = new FakePort();
+    const remoteForwards = [...(config.remoteForwards ?? []), second];
+    connection.openSession('s2', { ...config, remoteForwards }, 80, 24, later);
+    await later.until(() => later.hasState('ready'), 'the second session');
     expect(client.listenerCount('tcp connection')).toBe(1);
 
-    // Call stopForwards; listener must be cleanly removed
-    (connection as unknown as { stopForwards: () => void }).stopForwards();
-    expect(client.listenerCount('tcp connection')).toBe(0);
-
     connection.shutdown();
+    expect(client.listenerCount('tcp connection')).toBe(0);
   });
 
   it('does not route incoming channels to a remote forward whose bind failed', async () => {
@@ -1532,23 +1727,22 @@ describe('remote port forwarding (-R)', () => {
     connection.shutdown();
   });
 
-  it('tracks connecting sockets in remoteSockets from creation and destroys them on stopForwards', async () => {
+  it('ends a socket that still connects when its remote forward is removed', async () => {
     const { port, log } = await startServer({ password: 'pw' });
-    const { connection, known } = makeConnection();
+    // Sockets that never get an answer.
+    const sockets: Socket[] = [];
+    const connectNet = (() => {
+      const socket = new Socket();
+      sockets.push(socket);
+      return socket;
+    }) as typeof netConnect;
+    const { connection, known } = makeConnection({ connectNet });
     trust(known, HOST_KEY);
     const tab = new FakePort();
 
-    const hungServer = netServer();
-    servers.push(hungServer as unknown as Server);
-    await new Promise<void>(resolve => hungServer.listen(0, '127.0.0.1', resolve));
-    const hungPort = (hungServer.address() as AddressInfo).port;
-    hungServer.maxConnections = 0;
-
     const config: SshHostConfig = {
       ...hostConfig(port, { method: 'password', password: 'pw' }),
-      remoteForwards: [
-        { id: 'rf-hung', remotePort: 9097, targetHost: '127.0.0.1', targetPort: hungPort }
-      ]
+      remoteForwards: [{ id: 'rf-hung', remotePort: 9097, targetHost: '127.0.0.1', targetPort: 1 }]
     };
 
     connection.openSession('s1', config, 80, 24, tab);
@@ -1562,22 +1756,16 @@ describe('remote port forwarding (-R)', () => {
       'remote forward listening'
     );
 
-    simulateRemoteInbound(log, '127.0.0.1', 9097).catch(() => {});
-
-    await vi.waitFor(() => {
-      const remoteSockets = (connection as unknown as { remoteSockets: Set<Socket> }).remoteSockets;
-      expect(remoteSockets.size).toBeGreaterThanOrEqual(1);
-    });
-
-    const sockets = Array.from(
-      (connection as unknown as { remoteSockets: Set<Socket> }).remoteSockets
+    const inbound = simulateRemoteInbound(log, '127.0.0.1', 9097).then(
+      () => 'opened',
+      () => 'refused'
     );
-    const connectingSocket = sockets[0];
 
-    (connection as unknown as { stopForwards: () => void }).stopForwards();
-
-    expect(connectingSocket.destroyed).toBe(true);
-    expect((connection as unknown as { remoteSockets: Set<Socket> }).remoteSockets.size).toBe(0);
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    expect(sockets[0].destroyed).toBe(false);
+    connection.openSession('s2', { ...config, remoteForwards: [] }, 80, 24, new FakePort());
+    expect(sockets[0].destroyed).toBe(true);
+    expect(await inbound).toBe('refused');
 
     connection.shutdown();
   });
@@ -1585,7 +1773,8 @@ describe('remote port forwarding (-R)', () => {
   it('destroys local socket if accept() throws when handling incoming channel', async () => {
     const { port } = await startServer({ password: 'pw' });
     const echoPort = await echoServer();
-    const { connection, known } = makeConnection();
+    const { sockets, connectNet } = recordedConnect();
+    const { connection, known } = makeConnection({ connectNet });
     trust(known, HOST_KEY);
     const tab = new FakePort();
 
@@ -1622,10 +1811,8 @@ describe('remote port forwarding (-R)', () => {
     );
 
     await vi.waitFor(() => expect(thrown).toBe(true));
-    await vi.waitFor(() => {
-      const remoteSockets = (connection as unknown as { remoteSockets: Set<Socket> }).remoteSockets;
-      expect(remoteSockets.size).toBe(0);
-    });
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].destroyed).toBe(true);
 
     connection.shutdown();
   });

@@ -482,6 +482,19 @@ describe('socksServer', () => {
       return { client, served: await served };
     }
 
+    it('closes the upstream when the client left while it was opening', async () => {
+      const { bridgeStreams } = await import('./socksServer');
+      const { client, served } = await socketPair();
+      served.destroy();
+      await new Promise(resolve => served.once('close', resolve));
+      const upstream = new Duplex({ read() {}, write: (_c, _e, cb) => cb() });
+      let isDone = false;
+      bridgeStreams(served, upstream, () => (isDone = true));
+      expect(upstream.destroyed).toBe(true);
+      expect(isDone).toBe(true);
+      client.destroy();
+    });
+
     it('keeps relaying a slow upstream reply after the client half-closed (no fixed timer)', async () => {
       const { bridgeStreams } = await import('./socksServer');
       const { client, served } = await socketPair();

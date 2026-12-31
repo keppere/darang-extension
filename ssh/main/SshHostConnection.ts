@@ -1,5 +1,5 @@
 import type { Duplex } from 'stream';
-import { connect as netConnect, createServer, type Server, type Socket } from 'net';
+import type { connect as netConnect } from 'net';
 import { utils } from 'ssh2';
 import type {
   AuthHandlerMiddleware,
@@ -12,18 +12,14 @@ import type {
   SshAgentOpenOutcome,
   SshAgentOutcome,
   SshAgentRequest,
-  SshForwardState,
   SshHostConfig,
   SshKnownHost,
   SshPrompt,
   SshPromptAnswer,
-  SshRemoteForward,
   SshSessionStatus
 } from '@ext/ssh/shared/types';
 import { SSH_HOST_DEFAULTS } from '@ext/ssh/shared/types';
-import { bridgeStreams, createSocksServer } from './socksServer';
-import { isLoopbackHost } from '@shared/utils/localConnection';
-import { bindAddressMatches, isLoopbackAddress } from '../shared/loopback';
+import { HostForwards } from './HostForwards';
 import { algorithmsFor, decideHostKey, hostKeyInfo } from './hostKeys';
 import { resolveKeyPath } from '@host/main/keyPath';
 import { jumpChainOf } from '../shared/jumpChain';
@@ -73,6 +69,12 @@ interface Login {
    */
   secondFactor: boolean;
 }
+
+/** Which login on which machine, and by which way. */
+const serverOf = (config: SshHostConfig) =>
+  JSON.stringify(
+    [...jumpChainOf(config), config].map(({ host, port, user }) => [host, port || 22, user])
+  );
 
 /** A channel through `client` to host:port — ssh2 answers through the callback. */
 function forwardTo(client: Client, host: string, port: number): Promise<Duplex> {
@@ -131,29 +133,18 @@ export class SshHostConnection {
   private jumpClients: Client[] = [];
   /** One per host being logged in to; dropped once the target is up. */
   private logins: Login[] = [];
-  /** Local port forwards (ssh -L), running while the connection is up. */
-  private forwardServers: Array<{ server: Server; sockets: Set<Socket> }> = [];
-  private forwardStates: SshForwardState[] = [];
-  /** The ssh2 client that holds the current forwards (-R listeners and 'tcp connection'). */
-  private forwardingClient: Client | null = null;
-  /** Active local sockets for remote forwards (-R), destroyed on teardown. */
-  private remoteSockets = new Set<Socket>();
-  /** Generation counter to ignore stale forwardIn callbacks and unforward immediately if stopped. */
-  private forwardGeneration = 0;
-  /** Active listener for ssh2 'tcp connection' to prevent listener leaks across starts. */
-  private tcpConnectionListener:
-    | ((
-        details: { destIP: string; destPort: number; srcIP: string; srcPort: number },
-        accept: () => Duplex,
-        reject: () => void
-      ) => void)
-    | null = null;
-  /** The host's port forwards were started for this connection (not for a headless dial). */
-  private forwardsStarted = false;
+  private readonly forwards: HostForwards;
   /** Every SFTP tab's transfers, on one channel of their own (created on first use). */
   private transferQueue: TransferQueue | null = null;
 
-  constructor(private readonly deps: HostConnectionDeps) {}
+  constructor(private readonly deps: HostConnectionDeps) {
+    this.forwards = new HostForwards({
+      connectNet: deps.connectNet,
+      publish: states => {
+        for (const session of this.sessions.values()) session.setForwards(states);
+      }
+    });
+  }
 
   get sessionCount(): number {
     return this.sessions.size;
@@ -273,12 +264,11 @@ export class SshHostConnection {
     if (testOnly) this.testOnly.add(sessionId);
     if (port) void session.attach(port, false);
 
+    const isUsers = !session.headless && !testOnly;
+    if (isUsers && this.state !== 'idle' && this.state !== 'ended') this.takeForwards(config);
     if (this.state === 'ready') {
-      // A headless dial held the ports back; the first person to open the host gets them.
-      if (!session.headless && !testOnly && !this.forwardsStarted && this.client) {
-        this.startForwards(this.client, this.config ?? config);
-        this.forwardsStarted = true;
-      }
+      // Not for a test or the assistant, which open no ports of the user's.
+      if (isUsers && this.client && this.config) this.forwards.apply(this.client, this.config);
       this.openChannel(session);
       return;
     }
@@ -287,8 +277,8 @@ export class SshHostConnection {
       session.setStatus({ state: 'connecting' });
       return;
     }
-    // A fresh connection takes the newest settings — an edited host applies on
-    // the next dial, never to a connection that is already up.
+    // A fresh connection takes the newest settings. Of an edited host, only the
+    // forwards apply to a connection that is already up.
     this.config = config;
     void this.connect();
   }
@@ -323,7 +313,7 @@ export class SshHostConnection {
     this.sessions.clear();
     this.waiting = [];
     this.state = 'ended';
-    this.stopForwards();
+    this.forwards.stop();
     this.endTransfers();
     this.client?.end();
     this.client = null;
@@ -399,8 +389,7 @@ export class SshHostConnection {
       const onlyHeadless = ready.length > 0 && ready.every(s => s.headless);
       for (const s of ready) this.openChannel(s);
       if (!onlyTests && !onlyHeadless) {
-        this.startForwards(client, config);
-        this.forwardsStarted = true;
+        this.forwards.apply(client, this.config ?? config);
       }
       if (this.sessions.size === 0) this.scheduleIdle();
     });
@@ -510,335 +499,11 @@ export class SshHostConnection {
     });
   }
 
-  /**
-   * Start the host's forwards:
-   * - Local (-L): loopback listener bridged to client.forwardOut
-   * - Dynamic (-D): local SOCKS5 proxy server bridged to client.forwardOut
-   * - Remote (-R): client.forwardIn on the remote server, bridged to the local target on incoming 'tcp connection'
-   */
-  private startForwards(client: Client, config: SshHostConfig): void {
-    this.stopForwards();
-    const generation = this.forwardGeneration;
-
-    const localForwards = config.forwards ?? [];
-    const remoteForwards = config.remoteForwards ?? [];
-    const dynamicForwards = config.dynamicForwards ?? [];
-
-    if (!localForwards.length && !remoteForwards.length && !dynamicForwards.length) {
-      // Sessions may still show the previous connection's forwards.
-      for (const s of this.sessions.values()) s.setForwards(this.forwardStates);
-      return;
-    }
-
-    this.forwardingClient = client;
-
-    this.forwardStates = [
-      ...localForwards.map(f => ({ ...f, type: 'local' as const, state: 'listening' as const })),
-      ...dynamicForwards.map(f => ({ ...f, type: 'dynamic' as const, state: 'listening' as const }))
-    ];
-
-    const publish = () => {
-      for (const s of this.sessions.values()) s.setForwards(this.forwardStates);
-    };
-
-    // 1. Local port forwards (-L)
-    for (const rule of localForwards) {
-      const sockets = new Set<Socket>();
-      const onConnection = (socket: Socket) => {
-        sockets.add(socket);
-        socket.on('close', () => sockets.delete(socket));
-        socket.on('error', () => socket.destroy());
-        client.forwardOut(
-          '127.0.0.1',
-          socket.remotePort ?? 0,
-          rule.remoteHost,
-          rule.remotePort,
-          (err, channel) => {
-            if (err || !channel) {
-              socket.destroy();
-              return;
-            }
-            bridgeStreams(socket, channel as unknown as Duplex, () => sockets.delete(socket));
-          }
-        );
-      };
-      const server = createServer({ allowHalfOpen: true }, onConnection);
-      server.on('error', (err: NodeJS.ErrnoException) => {
-        this.forwardStates = this.forwardStates.map(f =>
-          f.id === rule.id && f.type === 'local'
-            ? {
-                ...f,
-                state: 'error',
-                error:
-                  err.code === 'EADDRINUSE'
-                    ? `Port ${rule.localPort} is already in use on this computer.`
-                    : err.message
-              }
-            : f
-        );
-        publish();
-      });
-      server.listen(rule.localPort, '127.0.0.1');
-      this.forwardServers.push({ server, sockets });
-
-      const server6 = createServer({ allowHalfOpen: true }, onConnection);
-      server6.on('error', () => server6.close());
-      server6.listen({ port: rule.localPort, host: '::1', ipv6Only: true });
-      this.forwardServers.push({ server: server6, sockets });
-    }
-
-    // 2. Dynamic SOCKS5 port forwards (-D)
-    for (const rule of dynamicForwards) {
-      const socks = createSocksServer({
-        port: rule.localPort,
-        onConnect: (socket, target, cb) => {
-          client.forwardOut(
-            '127.0.0.1',
-            socket.remotePort ?? 0,
-            target.host,
-            target.port,
-            (err, channel) => {
-              if (err || !channel) {
-                cb(err ?? new Error('forwardOut failed'));
-                return;
-              }
-              cb(null, channel as unknown as Duplex);
-            }
-          );
-        },
-        onError: (err: NodeJS.ErrnoException) => {
-          this.forwardStates = this.forwardStates.map(f =>
-            f.id === rule.id && f.type === 'dynamic'
-              ? {
-                  ...f,
-                  state: 'error',
-                  error:
-                    err.code === 'EADDRINUSE'
-                      ? `Port ${rule.localPort} is already in use on this computer.`
-                      : err.message
-                }
-              : f
-          );
-          publish();
-        }
-      });
-      for (const s of socks.servers) {
-        this.forwardServers.push({ server: s, sockets: socks.sockets });
-      }
-    }
-
-    // 3. Remote port forwards (-R)
-    if (remoteForwards.length > 0) {
-      this.tcpConnectionListener = (details, accept, reject) => {
-        const matchedRule = this.findRemoteForwardRule(details);
-        if (!matchedRule) {
-          reject?.();
-          return;
-        }
-
-        const targetHost = matchedRule.targetHost?.trim() || '127.0.0.1';
-        const targetPort = matchedRule.targetPort;
-        // Defence in depth: a stored or synced rule that points at another machine is only
-        // honoured when the user confirmed it (the handler refuses to save it otherwise).
-        if (!isLoopbackHost(targetHost) && matchedRule.allowNonLoopbackTarget !== true) {
-          reject?.();
-          return;
-        }
-        let settled = false;
-
-        const connectFn = this.deps.connectNet ?? netConnect;
-        const localSocket = connectFn({
-          host: targetHost,
-          port: targetPort,
-          allowHalfOpen: true
-        });
-        localSocket.setTimeout(5_000);
-
-        // Connecting sockets are tracked from creation in remoteSockets
-        this.remoteSockets.add(localSocket);
-
-        const fail = () => {
-          if (settled) return;
-          settled = true;
-          this.remoteSockets.delete(localSocket);
-          localSocket.destroy();
-          reject?.();
-        };
-
-        localSocket.once('timeout', fail);
-        localSocket.once('error', fail);
-
-        localSocket.once('connect', () => {
-          if (settled) return;
-          settled = true;
-          localSocket.setTimeout(0);
-          localSocket.removeListener('timeout', fail);
-          localSocket.removeListener('error', fail);
-
-          // Resolved-address check: after connect, require remoteAddress to be loopback
-          if (matchedRule.allowNonLoopbackTarget !== true) {
-            const addr = localSocket.remoteAddress;
-            if (!isLoopbackAddress(addr)) {
-              this.remoteSockets.delete(localSocket);
-              localSocket.destroy();
-              reject?.();
-              return;
-            }
-          }
-
-          let channel: Duplex | undefined;
-          try {
-            channel = accept?.() as unknown as Duplex;
-          } catch {
-            this.remoteSockets.delete(localSocket);
-            localSocket.destroy();
-            reject?.();
-            return;
-          }
-
-          if (!channel) {
-            this.remoteSockets.delete(localSocket);
-            localSocket.destroy();
-            reject?.();
-            return;
-          }
-
-          localSocket.once('close', () => this.remoteSockets.delete(localSocket));
-
-          bridgeStreams(localSocket, channel, () => {
-            this.remoteSockets.delete(localSocket);
-          });
-        });
-      };
-
-      client.on('tcp connection', this.tcpConnectionListener);
-
-      for (const rule of remoteForwards) {
-        const bindAddr = rule.remoteBindAddress?.trim() || '127.0.0.1';
-        client.forwardIn(bindAddr, rule.remotePort, (err, boundPort) => {
-          // Ignore stale generation; if it succeeded, immediately unforwardIn
-          if (this.forwardGeneration !== generation) {
-            if (!err) {
-              const portToUnforward = boundPort ?? rule.remotePort;
-              try {
-                client.unforwardIn(bindAddr, portToUnforward, () => {});
-              } catch {
-                // ignore
-              }
-            }
-            return;
-          }
-
-          this.forwardStates = this.forwardStates.filter(f => f.id !== rule.id);
-          if (err) {
-            this.forwardStates.push({
-              ...rule,
-              type: 'remote',
-              state: 'error',
-              error: err.message
-            });
-            publish();
-            return;
-          }
-
-          this.forwardStates.push({
-            ...rule,
-            type: 'remote',
-            state: 'listening',
-            actualRemotePort: rule.remotePort === 0 ? boundPort : undefined
-          });
-          publish();
-        });
-      }
-    }
-
-    publish();
-  }
-
-  private findRemoteForwardRule(details: {
-    destIP: string;
-    destPort: number;
-  }): SshRemoteForward | undefined {
-    const listeningRemoteStates = this.forwardStates.filter(
-      (s): s is SshForwardState & { type: 'remote'; state: 'listening' } =>
-        s.type === 'remote' && s.state === 'listening'
-    );
-
-    const isWildcard = (addr: string) => addr === '0.0.0.0' || addr === '::';
-
-    // Match primarily by destPort === (actualRemotePort ?? remotePort)
-    const matchingPortStates = listeningRemoteStates.filter(s => {
-      const expectedPort = s.actualRemotePort !== undefined ? s.actualRemotePort : s.remotePort;
-      return expectedPort === details.destPort;
-    });
-
-    if (matchingPortStates.length === 0) return undefined;
-
-    const destIP = details.destIP?.trim() || '';
-
-    // Several rules can share a port on different bind addresses: an exact bind match wins,
-    // then a wildcard bind. A single rule on the port only has to be compatible.
-    const bindOf = (s: SshRemoteForward) => s.remoteBindAddress?.trim() || '127.0.0.1';
-    const exact = matchingPortStates.find(s => destIP && bindAddressMatches(bindOf(s), destIP));
-    if (exact) return exact;
-    const wildcard = matchingPortStates.find(s => isWildcard(bindOf(s)));
-    if (wildcard) return wildcard;
-    // sshd did not report where the connection arrived: the port is the only discriminator.
-    if (!destIP && matchingPortStates.length === 1) return matchingPortStates[0];
-    return undefined;
-  }
-
-  private stopForwards(): void {
-    this.forwardGeneration++;
-    this.forwardsStarted = false;
-
-    // Both belong to the client that issued the forwards, which is not necessarily this.client
-    // any more once a reconnect has replaced it.
-    const forwardingClient = this.forwardingClient;
-    this.forwardingClient = null;
-    if (this.tcpConnectionListener && forwardingClient) {
-      try {
-        forwardingClient.removeListener('tcp connection', this.tcpConnectionListener);
-      } catch {
-        // ignore
-      }
-    }
-    this.tcpConnectionListener = null;
-
-    for (const { server, sockets } of this.forwardServers) {
-      try {
-        server.close();
-      } catch {
-        // ignore
-      }
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-    }
-    this.forwardServers = [];
-
-    for (const socket of this.remoteSockets) {
-      socket.destroy();
-    }
-    this.remoteSockets.clear();
-
-    const client = forwardingClient;
-    if (client) {
-      for (const state of this.forwardStates) {
-        if (state.type === 'remote' && state.state === 'listening') {
-          const bindAddr = state.remoteBindAddress?.trim() || '127.0.0.1';
-          const port = state.actualRemotePort ?? state.remotePort;
-          try {
-            // Throws or reports an error when the connection is already gone: nothing to undo.
-            client.unforwardIn(bindAddr, port, () => {});
-          } catch {
-            // ignore
-          }
-        }
-      }
-    }
-
-    this.forwardStates = [];
+  /** Takes over the newest forwards of the host, unless they were written for another server than the one dialled. */
+  private takeForwards(edited: SshHostConfig): void {
+    if (!this.config || serverOf(edited) !== serverOf(this.config)) return;
+    const { forwards, remoteForwards, dynamicForwards } = edited;
+    this.config = { ...this.config, forwards, remoteForwards, dynamicForwards };
   }
 
   /** The connection is gone: transfers in flight fail, and the next connection starts afresh. */
@@ -1136,7 +801,7 @@ export class SshHostConnection {
     session.open(client, this.config!, {
       isOpen: () => this.sessions.has(session.id),
       remove: () => this.removeSession(session.id),
-      forwards: this.forwardStates
+      forwards: this.forwards.states
     });
   }
 
@@ -1162,7 +827,7 @@ export class SshHostConnection {
     this.cancelIdle();
     this.state = 'ended';
     this.client = null;
-    this.stopForwards();
+    this.forwards.stop();
     this.endTransfers();
     this.endJumpClients();
     this.logins = [];

@@ -362,6 +362,8 @@ describe('where the table is scrolled to', () => {
     if (!viewport) throw new Error('The table has no viewport.');
     const readings = callsOf('mongo.findPage').length;
 
+    // The table goes to the top once when it is mounted. On a busy computer that is still to come.
+    await act(async () => undefined);
     viewport.scrollTop = 600;
     fireEvent.click(screen.getByTitle('Refresh'));
     await waitFor(() => expect(callsOf('mongo.findPage')).toHaveLength(readings + 1));

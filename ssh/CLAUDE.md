@@ -49,6 +49,9 @@ server through `extension-registry/rendererPackaged.ts`.
 - darang-server only returns SSH rows with `?include=ssh`, so older clients never see them.
 - There is one `ssh-worker` utility process per connected host. Terminal I/O flows over a
   `MessagePort` that preload forwards into the page (the manifest's `portEvents`), bypassing the main process.
+- **An edited host applies at the next login, but its port forwards apply at once**: the next tab hands its config to
+  `HostForwards.apply`, which starts what is new and ends what is gone. Unchanged forwards keep running with the connections
+  through them, and a config for another server (address, port, user or jump hosts) changes nothing on this one.
 - Session kinds (`ShellSession`, `monitor/`, `sftp/`) extend `SessionBase` and share one login per host.
   The SFTP `TransferQueue` is **per host** (one channel, one file at a time). `fastGet` can't be
   cancelled without closing the channel, so cancel abandons the run straight away.

@@ -80,6 +80,11 @@ export function bridgeStreams(
 
   a.on('error', finish);
   b.on('error', finish);
+  // Gone while the channel was still opening: its 'close' will not come again.
+  if (a.destroyed) {
+    finish();
+    return;
+  }
 
   // A half-close from the client (HTTP/1.0, a query sent then FIN) must not cut the reply short:
   // the other direction keeps flowing for as long as the upstream wants. No timer runs here.
