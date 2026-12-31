@@ -1,4 +1,4 @@
-import type { WhiteboardElement } from '@ext/whiteboard/shared/format';
+import type { ArrowElement, WhiteboardElement } from '@ext/whiteboard/shared/format';
 import type { EditorContext } from '@ext/whiteboard/renderer/core/editorContext';
 import type { Bounds, Point } from '@ext/whiteboard/renderer/core/geometry';
 import {
@@ -103,4 +103,9 @@ export function findTopmostHitElement(
     return el;
   }
   return undefined;
+}
+
+/** Whether `el` is an arrow, whose ends can be bound to shapes. */
+export function isArrowWithBindings(el: WhiteboardElement): el is ArrowElement {
+  return el.type === 'arrow' && 'points' in el;
 }

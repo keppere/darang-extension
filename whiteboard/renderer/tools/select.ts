@@ -1,4 +1,4 @@
-import type { ArrowElement, WhiteboardElement } from '@ext/whiteboard/shared/format';
+import type { WhiteboardElement } from '@ext/whiteboard/shared/format';
 import {
   remapAndOffsetElements,
   type RemapElementsResult
@@ -62,6 +62,7 @@ import type {
   EndpointHandle
 } from '@ext/whiteboard/renderer/elements/types';
 import {
+  isArrowWithBindings,
   createContextElementLookup,
   createSnapTargetsForContext,
   findTopmostHitElement,
@@ -73,7 +74,7 @@ import {
   createMiddleBendGesture,
   updateBoundArrowDraft
 } from './select/linearGestures';
-import { createResizeDrafts } from './select/resizeDrafts';
+import { createFollowerDrafts } from './select/followerDrafts';
 import { createRotateGesture } from './select/rotateGesture';
 import type { Gesture, ToolDefinition } from './types';
 
@@ -81,10 +82,6 @@ export const SELECT_HIT_TOLERANCE_PX = 6;
 
 export interface SelectToolOptions {
   elements?: ElementRegistry;
-}
-
-function isArrowWithBindings(el: WhiteboardElement): el is ArrowElement {
-  return el.type === 'arrow' && 'points' in el;
 }
 
 function collectSnapExcludeIds(
@@ -127,7 +124,7 @@ function createBoxResizeGesture(
   };
   const excludeIds = collectSnapExcludeIds(ctx.getElements(), new Set([target.id]));
   const snapTargets = createSnapTargetsForContext(ctx, fallbackElements, excludeIds);
-  const draftsOf = createResizeDrafts(ctx, fallbackElements);
+  const draftsOf = createFollowerDrafts(ctx, fallbackElements);
   let latestEvent = downEvent;
 
   const computeResized = (event: ScenePointerEvent, showGuides: boolean): WhiteboardElement => {
@@ -191,11 +188,11 @@ function createBoxResizeGesture(
   return {
     move(moveEvent) {
       latestEvent = moveEvent;
-      ctx.setDraftElements(draftsOf(computeResized(moveEvent, true)));
+      ctx.setDraftElements(draftsOf([computeResized(moveEvent, true)]));
     },
     modifiersChanged(modifiers) {
       latestEvent = { ...latestEvent, modifiers };
-      ctx.setDraftElements(draftsOf(computeResized(latestEvent, true)));
+      ctx.setDraftElements(draftsOf([computeResized(latestEvent, true)]));
     },
     up(upEvent) {
       ctx.setDraftElements(undefined);
@@ -258,6 +255,8 @@ function createMoveGesture(
   const startGroupBounds = unionBounds(primaryBoundsList);
   const moveSnapTargets = createSnapTargetsForContext(ctx, fallbackElements, snapExcludeIds);
   const altSnapTargets = createSnapTargetsForContext(ctx, fallbackElements);
+
+  const draftsOf = createFollowerDrafts(ctx, fallbackElements);
 
   let duplication: RemapElementsResult | undefined;
   const getDuplication = (): RemapElementsResult => {
@@ -349,7 +348,7 @@ function createMoveGesture(
       ctx.setPreviewElements(buildDuplicatedElements(dx, dy, false).elements);
     } else {
       ctx.setPreviewElements([]);
-      ctx.setDraftElements(buildMoveDrafts(dx, dy, false));
+      ctx.setDraftElements(draftsOf([...buildMoveDrafts(dx, dy, false).values()]));
     }
   };
 
@@ -589,9 +588,21 @@ export function createSelectTool(options: SelectToolOptions = {}): ToolDefinitio
               fallbackElements
             );
           case 'interior':
-            return createInteriorPointGesture(ctx, handleHit.target, handleHit.pointIndex, event);
+            return createInteriorPointGesture(
+              ctx,
+              handleHit.target,
+              handleHit.pointIndex,
+              event,
+              fallbackElements
+            );
           case 'middle':
-            return createMiddleBendGesture(ctx, handleHit.target, handleHit.segmentIndex, event);
+            return createMiddleBendGesture(
+              ctx,
+              handleHit.target,
+              handleHit.segmentIndex,
+              event,
+              fallbackElements
+            );
           case 'box':
             return createBoxResizeGesture(
               ctx,

@@ -46,6 +46,7 @@ import {
   resolveElementDef
 } from '../helpers';
 import type { Gesture } from '../types';
+import { createFollowerDrafts } from './followerDrafts';
 
 const STRAIGHTEN_THRESHOLD_PX = 6;
 const DIRECTION_EPSILON = 1e-6;
@@ -201,6 +202,7 @@ export function createEndpointResizeGesture(
 ): Gesture {
   const lookup = createContextElementLookup(ctx, fallbackElements);
   const supportsBinding = target.type === 'arrow';
+  const draftsOf = createFollowerDrafts(ctx, fallbackElements);
   let latestEvent = downEvent;
 
   const computeResized = (
@@ -250,14 +252,14 @@ export function createEndpointResizeGesture(
       latestEvent = moveEvent;
       const draft = computeResized(moveEvent, true);
       if (draft) {
-        ctx.setDraftElements(new Map([[target.id, draft]]));
+        ctx.setDraftElements(draftsOf([draft]));
       }
     },
     modifiersChanged(modifiers) {
       latestEvent = { ...latestEvent, modifiers };
       const draft = computeResized(latestEvent, true);
       if (draft) {
-        ctx.setDraftElements(new Map([[target.id, draft]]));
+        ctx.setDraftElements(draftsOf([draft]));
       }
     },
     up(upEvent) {
@@ -289,7 +291,8 @@ export function createInteriorPointGesture(
   ctx: EditorContext,
   target: WhiteboardElement,
   pointIndex: number,
-  downEvent: ScenePointerEvent
+  downEvent: ScenePointerEvent,
+  fallbackElements: ElementRegistry
 ): Gesture | null {
   if (!isBaseElement(target) || !hasLinearPoints(target)) return null;
   if (pointIndex <= 0 || pointIndex >= target.points.length - 1) return null;
@@ -300,6 +303,7 @@ export function createInteriorPointGesture(
   const worldPoints = toWorldPoints(linearTarget);
   const prevNeighbor = worldPoints[pointIndex - 1];
   const nextNeighbor = worldPoints[pointIndex + 1];
+  const draftsOf = createFollowerDrafts(ctx, fallbackElements);
   let hasMoved = false;
 
   return {
@@ -313,9 +317,7 @@ export function createInteriorPointGesture(
       }
       hasMoved = true;
       const nextWorld = worldPoints.map((pt, idx) => (idx === pointIndex ? moveEvent.point : pt));
-      ctx.setDraftElements(
-        new Map([[linearTarget.id, buildNormalizedLinearElement(linearTarget, nextWorld)]])
-      );
+      ctx.setDraftElements(draftsOf([buildNormalizedLinearElement(linearTarget, nextWorld)]));
     },
     modifiersChanged() {},
     up(upEvent) {
@@ -347,13 +349,15 @@ function createSharpOrCurvedMiddleGesture(
   ctx: EditorContext,
   linearTarget: LinearElementWithPoints,
   segmentIndex: number,
-  downEvent: ScenePointerEvent
+  downEvent: ScenePointerEvent,
+  fallbackElements: ElementRegistry
 ): Gesture | null {
   const worldPoints = toWorldPoints(linearTarget);
   const prevNeighbor = worldPoints[segmentIndex];
   const nextNeighbor = worldPoints[segmentIndex + 1];
   if (!prevNeighbor || !nextNeighbor) return null;
 
+  const draftsOf = createFollowerDrafts(ctx, fallbackElements);
   let hasMoved = false;
   const insertAt = (pt: Point): Point[] => [
     ...worldPoints.slice(0, segmentIndex + 1),
@@ -372,9 +376,7 @@ function createSharpOrCurvedMiddleGesture(
       }
       hasMoved = true;
       ctx.setDraftElements(
-        new Map([
-          [linearTarget.id, buildNormalizedLinearElement(linearTarget, insertAt(moveEvent.point))]
-        ])
+        draftsOf([buildNormalizedLinearElement(linearTarget, insertAt(moveEvent.point))])
       );
     },
     modifiersChanged() {},
@@ -424,7 +426,8 @@ function createElbowMiddleGesture(
   ctx: EditorContext,
   linearTarget: LinearElementWithPoints,
   segmentIndex: number,
-  downEvent: ScenePointerEvent
+  downEvent: ScenePointerEvent,
+  fallbackElements: ElementRegistry
 ): Gesture | null {
   const localRoute = computeElbowPoints(linearTarget);
   const worldRoute = localRoute.map(([px, py]) => ({
@@ -467,6 +470,7 @@ function createElbowMiddleGesture(
     return simplifyOrthogonalPolyline(shifted.map(pointToTuple)).map(pointFromTuple);
   };
 
+  const draftsOf = createFollowerDrafts(ctx, fallbackElements);
   let hasMoved = false;
 
   return {
@@ -481,9 +485,7 @@ function createElbowMiddleGesture(
       hasMoved = true;
       const coord = isHorizontal ? moveEvent.point.y : moveEvent.point.x;
       const nextWorld = buildShiftedRoute(coord);
-      ctx.setDraftElements(
-        new Map([[linearTarget.id, buildNormalizedLinearElement(linearTarget, nextWorld)]])
-      );
+      ctx.setDraftElements(draftsOf([buildNormalizedLinearElement(linearTarget, nextWorld)]));
     },
     modifiersChanged() {},
     up(upEvent) {
@@ -523,12 +525,19 @@ export function createMiddleBendGesture(
   ctx: EditorContext,
   target: WhiteboardElement,
   segmentIndex: number,
-  downEvent: ScenePointerEvent
+  downEvent: ScenePointerEvent,
+  fallbackElements: ElementRegistry
 ): Gesture | null {
   if (!isBaseElement(target) || !hasLinearPoints(target)) return null;
   const linearTarget = target as LinearElementWithPoints;
   if (resolveLinearPathType(linearTarget) === 'elbow') {
-    return createElbowMiddleGesture(ctx, linearTarget, segmentIndex, downEvent);
+    return createElbowMiddleGesture(ctx, linearTarget, segmentIndex, downEvent, fallbackElements);
   }
-  return createSharpOrCurvedMiddleGesture(ctx, linearTarget, segmentIndex, downEvent);
+  return createSharpOrCurvedMiddleGesture(
+    ctx,
+    linearTarget,
+    segmentIndex,
+    downEvent,
+    fallbackElements
+  );
 }

@@ -355,7 +355,7 @@ describe('createSelectTool', () => {
       height: 60
     });
     const label = {
-      ...textElement.createDefault({ id: 'lbl1', x: 110, y: 120, text: 'Box' }),
+      ...textElement.createDefault({ id: 'lbl1', x: 108, y: 108, text: 'Box' }),
       width: 40,
       height: 20,
       containerId: 'rect1'
@@ -394,7 +394,7 @@ describe('createSelectTool', () => {
     );
     expect(ctx.getSelection()).toEqual(['rect1']);
     clickLabel?.move(createScenePointerEvent({ point: { x: 145, y: 150 } }));
-    expect(ctx.getDraftElements()?.get('lbl1')).toMatchObject({ x: 130, y: 140 });
+    expect(ctx.getDraftElements()?.get('lbl1')).toMatchObject({ x: 128, y: 128 });
     const arrowDraft = ctx.getDraftElements()?.get('arr1');
     expect(arrowDraft && 'points' in arrowDraft).toBe(true);
     if (arrowDraft && 'points' in arrowDraft) {

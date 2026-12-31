@@ -9,7 +9,7 @@ import {
 import { createMockEditorContext } from '@ext/whiteboard/renderer/core/testContext';
 import { elementRegistry } from '@ext/whiteboard/renderer/elements/registry';
 import { registerBuiltInElements } from '@ext/whiteboard/renderer/elements';
-import { createResizeDrafts } from './resizeDrafts';
+import { createFollowerDrafts } from './followerDrafts';
 
 registerBuiltInElements(elementRegistry);
 
@@ -34,10 +34,10 @@ const draftsFor = (elements: WhiteboardElement[], resized: WhiteboardElement) =>
   const ctx = createMockEditorContext({
     scene: { type: WHITEBOARD_SCENE_TYPE, version: WHITEBOARD_FORMAT_VERSION, elements }
   });
-  return createResizeDrafts(ctx, elementRegistry)(resized);
+  return createFollowerDrafts(ctx, elementRegistry)([resized]);
 };
 
-describe('createResizeDrafts', () => {
+describe('createFollowerDrafts', () => {
   it('moves the label with the shape while it is resized', () => {
     const drafts = draftsFor([box, label, other], { ...box, width: 100, height: 260 });
     const moved = drafts.get('label')!;
@@ -60,5 +60,29 @@ describe('createResizeDrafts', () => {
   it('leaves out what does not follow', () => {
     const drafts = draftsFor([box, label, other], { ...box, width: 100, height: 260 });
     expect([...drafts.keys()].sort()).toEqual(['box', 'label']);
+  });
+
+  it('leaves an element alone that does not follow, also when its layout is out of date', () => {
+    const farLabel = { ...label, id: 'far', containerId: 'other', x: 0, y: 0 } as TextElement;
+    const drafts = draftsFor([box, label, other, farLabel], { ...box, x: 20 });
+    expect([...drafts.keys()].sort()).toEqual(['box', 'label']);
+  });
+
+  it('lays out the board as it is now, not as it was at the start of the gesture', () => {
+    const ctx = createMockEditorContext({
+      scene: {
+        type: WHITEBOARD_SCENE_TYPE,
+        version: WHITEBOARD_FORMAT_VERSION,
+        elements: [box, label]
+      }
+    });
+    const draftsOf = createFollowerDrafts(ctx, elementRegistry);
+    ctx.commit(scene => ({
+      ...scene,
+      elements: scene.elements.map(element =>
+        element.id === 'label' ? ({ ...element, text: 'Cafe' } as TextElement) : element
+      )
+    }));
+    expect(draftsOf([{ ...box, x: 200 }]).get('label')).toMatchObject({ text: 'Cafe' });
   });
 });
