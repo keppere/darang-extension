@@ -13,6 +13,7 @@ import { TIME_RANGE_OPTIONS, REFRESH_INTERVAL_OPTIONS } from '../dashboardOption
 import type { DataSource } from '../widgetSource';
 import { useWidgetDraft } from './useWidgetDraft';
 import { useHostScopedConnectionsKeeping } from '@host/renderer/query';
+import { rowCountText } from '@ext/dashboard/renderer/utils/formatNumber';
 import { WidgetSourceEditor } from '@host/renderer/widgetSources';
 
 // Monaco is an async host module: only the editor waits for it, the drawer doesn't.
@@ -168,8 +169,8 @@ export function WidgetConfigDrawer(props: Props) {
                       )}
                       <span>
                         {draft.previewOutput.truncated
-                          ? `first ${draft.previewOutput.rows.length.toLocaleString()} rows (more available)`
-                          : `${draft.previewOutput.rows.length.toLocaleString()} rows`}
+                          ? `first ${rowCountText(draft.previewOutput.rows.length)} (more available)`
+                          : rowCountText(draft.previewOutput.rows.length)}
                       </span>
                       <span>·</span>
                       <span>{draft.previewOutput.executionTimeMs}ms</span>

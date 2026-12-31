@@ -1,3 +1,4 @@
+import { formatNumber } from '@ext/dashboard/renderer/utils/formatNumber';
 import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
@@ -241,12 +242,7 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
             show: showLabels,
             formatter: (params: echarts.DefaultLabelFormatterCallbackParams) => {
               const val = Number(params.value);
-              const valStr =
-                unit && unit !== 'none'
-                  ? formatValue(val, unit, decimals)
-                  : decimals !== undefined
-                    ? val.toFixed(decimals)
-                    : val.toLocaleString();
+              const valStr = formatNumber(val, unit, decimals);
               return `${params.name}: ${valStr}`;
             }
           },
@@ -302,9 +298,7 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
       fontSize: 10
     };
     const priceFormatter = (val: number) => {
-      if (unit && unit !== 'none') return formatValue(val, unit, decimals);
-      if (decimals !== undefined) return val.toFixed(decimals);
-      return val.toLocaleString();
+      return formatNumber(val, unit, decimals);
     };
     const baseGrid = (baseOption.grid ?? {}) as Record<string, unknown>;
 
@@ -674,9 +668,7 @@ export function buildAdvancedChartOption(ctx: ChartBuilderContext): echarts.ECha
           color: options?.textColor || 'var(--color-text-muted)',
           fontSize: 10,
           formatter: (val: number) => {
-            if (unit && unit !== 'none') return formatValue(val, unit, decimals);
-            if (decimals !== undefined) return val.toFixed(decimals);
-            return val.toLocaleString();
+            return formatNumber(val, unit, decimals);
           }
         },
         splitLine: {

@@ -182,4 +182,64 @@ describe('useWidgetDraft — live editor SQL & isDirty regression', () => {
     expect(result.current.connectionId).toBe('c-2');
     expect(result.current.database).toBe('sales');
   });
+
+  describe('an edit leaves the settings it did not touch as they were stored', () => {
+    function savedAfter(
+      widget: DashboardWidget,
+      edit: (draft: ReturnType<typeof useWidgetDraft>) => void
+    ): DashboardWidget {
+      const onSave = vi.fn();
+      const { result } = renderHook(() => useWidgetDraft({ widget, onSave, onClose: vi.fn() }));
+      act(() => edit(result.current));
+      act(() => result.current.handleRequestClose());
+      expect(onSave).toHaveBeenCalledTimes(1);
+      // As the document stores it: a key without a value is no key.
+      return JSON.parse(JSON.stringify({ ...widget, ...onSave.mock.calls[0][0] }));
+    }
+    const rename = (draft: ReturnType<typeof useWidgetDraft>) => draft.setTitle('New name');
+
+    it('writes no settings into a widget that has none', () => {
+      const saved = savedAfter(baseWidget, rename);
+      expect(saved.title).toBe('New name');
+      expect(saved.options ?? {}).toEqual({});
+      expect(saved.fieldConfig?.defaults ?? {}).toEqual({});
+    });
+
+    it('keeps stored decimals, a unit and bounds held only in the options, and keys it does not know', () => {
+      const widget: DashboardWidget = {
+        ...baseWidget,
+        options: { unit: 'percent', min: 10, max: 90 },
+        fieldConfig: { defaults: { decimals: 2, custom: { a: 1 } } }
+      };
+      const saved = savedAfter(widget, rename);
+      expect(saved.options).toEqual(widget.options);
+      expect(saved.fieldConfig).toEqual(widget.fieldConfig);
+    });
+
+    it('writes decimals once they are chosen, and none again once they are cleared', () => {
+      const chosen = savedAfter(baseWidget, draft => draft.setDecimals(0));
+      expect(chosen.fieldConfig?.defaults).toEqual({ decimals: 0 });
+      const cleared = savedAfter(chosen, draft => draft.setDecimals(undefined));
+      expect(cleared.fieldConfig?.defaults).toEqual({});
+    });
+
+    it('writes the threshold steps the panel lists once the chart is told to use them', () => {
+      const saved = savedAfter(baseWidget, draft => draft.setOptions({ thresholdsStyle: 'line' }));
+      expect(saved.fieldConfig?.defaults?.thresholds?.steps.map(s => s.value)).toEqual([null, 80]);
+    });
+
+    it('writes a changed unit, bound and legend', () => {
+      const saved = savedAfter(baseWidget, draft => {
+        draft.setUnit('percent');
+        draft.setMaxBound('50');
+        draft.setLegendPlacement('top');
+      });
+      expect(saved.options).toMatchObject({
+        unit: 'percent',
+        max: 50,
+        legend: { placement: 'top' }
+      });
+      expect(saved.fieldConfig?.defaults).toEqual({ unit: 'percent', max: 50 });
+    });
+  });
 });

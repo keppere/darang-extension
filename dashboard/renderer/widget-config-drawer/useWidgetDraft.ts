@@ -7,9 +7,7 @@ import type {
   DashboardWidgetSource,
   DashboardVariable,
   DataTransformation,
-  ThresholdStep,
-  DashboardWidgetOptions,
-  ValueMapping
+  DashboardWidgetOptions
 } from '@shared/types/query.types';
 import type { DialectId } from '@shared/types/connection.types';
 import {
@@ -21,6 +19,7 @@ import {
 } from '@host/renderer/query';
 import { assessWidgetSql } from '@host/shared/sql';
 import { dialectCore } from '@host/shared/dialects/registry';
+import { displaySettingsOf, withDisplaySettings } from './displaySettings';
 import { mapColumns } from './mapColumns';
 import { PreviewRunTracker } from './previewRun';
 import { previewSource } from './previewSource';
@@ -120,47 +119,58 @@ export function useWidgetDraft({
   const [labelColumn, setLabelColumn] = useState(widget.labelColumn || '');
   const [valueColumn, setValueColumn] = useState(widget.valueColumn || '');
 
-  const [options, setOptions] = useState<DashboardWidgetOptions>(
-    widget.options || { smooth: true, showLegend: true, colorPalette: 'default' }
-  );
+  const [options, setOptions] = useState<DashboardWidgetOptions>(widget.options ?? {});
 
-  const [unit, setUnit] = useState(widget.fieldConfig?.defaults?.unit || 'none');
-  const [decimals, setDecimals] = useState<number>(widget.fieldConfig?.defaults?.decimals ?? 2);
-  const [minBound, setMinBound] = useState<string>(
-    widget.fieldConfig?.defaults?.min !== undefined ? String(widget.fieldConfig.defaults.min) : ''
-  );
-  const [maxBound, setMaxBound] = useState<string>(
-    widget.fieldConfig?.defaults?.max !== undefined ? String(widget.fieldConfig.defaults.max) : ''
-  );
+  const [openedDisplay] = useState(() => displaySettingsOf(widget));
+  const [unit, setUnit] = useState(openedDisplay.unit);
+  const [decimals, setDecimals] = useState(openedDisplay.decimals);
+  const [minBound, setMinBound] = useState(openedDisplay.minBound);
+  const [maxBound, setMaxBound] = useState(openedDisplay.maxBound);
+  const [thresholdMode, setThresholdMode] = useState(openedDisplay.thresholds.mode);
+  const [thresholdSteps, setThresholdSteps] = useState(openedDisplay.thresholds.steps);
+  const [mappings, setMappings] = useState(openedDisplay.mappings);
+  const [legendShow, setLegendShow] = useState(openedDisplay.legend.show);
+  const [legendMode, setLegendMode] = useState(openedDisplay.legend.displayMode);
+  const [legendPlacement, setLegendPlacement] = useState(openedDisplay.legend.placement);
+  const [legendCalcs, setLegendCalcs] = useState(openedDisplay.legend.calcs);
 
-  const [thresholdMode, setThresholdMode] = useState<'absolute' | 'percentage'>(
-    widget.fieldConfig?.defaults?.thresholds?.mode || 'absolute'
-  );
-  const [thresholdSteps, setThresholdSteps] = useState<ThresholdStep[]>(
-    widget.fieldConfig?.defaults?.thresholds?.steps || [
-      { color: 'var(--color-success)', value: null },
-      { color: 'var(--color-error)', value: 80 }
-    ]
-  );
-
-  const [mappings, setMappings] = useState<ValueMapping[]>(
-    widget.fieldConfig?.defaults?.mappings || []
-  );
-
-  const [legendShow, setLegendShow] = useState<boolean>(
-    widget.options?.legend?.show ?? widget.options?.showLegend ?? true
-  );
-  const [legendMode, setLegendMode] = useState<'list' | 'table'>(
-    widget.options?.legend?.displayMode || 'list'
-  );
-  const [legendPlacement, setLegendPlacement] = useState<'top' | 'bottom' | 'left' | 'right'>(
-    widget.options?.legend?.placement || 'bottom'
-  );
-  const [legendCalcs, setLegendCalcs] = useState<
-    ('min' | 'max' | 'avg' | 'sum' | 'last' | 'count')[]
-  >(
-    (widget.options?.legend?.calcs as ('min' | 'max' | 'avg' | 'sum' | 'last' | 'count')[]) || [
-      'last'
+  const display = useMemo(
+    () =>
+      withDisplaySettings(
+        { options: widget.options, fieldConfig: widget.fieldConfig },
+        options,
+        openedDisplay,
+        {
+          unit,
+          decimals,
+          minBound,
+          maxBound,
+          thresholds: { mode: thresholdMode, steps: thresholdSteps },
+          mappings,
+          legend: {
+            show: legendShow,
+            displayMode: legendMode,
+            placement: legendPlacement,
+            calcs: legendCalcs
+          }
+        }
+      ),
+    [
+      widget.options,
+      widget.fieldConfig,
+      options,
+      openedDisplay,
+      unit,
+      decimals,
+      minBound,
+      maxBound,
+      thresholdMode,
+      thresholdSteps,
+      mappings,
+      legendShow,
+      legendMode,
+      legendPlacement,
+      legendCalcs
     ]
   );
 
@@ -192,7 +202,7 @@ export function useWidgetDraft({
     if (prev.labelColumn !== widget.labelColumn) setLabelColumn(widget.labelColumn || '');
     if (prev.valueColumn !== widget.valueColumn) setValueColumn(widget.valueColumn || '');
     if (prev.options !== widget.options) {
-      setOptions(widget.options || { smooth: true, showLegend: true, colorPalette: 'default' });
+      setOptions(widget.options ?? {});
     }
     if (prev.timeRange !== widget.timeRange) setTimeRange(widget.timeRange ?? '');
     if (prev.refreshInterval !== widget.refreshInterval)
@@ -270,32 +280,7 @@ export function useWidgetDraft({
       yAxisColumns: yAxisColumns ?? [],
       labelColumn: labelColumn ?? '',
       valueColumn: valueColumn ?? '',
-      options: {
-        ...(options || {}),
-        unit: unit || 'none',
-        min: minBound !== '' ? Number(minBound) : undefined,
-        max: maxBound !== '' ? Number(maxBound) : undefined,
-        legend: {
-          show: legendShow,
-          displayMode: legendMode,
-          placement: legendPlacement,
-          calcs: legendCalcs
-        }
-      },
-      fieldConfig: {
-        defaults: {
-          unit: unit || 'none',
-          decimals,
-          min: minBound !== '' ? Number(minBound) : undefined,
-          max: maxBound !== '' ? Number(maxBound) : undefined,
-          thresholds: {
-            mode: thresholdMode,
-            steps: thresholdSteps
-          },
-          // Absent rather than empty, so a widget saved before value mappings existed is not an edit.
-          ...(mappings.length > 0 ? { mappings } : {})
-        }
-      },
+      ...display,
       transformations: transformations ?? [],
       timeRange: timeRange || undefined,
       refreshInterval: refreshInterval || undefined,
@@ -316,18 +301,7 @@ export function useWidgetDraft({
     yAxisColumns,
     labelColumn,
     valueColumn,
-    options,
-    unit,
-    minBound,
-    maxBound,
-    legendShow,
-    legendMode,
-    legendPlacement,
-    legendCalcs,
-    decimals,
-    thresholdMode,
-    thresholdSteps,
-    mappings,
+    display,
     transformations,
     timeRange,
     refreshInterval,
@@ -550,31 +524,7 @@ export function useWidgetDraft({
     yAxisColumns,
     labelColumn,
     valueColumn,
-    options: {
-      ...options,
-      unit,
-      min: minBound !== '' ? Number(minBound) : undefined,
-      max: maxBound !== '' ? Number(maxBound) : undefined,
-      legend: {
-        show: legendShow,
-        displayMode: legendMode,
-        placement: legendPlacement,
-        calcs: legendCalcs
-      }
-    },
-    fieldConfig: {
-      defaults: {
-        unit,
-        decimals,
-        min: minBound !== '' ? Number(minBound) : undefined,
-        max: maxBound !== '' ? Number(maxBound) : undefined,
-        thresholds: {
-          mode: thresholdMode,
-          steps: thresholdSteps
-        },
-        ...(mappings.length > 0 ? { mappings } : {})
-      }
-    },
+    ...display,
     transformations,
     timeRange: timeRange || undefined,
     refreshInterval: refreshInterval || undefined,

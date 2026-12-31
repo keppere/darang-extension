@@ -1,3 +1,4 @@
+import { formatNumber } from '@ext/dashboard/renderer/utils/formatNumber';
 import { useMemo, useEffect, useRef, useCallback } from 'react';
 import type * as echarts from 'echarts';
 import { LogoLoader } from '@host/renderer/ui';
@@ -7,8 +8,7 @@ import type { DashboardWidget } from '@shared/types/query.types';
 import {
   applyTransformations,
   detectWidgetType,
-  calculateLegendStats,
-  formatValue
+  calculateLegendStats
 } from '@ext/dashboard/renderer/utils/dashboard';
 import { toUnifiedChartDataset } from '../dataset/datasetConverter';
 import type { ChartBuilderContext } from './types';
@@ -179,12 +179,7 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
         const stats = calculateLegendStats(rows as Record<string, unknown>[], name);
         const parts = legendCalcs.map(calc => {
           const val = stats[calc];
-          const formatted =
-            unit && unit !== 'none'
-              ? formatValue(val, unit, decimals)
-              : decimals !== undefined
-                ? val.toFixed(decimals)
-                : val.toLocaleString();
+          const formatted = formatNumber(val, unit, decimals);
           return `${calc.toUpperCase()}: ${formatted}`;
         });
         return parts.length > 0 ? `${name} (${parts.join(' · ')})` : name;
@@ -232,9 +227,7 @@ export function ChartRenderer({ widget, theme, isRunning: propIsRunning }: Props
         valueFormatter: value => {
           const num = Number(value);
           if (isNaN(num)) return String(value ?? '');
-          if (unit && unit !== 'none') return formatValue(num, unit, decimals);
-          if (decimals !== undefined) return num.toFixed(decimals);
-          return num.toLocaleString();
+          return formatNumber(num, unit, decimals);
         }
       },
       legend: legendConfig,

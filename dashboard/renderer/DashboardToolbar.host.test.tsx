@@ -101,6 +101,14 @@ describe('DashboardToolbar', () => {
     expect(onTimeRangeChange).toHaveBeenCalledTimes(1);
   });
 
+  it('starts the names of the time ranges on the left, the chosen one ticked on the right', () => {
+    render(<DashboardToolbar {...baseProps} timeRange="1h" onTimeRangeChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Time range' }));
+    const preset = screen.getByRole('button', { name: /Last 24 hours/ });
+    // Without the mark the button's own centring wins.
+    expect(preset.className).toContain('justify-between!');
+  });
+
   it('refresh interval callback receives the chosen key', () => {
     const onRefreshIntervalChange = vi.fn();
     render(

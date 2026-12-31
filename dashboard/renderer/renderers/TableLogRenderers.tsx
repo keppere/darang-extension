@@ -1,6 +1,6 @@
 import React from 'react';
 import type { DashboardWidgetOptions, FieldConfig, ValueMapping } from '@shared/types/query.types';
-import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { formatNumber } from '@ext/dashboard/renderer/utils/formatNumber';
 import {
   applyValueMappings,
   thresholdColorFor,
@@ -80,13 +80,7 @@ function barGaugeItems({
     const val = values[i];
     const mapped = applyValueMappings(r[valCol], fieldConfig?.mappings);
     const formatted =
-      val === null
-        ? '-'
-        : unit && unit !== 'none'
-          ? formatValue(val, unit, decimals)
-          : decimals !== undefined && !Number.isInteger(val)
-            ? val.toFixed(decimals)
-            : val.toLocaleString();
+      val === null ? '-' : formatNumber(val, unit, Number.isInteger(val) ? undefined : decimals);
     const color =
       mapped?.color ??
       (byThresholds && val !== null

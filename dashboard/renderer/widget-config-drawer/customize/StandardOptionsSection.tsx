@@ -1,5 +1,6 @@
 import { Combobox, Input } from '@host/renderer/ui';
 import { AccordionSection } from '../AccordionSection';
+import { DecimalsInput } from '../options/DecimalsInput';
 
 interface StandardOptionsSectionProps {
   isOpen: boolean;
@@ -7,8 +8,8 @@ interface StandardOptionsSectionProps {
   unit: string;
   setUnit: (u: string) => void;
   unitOptions: { value: string; label: string }[];
-  decimals: number;
-  setDecimals: (d: number) => void;
+  decimals: number | undefined;
+  setDecimals: (d: number | undefined) => void;
   /** Min/max are offered where they mean something (percentage thresholds, color scales). */
   showBounds: boolean;
   minBound: string;
@@ -42,17 +43,7 @@ export function StandardOptionsSection({
         <Combobox options={unitOptions} value={unit} onChange={setUnit} />
       </div>
 
-      <Input
-        label="Decimals"
-        type="number"
-        min="0"
-        max="10"
-        value={String(decimals)}
-        onChange={e => {
-          const n = parseInt(e.target.value);
-          setDecimals(isNaN(n) ? 0 : Math.max(0, Math.min(10, n)));
-        }}
-      />
+      <DecimalsInput label="Decimals" decimals={decimals} setDecimals={setDecimals} />
 
       {showBounds && (
         <div className="grid grid-cols-2 gap-2">

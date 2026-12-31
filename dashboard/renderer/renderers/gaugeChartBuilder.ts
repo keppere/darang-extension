@@ -1,6 +1,6 @@
 import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
-import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { formatNumber } from '@ext/dashboard/renderer/utils/formatNumber';
 import { columnNumbers, reduceValues } from '@ext/dashboard/renderer/utils/fieldDisplay';
 
 export function buildGaugeChartOption(ctx: ChartBuilderContext): echarts.EChartsOption {
@@ -117,9 +117,7 @@ export function buildGaugeChartOption(ctx: ChartBuilderContext): echarts.ECharts
           offsetCenter: [0, '35%'],
           color: axisLineColors ? 'auto' : chartColors[0],
           formatter: (value: number) => {
-            if (unit && unit !== 'none') return formatValue(value, unit, decimals);
-            if (decimals !== undefined) return value.toFixed(decimals);
-            return value.toLocaleString();
+            return formatNumber(value, unit, decimals);
           }
         },
         data: [{ value: rawVal, name: title || valCol }]

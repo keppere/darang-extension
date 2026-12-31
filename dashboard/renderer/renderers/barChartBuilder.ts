@@ -2,7 +2,7 @@ import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue, shortenLabel } from './dateFormat';
-import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { formatNumber } from '@ext/dashboard/renderer/utils/formatNumber';
 import {
   columnNumbers,
   toNumberOrNull,
@@ -138,9 +138,7 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
           const val = Number(params.value);
           if (val === 0) return '';
           if (is100Percent) return `${val.toFixed(1)}%`;
-          if (unit && unit !== 'none') return formatValue(val, unit, decimals);
-          if (decimals !== undefined) return val.toFixed(decimals);
-          return val.toLocaleString();
+          return formatNumber(val, unit, decimals);
         },
         fontSize: 10,
         color: isStacked
@@ -189,9 +187,7 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
       fontSize: 10,
       formatter: (val: number) => {
         if (is100Percent) return `${val}%`;
-        if (unit && unit !== 'none') return formatValue(val, unit, decimals);
-        if (decimals !== undefined) return val.toFixed(decimals);
-        return val.toLocaleString();
+        return formatNumber(val, unit, decimals);
       }
     },
     splitLine: {
@@ -214,7 +210,14 @@ export function buildBarChartOption(ctx: ChartBuilderContext): echarts.EChartsOp
     : { ...valueAxis, name: options?.hAxisTitle || undefined, nameGap: 28, ...nameStyle };
   const yAxis = isColumnLike
     ? { ...valueAxis, name: options?.vAxisTitle || undefined, nameGap: 42, ...nameStyle }
-    : { ...categoryAxis, name: options?.vAxisTitle || undefined, nameGap: 42, ...nameStyle };
+    : {
+        ...categoryAxis,
+        // A category axis counts from the bottom; the first row belongs at the top, as in a table.
+        inverse: true,
+        name: options?.vAxisTitle || undefined,
+        nameGap: 42,
+        ...nameStyle
+      };
 
   return {
     ...baseOption,

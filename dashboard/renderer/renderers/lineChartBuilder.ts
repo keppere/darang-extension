@@ -2,7 +2,7 @@ import type * as echarts from 'echarts';
 import type { ChartBuilderContext } from './types';
 import { axisTitleStyle } from './axisTitleStyle';
 import { formatAxisCategoryValue, formatDateAxisLabel, toInstant } from './dateFormat';
-import { formatValue } from '@ext/dashboard/renderer/utils/dashboard';
+import { formatNumber } from '@ext/dashboard/renderer/utils/formatNumber';
 import { toNumberOrNull } from '@ext/dashboard/renderer/utils/fieldDisplay';
 import { thresholdAxisBounds, withThresholds, type ThresholdScale } from './thresholdSeries';
 
@@ -81,9 +81,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
           const val = Number(rawVal);
           if (isNaN(val) || val === 0) return '';
           if (is100Percent) return `${val.toFixed(1)}%`;
-          if (unit && unit !== 'none') return formatValue(val, unit, decimals);
-          if (decimals !== undefined) return val.toFixed(decimals);
-          return val.toLocaleString();
+          return formatNumber(val, unit, decimals);
         }
       },
       data: rows.map(r => {
@@ -172,9 +170,7 @@ export function buildLineChartOption(ctx: ChartBuilderContext): echarts.EChartsO
         fontSize: 10,
         formatter: (val: number) => {
           if (is100Percent) return `${val}%`;
-          if (unit && unit !== 'none') return formatValue(val, unit, decimals);
-          if (decimals !== undefined) return val.toFixed(decimals);
-          return val.toLocaleString();
+          return formatNumber(val, unit, decimals);
         }
       },
       splitLine: {
@@ -273,9 +269,7 @@ export function buildComboChartOption(ctx: ChartBuilderContext): echarts.ECharts
         color: options?.textColor || 'var(--color-text-muted)',
         fontSize: 10,
         formatter: (val: number) => {
-          if (unit && unit !== 'none') return formatValue(val, unit, decimals);
-          if (decimals !== undefined) return val.toFixed(decimals);
-          return val.toLocaleString();
+          return formatNumber(val, unit, decimals);
         }
       },
       splitLine: {

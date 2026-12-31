@@ -290,7 +290,7 @@ export function DashboardToolbar({
                             variant="ghost"
                             size="sm"
                             onClick={() => handleSelectPreset(opt.value)}
-                            className={`w-full justify-between text-xs font-normal ${
+                            className={`w-full justify-between! text-xs font-normal ${
                               isSelected
                                 ? 'bg-bg-hover text-accent font-medium'
                                 : 'text-text-primary'

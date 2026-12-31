@@ -4,6 +4,7 @@ import { Menu as BaseMenu } from '@base-ui/react/menu';
 import type { ReactElement } from 'react';
 import { RefreshCw, Download } from 'lucide-react';
 import { WidgetBody } from './WidgetBody';
+import { rowCountText } from '@ext/dashboard/renderer/utils/formatNumber';
 import { exportWidgetData, getWidgetExportState } from './utils/widgetExport';
 
 export interface WidgetFullscreenProps {
@@ -107,9 +108,9 @@ export function WidgetFullscreen({
             {widget.output?.truncated && (
               <span
                 className="bg-bg-base text-text-muted border-border rounded border px-1.5 py-0.5 text-[9px] font-normal"
-                title={`Showing the first ${rowsCount.toLocaleString()} rows. The database stopped reading at the row limit, so there are more.`}
+                title={`Showing the first ${rowCountText(rowsCount)}. The database stopped reading at the row limit, so there are more.`}
               >
-                first {rowsCount.toLocaleString()} rows (more available)
+                first {rowCountText(rowsCount)} (more available)
               </span>
             )}
           </div>

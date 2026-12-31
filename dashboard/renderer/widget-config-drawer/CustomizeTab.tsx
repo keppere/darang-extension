@@ -61,8 +61,8 @@ export interface CustomizeTabProps {
   toggleAccordion: (key: string) => void;
   unit: string;
   setUnit: (u: string) => void;
-  decimals: number;
-  setDecimals: (d: number) => void;
+  decimals: number | undefined;
+  setDecimals: (d: number | undefined) => void;
   minBound: string;
   setMinBound: (v: string) => void;
   maxBound: string;

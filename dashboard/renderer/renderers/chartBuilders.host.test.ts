@@ -340,3 +340,37 @@ describe('values of a real database', () => {
     expect(heatmap?.legend).toEqual({ show: false });
   });
 });
+
+describe('horizontal bars', () => {
+  const horizontal = ['bar', 'stackedbar', 'stackedbar100'] as const;
+  const upright = ['column', 'stackedcolumn', 'stackedcolumn100'] as const;
+  const build = (effectiveType: ChartBuilderContext['effectiveType'], over = {}) =>
+    buildBarChartOption(
+      context({
+        effectiveType,
+        rows: twoSeries,
+        fields: twoFields,
+        xAxisColumn: 'x',
+        yAxisColumns: ['p', 'q'],
+        ...over
+      })
+    );
+
+  it.each(horizontal)('%s lists the rows from the top, as the query sorts them', type => {
+    expect(build(type)?.yAxis).toMatchObject({ type: 'category', data: ['a', 'b'], inverse: true });
+    expect(build(type)?.xAxis).toMatchObject({ type: 'value', inverse: false });
+  });
+
+  it.each(upright)('%s keeps the rows from left to right and its values upward', type => {
+    expect((build(type)?.xAxis as { inverse?: boolean }).inverse).toBeFalsy();
+    expect(build(type)?.yAxis).toMatchObject({ type: 'value', inverse: false });
+  });
+
+  it('writes chosen decimals with the thousands separator', () => {
+    const option = build('bar', { fieldConfig: { decimals: 2 } });
+    const axis = option?.xAxis as { axisLabel: { formatter: (v: number) => string } };
+    expect(axis.axisLabel.formatter(6000)).toBe(
+      (6000).toLocaleString(undefined, { minimumFractionDigits: 2 })
+    );
+  });
+});

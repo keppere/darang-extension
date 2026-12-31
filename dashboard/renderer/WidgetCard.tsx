@@ -15,6 +15,7 @@ import { useDashboardStore } from '@ext/dashboard/renderer/dashboard.store';
 import { confirmHostDialog } from '@host/renderer/uiState';
 import { detectWidgetType } from '@ext/dashboard/renderer/utils/dashboard';
 import { exportWidgetData, getWidgetExportState } from './utils/widgetExport';
+import { rowCountText } from '@ext/dashboard/renderer/utils/formatNumber';
 import { WidgetBody } from './WidgetBody';
 
 export interface WidgetCardProps {
@@ -136,9 +137,9 @@ export const WidgetCard = memo(function WidgetCard({
           {widget.output?.truncated && (
             <span
               className="bg-bg-base text-text-muted border-border rounded border px-1.5 py-0.5 text-[9px] font-normal"
-              title={`Showing the first ${widget.output.rows.length.toLocaleString()} rows. The database stopped reading at the row limit, so there are more.`}
+              title={`Showing the first ${rowCountText(widget.output.rows.length)}. The database stopped reading at the row limit, so there are more.`}
             >
-              first {widget.output.rows.length.toLocaleString()} rows
+              first {rowCountText(widget.output.rows.length)}
               <span className="hidden @[420px]:inline"> (more available)</span>
             </span>
           )}

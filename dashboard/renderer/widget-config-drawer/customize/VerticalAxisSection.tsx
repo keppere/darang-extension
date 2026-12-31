@@ -1,6 +1,7 @@
 import type { DashboardWidgetOptions } from '@shared/types/query.types';
 import { Combobox, Checkbox, Input } from '@host/renderer/ui';
 import { AccordionSection } from '../AccordionSection';
+import { DecimalsInput } from '../options/DecimalsInput';
 
 interface VerticalAxisSectionProps {
   isOpen: boolean;
@@ -8,8 +9,8 @@ interface VerticalAxisSectionProps {
   unit: string;
   setUnit: (u: string) => void;
   unitOptions: { value: string; label: string }[];
-  decimals: number;
-  setDecimals: (d: number) => void;
+  decimals: number | undefined;
+  setDecimals: (d: number | undefined) => void;
   minBound: string;
   setMinBound: (v: string) => void;
   maxBound: string;
@@ -55,16 +56,7 @@ export function VerticalAxisSection({
         label="Reverse axis direction"
       />
 
-      <Input
-        label="Decimal precision"
-        type="number"
-        value={String(decimals)}
-        onChange={e => {
-          const n = parseInt(e.target.value);
-          setDecimals(isNaN(n) ? 0 : Math.max(0, Math.min(10, n)));
-        }}
-        placeholder="2"
-      />
+      <DecimalsInput label="Decimal precision" decimals={decimals} setDecimals={setDecimals} />
 
       <div className="grid grid-cols-2 gap-2">
         <Input
