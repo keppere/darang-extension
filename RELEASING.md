@@ -10,7 +10,7 @@ environment and waits for the maintainer's approval.
 | `publish-store.yml`                      | `main`                   | `store`     | releases token, admin token                                 |
 | `revoke.yml`                             | `main`                   | `store`     | admin token                                                 |
 
-The `release` environment deploys from `ext/*` tags only. The `store` environment never holds the signing key.
+The `release` environment deploys from `main` and `ext/*/v*` tags only. The `store` environment never holds the signing key.
 
 ## Publishing a version
 
@@ -23,14 +23,20 @@ The `release` environment deploys from `ext/*` tags only. The `store` environmen
 4. Tag and push: `git tag ext/<id>/v<version> && git push origin ext/<id>/v<version>`. Approve the `release`
    deployment. Every job builds the commit the tag pointed at when the run started.
 
+An extension's release never becomes the "Latest" release of `keppere/darang-releases`: the app reads its own updates from
+that one. If it ever points at an extension, every app shows "Update error"; put it back with
+`gh release edit v<app version> --repo keppere/darang-releases --latest`.
+
 A version is published once. If its files are already on the release with other contents, the publish fails: bump the
 version. A re-run of a failed publish skips the files already uploaded with the same contents and finishes the rest.
 
 ## A bad version
 
 1. Run `revoke.yml` with the extension id and the version, first as a dry run, then with `dry_run` unticked, and
-   approve the `store` deployment. The catalog stops offering that version and falls back to the newest one not
-   withdrawn; running apps stop it within a minute.
+   approve the `store` deployment. The catalog stops offering that version within a minute and falls back to the
+   newest one not withdrawn. An app stops it when it next reads the catalog, which an open app does after about a day
+   at the latest (sooner when a signed-in one syncs). A package that can't be unloaded while the app runs stops at the
+   next start.
 2. Fix it in a new version and publish that. The withdrawn version's files stay where they are and are never replaced.
 
 ## A leaked signing key

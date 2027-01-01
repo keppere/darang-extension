@@ -1,9 +1,10 @@
 name: Revoke extension version
 
-# Withdraws one released version from the darang-server catalog (RELEASING.md, "A bad version"). Apps stop offering
-# and running it within a minute, and the catalog falls back to the newest version not withdrawn. The release files
-# stay; the fix is a new version. A run is a dry run unless `dry_run` is unticked. Runs in the `store` environment,
-# which holds no signing key: EXTENSIONS_ADMIN_TOKEN and the variable DARANG_SERVER_URL.
+# Withdraws one released version from the darang-server catalog (RELEASING.md, "A bad version"). The catalog stops offering
+# it within a minute and falls back to the newest version not withdrawn; an app stops it after it next reads the
+# catalog (about a day at the latest), some packages only at the next start. The release files stay;
+# the fix is a new version. A run is a dry run unless `dry_run` is unticked. Runs in the `store` environment, which holds no signing key: EXTENSIONS_ADMIN_TOKEN and the
+# variable DARANG_SERVER_URL.
 
 on:
   workflow_dispatch:

@@ -9,8 +9,8 @@ name: Publish extension
 # A manual run is always a dry run: it builds the commit it was started on with the test key, outside the `release`
 # environment, and prints what a publish would upload and register. It reads no secret.
 #
-# Only a tag push runs in the `release` environment, which needs the maintainer's approval, deploys from `ext/*` tags
-# only and holds the secrets: DARANG_EXT_SIGNING_KEY (Ed25519 PKCS#8 PEM) and DARANG_EXT_SIGNING_KEY_ID (this repo's
+# Only a tag push runs in the `release` environment, which needs the maintainer's approval, deploys from `main` and
+# `ext/*/v*` tags only and holds the secrets: DARANG_EXT_SIGNING_KEY (Ed25519 PKCS#8 PEM) and DARANG_EXT_SIGNING_KEY_ID (this repo's
 # key, trusted by the app); DARANG_RELEASES_TOKEN (contents: write on keppere/darang-releases); EXTENSIONS_ADMIN_TOKEN
 # (catalog publish); MAC_CERTS, MAC_CERTS_PASSWORD (Developer ID certificate for native macOS modules). Variable:
 # DARANG_SERVER_URL. Every job checks out the commit the plan job resolved, so moving the tag mid-run changes nothing.

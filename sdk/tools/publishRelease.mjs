@@ -10,7 +10,8 @@
 // of an extension already in the catalog (`PUT /extensions/<id>/store`), so they change without a new version. Both first
 // put the screenshots (`extensions/<id>/store/*.webp`) at `media/<id>/` on darang-releases' default branch, which the
 // catalog's screenshot URLs point to; `media` does only that. `revoke` withdraws one released version
-// (`POST /extensions/<id>/<version>/revoke`): the catalog stops offering it and running apps stop it within a minute.
+// (`POST /extensions/<id>/<version>/revoke`): the catalog stops offering it within a minute, and an app
+// stops it after it next reads the catalog (about a day at the latest), some packages only at the next start.
 // `--dry-run` prints what would be sent and sends nothing; with `--allow-test-key` it accepts test-key packages, so a dry run
 // needs no release key. A version is published once: `release` refuses a file whose name is already on the release with
 // other contents, and skips one with the same contents, so a re-run after a partial failure finishes the job.
@@ -328,7 +329,9 @@ export function uploadCommands(records, { releaseExists = false, pending = recor
         '--title',
         `${records[0].body.label} ${version}`,
         '--notes',
-        `${id} ${version}`
+        `${id} ${version}`,
+        // The app's updater reads the newest app version from this repository's latest release.
+        '--latest=false'
       ]
     });
   }
