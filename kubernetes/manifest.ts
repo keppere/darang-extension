@@ -6,7 +6,7 @@ export const manifest: ExtensionManifest = {
   label: 'Kubernetes clusters',
   description:
     'Kubernetes clusters from your kubeconfig: browse resources, read logs, open a terminal in a pod and tunnel to databases inside the cluster.',
-  version: '1.1.0',
+  version: '1.2.0',
   // Keeps startup: provides DB tunnel provider, launcher kind hooks, reachability effect and tab restore at boot.
   activation: ['startup'],
   ipc: { prefixes: ['kube:'] },

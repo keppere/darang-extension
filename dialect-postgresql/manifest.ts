@@ -5,7 +5,7 @@ export const manifest: ExtensionManifest = {
   label: 'PostgreSQL',
   description:
     'Connect to PostgreSQL servers: browse schemas, run queries, edit data and back up a database to another server.',
-  version: '1.1.0',
+  version: '1.2.0',
   kind: 'dialect',
   activation: ['onDialect:postgresql'],
   dialects: [

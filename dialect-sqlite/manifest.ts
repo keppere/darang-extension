@@ -5,7 +5,7 @@ export const manifest: ExtensionManifest = {
   label: 'SQLite',
   description:
     'Open SQLite database files: browse their tables, run queries and edit data. Built into Darang.',
-  version: '1.1.0',
+  version: '1.2.0',
   kind: 'dialect',
   activation: ['onDialect:sqlite'],
   nativeDependencies: ['better-sqlite3'],

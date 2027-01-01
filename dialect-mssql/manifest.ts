@@ -4,7 +4,7 @@ export const manifest: ExtensionManifest = {
   id: 'dialect-mssql',
   label: 'SQL Server',
   description: 'Connect to Microsoft SQL Server: browse schemas, run queries and edit data.',
-  version: '1.1.0',
+  version: '1.2.0',
   kind: 'dialect',
   activation: ['onDialect:mssql'],
   dialects: [

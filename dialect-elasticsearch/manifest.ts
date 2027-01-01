@@ -4,7 +4,7 @@ export const manifest: ExtensionManifest = {
   id: 'dialect-elasticsearch',
   label: 'Elasticsearch',
   description: 'Connect to Elasticsearch clusters: browse indices and run queries.',
-  version: '1.1.0',
+  version: '1.2.0',
   kind: 'dialect',
   activation: ['onDialect:elasticsearch'],
   dialects: [

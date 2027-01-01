@@ -7,7 +7,7 @@ export const manifest: ExtensionManifest = {
   label: 'SSH hosts',
   description:
     'SSH hosts: a terminal, SFTP file browsing, a system monitor and SSH tunnels for your database connections.',
-  version: '1.1.0',
+  version: '1.2.0',
   // Keeps startup: provides DB tunnel provider, saved host lists, AI tools and legacy tab restore at boot.
   activation: ['startup'],
   ipc: { prefixes: ['ssh:'], portEvents: ['ssh:port'] },

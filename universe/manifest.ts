@@ -4,7 +4,7 @@ export const manifest: ExtensionManifest = {
   id: 'universe',
   label: 'Universe',
   description: 'An interactive 3D gravity simulation, opened as a tab.',
-  version: '1.1.0',
+  version: '1.2.0',
   activation: ['onLauncher:universe', 'onTabKind:universe'],
   launcherItems: [
     {

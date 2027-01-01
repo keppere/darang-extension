@@ -5,7 +5,7 @@ export const manifest: ExtensionManifest = {
   label: 'MySQL',
   description:
     'Connect to MySQL servers: browse schemas, run queries, edit data and back up a database to another server.',
-  version: '1.1.0',
+  version: '1.2.0',
   kind: 'dialect',
   activation: ['onDialect:mysql'],
   dialects: [

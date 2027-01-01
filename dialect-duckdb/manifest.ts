@@ -5,7 +5,7 @@ export const manifest: ExtensionManifest = {
   label: 'DuckDB',
   description:
     'Open DuckDB database files: browse their tables, run queries and edit data on your machine.',
-  version: '1.1.0',
+  version: '1.2.0',
   kind: 'dialect',
   activation: ['onDialect:duckdb'],
   nativeDependencies: ['@duckdb/node-api'],

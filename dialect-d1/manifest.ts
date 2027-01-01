@@ -5,7 +5,7 @@ export const manifest: ExtensionManifest = {
   label: 'Cloudflare D1',
   description:
     'Connect to Cloudflare D1 databases: browse their tables, run queries and edit data.',
-  version: '1.1.0',
+  version: '1.2.0',
   kind: 'dialect',
   activation: ['onDialect:d1'],
   dialects: [
