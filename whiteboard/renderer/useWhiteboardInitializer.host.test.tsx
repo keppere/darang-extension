@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { CloudDocument } from '@shared/types/document.types';
@@ -209,6 +209,15 @@ const wbTab = (id = 'wb-tab-1', docId = 'doc-wb-1', title = 'Architecture'): Hos
 });
 
 describe('useWhiteboardInitializer', () => {
+  // Loaded on the first board in the app. On a busy machine that takes longer than one waitFor.
+  beforeAll(async () => {
+    await Promise.all([
+      import('./whiteboardRuntime'),
+      import('@ext/whiteboard/renderer/core/session'),
+      import('@ext/whiteboard/renderer/render/measureEnv')
+    ]);
+  }, 60_000);
+
   beforeEach(() => {
     vi.resetAllMocks();
     mockHostStore.setState({
