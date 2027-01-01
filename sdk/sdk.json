@@ -158,6 +158,7 @@
     "core/dialects/ansi/ansiDialect.ts",
     "core/dialects/ansi/caps/connectionDefaults.ts",
     "core/dialects/ansi/caps/terminology.ts",
+    "core/dialects/completeDialectCore.ts",
     "core/dialects/connection/registry.ts",
     "core/dialects/connection/types.ts",
     "core/dialects/query-execution/registry.ts",

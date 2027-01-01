@@ -14,8 +14,9 @@ The `release` environment deploys from `ext/*` tags only. The `store` environmen
 
 ## Publishing a version
 
-1. The app release that the version needs is out first: one whose host API matches `engines.darang`, and whose trusted
-   key list has this repo's key (`darang-extension-2026-12`).
+1. No app release that matches the version's `engines.darang` may lack this repo's key (`darang-extension-2026-12`) in its
+   trusted key list. Apps before 1.7.0 lack it: what needs host API 2.63 or newer is never offered to them, so it can be
+   published before the app that runs it. SQLite must be: the app's installer carries the published package.
 2. Bump `version` in `<id>/manifest.ts` and merge it to `main`.
 3. Try it: run `publish.yml` by hand on `main` with the tag `ext/<id>/v<version>`. It builds every platform with the
    test key and prints the uploads and the catalog registration. Nothing is uploaded.

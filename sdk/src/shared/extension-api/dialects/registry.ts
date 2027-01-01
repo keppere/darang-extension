@@ -1,5 +1,6 @@
 import type { DialectId } from '@shared/types/connection.types';
 import { ANSI_DIALECT } from '@core/dialects/ansi/ansiDialect';
+import { completeDialectCore } from '@core/dialects/completeDialectCore';
 import { createRegistry, type Disposable } from '../registry';
 import type { DialectCore, DialectCoreCaps } from './core';
 
@@ -12,8 +13,9 @@ const cores = createRegistry<DialectCore>('dialects');
  * may activate one of them again.
  */
 export function registerDialectCore(core: DialectCore): Disposable {
-  if (cores.get(core.id) === core) return { dispose: () => undefined };
-  return cores.register(core);
+  const complete = completeDialectCore(core);
+  if (cores.get(core.id) === complete) return { dispose: () => undefined };
+  return cores.register(complete);
 }
 
 /** The installed dialect `id`, or undefined when no package provides it. */
