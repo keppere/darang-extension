@@ -37,6 +37,12 @@ describe('databaseTargets', () => {
     ]);
   });
 
+  it('names MongoDB and Redis by their ports', () => {
+    const ports = [{ port: 27017 }, { port: 6379 }];
+    const targets = databaseTargets({ kind: 'Service', spec: { ports } });
+    expect(targets.map(t => t.dialect)).toEqual(['mongodb', 'redis']);
+  });
+
   it('has nothing for what publishes no port, or is not an object', () => {
     expect(databaseTargets({ kind: 'Service', spec: {} })).toEqual([]);
     expect(databaseTargets({ kind: 'Pod', spec: { containers: [{ name: 'x' }] } })).toEqual([]);

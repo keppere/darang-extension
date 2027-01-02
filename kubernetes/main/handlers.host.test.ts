@@ -6,6 +6,7 @@ import type { IpcChannel, IpcResponse } from '@shared/types/ipc.types';
 import type { ConnectionConfig } from '@shared/types/connection.types';
 import type { KubeStreamEvent, KubeWatchBatch } from '@ext/kubernetes/shared/types';
 import type { KubeWorkerMessage } from './workerProtocol';
+import type * as DbTunnels from '@host/main/dbTunnels';
 import type { SocketTunnelHandle } from '@host/main/dbTunnels';
 
 /** What `handle()` wraps around a handler's result; `data` is only there when `success` is true. */
@@ -70,6 +71,14 @@ const { delivered, workers } = vi.hoisted(() => ({
   /** Every worker the manager started, so a test can kill one the way the OS would. */
   workers: [] as Array<{ crash(): void }>
 }));
+const { capabilitiesMock } = vi.hoisted(() => ({
+  capabilitiesMock: vi.fn<typeof DbTunnels.getConnectionCapabilities>()
+}));
+vi.mock('@host/main/dbTunnels', async importOriginal => {
+  const original = await importOriginal<typeof DbTunnels>();
+  capabilitiesMock.mockImplementation(original.getConnectionCapabilities);
+  return { ...original, getConnectionCapabilities: capabilitiesMock };
+});
 vi.mock('./kubeSessions', async () => {
   // The real manager and the real worker logic, joined in this process: only Electron is left out.
   const { KubeSessionManager } = await import('./KubeSessionManager');
@@ -788,6 +797,35 @@ describe('talking to a cluster', () => {
       await expect(ask(tunnel.socketPath, 'late')).rejects.toBeTruthy();
     });
 
+    it.each(['mysql', 'mssql', 'mongodb', 'redis'])(
+      'gives a %s connection a socket into the cluster',
+      async dialect => {
+        const { id } = await addFake('token: good');
+        const tunnel = await openTunnel(config(id, { dialect }));
+        expect(await ask(tunnel.socketPath, 'ping')).toBe('db:ping');
+        tunnel.close();
+      }
+    );
+
+    it('opens a tunnel the host leases, whose dialect need not be installed', async () => {
+      const { id } = await addFake('token: good');
+      const { getConnectionCapabilities } =
+        await vi.importActual<typeof DbTunnels>('@host/main/dbTunnels');
+      const notInstalled = getConnectionCapabilities('not-installed');
+      expect(notInstalled.supportsSshTunnel).toBe(false);
+      capabilitiesMock.mockReturnValue(notInstalled);
+      try {
+        // What `leaseConfig` (electron/tunnels/tunnelLeases.ts) builds for a request of the API Client.
+        const tunnel = await openTunnel(
+          config(id, { id: 'tunnel-lease', name: 'Tunnel', dialect: 'postgresql' })
+        );
+        expect(await ask(tunnel.socketPath, 'GET /')).toBe('db:GET /');
+        tunnel.close();
+      } finally {
+        capabilitiesMock.mockImplementation(getConnectionCapabilities);
+      }
+    });
+
     it('says what went wrong in words the connection test files under "tunnel"', async () => {
       const { id } = await addFake('token: good');
       const fail = async (c: ConnectionConfig) => {
@@ -802,7 +840,9 @@ describe('talking to a cluster', () => {
         expect(err.message).toMatch(/^Kubernetes tunnel:/);
         return err.message as string;
       };
-      expect(await fail(config(id, { dialect: 'sqlite' }))).toMatch(/PostgreSQL, MySQL/);
+      expect(await fail(config(id, { dialect: 'sqlite' }))).toMatch(
+        /this kind of database cannot be reached through a cluster/
+      );
       expect(await fail(config('nope'))).toMatch(/no longer exists/);
       expect(await fail(config(id, { kubeTunnel: { ...kubeTunnel(id), name: 'ghost' } }))).toMatch(
         /not found/

@@ -94,6 +94,10 @@ and cleared when `kube:update` replaces the credentials.
 - A Service is resolved through its EndpointSlices to a **ready** pod, again for new connections (briefly cached), so a
   rollout is survived; the first resolve happens at open, so a Service with nothing behind it fails the connect itself.
 - A tunnel is not a change to the cluster, so the read-only switch does not gate it.
+- Which databases may use a tunnel is the dialect's own `supportsSshTunnel`, asked in main (`canUseTunnel`), where a dialect's
+  package is loaded before its connection opens. `LEASE_DIALECT` is the exception: a tunnel the API Client borrows names
+  `postgresql`, installed or not. In the window a package loads only on first use, so "Open as database…" keeps a list
+  (`TUNNEL_DATABASES`), which a test compares with the capabilities.
 - Errors carry `code: 'KUBE_TUNNEL'` and start "Kubernetes tunnel:" so the connection test files them under "tunnel".
 
 ## Sync

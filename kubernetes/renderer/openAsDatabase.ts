@@ -2,18 +2,12 @@ import { kubeApi } from './kube.api';
 import { newConnectionOfKind } from '@host/renderer/uiState';
 import { hostDialogs } from '@host/renderer/dialogs';
 import type { KubeObjectRef } from '@ext/kubernetes/shared/types';
-import { databaseTargets, type DatabaseTarget } from './databaseTargets';
+import { databaseTargets, TUNNEL_DATABASES, type DatabaseTarget } from './databaseTargets';
 import { errorMessage } from '@shared/utils/errors';
 
 /** Services and pods can be a database's address. */
 export const canOpenAsDatabase = (ref: Pick<KubeObjectRef, 'group' | 'resource'>): boolean =>
   ref.group === '' && (ref.resource === 'services' || ref.resource === 'pods');
-
-const DIALECTS = [
-  { value: 'postgresql', label: 'PostgreSQL' },
-  { value: 'mysql', label: 'MySQL' },
-  { value: 'mssql', label: 'SQL Server' }
-];
 
 /**
  * Start a database connection that reaches this Service or pod through the cluster: pick its port, and which kind
@@ -55,7 +49,7 @@ export async function openAsDatabase(clusterId: string, ref: KubeObjectRef): Pro
     const chosen = await dialogs.select({
       title: `Open ${ref.name} as a database`,
       message: `Which database is on port ${target.number}?`,
-      options: DIALECTS,
+      options: TUNNEL_DATABASES.map(d => ({ value: d.dialect, label: d.label })),
       confirmText: 'Continue'
     });
     if (chosen === null) return;

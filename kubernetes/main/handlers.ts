@@ -10,7 +10,11 @@ import {
   waitForRotation,
   SealedConnectionStore
 } from '@host/main/sealedConnections';
-import type { DbTunnelProvider, SocketTunnelHandle } from '@host/main/dbTunnels';
+import {
+  getConnectionCapabilities,
+  type DbTunnelProvider,
+  type SocketTunnelHandle
+} from '@host/main/dbTunnels';
 // The `kube:` channels this file registers, merged into IpcChannels.
 import type {} from '../shared/ipc';
 import { kubeSessions, kubectlRunner, kubectlInstaller, terminalManager } from './kubeSessions';
@@ -24,7 +28,7 @@ import {
 } from './kubectl';
 import { checkTerminalOpen, TERMINAL_READ_ONLY_MESSAGE } from './terminal/openRules';
 import { installCommands, kubectlTarget, managedKubectlInfo } from './kubectlInstall';
-import type { ConnectionConfig } from '@shared/types/connection.types';
+import type { ConnectionConfig, DialectId } from '@shared/types/connection.types';
 import { KubeExecTrustRepository } from './KubeExecTrustRepository';
 import { KubeForwardRepository } from './KubeForwardRepository';
 import { checkForward } from './client/targetCheck';
@@ -125,8 +129,14 @@ function checkSize(cols: number, rows: number): void {
   }
 }
 
-/** Dialects whose connections can go through a tunnel (mirrors `supportsSshTunnel`). */
-const TUNNEL_DIALECTS = new Set(['postgresql', 'mysql', 'mssql']);
+/**
+ * The dialect the host names when an extension borrows a tunnel into a cluster (`ctx.tunnels.lease`). Its package need not
+ * be installed, and then it has no capabilities to ask.
+ */
+const LEASE_DIALECT: DialectId = 'postgresql';
+
+const canUseTunnel = (dialect: DialectId): boolean =>
+  dialect === LEASE_DIALECT || getConnectionCapabilities(dialect).supportsSshTunnel;
 
 /** An error the staged connection test files under "tunnel". */
 function tunnelError(message: string): Error & { code: string } {
@@ -138,8 +148,8 @@ function tunnelError(message: string): Error & { code: string } {
 async function openKubeDbTunnel(config: ConnectionConfig): Promise<SocketTunnelHandle> {
   const spec = config.kubeTunnel;
   if (!spec?.clusterId) throw tunnelError('no cluster is chosen.');
-  if (!TUNNEL_DIALECTS.has(config.dialect)) {
-    throw tunnelError('tunnels work for PostgreSQL, MySQL, and SQL Server connections.');
+  if (!canUseTunnel(config.dialect)) {
+    throw tunnelError('this kind of database cannot be reached through a cluster.');
   }
   try {
     const userId = await requireUserId();
