@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { importTs } from './importTs.mjs';
 import * as layout from './layout.mjs';
@@ -226,12 +227,33 @@ export function gitBlobSha(bytes) {
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 }
 
+const MEDIA_UPLOAD_ATTEMPTS = 5;
+
+/** Commits one screenshot; tried again when another publish committed to darang-releases at the same moment (409). */
+async function commitScreenshot(path, body, { ghJson, pause }) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await ghJson(['api', '-X', 'PUT', path, '--input', '-'], body);
+      return;
+    } catch (err) {
+      if (attempt === MEDIA_UPLOAD_ATTEMPTS || !/HTTP 409/.test(String(err?.stderr ?? err))) {
+        throw err;
+      }
+      // Random, so that two publishes which collided do not collide again.
+      await pause(attempt * 1000 + Math.random() * 1000);
+    }
+  }
+}
+
 /**
  * Puts an extension's screenshots at `media/<id>/` on the default branch of darang-releases, one commit per changed
- * file, through `gh api` (the token needs contents: write there). `ghJson(args)` returns the parsed reply, or undefined
- * for a 404; it is injectable for tests.
+ * file, through `gh api` (the token needs contents: write there). `ghJson(args, body)` sends `body` as JSON
+ * on stdin and returns the parsed reply, or undefined for a 404; it and `pause` are injectable for tests.
  */
-export async function uploadMedia(id, { dryRun, ghJson, write, readStore = readStoreSource }) {
+export async function uploadMedia(
+  id,
+  { dryRun, ghJson, write, readStore = readStoreSource, pause = delay }
+) {
   const source = readStore(id);
   if (source === undefined) throw new Error(`extensions/${id}/store/store.json does not exist.`);
   for (const { file, bytes } of screenshotFiles(id, source)) {
@@ -241,30 +263,29 @@ export async function uploadMedia(id, { dryRun, ghJson, write, readStore = readS
       write(`media/${id}/${file}: unchanged`);
       continue;
     }
-    const args = [
-      'api',
-      '-X',
-      'PUT',
-      path,
-      '-f',
-      `message=media(${id}): ${file}`,
-      '-f',
-      `content=${bytes.toString('base64')}`,
-      ...(existing?.sha ? ['-f', `sha=${existing.sha}`] : [])
-    ];
     if (dryRun) {
       write(`[dry run] gh api -X PUT ${path} (${bytes.length} bytes)`);
       continue;
     }
-    await ghJson(args);
+    const body = {
+      message: `media(${id}): ${file}`,
+      content: bytes.toString('base64'),
+      ...(existing?.sha && { sha: existing.sha })
+    };
+    await commitScreenshot(path, body, { ghJson, pause });
     write(`media/${id}/${file}: uploaded`);
   }
 }
 
-function defaultGhJson(args) {
+function defaultGhJson(args, body) {
   try {
     return JSON.parse(
-      execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: 'pipe' })
+      execFileSync('gh', args, {
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+        stdio: 'pipe',
+        ...(body && { input: JSON.stringify(body) })
+      })
     );
   } catch (err) {
     if (/HTTP 404/.test(String(err?.stderr ?? err))) return undefined;
